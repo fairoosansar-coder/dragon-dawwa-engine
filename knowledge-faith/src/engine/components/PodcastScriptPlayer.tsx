@@ -453,10 +453,12 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
     if (!speech.length) return [] as Array<{ title: string; index: number }>;
     const chapterFor = (speaker: string, role: string, indexInSpeech: number, total: number): string => {
       if (indexInSpeech === 0) return 'Opening';
-      if (indexInSpeech === total - 1) return 'Close';
       const s = speaker.toLowerCase();
       const blob = `${s} ${role.toLowerCase()}`;
-      if (/host|feroz|narrator/.test(s)) {
+      const isHost = /host|feroz|narrator|anchor/.test(s);
+      // Only a host closing turn is "Close". Broadcast scripts often end on a specialist.
+      if (indexInSpeech === total - 1 && isHost) return 'Close';
+      if (isHost) {
         const prev = speech[indexInSpeech - 1];
         if (!prev) return 'Scriptural Evidence';
         return chapterFor(prev.item.speaker, prev.item.role, Math.max(0, indexInSpeech - 1), total);

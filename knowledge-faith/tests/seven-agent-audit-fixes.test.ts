@@ -270,6 +270,8 @@ describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
     assert.match(playerSource, /Shawahid\/defects|source verification/);
     assert.match(playerSource, /science foresight\|modern/);
     assert.match(playerSource, /Scriptural Evidence/);
+    // Close only when the last speech is a host — not a final specialist.
+    assert.match(playerSource, /indexInSpeech === total - 1 && isHost/);
   });
 });
 
