@@ -6,6 +6,9 @@ import type { Grade, Hadith, HadithSection } from '../shared/types.ts';
 import { localizeHadith, translateStudyTexts } from './hadithTranslate.ts';
 import { lookupSunnahCrossLink } from './sunnahReference.ts';
 
+// Open Passage classic-reader text comes from the hadith-api CDN editions.
+// Sunnah.com dual-refs come ONLY from the local reference map / SQLite cache
+// (see sunnahReference.ts + scripts/sync-sunnah-cache.ts). Never call api.sunnah.com here.
 const BASE = 'https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1';
 
 interface RawHadith {

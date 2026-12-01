@@ -1,0 +1,176 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createGunzip } from 'node:zlib';
+import { DatabaseSync } from 'node:sqlite';
+import { parseHadithTableDump, parseTuple, splitTuples } from '../scripts/sunnah-cache/parseDump.ts';
+import { rebuildSunnahSqlite } from '../scripts/sunnah-cache/buildSqlite.ts';
+import { textSignature } from '../scripts/sunnah-cache/linkedMatcher.ts';
+import { backfillMissingCollections } from '../scripts/sunnah-cache/apiBackfill.ts';
+
+const fixtures = join(dirname(fileURLToPath(import.meta.url)), 'fixtures/sunnah');
+const miniDump = join(fixtures, 'HadithTable-mini.sql.gz');
+
+test('parseTuple keeps letter-suffixed hadith numbers as strings', () => {
+  const row = parseTuple(
+    "('muslim','1',1.00,'1','1','8 a',8,301020,'باب','نص','',301021,'Chapter','English','Sahih','2020-01-01',NULL)",
+  );
+  assert.equal(row.hadithNumber, '8 a');
+  assert.equal(typeof row.hadithNumber, 'string');
+  assert.equal(row.arabicURN, 301020);
+  assert.equal(row.collection, 'muslim');
+});
+
+test('splitTuples handles multi-tuple VALUES payloads', () => {
+  const tuples = splitTuples("(1),(2),(3)");
+  // Our parser expects full SQL tuples; ensure parenthesis splitting works.
+  assert.deepEqual(tuples, ['(1)', '(2)', '(3)']);
+});
+
+test('stream-parse mini dump ignores DROP/CREATE/LOCK and rebuilds SQLite atomically', async () => {
+  assert.ok(existsSync(miniDump));
+  const outDir = mkdtempSync(join(tmpdir(), 'sunnah-sync-'));
+  try {
+    const built = await rebuildSunnahSqlite({ dumpPath: miniDump, outDir });
+    assert.equal(built.rows, 3);
+    assert.ok(existsSync(built.sqlitePath));
+    const db = new DatabaseSync(built.sqlitePath, { readOnly: true });
+    try {
+      const integrity = db.prepare('PRAGMA integrity_check').all() as Array<{ integrity_check: string }>;
+      assert.equal(integrity[0]?.integrity_check, 'ok');
+      const muslim = db
+        .prepare(`SELECT hadithNumber FROM HadithTable WHERE collection = 'muslim'`)
+        .get() as { hadithNumber: string };
+      assert.equal(muslim.hadithNumber, '8 a');
+      assert.equal(typeof muslim.hadithNumber, 'string');
+      assert.equal(built.collections.bukhari, 2);
+      assert.equal(built.collections.muslim, 1);
+      assert.equal(built.collections.malik, undefined);
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('parseHadithTableDump counts INSERT groups from gzipped fixture', async () => {
+  let n = 0;
+  const stats = await parseHadithTableDump(miniDump, () => {
+    n += 1;
+  });
+  assert.equal(n, 3);
+  assert.equal(stats.rows, 3);
+  assert.ok(stats.insertGroups >= 1);
+});
+
+test('textSignature is stable and ignores tags', () => {
+  const a = textSignature('Hello [matn]world of testing signatures[/matn] here!!');
+  const b = textSignature('hello world of testing signatures here');
+  assert.ok(a);
+  assert.equal(a, b);
+});
+
+test('API backfill inserts missing collection without touching existing rows', async () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'sunnah-api-'));
+  try {
+    const built = await rebuildSunnahSqlite({ dumpPath: miniDump, outDir });
+    const db = new DatabaseSync(built.sqlitePath);
+    try {
+      const fetchImpl: typeof fetch = async (input, init) => {
+        const url = String(input);
+        assert.ok(url.startsWith('https://api.sunnah.com/v1/'));
+        const headers = new Headers(init?.headers);
+        assert.equal(headers.get('X-API-Key'), 'test-key');
+        if (url.includes('/collections/malik/books?')) {
+          return new Response(JSON.stringify({ data: [{ bookNumber: '1' }], next: null }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (url.includes('/collections/malik/books/1/hadiths')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  collection: 'malik',
+                  bookNumber: '1',
+                  chapterId: '1',
+                  hadithNumber: '1',
+                  hadith: [
+                    {
+                      lang: 'en',
+                      urn: 910001,
+                      body: 'Malik english fixture',
+                      chapterTitle: 'Prayer',
+                      grades: [{ grade: 'Sahih' }],
+                    },
+                    {
+                      lang: 'ar',
+                      urn: 910000,
+                      body: 'نص مالكي',
+                      chapterTitle: 'الصلاة',
+                      grades: [],
+                    },
+                  ],
+                },
+              ],
+              next: null,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response('not found', { status: 404 });
+      };
+
+      const result = await backfillMissingCollections({
+        apiKey: 'test-key',
+        collections: ['malik', 'bukhari'],
+        db,
+        fetchImpl,
+        maxRequests: 10,
+      });
+      assert.deepEqual(result.collections, ['malik']);
+      assert.deepEqual(result.skipped, ['bukhari']);
+      assert.equal(result.inserted, 1);
+      const malik = db
+        .prepare(`SELECT hadithNumber, englishText FROM HadithTable WHERE collection = 'malik'`)
+        .get() as { hadithNumber: string; englishText: string };
+      assert.equal(malik.hadithNumber, '1');
+      assert.equal(malik.englishText, 'Malik english fixture');
+      const bukhariStill = (
+        db.prepare(`SELECT COUNT(*) AS n FROM HadithTable WHERE collection = 'bukhari'`).get() as {
+          n: number;
+        }
+      ).n;
+      assert.equal(bukhariStill, 2);
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('server hadith/sunnah modules never call Sunnah API or read SUNNAH_API_KEY', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+  for (const rel of ['src/server/hadith.ts', 'src/server/sunnahReference.ts', 'src/shared/sunnahReference.ts']) {
+    const src = readFileSync(join(root, rel), 'utf8');
+    // Comments may mention the hostname as a prohibition; forbid live call sites.
+    assert.equal(/https:\/\/api\.sunnah\.com/.test(src), false, rel);
+    assert.equal(/fetch\s*\([^)]*sunnah/i.test(src), false, rel);
+    assert.equal(/X-API-Key/.test(src), false, rel);
+    assert.equal(/process\.env\.SUNNAH_API_KEY/.test(src), false, rel);
+    assert.equal(/VITE_SUNNAH/.test(src), false, rel);
+  }
+});
+
+test('gzip fixture is readable as a stream', async () => {
+  const stream = createReadStream(miniDump).pipe(createGunzip());
+  let bytes = 0;
+  for await (const chunk of stream) bytes += (chunk as Buffer).length;
+  assert.ok(bytes > 100);
+});

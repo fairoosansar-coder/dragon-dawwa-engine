@@ -4,6 +4,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 export { sunnahComHadithUrl, sunnahNumberForUrl } from '../shared/sunnahReference.ts';
 
+/**
+ * Read-only Sunnah.com dual-reference lookup from the local reference cache.
+ * Populated offline by `scripts/sync-sunnah-cache.ts` (SQL dump ± API backfill).
+ * This module must NEVER call api.sunnah.com or read SUNNAH_API_KEY.
+ */
+
 /** Sunnah.com cross-link for an Open Passage classic-reader key. Numbers stay strings. */
 export interface SunnahCrossLink {
   sunnahCollection: string;
