@@ -4,6 +4,7 @@ import { passageSupportsTopic } from '../shared/research.ts';
 import { findCollection, hadithEdition, type Lang } from '../shared/sources.ts';
 import type { Grade, Hadith, HadithSection } from '../shared/types.ts';
 import { localizeHadith, translateStudyTexts } from './hadithTranslate.ts';
+import { lookupSunnahCrossLink } from './sunnahReference.ts';
 
 const BASE = 'https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1';
 
@@ -18,6 +19,9 @@ interface RawFile {
   metadata: { name: string; section: Record<string, string> };
   hadiths: RawHadith[];
 }
+
+/** Complete Arabic editions cached per collection for individual-file fallbacks (e.g. Malik). */
+const arabicEditionCache = new Map<string, Promise<RawFile | null>>();
 
 interface RawInfo {
   [collection: string]: {
@@ -82,6 +86,11 @@ export async function listSections(
   return { sections, last: entry.last, machineTranslation: sections.some(section => section.machineTranslation) };
 }
 
+function hadithNumberKey(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
 function merge(
   collectionId: string,
   translated: RawHadith[],
@@ -90,20 +99,37 @@ function merge(
   sectionTitles: Record<string, string>,
 ): Hadith[] {
   const collection = requireCollection(collectionId);
-  const arabicByNumber = new Map(arabic.map(h => [h.hadithnumber, h.text]));
+  // Normalize keys so a string "1" from a bad upstream payload still matches numeric 1.
+  const arabicByNumber = new Map<number, string>();
+  for (const h of arabic) {
+    const key = hadithNumberKey(h.hadithnumber);
+    if (key != null && h.text?.trim()) arabicByNumber.set(key, h.text);
+  }
   return translated
     .filter(h => h.text.trim())
-    .map(h => ({
-      collection: collection.id,
-      collectionName: collection.name,
-      number: h.hadithnumber,
-      arabic: arabicByNumber.get(h.hadithnumber) ?? null,
-      text: h.text,
-      lang,
-      grades: h.grades ?? [],
-      book: h.reference?.book ?? 0,
-      section: sectionTitles[String(h.reference?.book)] ?? null,
-    }));
+    .map(h => {
+      const key = hadithNumberKey(h.hadithnumber);
+      const cross = key != null ? lookupSunnahCrossLink(collection.id, key) : null;
+      return {
+        collection: collection.id,
+        collectionName: collection.name,
+        number: h.hadithnumber,
+        arabic: key != null ? (arabicByNumber.get(key) ?? null) : null,
+        text: h.text,
+        lang,
+        grades: h.grades ?? [],
+        book: h.reference?.book ?? 0,
+        section: sectionTitles[String(h.reference?.book)] ?? null,
+        ...(cross
+          ? {
+              sunnahCollection: cross.sunnahCollection,
+              sunnahNumber: cross.sunnahNumber,
+              arabicURN: cross.arabicURN,
+              sunnahMatch: cross.match,
+            }
+          : {}),
+      };
+    });
 }
 
 async function arabicFile(collectionId: string, path: string): Promise<RawFile | null> {
@@ -112,6 +138,33 @@ async function arabicFile(collectionId: string, path: string): Promise<RawFile |
   } catch {
     return null;
   }
+}
+
+function loadCompleteArabicEdition(collectionId: string): Promise<RawFile | null> {
+  let pending = arabicEditionCache.get(collectionId);
+  if (!pending) {
+    pending = fetchJson<RawFile>(`${BASE}/editions/ara-${collectionId}.min.json`, 7 * DAY, 30_000)
+      .then(file => file)
+      .catch(() => {
+        arabicEditionCache.delete(collectionId);
+        return null;
+      });
+    arabicEditionCache.set(collectionId, pending);
+  }
+  return pending;
+}
+
+/**
+ * Prefer the individual Arabic CDN item; if it is missing/fails, fall back to the
+ * complete `ara-{collection}` edition (pinned upstream source for Malik recovery).
+ */
+export async function resolveArabicHadiths(collectionId: string, number: number): Promise<RawHadith[]> {
+  const individual = await arabicFile(collectionId, String(number));
+  if (individual?.hadiths?.length) return individual.hadiths;
+  const complete = await loadCompleteArabicEdition(collectionId);
+  if (!complete?.hadiths?.length) return [];
+  const row = complete.hadiths.find(h => hadithNumberKey(h.hadithnumber) === number);
+  return row ? [row] : [];
 }
 
 export async function getSection(
@@ -123,11 +176,24 @@ export async function getSection(
   const collection = requireCollection(collectionId);
   if (!Number.isInteger(section) || section < 1) throw new UpstreamError('Invalid section', 400);
   const edition = hadithEdition(collection, lang);
-  const [translated, arabic] = await Promise.all([
-    fetchJson<RawFile>(`${BASE}/editions/${edition.edition}/sections/${section}.min.json`, 7 * DAY),
-    arabicFile(collection.id, `sections/${section}`),
-  ]);
-  const merged = merge(collection.id, translated.hadiths, arabic?.hadiths ?? [], edition.lang, translated.metadata.section);
+  const translated = await fetchJson<RawFile>(
+    `${BASE}/editions/${edition.edition}/sections/${section}.min.json`,
+    7 * DAY,
+  );
+  let arabicHadiths = (await arabicFile(collection.id, `sections/${section}`))?.hadiths ?? [];
+  if (!arabicHadiths.length) {
+    const complete = await loadCompleteArabicEdition(collection.id);
+    if (complete?.hadiths?.length) {
+      const wanted = new Set(
+        translated.hadiths.map(h => hadithNumberKey(h.hadithnumber)).filter((n): n is number => n != null),
+      );
+      arabicHadiths = complete.hadiths.filter(h => {
+        const key = hadithNumberKey(h.hadithnumber);
+        return key != null && wanted.has(key);
+      });
+    }
+  }
+  const merged = merge(collection.id, translated.hadiths, arabicHadiths, edition.lang, translated.metadata.section);
   const cap = limit && Number.isFinite(limit) ? Math.max(1, Math.min(Math.floor(limit), merged.length)) : merged.length;
   const sliced = merged.slice(0, cap);
   // Warm remaining section items in background if a page limit was requested
@@ -159,8 +225,8 @@ export async function getHadith(collectionId: string, number: number, lang: Lang
     if (err instanceof UpstreamError && err.status === 404) return null;
     throw err;
   }
-  const arabic = await arabicFile(collection.id, String(number));
-  const merged = merge(collection.id, translated.hadiths, arabic?.hadiths ?? [], edition.lang, translated.metadata.section);
+  const arabicHadiths = await resolveArabicHadiths(collection.id, number);
+  const merged = merge(collection.id, translated.hadiths, arabicHadiths, edition.lang, translated.metadata.section);
   if (!merged[0]) return null;
   const [localized] = await localizeHadith(merged.slice(0, 1), lang, edition.lang);
   if (!localized) return null;

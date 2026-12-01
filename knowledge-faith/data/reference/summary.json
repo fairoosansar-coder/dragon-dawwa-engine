@@ -1,0 +1,474 @@
+{
+  "categories": [
+    "text-same-number",
+    "text-different-number",
+    "ambiguous-text-or-reader-key",
+    "ambiguous-number-only",
+    "number-only-unverified",
+    "no-exact-link",
+    "no-source-collection"
+  ],
+  "counts": {
+    "abudawud": {
+      "entries": 5274,
+      "ara": 5272,
+      "eng": 5272,
+      "tam": 0,
+      "text-same-number": 4407,
+      "opgrades": 4407,
+      "sourcegrades": 4096,
+      "number-only-unverified": 857,
+      "ambiguous-text-or-reader-key": 10
+    },
+    "bukhari": {
+      "entries": 7589,
+      "ara": 7580,
+      "eng": 7580,
+      "tam": 7263,
+      "number-only-unverified": 1798,
+      "text-same-number": 5137,
+      "sourcegrades": 5166,
+      "ambiguous-text-or-reader-key": 403,
+      "no-exact-link": 222,
+      "text-different-number": 29
+    },
+    "ibnmajah": {
+      "entries": 4343,
+      "ara": 4338,
+      "eng": 4340,
+      "tam": 0,
+      "text-same-number": 3805,
+      "opgrades": 3811,
+      "sourcegrades": 3670,
+      "number-only-unverified": 521,
+      "ambiguous-text-or-reader-key": 6,
+      "text-different-number": 8,
+      "ambiguous-number-only": 3
+    },
+    "malik": {
+      "entries": 1858,
+      "ara": 1829,
+      "eng": 1818,
+      "tam": 0,
+      "no-source-collection": 1858
+    },
+    "muslim": {
+      "entries": 7563,
+      "ara": 7360,
+      "eng": 7360,
+      "tam": 2665,
+      "number-only-unverified": 218,
+      "text-different-number": 5797,
+      "sourcegrades": 5797,
+      "no-exact-link": 1193,
+      "ambiguous-text-or-reader-key": 355
+    },
+    "nasai": {
+      "entries": 5765,
+      "ara": 5679,
+      "eng": 5679,
+      "tam": 0,
+      "text-same-number": 5207,
+      "opgrades": 5210,
+      "sourcegrades": 4867,
+      "number-only-unverified": 422,
+      "ambiguous-text-or-reader-key": 125,
+      "text-different-number": 8,
+      "ambiguous-number-only": 3
+    },
+    "nawawi": {
+      "entries": 42,
+      "ara": 42,
+      "eng": 42,
+      "tam": 0,
+      "text-same-number": 42
+    },
+    "qudsi": {
+      "entries": 40,
+      "ara": 40,
+      "eng": 40,
+      "tam": 0,
+      "text-same-number": 39,
+      "number-only-unverified": 1
+    },
+    "tirmidhi": {
+      "entries": 3998,
+      "ara": 3924,
+      "eng": 3926,
+      "tam": 0,
+      "text-same-number": 3325,
+      "opgrades": 3330,
+      "sourcegrades": 3270,
+      "number-only-unverified": 567,
+      "ambiguous-number-only": 47,
+      "no-exact-link": 12,
+      "text-different-number": 33,
+      "ambiguous-text-or-reader-key": 14
+    }
+  },
+  "source_counts": {
+    "bukhari": 7277,
+    "muslim": 7459,
+    "tirmidhi": 4053,
+    "abudawud": 5276,
+    "nasai": 5768,
+    "ibnmajah": 4345,
+    "nawawi": 42,
+    "qudsi": 40,
+    "hisn": 268,
+    "forty/3": 40,
+    "virtues": 93,
+    "riyadussalihin": 1896,
+    "shamail": 402,
+    "bulugh": 378,
+    "adab": 1185,
+    "ahmad": 1359,
+    "mishkat": 5015
+  },
+  "encyclopedia": {
+    "si:no-exact-text-candidate": 1316,
+    "si:single-text-candidate": 2,
+    "ta:no-exact-text-candidate": 736,
+    "ta:single-text-candidate": 1
+  },
+  "encyclopedia_ids": 1318,
+  "import_meta": {
+    "source_sha256": "1cbd4665949fe1902d2442f4164c547f646092d287ad65f3223cde879397dcb5",
+    "parsed_rows": 44896,
+    "insert_groups": 94
+  },
+  "edition_seed_sha256": "a2a3f9db84d3c0735e49b1898afae3122ba81dcb123c1a755c29dc098a892efc",
+  "accepted_distinct_urns": 27837,
+  "urns_reused": 0,
+  "examples": {
+    "text-same-number": [
+      [
+        "abudawud",
+        "1",
+        "text-same-number",
+        "ara",
+        900010,
+        "1",
+        "1"
+      ],
+      [
+        "abudawud",
+        "2",
+        "text-same-number",
+        "ara",
+        900020,
+        "2",
+        "1"
+      ],
+      [
+        "abudawud",
+        "4",
+        "text-same-number",
+        "ara+eng",
+        900040,
+        "4",
+        "1"
+      ],
+      [
+        "abudawud",
+        "5",
+        "text-same-number",
+        "ara+eng",
+        900050,
+        "5",
+        "1"
+      ],
+      [
+        "abudawud",
+        "6",
+        "text-same-number",
+        "ara",
+        900060,
+        "6",
+        "1"
+      ]
+    ],
+    "number-only-unverified": [
+      [
+        "abudawud",
+        "3",
+        "number-only-unverified",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "abudawud",
+        "36",
+        "number-only-unverified",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "abudawud",
+        "39",
+        "number-only-unverified",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "abudawud",
+        "44",
+        "number-only-unverified",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "abudawud",
+        "50",
+        "number-only-unverified",
+        "",
+        null,
+        "",
+        ""
+      ]
+    ],
+    "ambiguous-text-or-reader-key": [
+      [
+        "abudawud",
+        "61",
+        "ambiguous-text-or-reader-key",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "abudawud",
+        "618",
+        "ambiguous-text-or-reader-key",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "abudawud",
+        "3871",
+        "ambiguous-text-or-reader-key",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "abudawud",
+        "4251",
+        "ambiguous-text-or-reader-key",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "abudawud",
+        "4300",
+        "ambiguous-text-or-reader-key",
+        "",
+        null,
+        "",
+        ""
+      ]
+    ],
+    "no-exact-link": [
+      [
+        "bukhari",
+        "395",
+        "no-exact-link",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "bukhari",
+        "396",
+        "no-exact-link",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "bukhari",
+        "521",
+        "no-exact-link",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "bukhari",
+        "522",
+        "no-exact-link",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "bukhari",
+        "655",
+        "no-exact-link",
+        "",
+        null,
+        "",
+        ""
+      ]
+    ],
+    "text-different-number": [
+      [
+        "bukhari",
+        "402.2",
+        "text-different-number",
+        "ara",
+        104050,
+        "402b",
+        "8"
+      ],
+      [
+        "bukhari",
+        "690.2",
+        "text-different-number",
+        "ara",
+        184910,
+        "690b",
+        "10"
+      ],
+      [
+        "bukhari",
+        "774.2",
+        "text-different-number",
+        "ara",
+        185780,
+        "774b",
+        "10"
+      ],
+      [
+        "bukhari",
+        "1132.2",
+        "text-different-number",
+        "ara",
+        110182,
+        "1132b",
+        "19"
+      ],
+      [
+        "bukhari",
+        "1199.2",
+        "text-different-number",
+        "ara+eng",
+        110870,
+        "1199b",
+        "21"
+      ]
+    ],
+    "ambiguous-number-only": [
+      [
+        "ibnmajah",
+        "1955",
+        "ambiguous-number-only",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "ibnmajah",
+        "2490",
+        "ambiguous-number-only",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "ibnmajah",
+        "2497",
+        "ambiguous-number-only",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "nasai",
+        "1368",
+        "ambiguous-number-only",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "nasai",
+        "1369",
+        "ambiguous-number-only",
+        "",
+        null,
+        "",
+        ""
+      ]
+    ],
+    "no-source-collection": [
+      [
+        "malik",
+        "1",
+        "no-source-collection",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "malik",
+        "2",
+        "no-source-collection",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "malik",
+        "3",
+        "no-source-collection",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "malik",
+        "4",
+        "no-source-collection",
+        "",
+        null,
+        "",
+        ""
+      ],
+      [
+        "malik",
+        "5",
+        "no-source-collection",
+        "",
+        null,
+        "",
+        ""
+      ]
+    ]
+  }
+}
