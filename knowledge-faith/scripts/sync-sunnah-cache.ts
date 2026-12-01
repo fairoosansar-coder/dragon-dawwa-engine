@@ -17,7 +17,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { config as loadDotenv } from 'dotenv';
-import { backfillMissingCollections, DEFAULT_BACKFILL_COLLECTIONS } from './sunnah-cache/apiBackfill.ts';
+import {
+  ApiBackfillError,
+  backfillMissingCollections,
+  DEFAULT_BACKFILL_COLLECTIONS,
+} from './sunnah-cache/apiBackfill.ts';
 import { recordApiUsage, resolveApiRequestCap } from './sunnah-cache/apiBudget.ts';
 import { rebuildSunnahSqlite } from './sunnah-cache/buildSqlite.ts';
 import {
@@ -141,14 +145,24 @@ async function main(): Promise<void> {
     afterDump: opts.apiBackfill
       ? async db => {
           console.log('[sync] API backfill for missing collections:', opts.collections.join(', '));
-          const result = await backfillMissingCollections({
-            apiKey,
-            collections: opts.collections,
-            db,
-            maxRequests: apiCap,
-          });
-          const budget = recordApiUsage(opts.outDir, result.requests);
-          console.log('[sync] API backfill result:', result, 'budget:', budget);
+          try {
+            const result = await backfillMissingCollections({
+              apiKey,
+              collections: opts.collections,
+              db,
+              maxRequests: apiCap,
+            });
+            const budget = recordApiUsage(opts.outDir, result.requests);
+            console.log('[sync] API backfill result:', result, 'budget:', budget);
+          } catch (err) {
+            // Persist spent requests even when the backfill aborts mid-run.
+            const spent = err instanceof ApiBackfillError ? err.requests : 0;
+            if (spent > 0) {
+              const budget = recordApiUsage(opts.outDir, spent);
+              console.error(`[sync] API backfill failed after ${spent} requests; budget:`, budget);
+            }
+            throw err;
+          }
         }
       : undefined,
   });

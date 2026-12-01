@@ -25,6 +25,16 @@ export interface ApiBackfillResult {
   skipped: string[];
 }
 
+/** Error that still reports how many API requests were consumed before failure. */
+export class ApiBackfillError extends Error {
+  readonly requests: number;
+  constructor(message: string, requests: number, cause?: unknown) {
+    super(message, cause !== undefined ? { cause } : undefined);
+    this.name = 'ApiBackfillError';
+    this.requests = requests;
+  }
+}
+
 interface ApiHadith {
   collection: string;
   bookNumber: string;
@@ -48,7 +58,7 @@ interface Paginated<T> {
   page?: number;
 }
 
-class RateLimiter {
+export class RateLimiter {
   private last = 0;
   private requests = 0;
   constructor(
@@ -168,30 +178,38 @@ export async function backfillMissingCollections(opts: ApiBackfillOptions): Prom
   const limiter = new RateLimiter(MIN_INTERVAL_MS, opts.maxRequests ?? DAILY_LIMIT);
   let inserted = 0;
 
-  for (const collection of wanted) {
-    log(`[api-backfill] fetching books for ${collection}`);
-    const books = await apiGet<Paginated<{ bookNumber: string }>>(
-      `/collections/${encodeURIComponent(collection)}/books?limit=100`,
-      key,
-      limiter,
-      fetchImpl,
-    );
-    const bookNumbers = (books.data ?? []).map(b => String(b.bookNumber));
-    for (const bookNumber of bookNumbers) {
-      let page = 1;
-      for (;;) {
-        const path = `/collections/${encodeURIComponent(collection)}/books/${encodeURIComponent(bookNumber)}/hadiths?limit=100&page=${page}`;
-        const batch = await apiGet<Paginated<ApiHadith>>(path, key, limiter, fetchImpl);
-        const rows = batch.data ?? [];
-        for (const hadith of rows) {
-          insertRow(opts.db, apiHadithToRow({ ...hadith, collection: hadith.collection || collection }));
-          inserted += 1;
+  try {
+    for (const collection of wanted) {
+      log(`[api-backfill] fetching books for ${collection}`);
+      const books = await apiGet<Paginated<{ bookNumber: string }>>(
+        `/collections/${encodeURIComponent(collection)}/books?limit=100`,
+        key,
+        limiter,
+        fetchImpl,
+      );
+      const bookNumbers = (books.data ?? []).map(b => String(b.bookNumber));
+      for (const bookNumber of bookNumbers) {
+        let page = 1;
+        for (;;) {
+          const path = `/collections/${encodeURIComponent(collection)}/books/${encodeURIComponent(bookNumber)}/hadiths?limit=100&page=${page}`;
+          const batch = await apiGet<Paginated<ApiHadith>>(path, key, limiter, fetchImpl);
+          const rows = batch.data ?? [];
+          for (const hadith of rows) {
+            insertRow(opts.db, apiHadithToRow({ ...hadith, collection: hadith.collection || collection }));
+            inserted += 1;
+          }
+          if (!batch.next || !rows.length) break;
+          page = batch.next;
         }
-        if (!batch.next || !rows.length) break;
-        page = batch.next;
       }
+      log(`[api-backfill] ${collection}: done (${inserted} rows so far, ${limiter.count} requests)`);
     }
-    log(`[api-backfill] ${collection}: done (${inserted} rows so far, ${limiter.count} requests)`);
+  } catch (err) {
+    throw new ApiBackfillError(
+      err instanceof Error ? err.message : String(err),
+      limiter.count,
+      err,
+    );
   }
 
   return { collections: wanted, inserted, requests: limiter.count, skipped };

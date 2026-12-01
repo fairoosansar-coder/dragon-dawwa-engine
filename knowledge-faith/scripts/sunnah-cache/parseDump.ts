@@ -242,7 +242,10 @@ export async function parseHadithTableDump(
         continue;
       }
       if (inCreate) {
-        for (const m of s.matchAll(/`([^`]+)`/g)) schemaColumns.push(m[1]!);
+        // Only column definitions (Python importer: lines starting as `name` TYPE …).
+        // Skip PRIMARY/UNIQUE/KEY clauses that also contain backtick identifiers.
+        const col = /^\s*`([^`]+)`\s+[A-Za-z]/.exec(s);
+        if (col) schemaColumns.push(col[1]!);
         if (/^\)\s*(ENGINE|;)/i.test(trimmed) || trimmed === ');') inCreate = false;
         continue;
       }

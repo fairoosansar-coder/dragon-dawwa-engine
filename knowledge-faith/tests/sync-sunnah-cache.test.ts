@@ -14,8 +14,11 @@ import {
 } from '../scripts/sunnah-cache/parseDump.ts';
 import { rebuildSunnahSqlite } from '../scripts/sunnah-cache/buildSqlite.ts';
 import { runLinkedReaderMatcher, textSignature } from '../scripts/sunnah-cache/linkedMatcher.ts';
-import { backfillMissingCollections } from '../scripts/sunnah-cache/apiBackfill.ts';
-import { resolveApiRequestCap, recordApiUsage, DAILY_LIMIT } from '../scripts/sunnah-cache/apiBudget.ts';
+import {
+  ApiBackfillError,
+  backfillMissingCollections,
+} from '../scripts/sunnah-cache/apiBackfill.ts';
+import { resolveApiRequestCap, recordApiUsage, readApiBudget, DAILY_LIMIT } from '../scripts/sunnah-cache/apiBudget.ts';
 import { gzipSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 
@@ -253,6 +256,65 @@ INSERT INTO \`HadithTable\` VALUES
   }
 });
 
+test('CREATE TABLE KEY clauses do not pollute column list', async () => {
+  const keyed = `CREATE TABLE \`HadithTable\` (
+  \`collection\` TEXT,
+  \`bookNumber\` TEXT,
+  \`babID\` TEXT,
+  \`englishBabNumber\` TEXT,
+  \`arabicBabNumber\` TEXT,
+  \`hadithNumber\` TEXT,
+  \`ourHadithNumber\` INT,
+  \`arabicURN\` INT,
+  \`arabicBabName\` TEXT,
+  \`arabicText\` TEXT,
+  \`arabicgrade1\` TEXT,
+  \`englishURN\` INT,
+  \`englishBabName\` TEXT,
+  \`englishText\` TEXT,
+  \`englishgrade1\` TEXT,
+  \`last_updated\` TEXT,
+  \`xrefs\` TEXT,
+  PRIMARY KEY (\`arabicURN\`),
+  UNIQUE KEY \`englishURN\` (\`englishURN\`),
+  KEY \`source_number\` (\`collection\`,\`hadithNumber\`)
+) ENGINE=InnoDB;
+INSERT INTO \`HadithTable\` VALUES
+('bukhari','1',1.00,'1','1','1',1,100010,'باب','عربي','',100011,'Chapter','One','Sahih','2020-01-01',NULL);
+`;
+  const dir = mkdtempSync(join(tmpdir(), 'sunnah-keys-'));
+  const dump = join(dir, 'keys.sql.gz');
+  try {
+    writeFileSync(dump, gzipSync(Buffer.from(keyed, 'utf8')));
+    let n = 0;
+    const stats = await parseHadithTableDump(dump, () => {
+      n += 1;
+    });
+    assert.equal(n, 1);
+    assert.deepEqual(stats.schemaColumns, [
+      'collection',
+      'bookNumber',
+      'babID',
+      'englishBabNumber',
+      'arabicBabNumber',
+      'hadithNumber',
+      'ourHadithNumber',
+      'arabicURN',
+      'arabicBabName',
+      'arabicText',
+      'arabicgrade1',
+      'englishURN',
+      'englishBabName',
+      'englishText',
+      'englishgrade1',
+      'last_updated',
+      'xrefs',
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('CREATE TABLE column-order mismatch is rejected', async () => {
   const sql = `CREATE TABLE \`HadithTable\` (
   \`bookNumber\` TEXT,
@@ -325,5 +387,46 @@ test('API daily budget persists outside sqlite and clamps run caps', () => {
     assert.equal(almost.cap, DAILY_LIMIT - 140);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('failed API backfill still reports spent requests for budget accounting', async () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'sunnah-fail-budget-'));
+  try {
+    const built = await rebuildSunnahSqlite({ dumpPath: miniDump, outDir });
+    const db = new DatabaseSync(built.sqlitePath);
+    try {
+      let calls = 0;
+      await assert.rejects(
+        () =>
+          backfillMissingCollections({
+            apiKey: 'test-key',
+            collections: ['malik'],
+            db,
+            maxRequests: 10,
+            fetchImpl: async () => {
+              calls += 1;
+              if (calls === 1) {
+                return new Response(JSON.stringify({ data: [{ bookNumber: '1' }], next: null }), {
+                  status: 200,
+                  headers: { 'Content-Type': 'application/json' },
+                });
+              }
+              return new Response('boom', { status: 500 });
+            },
+          }),
+        (err: unknown) => {
+          assert.ok(err instanceof ApiBackfillError);
+          assert.equal(err.requests, 2);
+          recordApiUsage(outDir, err.requests);
+          return true;
+        },
+      );
+      assert.equal(readApiBudget(outDir).used, 2);
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
   }
 });
