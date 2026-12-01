@@ -58,6 +58,15 @@ export interface Hadith {
   book: number;
   section: string | null;
   segmented?: SegmentedHadithMetadata;
+  /**
+   * Optional Sunnah.com dual-reference (accepted text links only).
+   * Never replaces Open Passage collection/number/text/grades. Numbers stay strings (e.g. "8 a").
+   * Absent for unresolved keys and all Muwatta Malik entries.
+   */
+  sunnahCollection?: string;
+  sunnahNumber?: string;
+  arabicURN?: number;
+  sunnahMatch?: 'same' | 'different';
 }
 
 export interface HadithSection {
