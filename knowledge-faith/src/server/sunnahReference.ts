@@ -4,6 +4,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 export { sunnahComHadithUrl, sunnahNumberForUrl } from '../shared/sunnahReference.ts';
 
+/**
+ * Read-only Sunnah.com dual-reference lookup from the local reference cache.
+ * Populated offline by `scripts/sync-sunnah-cache.ts` (SQL dump ± API backfill).
+ * This module must NEVER call api.sunnah.com or read SUNNAH_API_KEY.
+ */
+
 /** Sunnah.com cross-link for an Open Passage classic-reader key. Numbers stay strings. */
 export interface SunnahCrossLink {
   sunnahCollection: string;
@@ -64,14 +70,18 @@ export function sunnahLinkKey(opCollection: string, opNumber: string | number): 
 
 /**
  * Return an accepted Sunnah.com cross-link for a classic-reader key, or null.
- * Unresolved keys and all Muwatta Malik entries are absent from the map (unlinked).
+ * Keys absent from the accepted map stay unlinked (including Malik until API-backfill rematch).
  */
 export function lookupSunnahCrossLink(opCollection: string, opNumber: string | number): SunnahCrossLink | null {
-  if (opCollection === 'malik') return null;
   return loadMap().get(sunnahLinkKey(opCollection, opNumber)) ?? null;
 }
 
 /** Test helper: reset the in-memory cache (e.g. after swapping the map path in tests). */
 export function resetSunnahReferenceCache(): void {
   cached = null;
+}
+
+/** Test helper: inject accepted links (including Malik after API-backfill rematch). */
+export function setSunnahReferenceLinksForTest(links: Record<string, SunnahCrossLink>): void {
+  cached = new Map(Object.entries(links));
 }

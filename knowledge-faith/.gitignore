@@ -9,3 +9,6 @@ dist/
 # Offline Sunnah reference DB (see data/reference/README.md)
 data/reference/*.sqlite
 data/reference/*.sqlite-*
+data/reference/HadithTable.sql.gz
+data/reference/sunnah-linked-map.json
+data/reference/sunnah-api-budget.json
