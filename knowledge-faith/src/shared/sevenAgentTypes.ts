@@ -89,10 +89,32 @@ export interface RoundtableTurn {
   at?: string;
 }
 
+/** True when the agent is a sources_only / unavailable synthesis stub (not a real finding). */
+export function isSynthesisUnavailablePlaceholder(
+  agent: Pick<SpecialistAgentFinding, 'verdictBadge' | 'confidenceScore'>,
+): boolean {
+  const badge = (agent.verdictBadge ?? '').trim().toUpperCase();
+  if (
+    badge.includes('VERDICT UNAVAILABLE') ||
+    badge.includes('LIVE SYNTHESIS UNAVAILABLE')
+  ) {
+    return true;
+  }
+  // Fallback stubs use an em-dash confidence; authored/live boards use numeric scores.
+  if ((agent.confidenceScore ?? '').trim() === '—' && /SOURCES\s+FOUND/i.test(badge)) {
+    return true;
+  }
+  return false;
+}
+
 /** True when a specialist card has real findings (not an empty shell). */
 export function specialistHasFindings(
-  agent: Pick<SpecialistAgentFinding, 'summary' | 'keyPoints' | 'arabicQuote' | 'citations'>,
+  agent: Pick<
+    SpecialistAgentFinding,
+    'summary' | 'keyPoints' | 'arabicQuote' | 'citations' | 'verdictBadge' | 'confidenceScore'
+  >,
 ): boolean {
+  if (isSynthesisUnavailablePlaceholder(agent)) return false;
   const summary = agent.summary?.trim() ?? '';
   if (summary && !/^(?:—+|n\/?a|not applicable|no finding|none|unavailable)\.?$/i.test(summary)) {
     return true;

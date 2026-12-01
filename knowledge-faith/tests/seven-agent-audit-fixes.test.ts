@@ -22,8 +22,12 @@ import {
 import type { ClaimEvidence, EvidencePassage, ResearchJobResponse } from '../src/shared/contracts/v1.ts';
 import {
   isSourcesOnlyOrUnavailable,
+  isSynthesisUnavailablePlaceholder,
   reportOriginLabel,
+  specialistHasFindings,
+  visibleSpecialistAgents,
   type SevenAgentResearchDossier,
+  type SpecialistAgentFinding,
 } from '../src/shared/sevenAgentTypes.ts';
 import { RECONCILIATION_BASE_PROMPT } from '../src/server/research/agentConfig.ts';
 
@@ -156,6 +160,38 @@ describe('seven-agent audit fixes — fallback status & confidence', () => {
     assert.equal(reportOriginLabel('live_synthesis'), 'Live Synthesis');
     assert.equal(reportOriginLabel('sources_only'), 'Sources Only');
     assert.equal(reportOriginLabel('unavailable'), 'Unavailable');
+  });
+
+  it('omits sources_only / unavailable specialist stubs from the visible grid', async () => {
+    process.env.SEVEN_AGENT_LIVE_SYNTHESIS = '0';
+    const dossier = await runSevenAgentResearch(
+      'What does Qur’an 49:6 teach about verifying news?',
+      'en',
+    );
+    assert.equal(
+      dossier.agents.every(agent => isSynthesisUnavailablePlaceholder(agent)),
+      true,
+    );
+    assert.equal(
+      dossier.agents.every(agent => specialistHasFindings(agent) === false),
+      true,
+    );
+    assert.deepEqual(visibleSpecialistAgents(dossier.agents, dossier.retrievedPassages), []);
+
+    const realFinding = {
+      agentNumber: 1,
+      agentId: 'quran_tafsir' as const,
+      title: 'Qur’an & Tafsir',
+      personaName: 'Dr. Amina',
+      roleBadge: 'Agent 01',
+      verdictBadge: 'STRONGLY SUPPORTED',
+      confidenceScore: '92',
+      summary: 'Qur’an 49:6 commands verifying news before acting.',
+      keyPoints: ['Verify reports before harm spreads.'],
+      citations: ['Qur’an 49:6'],
+    } satisfies SpecialistAgentFinding;
+    assert.equal(specialistHasFindings(realFinding), true);
+    assert.equal(visibleSpecialistAgents([realFinding], []).length, 1);
   });
 });
 

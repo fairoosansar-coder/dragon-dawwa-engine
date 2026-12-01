@@ -1366,7 +1366,9 @@ export function SevenAgentResearchBoard({
                 type="button"
                 data-testid={`roundtable-chapter-${chip.index}`}
                 onClick={() => {
-                  setRoundtableVisible(true);
+                  // Chapter pills only render while the studio is already open —
+                  // do not call setRoundtableVisible(true) (it re-scrolls the studio
+                  // header after 60ms and overrides this turn-level jump).
                   handlePlayRoundtable(chip.index);
                   document
                     .getElementById(`roundtable-turn-anchor-${chip.index}`)
