@@ -2,7 +2,7 @@ import type { AgentContribution } from '../contracts/v1.ts';
 import { userFacingResearchQuestion } from '../modernWorldBenchmarks.ts';
 import { sanitizePodcastHostName } from '../podcastHost.ts';
 import type { Lang } from '../sources.ts';
-import { spokenHostOpen } from './studioDialogue.ts';
+import { speakableTurn, spokenFinding, spokenHostOpen, studioCopy } from './studioDialogue.ts';
 import { asksWhen, recordsPractice, timingClause } from './materialCoverage.ts';
 import { separateQuestions } from './questions.ts';
 
@@ -169,6 +169,22 @@ function prepareQuran(passages: readonly RoundtablePassage[]): PreparedPassage[]
 
 function line(speaker: string, text: string): RoundtableLine {
   return { speaker, role: speaker, text: clean(text) };
+}
+
+/**
+ * Prefer already-speakable wording (including short quotations).
+ * Never replace a real turn with the “speech unavailable” placeholder.
+ */
+function pacedLine(speaker: string, text: string, language: Lang): RoundtableLine {
+  const cleaned = clean(text);
+  if (speakableTurn(cleaned, language)) {
+    return { speaker, role: speaker, text: cleaned };
+  }
+  const paced = spokenFinding(cleaned, language);
+  if (!paced || paced === studioCopy[language].limit) {
+    return { speaker, role: speaker, text: cleaned };
+  }
+  return { speaker, role: speaker, text: paced };
 }
 
 function corpusConversation(question: string, passages: readonly RoundtablePassage[], hostName: string): RoundtableLine[] | null {
@@ -377,11 +393,17 @@ function generalConversation(input: {
         ? 'ඒවා මුළු ගණනක් සඳහන් කරන්නේ නැත; මූලාශ්‍රවල ඇති වදන් පමණක් අපි ඉදිරිපත් කරමු.'
         : 'They do not state a total, and we will not add one—what is established is the guidance explicitly stated in the texts.';
     return [
-      line(hostName, generatedHost(input.question, input.language, hostName)),
-      line(reader, `${input.language === 'en' ? `Looking at the primary text, the passages state: ${told}` : told} ${countAsk}`),
-      line(asker ?? hostName, countReply),
-      line(hostName, close),
-      ...openNotes.map(note => line(synthesizer ?? asker ?? hostName, `${openLead} ${note}`)),
+      pacedLine(hostName, generatedHost(input.question, input.language, hostName), input.language),
+      pacedLine(
+        reader,
+        `${input.language === 'en' ? `Looking at the primary text, the passages state: ${told}` : told} ${countAsk}`,
+        input.language,
+      ),
+      pacedLine(asker ?? hostName, countReply, input.language),
+      pacedLine(hostName, close, input.language),
+      ...openNotes.map(note =>
+        pacedLine(synthesizer ?? asker ?? hostName, `${openLead} ${note}`, input.language),
+      ),
     ];
   }
 
@@ -465,8 +487,8 @@ function generalConversation(input: {
     .slice(0, 1);
 
   const lines: RoundtableLine[] = [
-    line(hostName, generatedHost(input.question, input.language, hostName)),
-    line(reader, `${grade ? `${established} ${grade}` : established}`),
+    pacedLine(hostName, generatedHost(input.question, input.language, hostName), input.language),
+    pacedLine(reader, `${grade ? `${established} ${grade}` : established}`, input.language),
   ];
 
   if (recorded.length) {
@@ -476,17 +498,18 @@ function generalConversation(input: {
       : input.language === 'ta'
         ? 'இங்கு நமது ஆய்வு ஆவணம் அறிஞர்களிடையே உள்ள ஒரு கருத்து வேறுபாட்டைப் பதிவு செய்கிறது. நாம் சொந்தமாக ஒரு பக்கத்தைத் தேர்ந்தெடுக்காமல் அந்த வேறுபாட்டை உள்ளபடியே முன்வைக்கிறோமா?'
         : 'මෙහිදී අපගේ පර්යේෂණ ලේඛනය විද්වත් මතභේදයක් සටහන් කරයි. අපිම පැත්තක් තෝරා නොගෙන එම මතභේදය එලෙසම ඉදිරිපත් කරමුද?';
-    lines.push(line(disagreementSpeaker, disagreement));
-    lines.push(line(
+    lines.push(pacedLine(disagreementSpeaker, disagreement, input.language));
+    lines.push(pacedLine(
       synthesizer ?? reader,
       input.language === 'ta'
         ? 'ஆம், அந்தக் கருத்து வேறுபாடு மூல ஆதாரத்திற்கு அருகில் அப்படியே வைக்கப்படுகிறது. ஆவணம் தேர்ந்தெடுக்காத ஒரு முடிவை நாம் திணிப்பதில்லை.'
         : input.language === 'si'
           ? 'ඔව්, එම මතභේදය මූලාශ්‍රය අසල එලෙසම පවතී. ලේඛනය නොතෝරූ පැත්තක් අපි තෝරා නොගනිමු.'
           : 'Yes, that disagreement stands alongside the passage. What is established is what the sources state, and we did not choose a side the dossier does not choose.',
+      input.language,
     ));
   } else {
-    lines.push(line(asker ?? hostName, ask));
+    lines.push(pacedLine(asker ?? hostName, ask, input.language));
     const replySpeaker = synthesizer ?? reader;
     const thirdAddendum = thirdPoint
       ? input.language === 'ta'
@@ -495,7 +518,7 @@ function generalConversation(input: {
           ? ` තවද අපගේ පර්යේෂණයට අනුව: ${thirdPoint}`
           : ` Furthermore, the research synthesis notes: ${thirdPoint}`
       : '';
-    lines.push(line(replySpeaker, `${reply}${thirdAddendum}`));
+    lines.push(pacedLine(replySpeaker, `${reply}${thirdAddendum}`, input.language));
   }
 
   if (can(IMRAN)) {
@@ -508,11 +531,18 @@ function generalConversation(input: {
           ? `திறந்த சொற்களில் ஒரு அறிவிப்பாளர் குறிப்பு உள்ளது. நாமே ஒரு தரத்தைச் சேர்க்கவில்லை: ${spoken}`
           : `විවෘත වදනේ වාර්තාකරුවෙකු ගැන සටහනක් ඇත. අපිම ශ්‍රේණියක් එකතු කළේ නැත: ${spoken}`;
       const carrier = lines.find(item => item.speaker === reader);
-      if (carrier) carrier.text = `${carrier.text} ${judgement}`;
+      if (carrier) {
+        const combined = `${carrier.text} ${judgement}`;
+        carrier.text = pacedLine(carrier.speaker, combined, input.language).text;
+      }
     }
   }
-  lines.push(line(hostName, close));
-  if (openNotes.length) lines.push(line(synthesizer ?? asker ?? hostName, `${openLead} ${openNotes.join(' ')}`));
+  lines.push(pacedLine(hostName, close, input.language));
+  if (openNotes.length) {
+    lines.push(
+      pacedLine(synthesizer ?? asker ?? hostName, `${openLead} ${openNotes.join(' ')}`, input.language),
+    );
+  }
   return lines;
 }
 
@@ -539,15 +569,58 @@ function formatStamp(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
+/** Chapter by dialogue section (not raw turn index). Not spoken. */
+function chapterForRoundtableLine(
+  item: RoundtableLine,
+  index: number,
+  total: number,
+  guestAnchors: ReadonlyArray<{ index: number; chapter: string }>,
+): string {
+  if (index === 0) return 'Opening';
+  if (index === total - 1) return 'Close';
+  const atOrAfter = guestAnchors.find(anchor => anchor.index >= index);
+  const before = [...guestAnchors].reverse().find(anchor => anchor.index < index);
+  return atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
+}
+
+function guestChapterAnchors(
+  lines: readonly { speaker: string; role?: string }[],
+): Array<{ index: number; chapter: string }> {
+  const anchors: Array<{ index: number; chapter: string }> = [];
+  for (let index = 1; index < lines.length - 1; index++) {
+    const speaker = lines[index].speaker ?? '';
+    const role = lines[index].role ?? '';
+    const blob = `${speaker} ${role}`;
+    const scienceLane = /science|foresight|modern(?:[-\s]?world|[-\s]?science)?/i.test(blob);
+    // Dr. Zainab is ROUNDTABLE_4_CAST hadith evidence; only Science Foresight roles are modern.
+    if (/zainab/i.test(speaker) || /zainab/i.test(role)) {
+      anchors.push({
+        index,
+        chapter: scienceLane ? 'Modern Application' : 'Scriptural Evidence',
+      });
+    } else if (/tariq|layla|hadith|seerah|qur|passage|takhrij|shawahid|matn/i.test(blob)) {
+      anchors.push({ index, chapter: 'Scriptural Evidence' });
+    } else if (/farhan|fiqh|consensus|jurisprud|yusuf/i.test(blob)) {
+      anchors.push({ index, chapter: 'Jurisprudence & Hikmah' });
+    } else if (scienceLane || /amina|kindi/i.test(blob)) {
+      anchors.push({ index, chapter: 'Modern Application' });
+    }
+  }
+  return anchors;
+}
+
 /** Chapter markers sit beside the dialogue. They are not spoken and they are not snippet cards. */
 function withChapters(lines: RoundtableLine[]): RoundtableLine[] {
-  const titles = ['Opening', 'Revelation & Primary Text', 'Jurisprudence & Context', 'Synthesis', 'Close'];
+  const anchors = guestChapterAnchors(lines);
   let cursor = 0;
   return lines.map((item, index) => {
     const at = formatStamp(cursor);
     cursor += Math.max(12, item.text.split(/\s+/).length * 0.45);
-    const chapter = index === 0 ? 'Opening' : index === lines.length - 1 ? 'Close' : titles[Math.min(index, titles.length - 1)];
-    return { ...item, chapter, at };
+    return {
+      ...item,
+      chapter: chapterForRoundtableLine(item, index, lines.length, anchors),
+      at,
+    };
   });
 }
 

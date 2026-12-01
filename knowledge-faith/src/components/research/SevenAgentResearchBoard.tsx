@@ -38,8 +38,11 @@ import {
   type HadithVoiceProfileId,
 } from '../../shared/hadithVoices.ts';
 import {
+  hikmahProofPillars,
   isSourcesOnlyOrUnavailable,
   reportOriginLabel,
+  stampRoundtableChapters,
+  visibleSpecialistAgents,
   type SevenAgentResearchDossier,
   type SpecialistAgentFinding,
 } from '../../shared/sevenAgentTypes.ts';
@@ -90,12 +93,12 @@ function agentVisualSpec(agentId: SpecialistAgentFinding['agentId']) {
     case 'linguistic_maqasid':
       return {
         Icon: Layers,
-        accentHex: '#6B21A8',
-        badgeBg: '#F3E8FF',
-        badgeText: '#581C87',
-        badgeBorder: '#C084FC',
-        iconBg: '#581C87',
-        iconText: '#F3E8FF',
+        accentHex: '#3F6212',
+        badgeBg: '#ECFCCB',
+        badgeText: '#365314',
+        badgeBorder: '#84CC16',
+        iconBg: '#365314',
+        iconText: '#ECFCCB',
       };
     case 'modern_science':
       return {
@@ -151,6 +154,13 @@ const PILLAR_ACCENTS = [
     boxTitle: '#075985',
     boxText: '#0C4A6E',
   },
+] as const;
+
+const PROOF_PILLAR_STYLES = [
+  { stripe: '#C89D54', badge: '#78350F', text: '#FEF3C7' },
+  { stripe: '#0F5132', badge: '#064E3B', text: '#ECFDF5' },
+  { stripe: '#1E4E5F', badge: '#1E3A8A', text: '#EFF6FF' },
+  { stripe: '#115E59', badge: '#134E4A', text: '#CCFBF1' },
 ] as const;
 
 export function SevenAgentResearchBoard({
@@ -238,6 +248,24 @@ export function SevenAgentResearchBoard({
   const labelLang: Lang = uiLang || lang;
   const langLabel = LANGUAGE_NAMES[labelLang]?.native ?? 'English';
   const listenLabel = t.listen;
+  const sourcesOnly = isSourcesOnlyOrUnavailable(dossier);
+  const proofPillars = sourcesOnly ? [] : hikmahProofPillars(dossier.agents);
+  const visibleAgents = visibleSpecialistAgents(
+    dossier.agents,
+    dossier.retrievedPassages,
+  );
+  const roundtableTurns = stampRoundtableChapters(dossier.roundtableTurns);
+  const roundtableChapters = (() => {
+    const seen = new Set<string>();
+    const chips: { title: string; index: number }[] = [];
+    roundtableTurns.forEach((turn, index) => {
+      const title = turn.chapter || 'Episode';
+      if (seen.has(title)) return;
+      seen.add(title);
+      chips.push({ title, index });
+    });
+    return chips;
+  })();
 
   const playLines = (
     sessionId: string,
@@ -314,8 +342,8 @@ export function SevenAgentResearchBoard({
     // Speak turn text only (no "Speaker:" prefix); voice comes from lineSpeakers.
     // Controller expands long turns into sequential same-speaker chunks and maps
     // currentSourceIndex → original turn for highlight / click-to-play.
-    const lines = dossier.roundtableTurns.map(t => t.text);
-    const lineSpeakers = dossier.roundtableTurns.map(t => t.speaker);
+    const lines = roundtableTurns.map(t => t.text);
+    const lineSpeakers = roundtableTurns.map(t => t.speaker);
     if (!lines.some(t => t.trim())) return;
     if (
       startTurnIdx === 0 &&
@@ -431,7 +459,7 @@ export function SevenAgentResearchBoard({
 
   return (
     <div data-testid="seven-agent-research-board" className={`${profileFontClass(lang)} space-y-6`}>
-      {/* 1. Light & Prestigious Executive Verdict Card */}
+      {/* 1. The Hikmah Synthesis — Core Insight Banner (sources_only stays honest) */}
       <section
         data-testid="seven-agent-executive-banner"
         style={{ backgroundColor: '#FFFFFF', color: '#1C1917', borderColor: '#E2D5B5' }}
@@ -449,25 +477,26 @@ export function SevenAgentResearchBoard({
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
+              data-testid="hikmah-synthesis-badge"
               style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
               className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold tracking-wider"
             >
               <Sparkles className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
               <span>
-                {isSourcesOnlyOrUnavailable(dossier)
+                {sourcesOnly
                   ? (dossier.retrievedPassages?.length ?? 0) > 0
                     ? 'Sources Found · Executive Verdict Unavailable'
                     : 'Executive Verdict Unavailable'
-                  : 'Executive Verdict'}
+                  : 'The Hikmah Synthesis'}
               </span>
             </span>
-            {isSourcesOnlyOrUnavailable(dossier) || dossier.confidenceScore == null ? (
+            {sourcesOnly || dossier.confidenceScore == null ? (
               <span
                 data-testid="seven-agent-sources-only-banner"
                 style={{ backgroundColor: '#FEF3C7', color: '#78350F', borderColor: '#F59E0B' }}
                 className="rounded-full border px-3 py-1 text-xs font-extrabold"
               >
-                {dossier.verdictClassification}
+                {sourcesOnly ? 'SOURCES ONLY' : dossier.verdictClassification}
               </span>
             ) : (
               <span
@@ -495,10 +524,17 @@ export function SevenAgentResearchBoard({
           </span>
         </div>
 
+        <p
+          style={{ color: '#B45309' }}
+          className="mt-3 text-[11px] font-extrabold uppercase tracking-[0.18em]"
+        >
+          {sourcesOnly ? 'Opened Sources' : 'Core Insight'}
+        </p>
+
         <h2
           lang={lang}
           style={{ color: '#0F2922' }}
-          className={`${wallFontClass(lang, dossier.verdictHeadline)} mt-3.5 text-xl font-extrabold leading-snug sm:text-2xl`}
+          className={`${wallFontClass(lang, dossier.verdictHeadline)} mt-1.5 text-xl font-extrabold leading-snug sm:text-2xl`}
         >
           {dossier.verdictHeadline}
         </h2>
@@ -510,6 +546,49 @@ export function SevenAgentResearchBoard({
         >
           {dossier.executiveSummary}
         </p>
+
+        {!sourcesOnly && proofPillars.length > 0 && (
+          <div
+            data-testid="hikmah-pillars-of-proof"
+            className="mt-5 grid gap-3 sm:grid-cols-2"
+          >
+            <p
+              style={{ color: '#B45309' }}
+              className="sm:col-span-2 text-[11px] font-extrabold uppercase tracking-widest"
+            >
+              ✦ Pillars of Proof
+            </p>
+            {proofPillars.map((pillar, idx) => {
+              const style = PROOF_PILLAR_STYLES[idx % PROOF_PILLAR_STYLES.length];
+              return (
+                <div
+                  key={pillar.id}
+                  data-testid={`hikmah-pillar-${pillar.id}`}
+                  style={{
+                    borderTopColor: style.stripe,
+                    backgroundColor: '#FFFDF8',
+                    borderColor: '#E5DEC9',
+                  }}
+                  className="rounded-2xl border border-t-4 p-3.5 shadow-2xs"
+                >
+                  <span
+                    style={{ backgroundColor: style.badge, color: style.text }}
+                    className="inline-flex rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide"
+                  >
+                    {pillar.title}
+                  </span>
+                  <p
+                    lang={lang}
+                    style={{ color: '#292524' }}
+                    className="mt-2 text-xs leading-relaxed sm:text-[13px]"
+                  >
+                    {pillar.body}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Compact secondary actions — Listen / Roundtable visible; Save / Share / voice in More */}
         <div
@@ -944,7 +1023,7 @@ export function SevenAgentResearchBoard({
         </p>
       </section>
 
-      {/* 3. All 7 Specialist Agent Result Cards (Bright White Cards with Distinct Discipline Accents) */}
+      {/* 3. Specialist Agent Result Cards — distinct lenses; collapse empty specialists */}
       <section className="space-y-4">
         <div
           style={{
@@ -959,16 +1038,17 @@ export function SevenAgentResearchBoard({
               style={{ color: '#B45309' }}
               className="text-[11px] font-extrabold uppercase tracking-widest"
             >
-              ✦ COMPLETE 7-AGENT VERIFICATION & EVIDENCE MATRIX
+              ✦ SPECIALIST VERIFICATION & EVIDENCE MATRIX
             </p>
             <h3
               style={{ color: '#1C1917' }}
               className="font-display text-lg font-bold sm:text-xl"
             >
-              Individual Findings from All 7 Specialist Agents ({langLabel})
+              Individual Findings from Specialist Agents ({langLabel})
             </h3>
           </div>
           <span
+            data-testid="seven-agent-visible-count"
             style={{
               backgroundColor: '#ECFDF5',
               color: '#065F46',
@@ -976,7 +1056,7 @@ export function SevenAgentResearchBoard({
             }}
             className="rounded-full border px-3.5 py-1 text-xs font-extrabold"
           >
-            7 / 7 Agents Completed ✓
+            {visibleAgents.length} / {dossier.agents.length} Agents with findings
           </span>
         </div>
 
@@ -984,7 +1064,7 @@ export function SevenAgentResearchBoard({
           data-testid="seven-agent-cards-grid"
           className="grid grid-cols-1 gap-4 lg:grid-cols-2"
         >
-          {dossier.agents.map(agent => {
+          {visibleAgents.map(agent => {
             const spec = agentVisualSpec(agent.agentId);
             const Icon = spec.Icon;
             const agentSid = `${sessionPrefix}agent-${agent.agentNumber}`;
@@ -1253,7 +1333,7 @@ export function SevenAgentResearchBoard({
                   ? loadingText
                   : isRoundtablePlaying
                     ? 'Pause'
-                    : `Play (${dossier.roundtableTurns.length})`}
+                    : `Play (${roundtableTurns.length})`}
               </span>
             </button>
 
@@ -1273,9 +1353,46 @@ export function SevenAgentResearchBoard({
           </div>
         </div>
 
+        {isRoundtableVisible && roundtableChapters.length > 0 && (
+          <div
+            data-testid="roundtable-chapter-pills"
+            className="mt-4 flex flex-wrap gap-2"
+            role="group"
+            aria-label="Roundtable chapters"
+          >
+            {roundtableChapters.map(chip => (
+              <button
+                key={`${chip.title}-${chip.index}`}
+                type="button"
+                data-testid={`roundtable-chapter-${chip.index}`}
+                onClick={() => {
+                  // Chapter pills only render while the studio is already open —
+                  // do not call setRoundtableVisible(true) (it re-scrolls the studio
+                  // header after 60ms and overrides this turn-level jump).
+                  handlePlayRoundtable(chip.index);
+                  document
+                    .getElementById(`roundtable-turn-anchor-${chip.index}`)
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }}
+                style={{
+                  backgroundColor: '#F4ECD8',
+                  color: '#064936',
+                  borderColor: '#C9A14E',
+                }}
+                className="max-w-full break-words rounded-full border px-3 py-1 text-left text-xs font-bold leading-snug cursor-pointer"
+              >
+                {chip.title}
+                {roundtableTurns[chip.index]?.at
+                  ? ` · ${roundtableTurns[chip.index].at}`
+                  : ''}
+              </button>
+            ))}
+          </div>
+        )}
+
         {isRoundtableVisible && (
         <div className="mt-4 space-y-3" data-testid="roundtable-speaker-list">
-          {dossier.roundtableTurns.map((turn, idx) => {
+          {roundtableTurns.map((turn, idx) => {
             const isTurnActive =
               lineTts.sessionId === roundtableSessionId &&
               lineTts.status !== 'idle' &&
@@ -1292,8 +1409,10 @@ export function SevenAgentResearchBoard({
             return (
               <div
                 key={idx}
+                id={`roundtable-turn-anchor-${idx}`}
                 data-testid={`roundtable-turn-${idx + 1}`}
                 data-tts-line-active={isTurnActive ? 'true' : undefined}
+                data-chapter={turn.chapter || undefined}
                 onClick={() => handlePlayRoundtable(idx)}
                 style={{
                   backgroundColor: isTurnActive ? '#FFFBEB' : '#FFFFFF',
@@ -1302,7 +1421,7 @@ export function SevenAgentResearchBoard({
                   borderLeftWidth: '4px',
                   borderLeftColor: isTurnActive ? '#D97706' : turnAccent.borderHex,
                 }}
-                className="cursor-pointer rounded-2xl border p-4 shadow-2xs transition hover:shadow-xs"
+                className="cursor-pointer scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition hover:shadow-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1327,6 +1446,18 @@ export function SevenAgentResearchBoard({
                     >
                       {turn.role}
                     </span>
+                    {turn.chapter && (
+                      <span
+                        style={{
+                          backgroundColor: '#F4ECD8',
+                          color: '#064936',
+                          borderColor: '#C9A14E',
+                        }}
+                        className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                      >
+                        {turn.chapter}
+                      </span>
+                    )}
                   </div>
 
                   <span

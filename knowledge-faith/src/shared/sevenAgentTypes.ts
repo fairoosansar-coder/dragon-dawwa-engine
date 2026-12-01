@@ -33,6 +33,14 @@ export interface SevenAgentRetrievedPassage {
   publishedGrade?: string | null;
   readerRoute?: string | null;
   canonicalUrl?: string | null;
+  /** Optional Sunnah.com dual-ref fields when linked_reader matched (additive). */
+  sunnahCollection?: string | null;
+  sunnahNumber?: string | null;
+  arabicURN?: string | null;
+  /** Collection / number / isnad when the opened record prints them. */
+  collection?: string | null;
+  number?: string | null;
+  isnad?: string | null;
 }
 
 export interface SpecialistAgentFinding {
@@ -75,6 +83,164 @@ export interface RoundtableTurn {
   role: string;
   voiceProfile: 'tariq' | 'yusuf' | 'noor';
   text: string;
+  /** Thematic chapter for jump pills. Not spoken. */
+  chapter?: string;
+  /** Approximate start stamp (m:ss). Not spoken. */
+  at?: string;
+}
+
+/** True when the agent is a sources_only / unavailable synthesis stub (not a real finding). */
+export function isSynthesisUnavailablePlaceholder(
+  agent: Pick<SpecialistAgentFinding, 'verdictBadge' | 'confidenceScore'>,
+): boolean {
+  const badge = (agent.verdictBadge ?? '').trim().toUpperCase();
+  if (
+    badge.includes('VERDICT UNAVAILABLE') ||
+    badge.includes('LIVE SYNTHESIS UNAVAILABLE')
+  ) {
+    return true;
+  }
+  // Fallback stubs use an em-dash confidence; authored/live boards use numeric scores.
+  if ((agent.confidenceScore ?? '').trim() === '—' && /SOURCES\s+FOUND/i.test(badge)) {
+    return true;
+  }
+  return false;
+}
+
+/** True when a specialist card has real findings (not an empty shell). */
+export function specialistHasFindings(
+  agent: Pick<
+    SpecialistAgentFinding,
+    'summary' | 'keyPoints' | 'arabicQuote' | 'citations' | 'verdictBadge' | 'confidenceScore'
+  >,
+): boolean {
+  if (isSynthesisUnavailablePlaceholder(agent)) return false;
+  const summary = agent.summary?.trim() ?? '';
+  if (summary && !/^(?:—+|n\/?a|not applicable|no finding|none|unavailable)\.?$/i.test(summary)) {
+    return true;
+  }
+  if ((agent.keyPoints ?? []).some(point => point.trim().length > 0)) return true;
+  if (agent.arabicQuote?.trim()) return true;
+  if ((agent.citations ?? []).some(cite => cite.trim().length > 0)) return true;
+  return false;
+}
+
+/**
+ * Collapse/omit empty specialists. Pure Qur'an dossiers omit empty Isnad/Rijal
+ * when no Hadith specialist findings or hadith-shaped passages are present.
+ */
+export function visibleSpecialistAgents(
+  agents: readonly SpecialistAgentFinding[],
+  passages?: readonly SevenAgentRetrievedPassage[] | null,
+): SpecialistAgentFinding[] {
+  const withContent = agents.filter(specialistHasFindings);
+  const hasHadithFinding = withContent.some(agent => agent.agentId === 'hadith_sunnah');
+  const hasHadithPassage = (passages ?? []).some(passage =>
+    /hadith|hadeeth|bukhari|muslim|tirmidh|abu\s*dawud|nasa.?i|ibn\s*majah|sunan|musnad|hadeethenc/i.test(
+      `${passage.locator} ${passage.provider ?? ''} ${passage.collection ?? ''} ${passage.sunnahCollection ?? ''}`,
+    ),
+  );
+  return withContent.filter(agent => {
+    if (agent.agentId !== 'isnad_rijal') return true;
+    return hasHadithFinding || hasHadithPassage;
+  });
+}
+
+export interface HikmahProofPillar {
+  id: 'scriptural' | 'historical' | 'rational' | 'modern';
+  title: string;
+  body: string;
+}
+
+/** Derive Pillars of Proof from specialist findings — never invent when empty. */
+export function hikmahProofPillars(
+  agents: readonly SpecialistAgentFinding[],
+): HikmahProofPillar[] {
+  const byId = (id: SpecialistAgentFinding['agentId']) =>
+    agents.find(agent => agent.agentId === id && specialistHasFindings(agent));
+
+  const scriptural =
+    byId('quran_tafsir')?.summary ||
+    byId('hadith_sunnah')?.summary ||
+    byId('quran_tafsir')?.keyPoints?.[0] ||
+    byId('hadith_sunnah')?.keyPoints?.[0];
+  const historical =
+    byId('isnad_rijal')?.summary ||
+    byId('fiqh_consensus')?.summary ||
+    byId('isnad_rijal')?.keyPoints?.[0] ||
+    byId('fiqh_consensus')?.keyPoints?.[0];
+  const rational =
+    byId('linguistic_maqasid')?.summary || byId('linguistic_maqasid')?.keyPoints?.[0];
+  const modern =
+    byId('modern_science')?.summary || byId('modern_science')?.keyPoints?.[0];
+
+  const pillars: HikmahProofPillar[] = [];
+  if (scriptural) {
+    pillars.push({ id: 'scriptural', title: 'Scriptural Anchor', body: scriptural });
+  }
+  if (historical) {
+    pillars.push({
+      id: 'historical',
+      title: 'Historical Context / Asbāb',
+      body: historical,
+    });
+  }
+  if (rational) {
+    pillars.push({ id: 'rational', title: 'Rational Coherence', body: rational });
+  }
+  if (modern) {
+    pillars.push({ id: 'modern', title: 'Modern-World Application', body: modern });
+  }
+  return pillars;
+}
+
+function guestChapterAnchors(
+  turns: readonly RoundtableTurn[],
+): Array<{ index: number; chapter: string }> {
+  const anchors: Array<{ index: number; chapter: string }> = [];
+  for (let index = 1; index < turns.length - 1; index++) {
+    const speaker = turns[index].speaker ?? '';
+    const role = turns[index].role ?? '';
+    const blob = `${speaker} ${role}`;
+    const scienceLane = /science|foresight|modern(?:[-\s]?world|[-\s]?science)?/i.test(blob);
+    // Dr. Zainab is ROUNDTABLE_4_CAST hadith evidence; only Science Foresight roles are modern.
+    if (/zainab/i.test(speaker) || /zainab/i.test(role)) {
+      anchors.push({
+        index,
+        chapter: scienceLane ? 'Modern Application' : 'Scriptural Evidence',
+      });
+    } else if (/tariq|layla|hadith|seerah|qur|passage|takhrij|shawahid|matn/i.test(blob)) {
+      anchors.push({ index, chapter: 'Scriptural Evidence' });
+    } else if (/farhan|fiqh|consensus|jurisprud|yusuf/i.test(blob)) {
+      anchors.push({ index, chapter: 'Jurisprudence & Hikmah' });
+    } else if (scienceLane || /amina|kindi/i.test(blob)) {
+      anchors.push({ index, chapter: 'Modern Application' });
+    }
+  }
+  return anchors;
+}
+
+/** Stamp thematic chapters by dialogue section (not raw turn index). Not spoken. */
+export function stampRoundtableChapters(
+  turns: readonly RoundtableTurn[],
+): RoundtableTurn[] {
+  const anchors = guestChapterAnchors(turns);
+  let cursor = 0;
+  return turns.map((turn, index) => {
+    const at = `${Math.floor(cursor / 60)}:${String(Math.floor(cursor % 60)).padStart(2, '0')}`;
+    cursor += Math.max(12, turn.text.split(/\s+/).length * 0.45);
+    let chapter = turn.chapter;
+    if (!chapter) {
+      if (index === 0) chapter = 'Opening';
+      else if (index === turns.length - 1) chapter = 'Close';
+      else {
+        const atOrAfter = anchors.find(anchor => anchor.index >= index);
+        const before = [...anchors].reverse().find(anchor => anchor.index < index);
+        chapter = atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
+      }
+    }
+    return { ...turn, chapter, at: turn.at || at };
+  });
 }
 
 export interface SevenAgentResearchDossier {

@@ -46,19 +46,28 @@ export function dossierLanguageInstruction(language: string): string {
   const lang = language.trim().toLowerCase();
   if (lang === 'ta' || lang === 'tamil' || lang === 'தமிழ்') {
     return [
-      'OUTPUT LANGUAGE (MANDATORY): Write ALL dossier sections, agent findings, Modern Science cards, executive verdict, and Roundtable scripts natively in scholarly Tamil (தமிழ்).',
-      'Do NOT draft English then translate. Do NOT transliterate English into Tamil script.',
+      'OUTPUT LANGUAGE (MANDATORY): Write ALL dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), and Roundtable scripts natively in scholarly Tamil (தமிழ்).',
+      'Do NOT draft English then translate. Do NOT transliterate English into Tamil script (no phonetic English-in-Tamil artifacts).',
+      'Roundtable turns: 2–4 short sentences each; Brother Feroz hosts with natural ping-pong, not roll-call monologues.',
+      'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
       'Keep original Arabic for Qur’an and Hadith quotes; cite Surah:Ayah and collection numbers in Arabic/Latin as usual.',
     ].join(' ');
   }
   if (lang === 'si' || lang === 'sinhala' || lang === 'සිංහල') {
     return [
-      'OUTPUT LANGUAGE (MANDATORY): Write ALL dossier sections, agent findings, Modern Science cards, executive verdict, and Roundtable scripts natively in scholarly Sinhala (සිංහල).',
-      'Do NOT draft English then translate. Do NOT transliterate English into Sinhala letters.',
+      'OUTPUT LANGUAGE (MANDATORY): Write ALL dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), and Roundtable scripts natively in scholarly Sinhala (සිංහල).',
+      'Do NOT draft English then translate. Do NOT transliterate English into Sinhala letters (no phonetic English-in-Sinhala artifacts).',
+      'Roundtable turns: 2–4 short sentences each; Brother Feroz hosts with natural ping-pong, not roll-call monologues.',
+      'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
       'Keep original Arabic for Qur’an and Hadith quotes; cite Surah:Ayah and collection numbers in Arabic/Latin as usual.',
     ].join(' ');
   }
-  return 'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, and Roundtable scripts in clear scholarly English. Keep original Arabic for Qur’an and Hadith quotes.';
+  return [
+    'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), and Roundtable scripts in clear scholarly English.',
+    'Roundtable turns: 2–4 short sentences each; Brother Feroz hosts with natural ping-pong, not roll-call monologues.',
+    'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
+    'Keep original Arabic for Qur’an and Hadith quotes.',
+  ].join(' ');
 }
 
 export const REBUTTAL_AND_SYNTHESIS_PERSONA = `

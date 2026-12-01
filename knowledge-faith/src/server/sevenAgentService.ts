@@ -14,6 +14,7 @@ import {
 import {
   capByInsertOrder,
   sortDossiersNewestFirst,
+  stampRoundtableChapters,
   type ModernScienceForesight,
   type RoundtableTurn,
   type SevenAgentReportOrigin,
@@ -453,38 +454,50 @@ function buildGoldAndRingsEnglishDossier(question: string): SevenAgentResearchDo
       'Methodological Principle: Islamic rulings rest upon verified revelation (Qur’an and Sahih Sunnah) rather than changing scientific theories; yet empirical observations continually illustrate the timeless wisdom of the Creator’s legislation.',
   };
 
-  const roundtableTurns: RoundtableTurn[] = [
+  const roundtableTurns: RoundtableTurn[] = stampRoundtableChapters([
     {
       speaker: 'Brother Feroz (Host)',
       role: 'Executive Roundtable Moderator',
       voiceProfile: 'tariq',
-      text: `Assalamu Alaikum and welcome to the Dragon Dawwa 7-Agent Roundtable. Today we are examining a practical question asked by our seeker: “${question}” Let us hear from our Hadith, Fiqh, and Modern Science specialists.`,
+      text: `People ask this every week: “${question}” Is that really from the Prophet ﷺ, or later custom?`,
     },
     {
       speaker: 'Dr. Tariq al-Mansoor',
       role: 'Agent 02 · Hadith & Takhrij Specialist',
       voiceProfile: 'tariq',
-      text: 'In Sunan an-Nasa’i 5148 and Jami‘ at-Tirmidhi 1720, Ali ibn Abi Talib and Abu Musa al-Ash‘ari reported that the Prophet (peace be upon him) held silk in his right hand and gold in his left, declaring: “These two are unlawful for the males of my Ummah and lawful for its females.” And in Sahih Muslim 2089, he removed a gold ring from a man’s hand.',
-    },
-    {
-      speaker: 'Shaykh Farhan al-Rashed',
-      role: 'Agent 04 · Classical Fiqh & Consensus Lead',
-      voiceProfile: 'yusuf',
-      text: 'Across all four Sunni legal schools—Hanafi, Maliki, Shafi‘i, and Hanbali—there is unanimous consensus (Ijma‘) that men may not wear a gold ring, even if it is small or white gold. Instead, wearing a silver ring is the authentic Sunnah, as recorded in Sahih al-Bukhari 5866. The only exception for gold is medical necessity, such as dental work or surgical prosthetics.',
-    },
-    {
-      speaker: 'Dr. Zainab al-Mubarak',
-      role: 'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
-      voiceProfile: 'noor',
-      text: 'What is extraordinary is how this 1,400-year-old gender-specific ruling stands a step ahead of modern science. Contemporary dermal toxicology shows that sweat amino acids and friction release trace gold ions through the skin. Research on sex-specific nanotoxicology reveals that male physiology lacks the periodic clearance pathways of females and is more sensitive to heavy-metal oxidative stress in hepatic and reproductive tissues—while silver rings offer natural antimicrobial benefits.',
+      text: 'Nasa’i 5148 and Tirmidhi 1720 record silk in one hand and gold in the other: unlawful for the males of my Ummah, lawful for its females. Muslim 2089 shows him removing a gold ring from a man’s hand.',
     },
     {
       speaker: 'Brother Feroz (Host)',
       role: 'Executive Roundtable Moderator',
       voiceProfile: 'tariq',
-      text: 'SubhanAllah—clear authentic Hadith evidence, unanimous scholarly consensus, and remarkable scientific foresight. To summarize: men should avoid all gold rings and gold jewelry, embrace the Sunnah of a silver ring, and marvel at the wisdom of Prophetic guidance.',
+      text: 'Wait. Does that cover a thin white-gold band, or only yellow gold?',
     },
-  ];
+    {
+      speaker: 'Shaykh Farhan al-Rashed',
+      role: 'Agent 04 · Classical Fiqh & Consensus Lead',
+      voiceProfile: 'yusuf',
+      text: 'All four schools treat any gold ring for men as prohibited, including white gold alloys. The Sunnah alternative is a silver ring—Bukhari 5866—unless gold is a medical necessity.',
+    },
+    {
+      speaker: 'Brother Feroz (Host)',
+      role: 'Executive Roundtable Moderator',
+      voiceProfile: 'tariq',
+      text: 'And the science lane—does that change the ruling, or only illustrate hikmah?',
+    },
+    {
+      speaker: 'Dr. Zainab al-Mubarak',
+      role: 'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
+      voiceProfile: 'noor',
+      text: 'It illustrates hikmah. Sweat and friction can mobilize gold ions; male physiology clears heavy metals differently. Silver also has oligodynamic antibacterial action. Revelation still carries the ruling.',
+    },
+    {
+      speaker: 'Brother Feroz (Host)',
+      role: 'Executive Roundtable Moderator',
+      voiceProfile: 'tariq',
+      text: 'So the takeaway is clear: men avoid gold rings, prefer silver, and keep medical exceptions for genuine need.',
+    },
+  ]);
 
   const roundtableScriptText = roundtableTurns
     .map(turn => `${turn.speaker.toUpperCase()}: ${turn.text}`)
@@ -919,7 +932,7 @@ export function citedRoundtableFromAgents(
   }[language]:brief('hadith_sunnah',generated.hadithSummary);
   const fiqhBridge=brief('fiqh_consensus',generated.fiqhSummary);
   const host=(text:string):RoundtableTurn=>({speaker:'Brother Feroz (Host)',role:'Executive Roundtable Moderator',voiceProfile:'tariq',text});
-  return [
+  return stampRoundtableChapters([
     {
       speaker: 'Brother Feroz (Host)',
       role: 'Executive Roundtable Moderator',
@@ -952,7 +965,7 @@ export function citedRoundtableFromAgents(
       voiceProfile: 'tariq',
       text: hostClose,
     },
-  ];
+  ]);
 }
 
 /**
@@ -1152,6 +1165,12 @@ function toRetrievedPassages(passages: readonly EvidencePassage[]): SevenAgentRe
     publishedGrade: passage.publishedGrade,
     readerRoute: passage.readerRoute,
     canonicalUrl: passage.source.canonicalUrl,
+    sunnahCollection: passage.sunnahCollection,
+    sunnahNumber: passage.sunnahNumber,
+    arabicURN: passage.arabicURN,
+    collection: passage.collection,
+    number: passage.number,
+    isnad: passage.isnad,
   }));
 }
 

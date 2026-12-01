@@ -9,6 +9,7 @@ import { useRemote } from '../lib/api.ts';
 import { beginResearch, noticeText, readResearchHistory, rememberResearch, researchDeskHref, researchHref, type StoredResearch } from '../lib/researchDesk.ts';
 import type { ResearchDeskName } from '../lib/route.ts';
 import { PodcastHostChip } from '../components/PodcastHostChip.tsx';
+import { IlluminatedFolioCard } from '../components/research/IlluminatedFolioCard.tsx';
 import { RecentSevenAgentDossiers } from '../components/research/RecentSevenAgentDossiers.tsx';
 import { SevenAgentCountdownCard } from '../components/research/SevenAgentCountdownCard.tsx';
 import { SevenAgentResearchBoard } from '../components/research/SevenAgentResearchBoard.tsx';
@@ -456,6 +457,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     sourcesOnlyBoard && sevenAgentDossier?.retrievedPassages?.length
       ? sevenAgentDossier.retrievedPassages
       : null;
+  const supportedClaims = (dossier?.claims ?? []).filter(claim => claim.support === 'supported');
+  const jumpToProofPassageIds = new Set(supportedClaims.flatMap(claim => claim.passageIds));
 
   return (
     <div className="space-y-6">
@@ -602,36 +605,52 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           data-testid="sources-only-opened-passages"
           className="space-y-3 rounded-3xl border border-gold/60 bg-white p-5"
         >
-          <h2 className="font-display text-xl font-bold text-pine">Opened passages</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display text-xl font-bold text-pine">Illuminated Folios · Opened passages</h2>
+            <span
+              data-testid="sources-only-desk-badge"
+              className="rounded-full border border-amber-400 bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-900"
+            >
+              SOURCES ONLY
+            </span>
+          </div>
           <p className="text-sm leading-relaxed text-ink/75">
             Sources found for this question. The executive verdict is unavailable until live synthesis completes — no confidence percentage is claimed.
           </p>
+          {supportedClaims.length > 0 && (
+            <div data-testid="supported-claims-jump-list" className="flex flex-wrap gap-2">
+              {supportedClaims.map((claim, idx) => {
+                const targetId = claim.passageIds.find(id =>
+                  openedPassagesForSourcesOnly.some(passage => passage.id === id),
+                );
+                if (!targetId) return null;
+                return (
+                  <button
+                    key={`${claim.claim}-${idx}`}
+                    type="button"
+                    data-testid={`jump-to-proof-claim-${idx}`}
+                    className="rounded-full border border-[#C89D54]/55 bg-[#073C30] px-3 py-1 text-[11px] font-extrabold text-[#F9E7B9] cursor-pointer"
+                    onClick={() => {
+                      document
+                        .getElementById(`proof-passage-${targetId}`)
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    }}
+                  >
+                    Jump to Proof · Claim {idx + 1}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <ul className="space-y-3 text-sm">
             {openedPassagesForSourcesOnly.map(passage => (
-              <li key={passage.id} className="rounded-2xl bg-sand/60 px-4 py-3">
-                <p className="font-semibold text-pine">{passage.locator}</p>
-                <p className="text-xs text-muted">
-                  {passage.provider}
-                  {passage.publishedGrade ? ` · ${passage.publishedGrade}` : ''}
-                </p>
-                {passage.arabic ? (
-                  <p className="mt-2 font-arabic text-xl leading-loose" dir="rtl" lang="ar">
-                    {passage.arabic}
-                  </p>
-                ) : null}
-                <p className="mt-2 whitespace-pre-wrap leading-relaxed text-ink/85">
-                  <ContentText text={passage.text} />
-                </p>
-                {(passage.readerRoute || passage.canonicalUrl) && (
-                  <p className="mt-2">
-                    <a
-                      href={passage.readerRoute || passage.canonicalUrl || '#'}
-                      className="text-xs font-medium text-pine underline"
-                    >
-                      Open reader
-                    </a>
-                  </p>
-                )}
+              <li key={passage.id}>
+                <IlluminatedFolioCard
+                  passage={passage}
+                  meaningLang={lang}
+                  showJumpToProof={false}
+                  supportedClaim={jumpToProofPassageIds.has(passage.id)}
+                />
               </li>
             ))}
           </ul>
