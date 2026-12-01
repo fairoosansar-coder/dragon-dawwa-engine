@@ -1,6 +1,7 @@
 import type { AgentContribution } from '../contracts/v1.ts';
 import { userFacingResearchQuestion } from '../modernWorldBenchmarks.ts';
 import { sanitizePodcastHostName } from '../podcastHost.ts';
+import { chapterForRoundtableTurn } from '../sevenAgentTypes.ts';
 import type { Lang } from '../sources.ts';
 import { speakableTurn, spokenFinding, spokenHostOpen, studioCopy } from './studioDialogue.ts';
 import { asksWhen, recordsPractice, timingClause } from './materialCoverage.ts';
@@ -173,7 +174,8 @@ function line(speaker: string, text: string): RoundtableLine {
 
 /**
  * Prefer already-speakable wording (including short quotations).
- * Never replace a real turn with the “speech unavailable” placeholder.
+ * Never ship an unspeakable monologue, and never replace a real turn with the
+ * “speech unavailable” placeholder when a clipped excerpt still carries evidence.
  */
 function pacedLine(speaker: string, text: string, language: Lang): RoundtableLine {
   const cleaned = clean(text);
@@ -181,10 +183,27 @@ function pacedLine(speaker: string, text: string, language: Lang): RoundtableLin
     return { speaker, role: speaker, text: cleaned };
   }
   const paced = spokenFinding(cleaned, language);
-  if (!paced || paced === studioCopy[language].limit) {
-    return { speaker, role: speaker, text: cleaned };
+  if (paced && paced !== studioCopy[language].limit && speakableTurn(paced, language)) {
+    return { speaker, role: speaker, text: paced };
   }
-  return { speaker, role: speaker, text: paced };
+  const sentences = cleaned
+    .split(/(?<=[.!?؟।])\s+/)
+    .map(part => part.trim())
+    .filter(part => part.length >= 12)
+    .slice(0, 3);
+  if (sentences.length) {
+    const clipped = sentences.join(' ');
+    if (speakableTurn(clipped, language)) {
+      return { speaker, role: speaker, text: clipped };
+    }
+  }
+  const words = cleaned.split(/\s+/u).slice(0, 55).join(' ');
+  const bridge = /[.!?؟।…]$/.test(words) ? words : `${words}…`;
+  if (speakableTurn(bridge, language)) {
+    return { speaker, role: speaker, text: bridge };
+  }
+  // Last resort: speech unavailable — never put a host question in a guest’s voice.
+  return { speaker, role: speaker, text: studioCopy[language].limit };
 }
 
 function corpusConversation(question: string, passages: readonly RoundtablePassage[], hostName: string): RoundtableLine[] | null {
@@ -261,70 +280,64 @@ function qasrRoundtableConversation(language: Lang, hostName: string): Roundtabl
     return [
       line(
         hostName,
-        'அஸ்ஸலாமு அலைக்கும் வரஹ்மத்துல்லாஹி வபரகாத்துஹ். வெளிநாடுகளில் தங்கி பணிபுரியும் பல சகோதரர்கள் கேட்கும் மிக முக்கியமான ஒரு கேள்வி: \'சொந்த நாட்டை விட்டு வெகு தொலைவில் பணிபுரியும் போது தொழுகையை சுருக்கித் தொழலாமா?\' இந்த முக்கியமான தலைப்பில் ஆதாரங்களை ஆராய இன்று நமது ஆய்வுக்குழுவுடன் இணைந்திருக்கிறோம். டாக்டர் லைலா, குர்ஆனின் வழிகாட்டலோடு நாம் ஆரம்பிக்கலாமா?',
+        'அஸ்ஸலாமு அலைக்கும் வரஹ்மத்துல்லாஹி வபரகாத்துஹ். வெளிநாட்டில் பணிபுரிபவர்கள் கேட்கிறார்கள்: தொழுகையை சுருக்கித் தொழலாமா?',
       ),
       line(
         PASSAGE,
-        'நிச்சயமாக. சூரத்துன் நிஸா 101-வது வசனத்தில் அல்லாஹ் கூறுகிறான்: \'நீங்கள் பூமியில் பயணித்தால் தொழுகையை சுருக்குவது உங்கள் மீது குற்றமில்லை.\' இந்த வசனம் பயணிகளுக்கு அல்லாஹ் வழங்கிய ஒரு மிகப்பெரும் சலுகையாகும் (ருக்ஸா).',
+        'சூரத்துன் நிஸா 101: பூமியில் பயணித்தால் தொழுகையை சுருக்குவது குற்றமல்ல. இது பயணிக்கு அல்லாஹ் அளித்த ருக்ஸா.',
       ),
+      line(hostName, 'ஒரு நிமிஷம். பாதுகாப்பாக இருந்தாலும் சுருக்கலாமா?'),
       line(
         DISTINCTION,
-        'உண்மைதான், டாக்டர் லைலா. சஹீஹ் முஸ்லிமில் வரும் ஹதீஸில், உமர் (ரலி) அவர்கள் \'நாம் பாதுகாப்பாக இருக்கும்போதும் தொழுகையை சுருக்கலாமா?\' என்று கேட்டபோது, அல்லாஹ்வின் தூதர் ﷺ அவர்கள் \'இது அல்லாஹ் உங்களுக்கு அளித்த ஒரு தர்மம்; அவனது தர்மத்தை ஏற்றுக்கொள்ளுங்கள்\' என்றார்கள். ஆனால் இந்த சலுகை \'பயணி\' (முஸாஃபிர்) என்ற நிலையில் இருப்பவர்களுக்கு மட்டுமே பொருந்தும்.',
+        'சஹீஹ் முஸ்லிம் 686-இல் உமர் (ரலி) அதைக் கேட்டார். நபி ﷺ: இது அல்லாஹ்வின் தர்மம்; ஏற்றுக்கொள்ளுங்கள். ஆனால் முஸாஃபிர் நிலைக்கு மட்டும்.',
       ),
       line(
         FARHAN,
-        'இங்குதான் பெரும்பாலான வெளிநாட்டுப் பணியாளர்களுக்கு குழப்பம் ஏற்படுகிறது. ஒருவர் தன் சொந்த நாட்டை விட்டு 5,000 கி.மீ தூரத்தில் இருந்தாலும், அவர் பணிபுரியும் நகரத்தில் நிலையாகத் தங்கிவிட்டால் அவர் சட்டப்படி \'முக்கீம்\' (உள்ளூர்வாசி) ஆகிவிடுகிறார். ஹனஃபி மத்ஹபின்படி 15 நாட்களுக்கு மேலும், ஷாஃபி மற்றும் மாலிகி மத்ஹபுகளில் 4 நாட்களுக்கு மேலும் ஒரு குறிப்பிட்ட இடத்தில் தங்க எண்ணினால் தொழுகையை முழுமையாகவே தொழ வேண்டும்.',
+        'டாக்டர் ஜைனப் சொன்ன வரம்பை வைத்து: வேலை நகரில் நிலையாகத் தங்கினால் முக்கீம். ஹனஃபியில் 15 நாட்களுக்கு மேல்; ஷாஃபி, மாலிகி, ஹன்பலியில் 4 நாட்களுக்கு மேல் எண்ணம் இருந்தால் முழுத் தொழுகை.',
       ),
       line(
         hostName,
-        'அப்படியானால், வெளிநாட்டில் அலுவலகத்திலோ அல்லது தங்குமிடத்திலோ இருக்கும்போது அவர்கள் 4 ரக்அத்களை முழுமையாகவே நிறைவேற்ற வேண்டும். மேலும் உள்ளூர் இமாமைப் பின்பற்றித் தொழும்போது இமாமோடு சேர்ந்து முழுமையாகவே தொழ வேண்டும் என்பது தெளிவுபடுத்தப்படுகிறது.',
+        'அப்படியானால் அலுவலகம் அல்லது தங்குமிடத்தில் நான்கு ரக்அத்களையும் முழுமையாகத் தொழ வேண்டும்; உள்ளூர் இமாமைப் பின்பற்றித் தொழும்போது இமாமோடு சேர்ந்து முழுமையாக.',
       ),
     ];
   }
   if (language === 'si') {
     return [
-      line(
-        hostName,
-        'අස්සලාමු අලයිකුම් වරහ්මතුල්ලාහි වබරකාතුහු. විදේශ රටවල රැකියාවේ නිරතව සිටින බොහෝ සහෝදරයන් අසන ඉතා වැදගත් ප්‍රශ්නයක් තමයි මව්බිමෙන් බොහෝ දුරක සේවය කරන විට සලාතය කෙටි කර (කස්ර්) ඉටු කළ හැකිද යන්න. ආචාර්ය ලයිලා, අල්-කුර්ආනයේ මඟපෙන්වීමෙන් අපි මෙය ආරම්භ කරමුද?',
-      ),
-      line(
-        PASSAGE,
-        'අනිවාර්යයෙන්ම. සූරතුන් නිසා 101 වන වැකියෙන් අල්ලාහ් පවසන්නේ ඔබ මහපොළොවේ ගමන් කරන විට සලාතය කෙටි කිරීම ඔබ පිට වරදක් නොවන බවයි. මෙය මගීන්ට අල්ලාහ් ලබා දුන් දිව්‍යමය සහනයක් (රුක්සා) වෙනවා.',
-      ),
+      line(hostName, 'අස්සලාමු අලයිකුම් වරහ්මතුල්ලාහි වබරකාතුහු. විදේශගත සහෝදරයන් අසනවා: සලාතය කස්ර් කරන්න පුළුවන්ද?'),
+      line(PASSAGE, 'සූරතුන් නිසා 101: මහපොළොවේ ගමන් කරන විට සලාතය කෙටි කිරීම වරදක් නොවේ. මෙය මගියාට රුක්සාවක්.'),
+      line(hostName, 'පොඩ්ඩක් ඉන්න. ආරක්ෂිතව සිටියත් කෙටි කරන්නද?'),
       line(
         DISTINCTION,
-        'ඉතාමත් පැහැදිලියි, ආචාර්ය ලයිලා. සහීහ් මුස්ලිම් (686) හි සඳහන් හදීසයක උමර් ඉබ්නු අල්-ඛත්තාබ් (රලි) තුමා ආරක්ෂිතව සිටින විටත් සලාතය කෙටි කරන්නේ ඇයිදැයි විමසූ විට, නබි ﷺ තුමාණන් පැවසුවේ එය අල්ලාහ් ලබා දුන් දානයක් බැවින් එය පිළිගන්නා ලෙසයි. නමුත් මෙම සහනය අදාළ වන්නේ ගමනේ යෙදෙන මුසාෆිර්වරයාට පමණයි.',
+        'සහීහ් මුස්ලිම් 686ේ උමර් (රලි) එය අසා තිබෙනවා. නබි ﷺ කීවේ එය අල්ලාහ්ගේ දානයක් බවයි. නමුත් මුසාෆිර්ට පමණයි.',
       ),
       line(
         FARHAN,
-        'විදේශගත සේවකයින්ට බොහෝ විට ගැටලුව මතුවන්නේ මෙතැනදීයි. තම මව්බිමෙන් කිලෝමීටර් දහස් ගණනක් දුරින් සිටියත්, රැකියා නගරයේ පදිංචි වූ පසු ඔහු නීතිමය වශයෙන් මුකීම් (නේවාසිකයෙකු) බවට පත්වෙනවා. හනෆි මද්හබයට අනුව දින 15ක් හෝ ඊට වැඩි කාලයක්ද, ෂාෆිඊ, මාලිකි සහ හන්බලි මද්හබ්වලට අනුව දින 4කට වැඩි කාලයක්ද රැඳී සිටීමට අදහස් කරන්නේ නම් සලාතය සම්පූර්ණයෙන්ම ඉටු කළ යුතුයි.',
+        'ආචාර්ය සයිනබ් කී සීමාව සමඟ: රැකියා නගරයේ පදිංචි වූ පසු මුකීම්. හනෆි 15 දින; ෂාෆිඊ, මාලිකි සහ හන්බලි 4 දිනට වැඩි අදහසක් නම් සම්පූර්ණ සලාතය.',
       ),
-      line(
-        hostName,
-        'එසේ නම්, විදේශ රටක තම කාර්යාලයේ හෝ නවාතැනේ සිටින විට රකආත් 4 සම්පූර්ණයෙන්ම ඉටු කළ යුතු අතර, නේවාසික ඉමාම්වරයෙකු පිටුපස සලාතය ඉටු කරන විටද සම්පූර්ණ සලාතයම ඉටු කළ යුතු බව මින් පැහැදිලි වෙනවා.',
-      ),
+      line(hostName, 'එහෙනම් කාර්යාලයේ හෝ නවාතැනේ රකආත් හතරම සම්පූර්ණයෙන්; නේවාසික ඉමාම් පිටුපසද සම්පූර්ණයෙන්.'),
     ];
   }
   return [
     line(
       hostName,
-      'Assalamu Alaikum wa Rahmatullahi wa Barakatuh. Many expatriates living and working overseas wonder if being away from their home country permanently qualifies them for Qasr—shortening the four-unit prayers. Today we are joined by our research panel to examine the primary sources. Dr. Layla, shall we begin with the Qur’anic foundation?',
+      'Assalamu Alaikum. Expatriates keep asking: does living overseas permanently allow Qasr—shortening the four-unit prayers?',
     ),
     line(
       PASSAGE,
-      'Certainly. In Surah An-Nisa 4:101, Allah states: "And when you travel throughout the land, there is no blame upon you for shortening the prayer." Classical commentators explain that shortening prayer during travel is a divine concession (Rukhsa) granted by revelation to ease the hardship of the journey.',
+      'In Surah An-Nisa 4:101, Allah says there is no blame for shortening prayer while traveling. Classical tafsir reads that as a travel rukhsa.',
     ),
+    line(hostName, 'Hang on. Even when the road is safe?'),
     line(
       DISTINCTION,
-      'That is a vital foundation, Dr. Layla. When we look at how the Prophet ﷺ and the Sahaba applied this in Sahih Muslim 686, Umar ibn al-Khattab asked why we shorten prayer even when traveling in complete safety, and the Prophet ﷺ replied: "It is a charity that Allah has bestowed upon you, so accept His charity." Yet classical jurisprudence across the four Sunni schools specifies that this concession belongs to the active traveler (Musafir), not someone settled.',
+      'Sahih Muslim 686 records Umar asking that. The Prophet ﷺ called it a charity from Allah—yet fiqh keeps it for the active musafir, not the settled resident.',
     ),
     line(
       FARHAN,
-      'And this is precisely where modern expatriates need the distinction between the journey itself and work residence—Muqim versus Musafir. Even if a worker is five thousand kilometers from their homeland, once settled in their work city they are legally a resident (Muqim): under the Hanafi school when intending a stay of 15 days or more, and under the Shafi’i, Maliki, and Hanbali schools when intending more than 4 days (20 obligatory prayers). Distance from home alone does not permit indefinite Qasr.',
+      'Building on Dr. Zainab’s limit: once settled in the work city you are Muqim. Hanafi: intend 15 days or more; Shafi’i, Maliki, Hanbali: more than 4 days. Distance from home alone is not indefinite Qasr.',
     ),
     line(
       hostName,
-      'So while living at their overseas accommodation or working at the office, expatriates must perform the full four rak’ahs—and whenever praying behind a resident imam, they must also complete all four rak’ahs in full.',
+      'So at the office or residence, pray the full four—and behind a resident imam, complete all four.',
     ),
   ];
 }
@@ -569,20 +582,6 @@ function formatStamp(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-/** Chapter by dialogue section (not raw turn index). Not spoken. */
-function chapterForRoundtableLine(
-  item: RoundtableLine,
-  index: number,
-  total: number,
-  guestAnchors: ReadonlyArray<{ index: number; chapter: string }>,
-): string {
-  if (index === 0) return 'Opening';
-  if (index === total - 1) return 'Close';
-  const atOrAfter = guestAnchors.find(anchor => anchor.index >= index);
-  const before = [...guestAnchors].reverse().find(anchor => anchor.index < index);
-  return atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
-}
-
 function guestChapterAnchors(
   lines: readonly { speaker: string; role?: string }[],
 ): Array<{ index: number; chapter: string }> {
@@ -618,7 +617,7 @@ function withChapters(lines: RoundtableLine[]): RoundtableLine[] {
     cursor += Math.max(12, item.text.split(/\s+/).length * 0.45);
     return {
       ...item,
-      chapter: chapterForRoundtableLine(item, index, lines.length, anchors),
+      chapter: chapterForRoundtableTurn(item.speaker, index, lines.length, anchors),
       at,
     };
   });

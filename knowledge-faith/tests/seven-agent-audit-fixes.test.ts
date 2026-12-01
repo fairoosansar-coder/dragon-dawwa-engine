@@ -225,12 +225,53 @@ describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
     assert.equal(foresight[1].chapter, 'Modern Application');
   });
 
+  it('host probes inherit the previous guest chapter for jump pills', () => {
+    const turn = (
+      speaker: string,
+      role: string,
+      text: string,
+      voiceProfile: RoundtableTurn['voiceProfile'] = 'tariq',
+    ): RoundtableTurn => ({ speaker, role, voiceProfile, text });
+    const stamped = stampRoundtableChapters([
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Open.'),
+      turn('Dr. Tariq al-Mansoor', 'Agent 02 · Hadith', 'Seerah timeline.'),
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Is that just chronology?'),
+      turn('Shaykh Farhan al-Rashed', 'Agent 04 · Fiqh', 'Tadrij matters.', 'yusuf'),
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Close.'),
+    ]);
+    assert.equal(stamped[2].chapter, 'Scriptural Evidence');
+    assert.equal(stamped[3].chapter, 'Jurisprudence & Hikmah');
+
+    const customHost = stampRoundtableChapters([
+      turn('Brother Ahmed', 'Podcast Host', 'Open.'),
+      turn('Dr. Tariq al-Mansoor', 'Agent 02 · Hadith', 'Seerah timeline.'),
+      turn('Brother Ahmed', 'Podcast Host', 'Is that just chronology?'),
+      turn('Shaykh Farhan al-Rashed', 'Agent 04 · Fiqh', 'Tadrij matters.', 'yusuf'),
+      turn('Brother Ahmed', 'Podcast Host', 'Close.'),
+    ]);
+    assert.equal(customHost[2].chapter, 'Scriptural Evidence');
+  });
+
   it('does not treat Ajwa detox wellness as a poison question', () => {
     assert.equal(isAjwaPoisonQuestion('Do Ajwa dates help with detoxification?'), false);
     assert.equal(isAjwaPoisonQuestion('Ajwa dates and a gentle detoxify routine'), false);
     assert.equal(isAjwaPoisonQuestion('Can Ajwa dates neutralize poison?'), true);
     assert.equal(isAjwaPoisonQuestion('Are Ajwa dates toxic if overeaten?'), true);
     assert.equal(isAjwaPoisonQuestion('What nutrients are in Ajwa dates?'), false);
+  });
+
+  it('hadith PodcastScriptPlayer chapters use desk roles, not research-board science cast', () => {
+    const playerSource = readFileSync(
+      path.join(root, 'src/engine/components/PodcastScriptPlayer.tsx'),
+      'utf8',
+    );
+    // Must not map Zainab/Amina by name alone to Modern Application in this player.
+    assert.equal(/zainab\|amina\|science\|foresight\|kindi/.test(playerSource), false);
+    assert.match(playerSource, /Shawahid\/defects|source verification/);
+    assert.match(playerSource, /science foresight\|modern/);
+    assert.match(playerSource, /Scriptural Evidence/);
+    // Close only when the last speech is a host — not a final specialist.
+    assert.match(playerSource, /indexInSpeech === total - 1 && isHost/);
   });
 });
 

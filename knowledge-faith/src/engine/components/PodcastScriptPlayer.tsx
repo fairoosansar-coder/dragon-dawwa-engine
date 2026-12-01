@@ -440,6 +440,54 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
     return result;
   }, [script]);
 
+  /**
+   * Thematic chapter pills for jump-to-moment.
+   * Uses this hadith player's personasConfig roles — not the Seven-Agent
+   * research-board cast (where Zainab/Amina can be science foresight).
+   * Here: Zainab = Shawahid/defects, Amina = source verification → Scriptural.
+   */
+  const dialogueChapters = React.useMemo(() => {
+    const speech = dialogueItems
+      .map((item, index) => ({ item, index }))
+      .filter(entry => entry.item.type === 'speech');
+    if (!speech.length) return [] as Array<{ title: string; index: number }>;
+    const chapterFor = (speaker: string, role: string, indexInSpeech: number, total: number): string => {
+      if (indexInSpeech === 0) return 'Opening';
+      const s = speaker.toLowerCase();
+      const blob = `${s} ${role.toLowerCase()}`;
+      const isHost = /host|feroz|narrator|anchor/.test(s);
+      // Only a host closing turn is "Close". Broadcast scripts often end on a specialist.
+      if (indexInSpeech === total - 1 && isHost) return 'Close';
+      if (isHost) {
+        const prev = speech[indexInSpeech - 1];
+        if (!prev) return 'Scriptural Evidence';
+        return chapterFor(prev.item.speaker, prev.item.role, Math.max(0, indexInSpeech - 1), total);
+      }
+      // Hadith-desk jurisprudence / legal weight / contemporary fatwa.
+      if (/farhan|yusuf|fiqh|consensus|legal weight|verdict|fatwa/.test(blob)) {
+        return 'Jurisprudence & Hikmah';
+      }
+      // Only a true modern/science lane — never Zainab Shawahid or Amina Agent-7 verification.
+      if (/science foresight|modern(?:[-\s]?world|[-\s]?science)|1-step-ahead|empirical/.test(blob)) {
+        return 'Modern Application';
+      }
+      // Tariq takhrij, Layla isnad, Imran rijal, Zainab shawahid/defects, Amina source research.
+      return 'Scriptural Evidence';
+    };
+    const stamped = speech.map((entry, speechIndex) => ({
+      index: entry.index,
+      title: chapterFor(entry.item.speaker, entry.item.role, speechIndex, speech.length),
+    }));
+    const seen = new Set<string>();
+    const chips: Array<{ title: string; index: number }> = [];
+    for (const row of stamped) {
+      if (seen.has(row.title)) continue;
+      seen.add(row.title);
+      chips.push(row);
+    }
+    return chips;
+  }, [dialogueItems]);
+
   // Pre-fetch next Gemini TTS audio clip in the background for 0ms latency
   // Automatically pre-loads host 2 / next speaker as soon as host 1 starts speaking
   const prefetchNextGeminiVoice = async (nextIndex: number) => {
@@ -1414,6 +1462,36 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       {/* Main Broadcast Dialogue Stream */}
       {activeTab === 'podcast' ? (
         <div ref={containerRef} className="space-y-4">
+          {dialogueChapters.length > 0 && (
+            <div
+              data-testid="roundtable-chapter-pills"
+              className="flex flex-wrap gap-2"
+              role="group"
+              aria-label="Roundtable chapters"
+            >
+              {dialogueChapters.map(chip => (
+                <button
+                  key={`${chip.title}-${chip.index}`}
+                  type="button"
+                  data-testid={`roundtable-chapter-${chip.index}`}
+                  onClick={() => {
+                    handlePlayFromLine(chip.index);
+                    document
+                      .getElementById(`dialogue-item-${chip.index}`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  }}
+                  style={{
+                    backgroundColor: '#F4ECD8',
+                    color: '#064936',
+                    borderColor: '#C9A14E',
+                  }}
+                  className="max-w-full break-words rounded-full border px-3 py-1 text-left text-xs font-bold leading-snug cursor-pointer"
+                >
+                  {chip.title}
+                </button>
+              ))}
+            </div>
+          )}
           {dialogueItems.map((item, idx) => {
             const isCurrent = currentItemIndex === idx;
 
