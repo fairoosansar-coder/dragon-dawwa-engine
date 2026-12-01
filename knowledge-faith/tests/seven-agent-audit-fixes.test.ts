@@ -20,10 +20,17 @@ import {
   rememberCompletedSharedJob,
 } from '../src/server/research/jobs.ts';
 import type { ClaimEvidence, EvidencePassage, ResearchJobResponse } from '../src/shared/contracts/v1.ts';
+import { isAjwaPoisonQuestion } from '../src/server/modernWorldNativeRoundtables.ts';
 import {
   isSourcesOnlyOrUnavailable,
+  isSynthesisUnavailablePlaceholder,
   reportOriginLabel,
+  specialistHasFindings,
+  stampRoundtableChapters,
+  visibleSpecialistAgents,
+  type RoundtableTurn,
   type SevenAgentResearchDossier,
+  type SpecialistAgentFinding,
 } from '../src/shared/sevenAgentTypes.ts';
 import { RECONCILIATION_BASE_PROMPT } from '../src/server/research/agentConfig.ts';
 
@@ -156,6 +163,74 @@ describe('seven-agent audit fixes — fallback status & confidence', () => {
     assert.equal(reportOriginLabel('live_synthesis'), 'Live Synthesis');
     assert.equal(reportOriginLabel('sources_only'), 'Sources Only');
     assert.equal(reportOriginLabel('unavailable'), 'Unavailable');
+  });
+
+  it('omits sources_only / unavailable specialist stubs from the visible grid', async () => {
+    process.env.SEVEN_AGENT_LIVE_SYNTHESIS = '0';
+    const dossier = await runSevenAgentResearch(
+      'What does Qur’an 49:6 teach about verifying news?',
+      'en',
+    );
+    assert.equal(
+      dossier.agents.every(agent => isSynthesisUnavailablePlaceholder(agent)),
+      true,
+    );
+    assert.equal(
+      dossier.agents.every(agent => specialistHasFindings(agent) === false),
+      true,
+    );
+    assert.deepEqual(visibleSpecialistAgents(dossier.agents, dossier.retrievedPassages), []);
+
+    const realFinding = {
+      agentNumber: 1,
+      agentId: 'quran_tafsir' as const,
+      title: 'Qur’an & Tafsir',
+      personaName: 'Dr. Amina',
+      roleBadge: 'Agent 01',
+      verdictBadge: 'STRONGLY SUPPORTED',
+      confidenceScore: '92',
+      summary: 'Qur’an 49:6 commands verifying news before acting.',
+      keyPoints: ['Verify reports before harm spreads.'],
+      citations: ['Qur’an 49:6'],
+    } satisfies SpecialistAgentFinding;
+    assert.equal(specialistHasFindings(realFinding), true);
+    assert.equal(visibleSpecialistAgents([realFinding], []).length, 1);
+  });
+});
+
+describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
+  it('stamps Zainab hadith evidence as Scriptural, Science Foresight as Modern', () => {
+    const turn = (
+      speaker: string,
+      role: string,
+      text: string,
+    ): RoundtableTurn => ({
+      speaker,
+      role,
+      voiceProfile: 'noor',
+      text,
+    });
+    const hadithCast = stampRoundtableChapters([
+      turn('Brother Feroz (Host)', 'Brother Feroz (Host)', 'Assalamu Alaikum.'),
+      turn('Dr. Zainab al-Mubarak', 'Dr. Zainab al-Mubarak', 'The narration is attested.'),
+      turn('Brother Feroz (Host)', 'Brother Feroz (Host)', 'Thank you.'),
+    ]);
+    assert.equal(hadithCast[1].chapter, 'Scriptural Evidence');
+
+    const foresight = stampRoundtableChapters([
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Assalamu Alaikum.'),
+      turn('Dr. Zainab al-Mubarak', 'Agent 06 · Science Foresight', 'Genetics echoes Fitrah.'),
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Verdict noted.'),
+    ]);
+    assert.equal(foresight[1].chapter, 'Modern Application');
+  });
+
+  it('does not treat Ajwa detox wellness as a poison question', () => {
+    assert.equal(isAjwaPoisonQuestion('Do Ajwa dates help with detoxification?'), false);
+    assert.equal(isAjwaPoisonQuestion('Ajwa dates and a gentle detoxify routine'), false);
+    assert.equal(isAjwaPoisonQuestion('Can Ajwa dates neutralize poison?'), true);
+    assert.equal(isAjwaPoisonQuestion('Are Ajwa dates toxic if overeaten?'), true);
+    assert.equal(isAjwaPoisonQuestion('What nutrients are in Ajwa dates?'), false);
   });
 });
 

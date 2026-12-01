@@ -8,6 +8,7 @@ import { useApp, useStored } from '../lib/store.tsx';
 import { profileFontClass } from '../lib/typography.ts';
 import { publishFaithWallPost, WALL_THEMES, type WallPostTheme } from '../lib/verseShare.ts';
 import { confirmedMeaningSrc, meaningPlaybackId } from '../shared/quranenc.ts';
+import { sunnahComHadithUrl } from '../shared/sunnahReference.ts';
 import { HadithVoiceBar } from './HadithVoiceBar.tsx';
 import { ThemeSwatches } from './wall/ReflectionModal.tsx';
 import { IconButton } from './ui.tsx';
@@ -217,9 +218,27 @@ export function HadithCard({ hadith }: { hadith: Hadith }) {
       className="border-b border-pine/10 py-5 last:border-0"
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="rounded-full bg-mint px-3 py-1 text-xs font-semibold text-pine">
-          {hadith.collectionName} · {hadith.number}
-        </span>
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="rounded-full bg-mint px-3 py-1 text-xs font-semibold text-pine">
+            {hadith.collectionName} · {hadith.number}
+          </span>
+          {hadith.sunnahCollection && hadith.sunnahNumber != null && hadith.sunnahNumber !== '' && (
+            <p className="text-[11px] leading-snug text-ink/55" data-testid="sunnah-cross-link">
+              Sunnah.com · {hadith.sunnahCollection} {hadith.sunnahNumber}
+              {hadith.arabicURN != null ? ` · URN ${hadith.arabicURN}` : ''}
+              {hadith.sunnahMatch === 'different' ? ' · different numbering' : ''}
+              {' · '}
+              <a
+                href={sunnahComHadithUrl(hadith.sunnahCollection, hadith.sunnahNumber)}
+                target="_blank"
+                rel="noreferrer"
+                className="font-semibold text-pine underline-offset-2 hover:underline"
+              >
+                open
+              </a>
+            </p>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <button

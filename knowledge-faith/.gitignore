@@ -5,3 +5,7 @@ dist/
 *.log
 .data/
 .guest-data/
+
+# Offline Sunnah reference DB (see data/reference/README.md)
+data/reference/*.sqlite
+data/reference/*.sqlite-*
