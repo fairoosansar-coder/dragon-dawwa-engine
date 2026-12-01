@@ -146,10 +146,16 @@ async function main(): Promise<void> {
 
   if (!opts.skipMatcher) {
     console.log('[sync] re-running linked_reader matcher (OP text/grades untouched)');
+    // Throws if required editions cannot be loaded — existing map artifacts are left untouched.
     const matched = await runLinkedReaderMatcher({
       sqlitePath: built.sqlitePath,
       editionsDir: opts.editionsDir,
     });
+    if (matched.acceptedLinks <= 0) {
+      throw new Error(
+        'Matcher produced zero accepted links; refusing to overwrite the shipped sunnah-linked-map',
+      );
+    }
     packageLinkedReader(built.sqlitePath, matched);
     const written = await writeLinkedMap(opts.outDir, matched, {
       sourceSha256: built.sourceSha256,

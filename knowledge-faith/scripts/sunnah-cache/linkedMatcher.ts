@@ -90,26 +90,37 @@ export interface MatcherResult {
   statusCounts: Record<string, number>;
 }
 
+type EditionLoad =
+  | { ok: true; file: EditionFile }
+  | { ok: false; reason: string };
+
 async function loadEditionJson(
   collection: string,
   lang: 'eng' | 'ara' | 'tam',
   editionsDir: string | null,
   fetchImpl: typeof fetch,
-): Promise<EditionFile | null> {
+): Promise<EditionLoad> {
   const stem = `${lang}-${collection}`;
   if (editionsDir) {
     for (const name of [`${stem}.json`, `${stem}.min.json`]) {
       const path = join(editionsDir, name);
-      if (existsSync(path)) return JSON.parse(readFileSync(path, 'utf8')) as EditionFile;
+      if (existsSync(path)) {
+        const file = JSON.parse(readFileSync(path, 'utf8')) as EditionFile;
+        if (!file?.hadiths?.length) return { ok: false, reason: `${path} has no hadiths` };
+        return { ok: true, file };
+      }
     }
+    return { ok: false, reason: `missing local edition ${stem} under ${editionsDir}` };
   }
   const url = `https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/${stem}.min.json`;
   try {
     const res = await fetchImpl(url);
-    if (!res.ok) return null;
-    return (await res.json()) as EditionFile;
-  } catch {
-    return null;
+    if (!res.ok) return { ok: false, reason: `${url} → HTTP ${res.status}` };
+    const file = (await res.json()) as EditionFile;
+    if (!file?.hadiths?.length) return { ok: false, reason: `${url} has no hadiths` };
+    return { ok: true, file };
+  } catch (err) {
+    return { ok: false, reason: `${url} failed: ${err instanceof Error ? err.message : String(err)}` };
   }
 }
 
@@ -160,12 +171,21 @@ export async function runLinkedReaderMatcher(opts: {
     const op = new Map<string, OpEntry>();
     const ambiguousEditions = new Set<string>();
     const seenLangKeys = new Set<string>();
+    const missingRequired: string[] = [];
+    let loadedRequired = 0;
 
     for (const collection of collections) {
       for (const lang of ['ara', 'eng', 'tam'] as const) {
         if (lang === 'tam' && collection !== 'bukhari' && collection !== 'muslim') continue;
-        const file = await loadEditionJson(collection, lang, opts.editionsDir ?? null, fetchImpl);
-        if (!file?.hadiths?.length) continue;
+        const required = lang === 'ara' || lang === 'eng';
+        const loaded = await loadEditionJson(collection, lang, opts.editionsDir ?? null, fetchImpl);
+        if (!loaded.ok) {
+          if (required) missingRequired.push(`${lang}-${collection}: ${loaded.reason}`);
+          else log(`[matcher] optional edition skipped: ${lang}-${collection} (${loaded.reason})`);
+          continue;
+        }
+        const file = loaded.file;
+        if (required) loadedRequired += 1;
         log(`[matcher] loaded ${lang}-${collection}: ${file.hadiths.length} rows`);
         for (const h of file.hadiths) {
           const n = String(h.hadithnumber);
@@ -183,6 +203,17 @@ export async function runLinkedReaderMatcher(opts: {
           op.set(key, entry);
         }
       }
+    }
+
+    if (missingRequired.length) {
+      throw new Error(
+        `Required OP editions unavailable; refusing to publish linked map (existing artifacts preserved):\n- ${missingRequired.join('\n- ')}`,
+      );
+    }
+    if (!loadedRequired || op.size === 0) {
+      throw new Error(
+        'Matcher loaded zero OP reader keys; refusing to publish an empty linked map over existing artifacts',
+      );
     }
 
     // Build reverse index of OP signatures for uniqueness checks.

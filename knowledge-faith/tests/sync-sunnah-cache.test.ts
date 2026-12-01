@@ -6,10 +6,17 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGunzip } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
-import { parseHadithTableDump, parseTuple, splitTuples } from '../scripts/sunnah-cache/parseDump.ts';
+import {
+  hasUnquotedSemicolon,
+  parseHadithTableDump,
+  parseTuple,
+  splitTuples,
+} from '../scripts/sunnah-cache/parseDump.ts';
 import { rebuildSunnahSqlite } from '../scripts/sunnah-cache/buildSqlite.ts';
-import { textSignature } from '../scripts/sunnah-cache/linkedMatcher.ts';
+import { runLinkedReaderMatcher, textSignature } from '../scripts/sunnah-cache/linkedMatcher.ts';
 import { backfillMissingCollections } from '../scripts/sunnah-cache/apiBackfill.ts';
+import { gzipSync } from 'node:zlib';
+import { writeFileSync } from 'node:fs';
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), 'fixtures/sunnah');
 const miniDump = join(fixtures, 'HadithTable-mini.sql.gz');
@@ -173,4 +180,60 @@ test('gzip fixture is readable as a stream', async () => {
   let bytes = 0;
   for await (const chunk of stream) bytes += (chunk as Buffer).length;
   assert.ok(bytes > 100);
+});
+
+test('hasUnquotedSemicolon ignores semicolons inside SQL string fields', () => {
+  assert.equal(hasUnquotedSemicolon("('a','text; more')"), false);
+  assert.equal(hasUnquotedSemicolon("('a','&quot;quoted&quot;');"), true);
+  assert.equal(hasUnquotedSemicolon("('a','done');"), true);
+});
+
+test('INSERT flush does not truncate when English text contains a semicolon', async () => {
+  const sql = `DROP TABLE IF EXISTS \`HadithTable\`;
+CREATE TABLE \`HadithTable\` (
+  \`collection\` TEXT, \`bookNumber\` TEXT, \`babID\` TEXT, \`englishBabNumber\` TEXT, \`arabicBabNumber\` TEXT,
+  \`hadithNumber\` TEXT, \`ourHadithNumber\` INT, \`arabicURN\` INT, \`arabicBabName\` TEXT, \`arabicText\` TEXT,
+  \`arabicgrade1\` TEXT, \`englishURN\` INT, \`englishBabName\` TEXT, \`englishText\` TEXT, \`englishgrade1\` TEXT,
+  \`last_updated\` TEXT, \`xrefs\` TEXT
+) ENGINE=InnoDB;
+LOCK TABLES \`HadithTable\` WRITE;
+INSERT INTO \`HadithTable\` VALUES
+('bukhari','1',1.00,'1','1','1',1,100010,'باب','عربي','',100011,'Chapter','He said; then &quot;quoted&quot; continued','Sahih','2020-01-01',NULL),
+('bukhari','1',1.00,'1','1','2',2,100020,'باب','عربي2','',100021,'Chapter','Second row','Sahih','2020-01-01',NULL),
+('muslim','1',1.00,'1','1','8 a',8,301020,'باب','نص','',301021,'Chapter','Third','Sahih','2020-01-01',NULL);
+UNLOCK TABLES;
+`;
+  const dir = mkdtempSync(join(tmpdir(), 'sunnah-semi-'));
+  const dump = join(dir, 'semi.sql.gz');
+  try {
+    writeFileSync(dump, gzipSync(Buffer.from(sql, 'utf8')));
+    let n = 0;
+    const stats = await parseHadithTableDump(dump, () => {
+      n += 1;
+    });
+    assert.equal(n, 3);
+    assert.equal(stats.rows, 3);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('matcher aborts when required editions cannot be loaded (preserves existing map)', async () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'sunnah-match-fail-'));
+  try {
+    const built = await rebuildSunnahSqlite({ dumpPath: miniDump, outDir });
+    await assert.rejects(
+      () =>
+        runLinkedReaderMatcher({
+          sqlitePath: built.sqlitePath,
+          collections: ['bukhari'],
+          fetchImpl: async () => {
+            throw new Error('cdn down');
+          },
+        }),
+      /Required OP editions unavailable|refusing to publish/,
+    );
+  } finally {
+    rmSync(outDir, { recursive: true, force: true });
+  }
 });

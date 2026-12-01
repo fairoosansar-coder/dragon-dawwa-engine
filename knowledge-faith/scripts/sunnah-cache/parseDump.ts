@@ -83,6 +83,68 @@ export function parseTuple(tuple: string): HadithTableRow {
   return row;
 }
 
+/**
+ * True when `text` contains a `;` outside a SQL single-quoted string.
+ * Semicolons inside hadith text (or HTML entities) must not end INSERT groups.
+ */
+export function hasUnquotedSemicolon(text: string): boolean {
+  let inStr = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (inStr) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === "'") {
+        if (text[i + 1] === "'") {
+          i += 1;
+          continue;
+        }
+        inStr = false;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      inStr = true;
+      continue;
+    }
+    if (ch === ';') return true;
+  }
+  return false;
+}
+
+/** Strip a trailing statement terminator that sits outside quotes. */
+export function stripTrailingUnquotedSemicolon(text: string): string {
+  const trimmed = text.trimEnd();
+  let inStr = false;
+  let lastUnquoted = -1;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]!;
+    if (inStr) {
+      if (ch === '\\') {
+        i += 1;
+        continue;
+      }
+      if (ch === "'") {
+        if (trimmed[i + 1] === "'") {
+          i += 1;
+          continue;
+        }
+        inStr = false;
+      }
+      continue;
+    }
+    if (ch === "'") {
+      inStr = true;
+      continue;
+    }
+    if (ch === ';') lastUnquoted = i;
+  }
+  if (lastUnquoted === trimmed.length - 1) return trimmed.slice(0, -1).trimEnd();
+  return trimmed;
+}
+
 /** Split a VALUES payload into top-level `(…)` tuples (supports multi-tuple single-line inserts). */
 export function splitTuples(valuesPayload: string): string[] {
   const out: string[] = [];
@@ -155,7 +217,7 @@ export async function parseHadithTableDump(
   let inCreate = false;
 
   const flushInsert = () => {
-    const payload = insertBuffer.trim().replace(/;$/, '');
+    const payload = stripTrailingUnquotedSemicolon(insertBuffer.trim());
     if (!payload) {
       insideInsert = false;
       insertBuffer = '';
@@ -198,7 +260,7 @@ export async function parseHadithTableDump(
       const rest = insertMatch[1] ?? '';
       if (rest) {
         insertBuffer = rest;
-        if (rest.includes(';')) flushInsert();
+        if (hasUnquotedSemicolon(rest)) flushInsert();
         else insideInsert = true;
       } else {
         insideInsert = true;
@@ -208,7 +270,7 @@ export async function parseHadithTableDump(
     }
 
     insertBuffer += (insertBuffer ? '\n' : '') + s;
-    if (s.includes(';')) flushInsert();
+    if (hasUnquotedSemicolon(s)) flushInsert();
   }
 
   if (insideInsert && insertBuffer.trim()) flushInsert();

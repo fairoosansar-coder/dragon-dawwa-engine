@@ -34,7 +34,7 @@ Atomic rebuild: temp SQLite → `PRAGMA integrity_check` → swap into `sunnah-r
 ## What is intentionally absent
 
 - **8,635 unresolved classic-reader keys** — not present in the map (stay unlinked).
-- **All Muwatta Malik reader keys** — dump had no `malik` collection; stay unlinked unless API-backfilled + rematched.
+- **Muwatta Malik reader keys** — dump-only map has none (stay unlinked). After `--api-backfill` + rematch, accepted Malik links are served from the map like any other collection.
 - **Encyclopedia Tamil/Sinhala HadeethEnc candidates** — review-only; never applied.
 - **`sunnah-reference.sqlite` (~124 MB)** — not committed. Gitignore excludes `*.sqlite` / `*.sqlite-*` under this tree.
 

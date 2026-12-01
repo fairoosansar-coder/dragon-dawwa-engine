@@ -41,7 +41,7 @@ test('GET-equivalent getHadith(malik, 1, en) returns arabic + english; no Sunnah
   assert.equal(hadith.arabic, pinnedArabic.text);
   assert.ok(hadith.arabic && hadith.arabic.length === 1024);
   assert.equal(hadith.text, pinnedEnglish.text);
-  // Open Passage grades/text untouched; Malik remains unlinked to Sunnah.com
+  // Open Passage grades/text untouched; shipped map has no Malik links (unlinked until rematch)
   assert.equal(hadith.sunnahCollection, undefined);
   assert.equal(hadith.sunnahNumber, undefined);
   assert.equal(hadith.arabicURN, undefined);
