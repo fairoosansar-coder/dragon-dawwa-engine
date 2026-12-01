@@ -61,21 +61,17 @@ function twentyThreeYear(lang: Lang, question: string): RoundtableTurn[] {
         'Agent 02 · Hadith & Seerah Specialist',
         'சீரா நாற்பதுக்குப் பின் சுமார் பதின்மூன்று மக்கா ஆண்டுகளும் பத்து மதீனா ஆண்டுகளுமாக அமைக்கிறது. புகாரி 2977 “ஜவாமிஉல் கலிம்” — சுருக்கச் சொல்லில் பெரும் சீர்திருத்தம்.',
       ),
+      farhan(
+        'Agent 04 · Classical Fiqh & Consensus Lead',
+        'டாக்டர் தாரிக் சொன்ன காலவரிசையை வைத்துப் பார்த்தால், உசூல் அறிஞர்கள் தத்ரீஜ் சொல்வர்: முதலில் நம்பிக்கையும் ஒழுக்கமும், பின்னர் விரிவான சட்டம்.',
+      ),
       host(
         'Executive Roundtable Moderator',
         'ஒரு நிமிஷம். வெறும் கால அட்டவணையா, இல்ல வெளிப்பாட்டின் வரிசையும் முக்கியமா?',
       ),
-      farhan(
-        'Agent 04 · Classical Fiqh & Consensus Lead',
-        'உசூல் அறிஞர்கள் தத்ரீஜ் சொல்வர்: முதலில் நம்பிக்கையும் ஒழுக்கமும், பின்னர் விரிவான சட்டம். அவ்வரிசைதான் சிதறிய சமூகம் ஷரீஅத்தை உள்வாங்க உதவியது.',
-      ),
-      host(
-        'Executive Roundtable Moderator',
-        'நவீன ஆய்வு இதை மாற்றுகிறதா, இல்ல பின்னால் வந்து பார்க்கிறதா?',
-      ),
       zainab(
         'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
-        'நடத்தை மாற்ற ஆய்வு முதலில் அடையாளத்தையும் விழுமியங்களையும் உறுதிப்படுத்தி பின்னர் நிறுவனங்களை அமைக்கச் சொல்கிறது. சீரா வஹீ வழி அதைச் செய்தது.',
+        'ஷேக் ஃபர்ஹான் சொன்ன வரிசையுடன்: நடத்தை மாற்ற ஆய்வு முதலில் அடையாளத்தையும் விழுமியங்களையும் உறுதிப்படுத்தி பின்னர் நிறுவனங்களை அமைக்கச் சொல்கிறது.',
       ),
       host(
         'Executive Roundtable Moderator',
@@ -87,23 +83,27 @@ function twentyThreeYear(lang: Lang, question: string): RoundtableTurn[] {
     return [
       host(
         'Executive Roundtable Moderator',
-        `අස්සලාමු අලයිකුම්. අද අපේ නිපුණයන් හත්දෙනාගේ වටමේසය මෙම ප්‍රශ්නය පමණක් සාකච්ඡා කරයි: "${q}"`,
+        'අස්සලාමු අලයිකුම්. අද ප්‍රශ්නය: හතළිහට පසු උම්මි නබිවරයෙක් විසිරුණු සමාජයක් වසර විසිතුනකින් කොහොමද වෙනස් කළේ?',
       ),
       tariq(
         'Agent 02 · Hadith & Seerah Specialist',
-        'සහීහ් සීරා කාලානුකූලය අනුව නබි (ﷺ) තුමාගේ දූතකාලය වයස අවුරුදු හතළිහට පසුව මක්කාහ් වසර දහතුනක් පමණ සහ මදීනා වසර දහයක් පමණ වේ. බුහාරි 2977 “ජවාමිඋල් කලිම්” — කෙටි වචනයෙන් විශාල ප්‍රතිසංස්කරණය — යනු වහ්යයෙන් ඉගැන්වූ උම්මි දූතයාගේ ශක්තියයි.',
+        'සහීහ් සීරා කාලරේඛාව මක්කා වසර දහතුනක් පමණ සහ මදීනා වසර දහයක් පමණයි. බුහාරි 2977 — ජවාමිඋල් කලිම්: කෙටි වචනයෙන් විශාල ප්‍රතිසංස්කරණය.',
       ),
       farhan(
         'Agent 04 · Classical Fiqh & Consensus Lead',
-        'උසූල් විද්වතුන් තද්රීජ් එනම් ක්‍රමානුකූල හෙළිදරව්ව අවධාරණය කරති: පළමුව ඇදහිල්ල සහ චරිතය, පසුව විස්තරාත්මක නීතිය. එම අනුපිළිවෙල නිසා විසිරුණු අරාබි සමාජය එකතු ෂරීඅාව භාර ගත්තේය.',
-      ),
-      zainab(
-        'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
-        'නවීන හැසිරීම් වෙනස්වීමේ විද්‍යාව සහ සමාජ ප්‍රාග්ධන පර්යේෂණ පළමුව අනන්‍යතාව ස්ථාවර කර පසුව ආයතන ගොඩනැගීම ගැන කියයි. සීරා මෙය වහ්යයෙන් ක්‍රියාත්මක කළේය; විද්‍යාත්මක ආකෘති පසුව ආවේය.',
+        'ආචාර්ය තාරික් කී කාලරේඛාව මත: උසූල් විද්වතුන් තද්රීජ් අවධාරණය කරති — පළමුව ඇදහිල්ල සහ චරිතය, පසුව විස්තරාත්මක නීතිය.',
       ),
       host(
         'Executive Roundtable Moderator',
-        'සාරාංශය: වසර විසිතුනක ශිෂ්ටාචාර පෙරළිය යනු කුර්ආන් 62:2 මෙන් කිතාබ් සහ හික්මා ඉගැන්වූ වහ්යයයි — මක්කාවේ සිට මදීනාව දක්වා නබිමය ශිෂ්ටාචාරය.',
+        'පොඩ්ඩක් ඉන්න. ඒක හුදෙක් කාලානුකූලයද, නැත්නම් හෙළිදරව් අනුපිළිවෙලද වැදගත්?',
+      ),
+      zainab(
+        'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
+        'ෂෙයික් ෆර්හාන් කී අනුපිළිවෙල සමඟ: හැසිරීම් වෙනස් විද්‍යාව පළමුව අනන්‍යතාව ස්ථාවර කර පසුව ආයතන ගොඩනඟයි. සීරා මෙය වහ්යයෙන් කළේය.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'සාරාංශය: කුර්ආන් 62:2 මෙන් කිතාබ් සහ හික්මා ඉගැන්වූ වහ්යයයි — මක්කාවේ සිට මදීනාව දක්වා.',
       ),
     ];
   }
@@ -116,21 +116,17 @@ function twentyThreeYear(lang: Lang, question: string): RoundtableTurn[] {
       'Agent 02 · Hadith & Seerah Specialist',
       'Authentic Seerah places the mission after age forty—about thirteen Makkan and ten Madinan years. Bukhari 2977 notes jawami‘ al-kalim: concise speech with vast reforming power.',
     ),
+    farhan(
+      'Agent 04 · Classical Fiqh & Consensus Lead',
+      'Building on Dr. Tariq’s timeline, usul scholars stress tadrij: creed and character first, then detailed law. That sequence let a fractured society absorb Shariah without collapse.',
+    ),
     host(
       'Executive Roundtable Moderator',
       'Is that just chronology, or does the order of revelation matter?',
     ),
-    farhan(
-      'Agent 04 · Classical Fiqh & Consensus Lead',
-      'Usul scholars stress tadrij: creed and character first, then detailed law. That sequence let a fractured society absorb a coherent Shariah without collapse.',
-    ),
-    host(
-      'Executive Roundtable Moderator',
-      'Does modern social science change the claim, or only catch up to it?',
-    ),
     zainab(
       'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
-      'Staged-change and social-capital research rediscover what the Seerah practiced: stabilize identity and sacred norms, then institutionalize justice. Revelation led.',
+      'Taking Shaykh Farhan’s sequence seriously: staged-change research rediscovers what the Seerah practiced—stabilize identity, then institutionalize justice. Revelation led.',
     ),
     host(
       'Executive Roundtable Moderator',
@@ -149,19 +145,23 @@ function primordialUniversality(lang: Lang, question: string): RoundtableTurn[] 
       ),
       tariq(
         'Agent 02 · Hadith Specialist',
-        'புகாரி 1358 மற்றும் முஸ்லிம் 2658 ஒவ்வொரு குழந்தையும் பித்ராவின் மீது பிறக்கிறது என்கின்றன. அந்நபிமொழி குர்ஆன் 4:1 ஒரே ஆன்மாவிலிருந்து படைப்புடன் இணைகிறது.',
+        'புகாரி 1358 மற்றும் முஸ்லிம் 2658 ஒவ்வொரு குழந்தையும் பித்ராவின் மீது பிறக்கிறது என்கின்றன. அது குர்ஆன் 4:1 ஒரே ஆன்மாவுடன் இணைகிறது.',
       ),
       farhan(
         'Agent 04 · Fiqh Lead',
-        'ஆதமைப் பகிரும் மனிதகுலம் என்பதால், ஃபிக்ஹ் இன மேலாண்மையை நிராகரித்து கண்ணியத்தை தக்வாவால் அளக்கிறது (49:13).',
-      ),
-      zainab(
-        'Agent 06 · Science Foresight',
-        'மரபியலும் ஒழுக்க உளவியலும் ஒரே மனிதக் குடும்பத்தையும் ஆரம்ப ஒழுக்க உணர்வையும் மீண்டும் கண்டறிகின்றன — பித்ராவை எதிரொலிக்கும்; வெளிப்பாடு முதன்மை.',
+        'டாக்டர் தாரிக் சுட்டிக்காட்டிய பித்ராவை வைத்து: ஃபிக்ஹ் இன மேலாண்மையை நிராகரித்து கண்ணியத்தை தக்வாவால் அளக்கிறது (49:13).',
       ),
       host(
         'Executive Roundtable Moderator',
-        'தீர்ப்பு: இஸ்லாம் ஆதமின் பிள்ளைகளுக்கான தொன்மையான பித்ரா — பிந்தைய பழங்குடிக் கண்டுபிடிப்பு அல்ல.',
+        'ஒரு நிமிஷம். அது வசனத்திலேயே இருக்கா, இல்ல விளக்கமா?',
+      ),
+      zainab(
+        'Agent 06 · Science Foresight',
+        'ஷேக் ஃபர்ஹான் சொன்ன வரம்பை மரபியலும் ஒழுக்க உளவியலும் எதிரொலிக்கின்றன — ஒரே மனிதக் குடும்பம்; வெளிப்பாடு முதன்மை.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'சுருக்கம்: இஸ்லாம் ஆதமின் பிள்ளைகளுக்கான தொன்மையான பித்ரா — பிந்தைய பழங்குடிக் கண்டுபிடிப்பு அல்ல.',
       ),
     ];
   }
@@ -173,19 +173,23 @@ function primordialUniversality(lang: Lang, question: string): RoundtableTurn[] 
       ),
       tariq(
         'Agent 02 · Hadith Specialist',
-        'බුහාරි 1358 සහ මුස්ලිම් 2658 කියයි සෑම දරුවෙක්ම ෆිත්‍රාව මත උපත ලබන බව. එම නබිවදනය කුර්ආන් 4:1 එක ආත්මයකින් මිනිස් වර්ගය නිර්මාණය කිරීම සමඟ ගැලපේ.',
+        'බුහාරි 1358 සහ මුස්ලිම් 2658 කියයි සෑම දරුවෙක්ම ෆිත්‍රාව මත උපත ලබන බව. එය කුර්ආන් 4:1 සමඟ ගැලපේ.',
       ),
       farhan(
         'Agent 04 · Fiqh Lead',
-        'මනුෂ්‍යත්වය ආදම් සමඟ බෙදා ගන්නා නිසා, ෆික්හ් ජාතිවාදී උත්කර්ෂය ප්‍රතික්ෂේප කර ගෞරවය තක්වාවෙන් මනිනු ලබයි (49:13).',
-      ),
-      zainab(
-        'Agent 06 · Science Foresight',
-        'ජාන විද්‍යාව සහ සදාචාර මනෝවිද්‍යාව එකම මිනිස් පවුලක් සහ මුල් සදාචාර අනුභූතිය නැවත සොයා ගනී — ෆිත්‍රාවට අනුරූප වන අතර හෙළිදරව්ව ප්‍රධාන වේ.',
+        'ආචාර්ය තාරික් කී ෆිත්‍රාව මත: ෆික්හ් ජාතිවාදී උත්කර්ෂය ප්‍රතික්ෂේප කර ගෞරවය තක්වාවෙන් මනියි (49:13).',
       ),
       host(
         'Executive Roundtable Moderator',
-        'තීන්දුව: ඉස්ලාමය ආදම්ගේ දරුවන්ට අයත් ප්‍රාග් ඓතිහාසික ෆිත්‍රාවයි — ප්‍රමාද ගෝත්‍රික සොයාගැනීමක් නොවේ.',
+        'පොඩ්ඩක් ඉන්න. ඒක පාඨයේම තියෙනවද, නැත්නම් කියවීමද?',
+      ),
+      zainab(
+        'Agent 06 · Science Foresight',
+        'ෂෙයික් ෆර්හාන් කී සීමාව සමඟ: ජාන විද්‍යාව එකම මිනිස් පවුලක් නැවත සොයා ගනී — හෙළිදරව්ව ප්‍රධානයි.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'සාරාංශය: ඉස්ලාමය ආදම්ගේ දරුවන්ට අයත් ප්‍රාග් ෆිත්‍රාවයි — ප්‍රමාද ගෝත්‍රික සොයාගැනීමක් නොවේ.',
       ),
     ];
   }
@@ -196,19 +200,23 @@ function primordialUniversality(lang: Lang, question: string): RoundtableTurn[] 
     ),
     tariq(
       'Agent 02 · Hadith Specialist',
-      'Bukhari 1358 and Muslim 2658 state every child is born upon the Fitrah. That Prophetic teaching pairs with Qur’an 4:1 on creation from one soul.',
+      'Bukhari 1358 and Muslim 2658 state every child is born upon the Fitrah. That pairs with Qur’an 4:1 on creation from one soul.',
     ),
     farhan(
       'Agent 04 · Fiqh Lead',
-      'Because humanity shares Adam’s origin, fiqh rejects racial supremacy and measures nobility by taqwa (49:13).',
-    ),
-    zainab(
-      'Agent 06 · Science Foresight',
-      'Genetics and moral psychology rediscover shared origins and early predispositions—echoing Fitrah while revelation remains first.',
+      'Building on Dr. Tariq’s Fitrah citations, fiqh rejects racial supremacy and measures nobility by taqwa (49:13).',
     ),
     host(
       'Executive Roundtable Moderator',
-      'Verdict: Islam is primordial Fitrah for the children of Adam—not a late tribal invention.',
+      'Wait. Is that in the passage itself, or is that how you read it?',
+    ),
+    zainab(
+      'Agent 06 · Science Foresight',
+      'Taking Shaykh Farhan’s limit seriously: genetics and moral psychology rediscover a shared human family—echoing Fitrah while revelation remains first.',
+    ),
+    host(
+      'Executive Roundtable Moderator',
+      'So Islam is primordial Fitrah for the children of Adam—not a late tribal invention.',
     ),
   ];
 }
@@ -225,6 +233,7 @@ export function isAjwaPoisonQuestion(question: string): boolean {
 }
 
 function microSunnahAjwaSafety(lang: Lang): RoundtableTurn[] {
+  // Keep Host intercalations for safety — never let guest↔guest skip a poison-center warning.
   if (lang === 'ta') {
     return [
       host(
@@ -253,7 +262,7 @@ function microSunnahAjwaSafety(lang: Lang): RoundtableTurn[] {
       ),
       host(
         'Executive Roundtable Moderator',
-        'தீர்ப்பு: நுண்ணிய சுன்னா — பேரீச்சம், நோன்பு, உறக்கம் — வெளிப்பாடு கற்பித்த ஹிக்மம்.',
+        'சுருக்கம்: நுண்ணிய சுன்னா — பேரீச்சம், நோன்பு, உறக்கம் — வெளிப்பாடு கற்பித்த ஹிக்மம்; சோதனை அல்ல.',
       ),
     ];
   }
@@ -285,7 +294,7 @@ function microSunnahAjwaSafety(lang: Lang): RoundtableTurn[] {
       ),
       host(
         'Executive Roundtable Moderator',
-        'තීන්දුව: හදීසය තේරුම් ගන්න එකයි, තමන් අනතුරකට දාලා ඒක පරීක්ෂා කරන එකයි දෙකක්.',
+        'සාරාංශය: හදීසය තේරුම් ගන්න එකයි, තමන් අනතුරකට දාලා ඒක පරීක්ෂා කරන එකයි දෙකක්.',
       ),
     ];
   }
@@ -316,14 +325,13 @@ function microSunnahAjwaSafety(lang: Lang): RoundtableTurn[] {
     ),
     host(
       'Executive Roundtable Moderator',
-      'Verdict: take the report seriously without turning it into a dare—dates, fasting, sleep, and resilience as taught hikmah.',
+      'So take the report seriously without turning it into a dare—dates, fasting, sleep, and resilience as taught hikmah.',
     ),
   ];
 }
 
 function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
   if (isAjwaPoisonQuestion(question)) return microSunnahAjwaSafety(lang);
-  const q = userFacingResearchQuestion(question);
   if (lang === 'ta') {
     return [
       host(
@@ -334,25 +342,21 @@ function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
         'Agent 02 · Hadith Specialist',
         'ஸஹீஹைன் நபிவழி உணவு மற்றும் நோன்பு வழிகாட்டலைப் பாதுகாக்கின்றன. திறந்த தொகுப்புகளை மட்டும் மேற்கோள் காட்டுகிறோம்; கற்பனை மருத்துவச் சங்கிலிகளைச் சேர்ப்பதில்லை.',
       ),
+      farhan(
+        'Agent 04 · Fiqh Lead',
+        'டாக்டர் தாரிக் திறந்த தொகுப்புகளை வைத்து: ரமளான் கடமை; நுண்ணிய சுன்னாக்கள் அதப் மற்றும் மிதமான வரம்பில் பரிந்துரை.',
+      ),
       host(
         'Executive Roundtable Moderator',
         'ஒரு நிமிஷம். இவை கடமையா, இல்ல பரிந்துரையா?',
       ),
-      farhan(
-        'Agent 04 · Fiqh Lead',
-        'ரமளான் கடமை; நுண்ணிய சுன்னாக்கள் அதப் மற்றும் மிதமான வரம்பில் பரிந்துரை; மருத்துவத் தேவையில் சலுகை உண்டு.',
-      ),
-      host(
-        'Executive Roundtable Moderator',
-        'அப்படியானால் அறிவியல் என்ன சொல்கிறது?',
-      ),
       zainab(
         'Agent 06 · Science Foresight',
-        'ஊட்டச்சத்து மற்றும் இடைவெளி வளர்சிதை மாற்ற ஆய்வுகள் இப்பழக்கங்களின் ஹிக்மத்தை வெளிப்படுத்துகின்றன; நாம் அவற்றைக் கடைப்பிடிப்பதற்கான காரணம் வெளிப்பாடே.',
+        'ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்: ஊட்டச்சத்து ஆய்வுகள் ஹிக்மத்தை வெளிப்படுத்துகின்றன; காரணம் வெளிப்பாடே.',
       ),
       host(
         'Executive Roundtable Moderator',
-        'தீர்ப்பு: நுண்ணிய சுன்னா — பேரீச்சம், நோன்பு, உறக்கம், மனஉறுதி — வெளிப்பாடு கற்பித்த ஹிக்மம்.',
+        'சுருக்கம்: நுண்ணிய சுன்னா — பேரீச்சம், நோன்பு, உறக்கம் — வெளிப்பாடு கற்பித்த ஹிக்மம்.',
       ),
     ];
   }
@@ -360,34 +364,31 @@ function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
     return [
       host(
         'Executive Roundtable Moderator',
-        `අස්සලාමු අලයිකුම්. ප්‍රශ්නය: "${q}" දින පලතුරු, උපවාසය, නින්ද සහ මානසික ඔරොත්තු දීම කෙරෙහි අවධානය යොමු කරමු.`,
+        'අස්සලාමු අලයිකුම්. අද ප්‍රශ්නය: දින පලතුරු, උපවාසය, නින්ද සහ මානසික ඔරොත්තු දීම ගැන නබි මඟපෙන්වීම කුමක්ද?',
       ),
       tariq(
         'Agent 02 · Hadith Specialist',
         'සහීහයන් නබිමය ආහාර සහ උපවාස මඟපෙන්වීම ආරක්ෂා කරයි. අපි විවෘත එකතු පමණක් උපුටා දක්වමු; නිර්මාණය කළ වෛද්‍ය දාම එකතු නොකරමු.',
       ),
+      farhan(
+        'Agent 04 · Fiqh Lead',
+        'ආචාර්ය තාරික් කී විවෘත එකතු මත: රමසාන් අනිවාර්යයි; ක්ෂුද්‍ර සුන්නා අදබ් සහ මධ්‍යස්ථතාව තුළ නිර්දේශිතය.',
+      ),
       host(
         'Executive Roundtable Moderator',
         'පොඩ්ඩක් ඉන්න. මේවා අනිවාර්යද, නැත්නම් නිර්දේශිතද?',
       ),
-      farhan(
-        'Agent 04 · Fiqh Lead',
-        'රමසාන් අනිවාර්යයි; ක්ෂුද්‍ර සුන්නා අදබ් සහ මධ්‍යස්ථතාව තුළ නිර්දේශිතය; වෛද්‍ය අවශ්‍යතාවේදී සහන ඇත.',
-      ),
-      host(
-        'Executive Roundtable Moderator',
-        'එහෙම නම් විද්‍යාව කියන්නේ මොකක්ද?',
-      ),
       zainab(
         'Agent 06 · Science Foresight',
-        'පෝෂණ සහ අන්තරාල පරිවෘත්ති පර්යේෂණ මෙම පුරුදුවල හික්මාව ආලෝකවත් කරයි; අප ඒවා පිළිපදින්නේ හෙළිදරව්ව නිසාය.',
+        'ෂෙයික් ෆර්හාන් කී සීමාව සමඟ: පෝෂණ පර්යේෂණ හික්මාව ආලෝකවත් කරයි; හේතුව හෙළිදරව්වයි.',
       ),
       host(
         'Executive Roundtable Moderator',
-        'තීන්දුව: ක්ෂුද්‍ර සුන්නා — දින, උපවාසය, නින්ද, ඔරොත්තු දීම — හෙළිදරව්ව ඉගැන්වූ හික්මාවයි; විද්‍යාව නැවත නැවත සොයා ගනී.',
+        'සාරාංශය: ක්ෂුද්‍ර සුන්නා — දින, උපවාසය, නින්ද — හෙළිදරව්ව ඉගැන්වූ හික්මාවයි.',
       ),
     ];
   }
+  const q = userFacingResearchQuestion(question);
   return [
     host(
       'Executive Roundtable Moderator',
@@ -397,25 +398,21 @@ function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
       'Agent 02 · Hadith Specialist',
       'Sahihayn preserve prophetic food and fasting guidance. We cite opened collections only and do not invent medical chains.',
     ),
+    farhan(
+      'Agent 04 · Fiqh Lead',
+      'Building on Dr. Tariq’s opened collections: Ramadan is obligatory; micro-sunnahs are recommended within adab and moderation.',
+    ),
     host(
       'Executive Roundtable Moderator',
       'Hang on. Are these obligations, or recommended micro-habits?',
     ),
-    farhan(
-      'Agent 04 · Fiqh Lead',
-      'Ramadan is obligatory; micro-sunnahs are recommended within adab and moderation, with medical concessions when needed.',
-    ),
-    host(
-      'Executive Roundtable Moderator',
-      'And the science lane—does that change the ruling, or only illustrate hikmah?',
-    ),
     zainab(
       'Agent 06 · Science Foresight',
-      'Nutrition and intermittent metabolic research illuminate hikmah in these habits, while revelation remains the reason we practice them.',
+      'Taking Shaykh Farhan’s limit seriously: nutrition research illuminates hikmah, while revelation remains the reason we practice.',
     ),
     host(
       'Executive Roundtable Moderator',
-      'Verdict: micro-Sunnah wellness—dates, fasting, sleep, and resilience—embodies hikmah that revelation taught and science continues to rediscover.',
+      'So micro-Sunnah wellness—dates, fasting, sleep, resilience—is hikmah revelation taught and science keeps rediscovering.',
     ),
   ];
 }
@@ -434,15 +431,19 @@ function macroGovernance(lang: Lang, question: string): RoundtableTurn[] {
       ),
       farhan(
         'Agent 04 · Fiqh Lead',
-        'சியாஸா ஷர்‘ிய்யா பொது நலனை ஷரீஅத் வரம்பில் நாடுகிறது: நீதிமன்றங்கள், கட்டுப்பாடான உடன்படிக்கைகள், கொடுங்கோன்மைக்கு வரம்பு.',
-      ),
-      zainab(
-        'Agent 06 · Science Foresight',
-        'நிறுவன நம்பிக்கை ஆய்வு நம்பகமான உறுதிமொழிகளையும் நடுநிலை நீதியையும் மீண்டும் கண்டறிகிறது — குர்ஆன் ஏற்கனவே கட்டளையிட்ட ஒழுக்கம்.',
+        'டாக்டர் தாரிக் சுட்டிய பொறுப்புடன்: சியாஸா ஷர்‘ிய்யா பொது நலனை ஷரீஅத் வரம்பில் நாடுகிறது — நீதிமன்றங்கள், கட்டுப்பாடான உடன்படிக்கைகள்.',
       ),
       host(
         'Executive Roundtable Moderator',
-        'தீர்ப்பு: குர்ஆனும் சுன்னாவும் நீதி, ஆலோசனை, உடன்படிக்கைப் பாதுகாப்பு எனும் ஒருங்கிணைந்த நாகரிகச் சட்டகத்தை அமைக்கின்றன.',
+        'ஒரு நிமிஷம். அது எல்லோருக்குமா, இல்ல குறிப்பிட்ட சூழலுக்கு மட்டுமா?',
+      ),
+      zainab(
+        'Agent 06 · Science Foresight',
+        'ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்: நிறுவன நம்பிக்கை ஆய்வு நம்பகமான உறுதிமொழிகளையும் நடுநிலை நீதியையும் மீண்டும் கண்டறிகிறது.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'சுருக்கம்: குர்ஆனும் சுன்னாவும் நீதி, ஆலோசனை, உடன்படிக்கைப் பாதுகாப்பு எனும் ஒருங்கிணைந்த சட்டகம்.',
       ),
     ];
   }
@@ -458,15 +459,19 @@ function macroGovernance(lang: Lang, question: string): RoundtableTurn[] {
       ),
       farhan(
         'Agent 04 · Fiqh Lead',
-        'සියාසා ෂර්ඉය්යා මහජන යහපත ෂරීඅා සීමා තුළ අනුගමනය කරයි: යුක්තිසහගත අධිකරණ, බැඳී ගිවිසුම්, ආඥාදායකත්වයට සීමා.',
-      ),
-      zainab(
-        'Agent 06 · Science Foresight',
-        'ආයතනික විශ්වාස පර්යේෂණ විශ්වාසනීය කැපවීම් සහ නිෂ්පක්ෂ යුක්තිය නැවත සොයා ගනී — කුර්ආනය දැනටමත් අණ කළ ආචාරධර්ම.',
+        'ආචාර්ය තාරික් කී වගකීම මත: සියාසා ෂර්ඉය්යා මහජන යහපත ෂරීඅා සීමා තුළ අනුගමනය කරයි — අධිකරණ සහ බැඳී ගිවිසුම්.',
       ),
       host(
         'Executive Roundtable Moderator',
-        'තීන්දුව: කුර්ආනය සහ සුන්නාව යුක්තිය, උපදේශනය සහ ගිවිසුම් රැකීම යන එකතු ශිෂ්ටාචාර රාමුවක් සාදයි.',
+        'පොඩ්ඩක් ඉන්න. ඒක හැමෝටමද, නැත්නම් විශේෂ තත්ත්වයකටද?',
+      ),
+      zainab(
+        'Agent 06 · Science Foresight',
+        'ෂෙයික් ෆර්හාන් කී සීමාව සමඟ: ආයතනික විශ්වාස පර්යේෂණ විශ්වාසනීය කැපවීම් නැවත සොයා ගනී.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'සාරාංශය: කුර්ආනය සහ සුන්නාව යුක්තිය, උපදේශනය සහ ගිවිසුම් රැකීම යන එකතු රාමුවක් සාදයි.',
       ),
     ];
   }
@@ -481,15 +486,19 @@ function macroGovernance(lang: Lang, question: string): RoundtableTurn[] {
     ),
     farhan(
       'Agent 04 · Fiqh Lead',
-      'Siyasah shar‘iyyah pursues public welfare within Shariah: courts of justice, binding covenants, and limits on tyranny.',
-    ),
-    zainab(
-      'Agent 06 · Science Foresight',
-      'Institutional trust research rediscovers credible commitments and impartial justice—ethics the Qur’an already commanded.',
+      'Building on Dr. Tariq’s accountability report, siyasah shar‘iyyah pursues public welfare within Shariah: courts, binding covenants, limits on tyranny.',
     ),
     host(
       'Executive Roundtable Moderator',
-      'Verdict: Qur’an and Sunnah form a coherent civilizational frame of justice, consultation, and covenant-keeping.',
+      'Hang on. Everyone, even in a different situation—or only where the source draws that line?',
+    ),
+    zainab(
+      'Agent 06 · Science Foresight',
+      'Taking Shaykh Farhan’s limit seriously: institutional-trust research rediscovers credible commitments and impartial justice—ethics the Qur’an already commanded.',
+    ),
+    host(
+      'Executive Roundtable Moderator',
+      'So Qur’an and Sunnah form a coherent frame of justice, consultation, and covenant-keeping.',
     ),
   ];
 }

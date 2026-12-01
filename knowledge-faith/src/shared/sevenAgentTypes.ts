@@ -220,6 +220,39 @@ function guestChapterAnchors(
   return anchors;
 }
 
+/** True when the speaker is the studio host (Brother Feroz / Host / custom podcast host). */
+export function isRoundtableHostSpeaker(speaker: string | undefined): boolean {
+  const s = speaker ?? '';
+  if (/feroz|\bhost\b|seeker|anchor/i.test(s)) return true;
+  // Named specialists are never hosts — everything else (incl. custom podcast hosts) is.
+  return !/tariq|layla|imran|zainab|yusuf|farhan|amina|kindi|qasimi|mansoor|rashed|azhari|hasani|mubarak|passage|distinction/i.test(
+    s,
+  );
+}
+
+/**
+ * Resolve a thematic chapter for one turn.
+ * Host probes (including custom podcast hosts) inherit the previous guest
+ * section so jump pills land on the challenged beat, not the next specialist.
+ */
+export function chapterForRoundtableTurn(
+  speaker: string | undefined,
+  index: number,
+  total: number,
+  guestAnchors: ReadonlyArray<{ index: number; chapter: string }>,
+): string {
+  if (index === 0) return 'Opening';
+  if (index === total - 1) return 'Close';
+  const before = [...guestAnchors].reverse().find(anchor => anchor.index < index);
+  const atOrAfter = guestAnchors.find(anchor => anchor.index >= index);
+  const isGuestAnchor = guestAnchors.some(anchor => anchor.index === index);
+  // Non-guest beats (Feroz, Seeker, Brother Ahmed, …) inherit the prior section.
+  if (!isGuestAnchor || isRoundtableHostSpeaker(speaker)) {
+    return before?.chapter || atOrAfter?.chapter || 'Scriptural Evidence';
+  }
+  return atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
+}
+
 /** Stamp thematic chapters by dialogue section (not raw turn index). Not spoken. */
 export function stampRoundtableChapters(
   turns: readonly RoundtableTurn[],
@@ -231,13 +264,7 @@ export function stampRoundtableChapters(
     cursor += Math.max(12, turn.text.split(/\s+/).length * 0.45);
     let chapter = turn.chapter;
     if (!chapter) {
-      if (index === 0) chapter = 'Opening';
-      else if (index === turns.length - 1) chapter = 'Close';
-      else {
-        const atOrAfter = anchors.find(anchor => anchor.index >= index);
-        const before = [...anchors].reverse().find(anchor => anchor.index < index);
-        chapter = atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
-      }
+      chapter = chapterForRoundtableTurn(turn.speaker, index, turns.length, anchors);
     }
     return { ...turn, chapter, at: turn.at || at };
   });
