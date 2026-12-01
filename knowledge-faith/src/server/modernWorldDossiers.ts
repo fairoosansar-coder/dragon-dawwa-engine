@@ -9,6 +9,7 @@ import type {
   SevenAgentResearchDossier,
   SpecialistAgentFinding,
 } from '../shared/sevenAgentTypes.ts';
+import { stampRoundtableChapters } from '../shared/sevenAgentTypes.ts';
 import {
   matchModernWorldBenchmark,
   modernWorldBenchmarkById,
@@ -72,10 +73,12 @@ function packDossier(input: {
   scienceForesight: ModernScienceForesight;
   roundtableTurns: RoundtableTurn[];
 }): SevenAgentResearchDossier {
+  const roundtableTurns = stampRoundtableChapters(input.roundtableTurns);
   return {
     ...input,
     lang: 'en',
-    roundtableScriptText: input.roundtableTurns
+    roundtableTurns,
+    roundtableScriptText: roundtableTurns
       .map(turn => `${turn.speaker.toUpperCase()}: ${turn.text}`)
       .join('\n\n'),
     createdAt: new Date().toISOString(),

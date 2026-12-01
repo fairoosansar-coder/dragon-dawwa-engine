@@ -103,6 +103,13 @@ export interface EvidencePassage {
   role: PassageRole;
   /** Grade string published on the source record. Null when the source omitted it. */
   publishedGrade: string | null;
+  /** Optional Sunnah.com dual-ref when linked_reader matched (additive). */
+  sunnahCollection?: string | null;
+  sunnahNumber?: string | null;
+  arabicURN?: string | null;
+  collection?: string | null;
+  number?: string | null;
+  isnad?: string | null;
 }
 
 export interface ResearchSubquestion {

@@ -33,6 +33,14 @@ export interface SevenAgentRetrievedPassage {
   publishedGrade?: string | null;
   readerRoute?: string | null;
   canonicalUrl?: string | null;
+  /** Optional Sunnah.com dual-ref fields when linked_reader matched (additive). */
+  sunnahCollection?: string | null;
+  sunnahNumber?: string | null;
+  arabicURN?: string | null;
+  /** Collection / number / isnad when the opened record prints them. */
+  collection?: string | null;
+  number?: string | null;
+  isnad?: string | null;
 }
 
 export interface SpecialistAgentFinding {
@@ -75,6 +83,121 @@ export interface RoundtableTurn {
   role: string;
   voiceProfile: 'tariq' | 'yusuf' | 'noor';
   text: string;
+  /** Thematic chapter for jump pills. Not spoken. */
+  chapter?: string;
+  /** Approximate start stamp (m:ss). Not spoken. */
+  at?: string;
+}
+
+/** True when a specialist card has real findings (not an empty shell). */
+export function specialistHasFindings(
+  agent: Pick<SpecialistAgentFinding, 'summary' | 'keyPoints' | 'arabicQuote' | 'citations'>,
+): boolean {
+  const summary = agent.summary?.trim() ?? '';
+  if (summary && !/^(?:—+|n\/?a|not applicable|no finding|none|unavailable)\.?$/i.test(summary)) {
+    return true;
+  }
+  if ((agent.keyPoints ?? []).some(point => point.trim().length > 0)) return true;
+  if (agent.arabicQuote?.trim()) return true;
+  if ((agent.citations ?? []).some(cite => cite.trim().length > 0)) return true;
+  return false;
+}
+
+/**
+ * Collapse/omit empty specialists. Pure Qur'an dossiers omit empty Isnad/Rijal
+ * when no Hadith specialist findings or hadith-shaped passages are present.
+ */
+export function visibleSpecialistAgents(
+  agents: readonly SpecialistAgentFinding[],
+  passages?: readonly SevenAgentRetrievedPassage[] | null,
+): SpecialistAgentFinding[] {
+  const withContent = agents.filter(specialistHasFindings);
+  const hasHadithFinding = withContent.some(agent => agent.agentId === 'hadith_sunnah');
+  const hasHadithPassage = (passages ?? []).some(passage =>
+    /hadith|bukhari|muslim|tirmidh|abu\s*dawud|nasa.?i|ibn\s*majah|sunan|musnad/i.test(
+      `${passage.locator} ${passage.provider ?? ''} ${passage.collection ?? ''} ${passage.sunnahCollection ?? ''}`,
+    ),
+  );
+  return withContent.filter(agent => {
+    if (agent.agentId !== 'isnad_rijal') return true;
+    return hasHadithFinding || hasHadithPassage;
+  });
+}
+
+export interface HikmahProofPillar {
+  id: 'scriptural' | 'historical' | 'rational' | 'modern';
+  title: string;
+  body: string;
+}
+
+/** Derive Pillars of Proof from specialist findings — never invent when empty. */
+export function hikmahProofPillars(
+  agents: readonly SpecialistAgentFinding[],
+): HikmahProofPillar[] {
+  const byId = (id: SpecialistAgentFinding['agentId']) =>
+    agents.find(agent => agent.agentId === id && specialistHasFindings(agent));
+
+  const scriptural =
+    byId('quran_tafsir')?.summary ||
+    byId('hadith_sunnah')?.summary ||
+    byId('quran_tafsir')?.keyPoints?.[0] ||
+    byId('hadith_sunnah')?.keyPoints?.[0];
+  const historical =
+    byId('isnad_rijal')?.summary ||
+    byId('fiqh_consensus')?.summary ||
+    byId('isnad_rijal')?.keyPoints?.[0] ||
+    byId('fiqh_consensus')?.keyPoints?.[0];
+  const rational =
+    byId('linguistic_maqasid')?.summary || byId('linguistic_maqasid')?.keyPoints?.[0];
+  const modern =
+    byId('modern_science')?.summary ||
+    byId('executive_synthesis')?.summary ||
+    byId('modern_science')?.keyPoints?.[0];
+
+  const pillars: HikmahProofPillar[] = [];
+  if (scriptural) {
+    pillars.push({ id: 'scriptural', title: 'Scriptural Anchor', body: scriptural });
+  }
+  if (historical) {
+    pillars.push({
+      id: 'historical',
+      title: 'Historical Context / Asbāb',
+      body: historical,
+    });
+  }
+  if (rational) {
+    pillars.push({ id: 'rational', title: 'Rational Coherence', body: rational });
+  }
+  if (modern) {
+    pillars.push({ id: 'modern', title: 'Modern-World Application', body: modern });
+  }
+  return pillars;
+}
+
+/** Stamp thematic chapters on studio turns for jump pills (not spoken). */
+export function stampRoundtableChapters(
+  turns: readonly RoundtableTurn[],
+): RoundtableTurn[] {
+  const titles = [
+    'Opening',
+    'Scriptural Evidence',
+    'Jurisprudence & Hikmah',
+    'Modern Application',
+    'Close',
+  ];
+  let cursor = 0;
+  return turns.map((turn, index) => {
+    const at = `${Math.floor(cursor / 60)}:${String(Math.floor(cursor % 60)).padStart(2, '0')}`;
+    cursor += Math.max(12, turn.text.split(/\s+/).length * 0.45);
+    const chapter =
+      turn.chapter ||
+      (index === 0
+        ? 'Opening'
+        : index === turns.length - 1
+          ? 'Close'
+          : titles[Math.min(index, titles.length - 1)]);
+    return { ...turn, chapter, at: turn.at || at };
+  });
 }
 
 export interface SevenAgentResearchDossier {

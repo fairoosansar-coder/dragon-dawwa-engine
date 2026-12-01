@@ -55,23 +55,31 @@ function twentyThreeYear(lang: Lang, question: string): RoundtableTurn[] {
     return [
       host(
         'Executive Roundtable Moderator',
-        `அஸ்ஸலாமு அலைக்கும். இன்றைய ஏழு நிபுணர் வட்டமேசை ஆய்வு இந்தக் கேள்வியை மட்டும் ஆராய்கிறது: "${q}"`,
+        'அஸ்ஸலாமு அலைக்கும். இன்றைய கேள்வி: நாற்பது வயதிற்குப் பின் உம்மி நபி ஒரு சிதறிய சமூகத்தை இருபத்து மூன்று ஆண்டில் எப்படி மாற்றினார்?',
       ),
       tariq(
         'Agent 02 · Hadith & Seerah Specialist',
-        'நம்பகமான சீரா வரலாறு நபி (ஸல்) அவர்களின் தூதை நாற்பது வயதிற்குப் பின் சுமார் பதின்மூன்று மக்கா ஆண்டுகளும் பத்து மதீனா ஆண்டுகளுமாக அமைக்கிறது. புகாரி 2977 “ஜவாமிஉல் கலிம்” — சுருக்கமான சொல்லில் பெரும் சீர்திருத்தம் — என்று உம்மி தூதருக்கு வஹீ மூலம் கற்பிக்கப்பட்ட ஆற்றலை விளக்குகிறது.',
-      ),
-      farhan(
-        'Agent 04 · Classical Fiqh & Consensus Lead',
-        'உசூல் அறிஞர்கள் தத்ரீஜ் எனும் படிப்படியான வெளிப்பாட்டை வலியுறுத்துவர்: முதலில் நம்பிக்கையும் ஒழுக்கமும், பின்னர் விரிவான சட்டம். அவ்வரிசைதான் சிதறிய அரபுச் சமூகம் ஒருங்கிணைந்த ஷரீஅத்தை உள்வாங்க உதவியது.',
-      ),
-      zainab(
-        'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
-        'நவீன நடத்தை மாற்ற ஆய்வும் சமூக மூலதன ஆய்வும் முதலில் அடையாளத்தையும் புனித விழுமியங்களையும் உறுதிப்படுத்தி பின்னர் நிறுவனங்களை அமைக்கச் சொல்கின்றன. சீரா இதை வஹீ வழி நடைமுறைப்படுத்தியது; அறிவியல் மாதிரிகள் பின்னால் வந்தன.',
+        'சீரா நாற்பதுக்குப் பின் சுமார் பதின்மூன்று மக்கா ஆண்டுகளும் பத்து மதீனா ஆண்டுகளுமாக அமைக்கிறது. புகாரி 2977 “ஜவாமிஉல் கலிம்” — சுருக்கச் சொல்லில் பெரும் சீர்திருத்தம்.',
       ),
       host(
         'Executive Roundtable Moderator',
-        'சுருக்கம்: இருபத்து மூன்று ஆண்டு நாகரிக எழுச்சி என்பது குர்ஆன் 62:2 போல் வேதத்தையும் ஞானத்தையும் கற்பிக்கும் வஹீ — மக்காவிலிருந்து மதீனா வரை நபிவழி நாகரிகம்.',
+        'ஒரு நிமிஷம். வெறும் கால அட்டவணையா, இல்ல வெளிப்பாட்டின் வரிசையும் முக்கியமா?',
+      ),
+      farhan(
+        'Agent 04 · Classical Fiqh & Consensus Lead',
+        'உசூல் அறிஞர்கள் தத்ரீஜ் சொல்வர்: முதலில் நம்பிக்கையும் ஒழுக்கமும், பின்னர் விரிவான சட்டம். அவ்வரிசைதான் சிதறிய சமூகம் ஷரீஅத்தை உள்வாங்க உதவியது.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'நவீன ஆய்வு இதை மாற்றுகிறதா, இல்ல பின்னால் வந்து பார்க்கிறதா?',
+      ),
+      zainab(
+        'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
+        'நடத்தை மாற்ற ஆய்வு முதலில் அடையாளத்தையும் விழுமியங்களையும் உறுதிப்படுத்தி பின்னர் நிறுவனங்களை அமைக்கச் சொல்கிறது. சீரா வஹீ வழி அதைச் செய்தது.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'சுருக்கம்: குர்ஆன் 62:2 போல் வேதத்தையும் ஞானத்தையும் கற்பிக்கும் வஹீ — மக்கா முதல் மதீனா வரை.',
       ),
     ];
   }
@@ -102,23 +110,31 @@ function twentyThreeYear(lang: Lang, question: string): RoundtableTurn[] {
   return [
     host(
       'Executive Roundtable Moderator',
-      `Assalamu Alaikum. Today's 7-Agent Roundtable examines: "${q}"`,
+      `Assalamu Alaikum. People still ask: how did an unlettered man past forty reshape a fractured society in about twenty-three years? Today's question: "${q}"`,
     ),
     tariq(
       'Agent 02 · Hadith & Seerah Specialist',
-      'The authentic Seerah places the mission after age forty across roughly thirteen Makkan and ten Madinan years. Bukhari 2977 notes jawami‘ al-kalim—concise speech with vast reforming power—fitting an ummi messenger taught by Wahy.',
-    ),
-    farhan(
-      'Agent 04 · Classical Fiqh & Consensus Lead',
-      'Usul scholars highlight tadrij: creed and character first, then detailed law. That sequence is how a fractured Arabian society could absorb a coherent Shariah without social collapse.',
-    ),
-    zainab(
-      'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
-      'Contemporary staged-change and social-capital research rediscovers what the Seerah already practiced: stabilize identity and sacred norms, then institutionalize justice. Revelation led; empirical models followed.',
+      'Authentic Seerah places the mission after age forty—about thirteen Makkan and ten Madinan years. Bukhari 2977 notes jawami‘ al-kalim: concise speech with vast reforming power.',
     ),
     host(
       'Executive Roundtable Moderator',
-      'Synthesis: the 23-year transformation is Wahy teaching Book and Wisdom (62:2)—Prophetic civilization shaped by revelation across Makkah and Madinah.',
+      'Is that just chronology, or does the order of revelation matter?',
+    ),
+    farhan(
+      'Agent 04 · Classical Fiqh & Consensus Lead',
+      'Usul scholars stress tadrij: creed and character first, then detailed law. That sequence let a fractured society absorb a coherent Shariah without collapse.',
+    ),
+    host(
+      'Executive Roundtable Moderator',
+      'Does modern social science change the claim, or only catch up to it?',
+    ),
+    zainab(
+      'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
+      'Staged-change and social-capital research rediscover what the Seerah practiced: stabilize identity and sacred norms, then institutionalize justice. Revelation led.',
+    ),
+    host(
+      'Executive Roundtable Moderator',
+      'So the takeaway is Wahy teaching Book and Wisdom—Qur’an 62:2—across Makkah and Madinah, not a sudden political coup.',
     ),
   ];
 }
@@ -203,23 +219,31 @@ function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
     return [
       host(
         'Executive Roundtable Moderator',
-        `அஸ்ஸலாமு அலைக்கும். கேள்வி: "${q}" பேரீச்சம்பழம், நோன்பு, உறக்கம், மனஉறுதி ஆகியவற்றில் கவனம் செலுத்துவோம்.`,
+        'அஸ்ஸலாமு அலைக்கும். இன்றைய கேள்வி: அஜ்வா பேரீச்சம்பழம் காரணத்துடன் எப்படி இணைகிறது? பாதுகாப்பு என்றால் அதைச் சோதிக்கலாமா?',
       ),
       tariq(
         'Agent 02 · Hadith Specialist',
-        'ஸஹீஹைன் நபிவழி உணவு மற்றும் நோன்பு வழிகாட்டலைப் பாதுகாக்கின்றன. திறந்த தொகுப்புகளை மட்டும் மேற்கோள் காட்டுகிறோம்; கற்பனை மருத்துவச் சங்கிலிகளைச் சேர்ப்பதில்லை.',
-      ),
-      farhan(
-        'Agent 04 · Fiqh Lead',
-        'ரமளான் கடமை; நுண்ணிய சுன்னாக்கள் அதப் மற்றும் மிதமான வரம்பில் பரிந்துரை; மருத்துவத் தேவையில் சலுகை உண்டு.',
-      ),
-      zainab(
-        'Agent 06 · Science Foresight',
-        'ஊட்டச்சத்து மற்றும் இடைவெளி வளர்சிதை மாற்ற ஆய்வுகள் இப்பழக்கங்களின் ஹிக்மத்தை வெளிப்படுத்துகின்றன; நாம் அவற்றைக் கடைப்பிடிப்பதற்கான காரணம் வெளிப்பாடே.',
+        'ஸஹீஹைன் நபிவழி உணவு வழிகாட்டலைப் பாதுகாக்கின்றன. திறந்த தொகுப்புகளை மட்டும் மேற்கோள் காட்டுகிறோம்; கற்பனை மருத்துவச் சங்கிலிகளைச் சேர்ப்பதில்லை.',
       ),
       host(
         'Executive Roundtable Moderator',
-        'தீர்ப்பு: நுண்ணிய சுன்னா — பேரீச்சம், நோன்பு, உறக்கம், மனஉறுதி — வெளிப்பாடு கற்பித்த ஹிக்மம்; அறிவியல் தொடர்ந்து மீண்டும் கண்டறிகிறது.',
+        'ஒரு நிமிஷம். பாதுகாப்பைப் பற்றிச் சொல்வதும், அதைச் சோதித்துப் பார்க்கச் சொல்வதும் ஒன்றா?',
+      ),
+      farhan(
+        'Agent 04 · Fiqh Lead',
+        'இல்லை. நம்பிக்கையை நிரூபிக்க ஒருவர் தன்னை ஆபத்தில் தள்ள வேண்டியதில்லை. ரமளான் கடமை; நுண்ணிய சுன்னாக்கள் மிதமான வரம்பில் பரிந்துரை.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'அப்படியானால் அறிவியல் என்ன சொல்கிறது?',
+      ),
+      zainab(
+        'Agent 06 · Science Foresight',
+        'ஊட்டச்சத்து ஆய்வுகள் இப்பழக்கங்களின் ஹிக்மத்தை வெளிப்படுத்துகின்றன. நாம் கடைப்பிடிப்பதற்கான காரணம் வெளிப்பாடே; விஷத்தைச் சோதிக்க வேண்டாம்.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'தீர்ப்பு: நுண்ணிய சுன்னா — பேரீச்சம், நோன்பு, உறக்கம் — வெளிப்பாடு கற்பித்த ஹிக்மம்.',
       ),
     ];
   }
@@ -250,23 +274,31 @@ function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
   return [
     host(
       'Executive Roundtable Moderator',
-      `Assalamu Alaikum. Question: "${q}" We focus on dates, fasting, sleep, and resilience.`,
+      `Assalamu Alaikum. Question: "${q}" When people hear about Ajwa dates and reason, is protection an invitation to test harm?`,
     ),
     tariq(
       'Agent 02 · Hadith Specialist',
-      'Sahihayn preserve prophetic food and fasting guidance. We cite opened collections only and do not invent medical chains.',
-    ),
-    farhan(
-      'Agent 04 · Fiqh Lead',
-      'Ramadan is obligatory; micro-sunnahs are recommended within adab and moderation, with medical concessions when needed.',
-    ),
-    zainab(
-      'Agent 06 · Science Foresight',
-      'Nutrition and intermittent metabolic research illuminate hikmah in these habits, while revelation remains the reason we practice them.',
+      'Sahihayn preserve prophetic food guidance. We cite opened collections only and do not invent medical chains.',
     ),
     host(
       'Executive Roundtable Moderator',
-      'Verdict: micro-Sunnah wellness—dates, fasting, sleep, and resilience—embodies hikmah that revelation taught and science continues to rediscover.',
+      'Hang on. What if someone says, “I’ll try it myself”?',
+    ),
+    farhan(
+      'Agent 04 · Fiqh Lead',
+      'No. Nobody needs to put themselves in danger to prove faith. Ramadan is obligatory; micro-sunnahs stay within adab and moderation.',
+    ),
+    host(
+      'Executive Roundtable Moderator',
+      'What if someone thinks they may already have been exposed?',
+    ),
+    zainab(
+      'Agent 06 · Science Foresight',
+      'Don’t eat dates and wait. Contact a poison center or emergency care. Nutrition research may illustrate hikmah; revelation remains the reason we practice.',
+    ),
+    host(
+      'Executive Roundtable Moderator',
+      'Verdict: take the report seriously without turning it into a dare—dates, fasting, sleep, and resilience as taught hikmah.',
     ),
   ];
 }
