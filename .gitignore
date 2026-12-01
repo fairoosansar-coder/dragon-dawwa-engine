@@ -7,3 +7,7 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Sunnah reference offline DB (rebuild locally; do not deploy)
+knowledge-faith/data/reference/*.sqlite
+knowledge-faith/data/reference/*.sqlite-*

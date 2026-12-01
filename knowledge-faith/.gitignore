@@ -4,3 +4,7 @@ dist/
 !.env.example
 *.log
 .data/
+
+# Offline Sunnah reference DB (see data/reference/README.md)
+data/reference/*.sqlite
+data/reference/*.sqlite-*
