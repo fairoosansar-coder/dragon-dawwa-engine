@@ -648,12 +648,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                 <IlluminatedFolioCard
                   passage={passage}
                   meaningLang={lang}
-                  showJumpToProof={jumpToProofPassageIds.has(passage.id)}
-                  onJumpToProof={() => {
-                    document
-                      .getElementById(`proof-passage-${passage.id}`)
-                      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                  }}
+                  showJumpToProof={false}
+                  supportedClaim={jumpToProofPassageIds.has(passage.id)}
                 />
               </li>
             ))}

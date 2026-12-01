@@ -114,7 +114,7 @@ export function visibleSpecialistAgents(
   const withContent = agents.filter(specialistHasFindings);
   const hasHadithFinding = withContent.some(agent => agent.agentId === 'hadith_sunnah');
   const hasHadithPassage = (passages ?? []).some(passage =>
-    /hadith|bukhari|muslim|tirmidh|abu\s*dawud|nasa.?i|ibn\s*majah|sunan|musnad/i.test(
+    /hadith|hadeeth|bukhari|muslim|tirmidh|abu\s*dawud|nasa.?i|ibn\s*majah|sunan|musnad|hadeethenc/i.test(
       `${passage.locator} ${passage.provider ?? ''} ${passage.collection ?? ''} ${passage.sunnahCollection ?? ''}`,
     ),
   );
@@ -150,9 +150,7 @@ export function hikmahProofPillars(
   const rational =
     byId('linguistic_maqasid')?.summary || byId('linguistic_maqasid')?.keyPoints?.[0];
   const modern =
-    byId('modern_science')?.summary ||
-    byId('executive_synthesis')?.summary ||
-    byId('modern_science')?.keyPoints?.[0];
+    byId('modern_science')?.summary || byId('modern_science')?.keyPoints?.[0];
 
   const pillars: HikmahProofPillar[] = [];
   if (scriptural) {
@@ -174,28 +172,42 @@ export function hikmahProofPillars(
   return pillars;
 }
 
-/** Stamp thematic chapters on studio turns for jump pills (not spoken). */
+function guestChapterAnchors(
+  turns: readonly RoundtableTurn[],
+): Array<{ index: number; chapter: string }> {
+  const anchors: Array<{ index: number; chapter: string }> = [];
+  for (let index = 1; index < turns.length - 1; index++) {
+    const blob = `${turns[index].speaker} ${turns[index].role}`;
+    if (/tariq|layla|hadith|seerah|qur|passage|takhrij/i.test(blob)) {
+      anchors.push({ index, chapter: 'Scriptural Evidence' });
+    } else if (/farhan|fiqh|consensus|jurisprud|yusuf/i.test(blob)) {
+      anchors.push({ index, chapter: 'Jurisprudence & Hikmah' });
+    } else if (/zainab|science|foresight|modern|amina|kindi/i.test(blob)) {
+      anchors.push({ index, chapter: 'Modern Application' });
+    }
+  }
+  return anchors;
+}
+
+/** Stamp thematic chapters by dialogue section (not raw turn index). Not spoken. */
 export function stampRoundtableChapters(
   turns: readonly RoundtableTurn[],
 ): RoundtableTurn[] {
-  const titles = [
-    'Opening',
-    'Scriptural Evidence',
-    'Jurisprudence & Hikmah',
-    'Modern Application',
-    'Close',
-  ];
+  const anchors = guestChapterAnchors(turns);
   let cursor = 0;
   return turns.map((turn, index) => {
     const at = `${Math.floor(cursor / 60)}:${String(Math.floor(cursor % 60)).padStart(2, '0')}`;
     cursor += Math.max(12, turn.text.split(/\s+/).length * 0.45);
-    const chapter =
-      turn.chapter ||
-      (index === 0
-        ? 'Opening'
-        : index === turns.length - 1
-          ? 'Close'
-          : titles[Math.min(index, titles.length - 1)]);
+    let chapter = turn.chapter;
+    if (!chapter) {
+      if (index === 0) chapter = 'Opening';
+      else if (index === turns.length - 1) chapter = 'Close';
+      else {
+        const atOrAfter = anchors.find(anchor => anchor.index >= index);
+        const before = [...anchors].reverse().find(anchor => anchor.index < index);
+        chapter = atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
+      }
+    }
     return { ...turn, chapter, at: turn.at || at };
   });
 }

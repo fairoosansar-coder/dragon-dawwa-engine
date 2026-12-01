@@ -2,7 +2,7 @@ import type { AgentContribution } from '../contracts/v1.ts';
 import { userFacingResearchQuestion } from '../modernWorldBenchmarks.ts';
 import { sanitizePodcastHostName } from '../podcastHost.ts';
 import type { Lang } from '../sources.ts';
-import { spokenFinding, spokenHostOpen } from './studioDialogue.ts';
+import { speakableTurn, spokenFinding, spokenHostOpen, studioCopy } from './studioDialogue.ts';
 import { asksWhen, recordsPractice, timingClause } from './materialCoverage.ts';
 import { separateQuestions } from './questions.ts';
 
@@ -171,10 +171,20 @@ function line(speaker: string, text: string): RoundtableLine {
   return { speaker, role: speaker, text: clean(text) };
 }
 
-/** Clip a generated turn to studio pacing without inventing new wording. */
+/**
+ * Prefer already-speakable wording (including short quotations).
+ * Never replace a real turn with the “speech unavailable” placeholder.
+ */
 function pacedLine(speaker: string, text: string, language: Lang): RoundtableLine {
-  const paced = spokenFinding(clean(text), language);
-  return { speaker, role: speaker, text: paced || clean(text) };
+  const cleaned = clean(text);
+  if (speakableTurn(cleaned, language)) {
+    return { speaker, role: speaker, text: cleaned };
+  }
+  const paced = spokenFinding(cleaned, language);
+  if (!paced || paced === studioCopy[language].limit) {
+    return { speaker, role: speaker, text: cleaned };
+  }
+  return { speaker, role: speaker, text: paced };
 }
 
 function corpusConversation(question: string, passages: readonly RoundtablePassage[], hostName: string): RoundtableLine[] | null {
@@ -522,7 +532,8 @@ function generalConversation(input: {
           : `විවෘත වදනේ වාර්තාකරුවෙකු ගැන සටහනක් ඇත. අපිම ශ්‍රේණියක් එකතු කළේ නැත: ${spoken}`;
       const carrier = lines.find(item => item.speaker === reader);
       if (carrier) {
-        carrier.text = spokenFinding(`${carrier.text} ${judgement}`, input.language) || carrier.text;
+        const combined = `${carrier.text} ${judgement}`;
+        carrier.text = pacedLine(carrier.speaker, combined, input.language).text;
       }
     }
   }
@@ -558,26 +569,49 @@ function formatStamp(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
+/** Chapter by dialogue section (not raw turn index). Not spoken. */
+function chapterForRoundtableLine(
+  item: RoundtableLine,
+  index: number,
+  total: number,
+  guestAnchors: ReadonlyArray<{ index: number; chapter: string }>,
+): string {
+  if (index === 0) return 'Opening';
+  if (index === total - 1) return 'Close';
+  const atOrAfter = guestAnchors.find(anchor => anchor.index >= index);
+  const before = [...guestAnchors].reverse().find(anchor => anchor.index < index);
+  return atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
+}
+
+function guestChapterAnchors(
+  lines: readonly { speaker: string; role?: string }[],
+): Array<{ index: number; chapter: string }> {
+  const anchors: Array<{ index: number; chapter: string }> = [];
+  for (let index = 1; index < lines.length - 1; index++) {
+    const blob = `${lines[index].speaker} ${lines[index].role ?? ''}`;
+    if (/tariq|layla|hadith|seerah|qur|passage|takhrij/i.test(blob)) {
+      anchors.push({ index, chapter: 'Scriptural Evidence' });
+    } else if (/farhan|fiqh|consensus|jurisprud|yusuf/i.test(blob)) {
+      anchors.push({ index, chapter: 'Jurisprudence & Hikmah' });
+    } else if (/zainab|science|foresight|modern|amina|kindi/i.test(blob)) {
+      anchors.push({ index, chapter: 'Modern Application' });
+    }
+  }
+  return anchors;
+}
+
 /** Chapter markers sit beside the dialogue. They are not spoken and they are not snippet cards. */
 function withChapters(lines: RoundtableLine[]): RoundtableLine[] {
-  const titles = [
-    'Opening',
-    'Scriptural Evidence',
-    'Jurisprudence & Hikmah',
-    'Modern Application',
-    'Close',
-  ];
+  const anchors = guestChapterAnchors(lines);
   let cursor = 0;
   return lines.map((item, index) => {
     const at = formatStamp(cursor);
     cursor += Math.max(12, item.text.split(/\s+/).length * 0.45);
-    const chapter =
-      index === 0
-        ? 'Opening'
-        : index === lines.length - 1
-          ? 'Close'
-          : titles[Math.min(index, titles.length - 1)];
-    return { ...item, chapter, at };
+    return {
+      ...item,
+      chapter: chapterForRoundtableLine(item, index, lines.length, anchors),
+      at,
+    };
   });
 }
 

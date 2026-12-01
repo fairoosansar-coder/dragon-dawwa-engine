@@ -1165,6 +1165,12 @@ function toRetrievedPassages(passages: readonly EvidencePassage[]): SevenAgentRe
     publishedGrade: passage.publishedGrade,
     readerRoute: passage.readerRoute,
     canonicalUrl: passage.source.canonicalUrl,
+    sunnahCollection: passage.sunnahCollection,
+    sunnahNumber: passage.sunnahNumber,
+    arabicURN: passage.arabicURN,
+    collection: passage.collection,
+    number: passage.number,
+    isnad: passage.isnad,
   }));
 }
 

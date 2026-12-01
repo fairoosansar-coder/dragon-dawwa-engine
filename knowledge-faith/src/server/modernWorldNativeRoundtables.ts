@@ -213,8 +213,12 @@ function primordialUniversality(lang: Lang, question: string): RoundtableTurn[] 
   ];
 }
 
-function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
-  const q = userFacingResearchQuestion(question);
+function isAjwaPoisonQuestion(question: string): boolean {
+  const q = question.toLowerCase();
+  return /ajwa|அஜ்வா|අජ්වා/i.test(q) && /poison|toxi|விஷ(?!ய)|நஞ்ச|විෂ(?!ය)/i.test(q);
+}
+
+function microSunnahAjwaSafety(lang: Lang): RoundtableTurn[] {
   if (lang === 'ta') {
     return [
       host(
@@ -251,30 +255,38 @@ function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
     return [
       host(
         'Executive Roundtable Moderator',
-        `අස්සලාමු අලයිකුම්. ප්‍රශ්නය: "${q}" දින පලතුරු, උපවාසය, නින්ද සහ මානසික ඔරොත්තු දීම කෙරෙහි අවධානය යොමු කරමු.`,
+        'අස්සලාමු අලයිකුම්. අජ්වා රටඉඳි ගැන හදීසය ඇහුවාම ප්‍රශ්නයක් මතු වෙනවා. ආරක්ෂාව ගැන සඳහන් කිරීම ඒක අත්හදා බලන්න කියන එකද?',
       ),
       tariq(
         'Agent 02 · Hadith Specialist',
-        'සහීහයන් නබිමය ආහාර සහ උපවාස මඟපෙන්වීම ආරක්ෂා කරයි. අපි විවෘත එකතු පමණක් උපුටා දක්වමු; නිර්මාණය කළ වෛද්‍ය දාම එකතු නොකරමු.',
-      ),
-      farhan(
-        'Agent 04 · Fiqh Lead',
-        'රමසාන් අනිවාර්යයි; ක්ෂුද්‍ර සුන්නා අදබ් සහ මධ්‍යස්ථතාව තුළ නිර්දේශිතය; වෛද්‍ය අවශ්‍යතාවේදී සහන ඇත.',
-      ),
-      zainab(
-        'Agent 06 · Science Foresight',
-        'පෝෂණ සහ අන්තරාල පරිවෘත්ති පර්යේෂණ මෙම පුරුදුවල හික්මාව ආලෝකවත් කරයි; අප ඒවා පිළිපදින්නේ හෙළිදරව්ව නිසාය.',
+        'සහීහයන් නබිමය ආහාර මඟපෙන්වීම ආරක්ෂා කරයි. අපි විවෘත එකතු පමණක් උපුටා දක්වමු; නිර්මාණය කළ වෛද්‍ය දාම එකතු නොකරමු.',
       ),
       host(
         'Executive Roundtable Moderator',
-        'තීන්දුව: ක්ෂුද්‍ර සුන්නා — දින, උපවාසය, නින්ද, ඔරොත්තු දීම — හෙළිදරව්ව ඉගැන්වූ හික්මාවයි; විද්‍යාව නැවත නැවත සොයා ගනී.',
+        'පොඩ්ඩක් ඉන්න. කෙනෙක් ඒක තමන්ම අත්හදා බලන්න හිතුවොත්?',
+      ),
+      farhan(
+        'Agent 04 · Fiqh Lead',
+        'නැහැ. විශ්වාසය ඔප්පු කරන්න තමන් අනතුරකට දාගන්න ඕනෑ නැහැ. රමසාන් අනිවාර්යයි; ක්ෂුද්‍ර සුන්නා මධ්‍යස්ථතාව තුළ නිර්දේශිතය.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'එහෙම නම් දැනටමත් විෂක් ශරීරගත වී ඇතැයි සැක නම්?',
+      ),
+      zainab(
+        'Agent 06 · Science Foresight',
+        'රටඉඳි කාලා බලාගෙන ඉන්න එපා. වහාම විෂ තොරතුරු මධ්‍යස්ථානයකට හෝ හදිසි වෛද්‍ය සේවාවකට කතා කරන්න.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'තීන්දුව: හදීසය තේරුම් ගන්න එකයි, තමන් අනතුරකට දාලා ඒක පරීක්ෂා කරන එකයි දෙකක්.',
       ),
     ];
   }
   return [
     host(
       'Executive Roundtable Moderator',
-      `Assalamu Alaikum. Question: "${q}" When people hear about Ajwa dates and reason, is protection an invitation to test harm?`,
+      'Assalamu Alaikum. When people hear the hadith about Ajwa dates, one question comes up. Is a promise of protection an invitation to test it?',
     ),
     tariq(
       'Agent 02 · Hadith Specialist',
@@ -299,6 +311,105 @@ function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
     host(
       'Executive Roundtable Moderator',
       'Verdict: take the report seriously without turning it into a dare—dates, fasting, sleep, and resilience as taught hikmah.',
+    ),
+  ];
+}
+
+function microSunnahScience(lang: Lang, question: string): RoundtableTurn[] {
+  if (isAjwaPoisonQuestion(question)) return microSunnahAjwaSafety(lang);
+  const q = userFacingResearchQuestion(question);
+  if (lang === 'ta') {
+    return [
+      host(
+        'Executive Roundtable Moderator',
+        'அஸ்ஸலாமு அலைக்கும். இன்றைய கேள்வி: பேரீச்சம்பழம், நோன்பு, உறக்கம், மனஉறுதி ஆகியவற்றில் நபிவழி என்ன சொல்கிறது?',
+      ),
+      tariq(
+        'Agent 02 · Hadith Specialist',
+        'ஸஹீஹைன் நபிவழி உணவு மற்றும் நோன்பு வழிகாட்டலைப் பாதுகாக்கின்றன. திறந்த தொகுப்புகளை மட்டும் மேற்கோள் காட்டுகிறோம்; கற்பனை மருத்துவச் சங்கிலிகளைச் சேர்ப்பதில்லை.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'ஒரு நிமிஷம். இவை கடமையா, இல்ல பரிந்துரையா?',
+      ),
+      farhan(
+        'Agent 04 · Fiqh Lead',
+        'ரமளான் கடமை; நுண்ணிய சுன்னாக்கள் அதப் மற்றும் மிதமான வரம்பில் பரிந்துரை; மருத்துவத் தேவையில் சலுகை உண்டு.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'அப்படியானால் அறிவியல் என்ன சொல்கிறது?',
+      ),
+      zainab(
+        'Agent 06 · Science Foresight',
+        'ஊட்டச்சத்து மற்றும் இடைவெளி வளர்சிதை மாற்ற ஆய்வுகள் இப்பழக்கங்களின் ஹிக்மத்தை வெளிப்படுத்துகின்றன; நாம் அவற்றைக் கடைப்பிடிப்பதற்கான காரணம் வெளிப்பாடே.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'தீர்ப்பு: நுண்ணிய சுன்னா — பேரீச்சம், நோன்பு, உறக்கம், மனஉறுதி — வெளிப்பாடு கற்பித்த ஹிக்மம்.',
+      ),
+    ];
+  }
+  if (lang === 'si') {
+    return [
+      host(
+        'Executive Roundtable Moderator',
+        `අස්සලාමු අලයිකුම්. ප්‍රශ්නය: "${q}" දින පලතුරු, උපවාසය, නින්ද සහ මානසික ඔරොත්තු දීම කෙරෙහි අවධානය යොමු කරමු.`,
+      ),
+      tariq(
+        'Agent 02 · Hadith Specialist',
+        'සහීහයන් නබිමය ආහාර සහ උපවාස මඟපෙන්වීම ආරක්ෂා කරයි. අපි විවෘත එකතු පමණක් උපුටා දක්වමු; නිර්මාණය කළ වෛද්‍ය දාම එකතු නොකරමු.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'පොඩ්ඩක් ඉන්න. මේවා අනිවාර්යද, නැත්නම් නිර්දේශිතද?',
+      ),
+      farhan(
+        'Agent 04 · Fiqh Lead',
+        'රමසාන් අනිවාර්යයි; ක්ෂුද්‍ර සුන්නා අදබ් සහ මධ්‍යස්ථතාව තුළ නිර්දේශිතය; වෛද්‍ය අවශ්‍යතාවේදී සහන ඇත.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'එහෙම නම් විද්‍යාව කියන්නේ මොකක්ද?',
+      ),
+      zainab(
+        'Agent 06 · Science Foresight',
+        'පෝෂණ සහ අන්තරාල පරිවෘත්ති පර්යේෂණ මෙම පුරුදුවල හික්මාව ආලෝකවත් කරයි; අප ඒවා පිළිපදින්නේ හෙළිදරව්ව නිසාය.',
+      ),
+      host(
+        'Executive Roundtable Moderator',
+        'තීන්දුව: ක්ෂුද්‍ර සුන්නා — දින, උපවාසය, නින්ද, ඔරොත්තු දීම — හෙළිදරව්ව ඉගැන්වූ හික්මාවයි; විද්‍යාව නැවත නැවත සොයා ගනී.',
+      ),
+    ];
+  }
+  return [
+    host(
+      'Executive Roundtable Moderator',
+      `Assalamu Alaikum. Question: "${q}" We focus on dates, fasting, sleep, and resilience.`,
+    ),
+    tariq(
+      'Agent 02 · Hadith Specialist',
+      'Sahihayn preserve prophetic food and fasting guidance. We cite opened collections only and do not invent medical chains.',
+    ),
+    host(
+      'Executive Roundtable Moderator',
+      'Hang on. Are these obligations, or recommended micro-habits?',
+    ),
+    farhan(
+      'Agent 04 · Fiqh Lead',
+      'Ramadan is obligatory; micro-sunnahs are recommended within adab and moderation, with medical concessions when needed.',
+    ),
+    host(
+      'Executive Roundtable Moderator',
+      'And the science lane—does that change the ruling, or only illustrate hikmah?',
+    ),
+    zainab(
+      'Agent 06 · Science Foresight',
+      'Nutrition and intermittent metabolic research illuminate hikmah in these habits, while revelation remains the reason we practice them.',
+    ),
+    host(
+      'Executive Roundtable Moderator',
+      'Verdict: micro-Sunnah wellness—dates, fasting, sleep, and resilience—embodies hikmah that revelation taught and science continues to rediscover.',
     ),
   ];
 }

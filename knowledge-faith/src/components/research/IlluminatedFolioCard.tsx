@@ -20,9 +20,10 @@ export type FolioPassage = Pick<
   | 'number'
 >;
 
+/** Only when linked_reader matched Sunnah.com fields — never generic collection/number. */
 function dualRefBadge(passage: FolioPassage): string | null {
-  const collection = passage.sunnahCollection?.trim() || passage.collection?.trim();
-  const number = passage.sunnahNumber?.trim() || passage.number?.trim();
+  const collection = passage.sunnahCollection?.trim();
+  const number = passage.sunnahNumber?.trim();
   if (!collection || !number) return null;
   return `${collection} ${number}`;
 }
@@ -36,11 +37,15 @@ export function IlluminatedFolioCard({
   meaningLang,
   showJumpToProof = false,
   onJumpToProof,
+  supportedClaim = false,
 }: {
   passage: FolioPassage;
   meaningLang?: string;
+  /** Claim chips jump here — do not self-scroll the folio. */
   showJumpToProof?: boolean;
   onJumpToProof?: () => void;
+  /** True when a supported claim cites this passage (badge only). */
+  supportedClaim?: boolean;
 }) {
   const dual = dualRefBadge(passage);
   const grade = passage.publishedGrade?.trim() || null;
@@ -132,6 +137,14 @@ export function IlluminatedFolioCard({
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#E5DEC9] pt-2.5">
+        {supportedClaim && (
+          <span
+            data-testid="folio-supported-claim-badge"
+            className="inline-flex items-center rounded-full border border-[#10B981]/50 bg-[#ECFDF5] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#065F46]"
+          >
+            Supports claim
+          </span>
+        )}
         {showJumpToProof && onJumpToProof && (
           <button
             type="button"
