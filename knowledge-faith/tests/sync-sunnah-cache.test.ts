@@ -15,6 +15,7 @@ import {
 import { rebuildSunnahSqlite } from '../scripts/sunnah-cache/buildSqlite.ts';
 import { runLinkedReaderMatcher, textSignature } from '../scripts/sunnah-cache/linkedMatcher.ts';
 import { backfillMissingCollections } from '../scripts/sunnah-cache/apiBackfill.ts';
+import { resolveApiRequestCap, recordApiUsage, DAILY_LIMIT } from '../scripts/sunnah-cache/apiBudget.ts';
 import { gzipSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 
@@ -188,14 +189,29 @@ test('hasUnquotedSemicolon ignores semicolons inside SQL string fields', () => {
   assert.equal(hasUnquotedSemicolon("('a','done');"), true);
 });
 
+const FULL_CREATE = `CREATE TABLE \`HadithTable\` (
+  \`collection\` TEXT,
+  \`bookNumber\` TEXT,
+  \`babID\` TEXT,
+  \`englishBabNumber\` TEXT,
+  \`arabicBabNumber\` TEXT,
+  \`hadithNumber\` TEXT,
+  \`ourHadithNumber\` INT,
+  \`arabicURN\` INT,
+  \`arabicBabName\` TEXT,
+  \`arabicText\` TEXT,
+  \`arabicgrade1\` TEXT,
+  \`englishURN\` INT,
+  \`englishBabName\` TEXT,
+  \`englishText\` TEXT,
+  \`englishgrade1\` TEXT,
+  \`last_updated\` TEXT,
+  \`xrefs\` TEXT
+) ENGINE=InnoDB;`;
+
 test('INSERT flush does not truncate when English text contains a semicolon', async () => {
   const sql = `DROP TABLE IF EXISTS \`HadithTable\`;
-CREATE TABLE \`HadithTable\` (
-  \`collection\` TEXT, \`bookNumber\` TEXT, \`babID\` TEXT, \`englishBabNumber\` TEXT, \`arabicBabNumber\` TEXT,
-  \`hadithNumber\` TEXT, \`ourHadithNumber\` INT, \`arabicURN\` INT, \`arabicBabName\` TEXT, \`arabicText\` TEXT,
-  \`arabicgrade1\` TEXT, \`englishURN\` INT, \`englishBabName\` TEXT, \`englishText\` TEXT, \`englishgrade1\` TEXT,
-  \`last_updated\` TEXT, \`xrefs\` TEXT
-) ENGINE=InnoDB;
+${FULL_CREATE}
 LOCK TABLES \`HadithTable\` WRITE;
 INSERT INTO \`HadithTable\` VALUES
 ('bukhari','1',1.00,'1','1','1',1,100010,'باب','عربي','',100011,'Chapter','He said; then &quot;quoted&quot; continued','Sahih','2020-01-01',NULL),
@@ -218,6 +234,61 @@ UNLOCK TABLES;
   }
 });
 
+test('unfinished INSERT at EOF is rejected', async () => {
+  const sql = `DROP TABLE IF EXISTS \`HadithTable\`;
+${FULL_CREATE}
+INSERT INTO \`HadithTable\` VALUES
+('bukhari','1',1.00,'1','1','1',1,100010,'باب','عربي','',100011,'Chapter','One','Sahih','2020-01-01',NULL),
+`;
+  const dir = mkdtempSync(join(tmpdir(), 'sunnah-eof-'));
+  const dump = join(dir, 'eof.sql.gz');
+  try {
+    writeFileSync(dump, gzipSync(Buffer.from(sql, 'utf8')));
+    await assert.rejects(
+      () => parseHadithTableDump(dump, () => {}),
+      /Unfinished INSERT INTO HadithTable/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CREATE TABLE column-order mismatch is rejected', async () => {
+  const sql = `CREATE TABLE \`HadithTable\` (
+  \`bookNumber\` TEXT,
+  \`collection\` TEXT,
+  \`babID\` TEXT,
+  \`englishBabNumber\` TEXT,
+  \`arabicBabNumber\` TEXT,
+  \`hadithNumber\` TEXT,
+  \`ourHadithNumber\` INT,
+  \`arabicURN\` INT,
+  \`arabicBabName\` TEXT,
+  \`arabicText\` TEXT,
+  \`arabicgrade1\` TEXT,
+  \`englishURN\` INT,
+  \`englishBabName\` TEXT,
+  \`englishText\` TEXT,
+  \`englishgrade1\` TEXT,
+  \`last_updated\` TEXT,
+  \`xrefs\` TEXT
+) ENGINE=InnoDB;
+INSERT INTO \`HadithTable\` VALUES
+('bukhari','1',1.00,'1','1','1',1,100010,'باب','عربي','',100011,'Chapter','One','Sahih','2020-01-01',NULL);
+`;
+  const dir = mkdtempSync(join(tmpdir(), 'sunnah-schema-'));
+  const dump = join(dir, 'schema.sql.gz');
+  try {
+    writeFileSync(dump, gzipSync(Buffer.from(sql, 'utf8')));
+    await assert.rejects(
+      () => parseHadithTableDump(dump, () => {}),
+      /column order mismatch/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('matcher aborts when required editions cannot be loaded (preserves existing map)', async () => {
   const outDir = mkdtempSync(join(tmpdir(), 'sunnah-match-fail-'));
   try {
@@ -235,5 +306,24 @@ test('matcher aborts when required editions cannot be loaded (preserves existing
     );
   } finally {
     rmSync(outDir, { recursive: true, force: true });
+  }
+});
+
+test('API daily budget persists outside sqlite and clamps run caps', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sunnah-budget-'));
+  try {
+    const first = resolveApiRequestCap(dir, 100);
+    assert.equal(first.cap, 100);
+    assert.equal(first.remaining, DAILY_LIMIT);
+    recordApiUsage(dir, 90);
+    const second = resolveApiRequestCap(dir, 50);
+    assert.equal(second.used, 90);
+    assert.equal(second.cap, 50);
+    recordApiUsage(dir, 50);
+    assert.throws(() => resolveApiRequestCap(dir, 'nope'), /nonnegative integer/);
+    const almost = resolveApiRequestCap(dir, 10_000);
+    assert.equal(almost.cap, DAILY_LIMIT - 140);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

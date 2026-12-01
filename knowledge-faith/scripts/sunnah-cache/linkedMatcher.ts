@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createGzip } from 'node:zlib';
+import { createGzip, gunzipSync } from 'node:zlib';
 import { finished } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { OP_READER_COLLECTIONS } from './columns.ts';
@@ -320,12 +320,24 @@ export async function writeLinkedMap(
   const jsonPath = join(outDir, 'sunnah-linked-map.json');
   const gzPath = join(outDir, 'sunnah-linked-map.json.gz');
   const body = JSON.stringify(payload);
-  writeFileSync(jsonPath, body);
+  const tmpJson = `${jsonPath}.tmp-${process.pid}`;
+  const tmpGz = `${gzPath}.tmp-${process.pid}`;
+
+  writeFileSync(tmpJson, body);
+  // Validate JSON round-trip before publishing.
+  JSON.parse(readFileSync(tmpJson, 'utf8'));
+
   const gzip = createGzip();
-  const out = createWriteStream(gzPath);
+  const out = createWriteStream(tmpGz);
   gzip.pipe(out);
   gzip.end(body);
   await finished(out);
+  // Validate gzip round-trip before publishing.
+  JSON.parse(gunzipSync(readFileSync(tmpGz)).toString('utf8'));
+
+  // Atomic replace: never truncate the live map before the new artifact is ready.
+  renameSync(tmpJson, jsonPath);
+  renameSync(tmpGz, gzPath);
   return { jsonPath, gzPath };
 }
 

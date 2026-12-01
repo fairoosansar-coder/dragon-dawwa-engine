@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { config as loadDotenv } from 'dotenv';
 import { backfillMissingCollections, DEFAULT_BACKFILL_COLLECTIONS } from './sunnah-cache/apiBackfill.ts';
+import { recordApiUsage, resolveApiRequestCap } from './sunnah-cache/apiBudget.ts';
 import { rebuildSunnahSqlite } from './sunnah-cache/buildSqlite.ts';
 import {
   packageLinkedReader,
@@ -59,7 +60,7 @@ function parseArgs(argv: string[]) {
     collections: [...DEFAULT_BACKFILL_COLLECTIONS],
     editionsDir: null as string | null,
     skipMatcher: false,
-    maxApiRequests: 5000,
+    maxApiRequests: null as number | null,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -74,7 +75,7 @@ function parseArgs(argv: string[]) {
         .filter(Boolean);
     } else if (a === '--editions-dir') opts.editionsDir = resolve(argv[++i] ?? '');
     else if (a === '--skip-matcher') opts.skipMatcher = true;
-    else if (a === '--max-api-requests') opts.maxApiRequests = Number(argv[++i] ?? 5000);
+    else if (a === '--max-api-requests') opts.maxApiRequests = Number(argv[++i]);
     else {
       console.error(`Unknown argument: ${a}`);
       usage();
@@ -124,6 +125,15 @@ async function main(): Promise<void> {
     throw new Error('SUNNAH_API_KEY is required for --api-backfill (server-only; never VITE_*)');
   }
 
+  let apiCap: number | undefined;
+  if (opts.apiBackfill) {
+    const resolved = resolveApiRequestCap(opts.outDir, opts.maxApiRequests);
+    apiCap = resolved.cap;
+    console.log(
+      `[sync] API budget ${resolved.day}: used=${resolved.used} remaining=${resolved.remaining} runCap=${resolved.cap}`,
+    );
+  }
+
   const built = await rebuildSunnahSqlite({
     dumpPath,
     outDir: opts.outDir,
@@ -135,9 +145,10 @@ async function main(): Promise<void> {
             apiKey,
             collections: opts.collections,
             db,
-            maxRequests: opts.maxApiRequests,
+            maxRequests: apiCap,
           });
-          console.log('[sync] API backfill result:', result);
+          const budget = recordApiUsage(opts.outDir, result.requests);
+          console.log('[sync] API backfill result:', result, 'budget:', budget);
         }
       : undefined,
   });

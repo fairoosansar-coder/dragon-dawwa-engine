@@ -242,8 +242,7 @@ export async function parseHadithTableDump(
         continue;
       }
       if (inCreate) {
-        const col = /^\s*`([^`]+)`/.exec(s);
-        if (col) schemaColumns.push(col[1]!);
+        for (const m of s.matchAll(/`([^`]+)`/g)) schemaColumns.push(m[1]!);
         if (/^\)\s*(ENGINE|;)/i.test(trimmed) || trimmed === ');') inCreate = false;
         continue;
       }
@@ -273,12 +272,18 @@ export async function parseHadithTableDump(
     if (hasUnquotedSemicolon(s)) flushInsert();
   }
 
-  if (insideInsert && insertBuffer.trim()) flushInsert();
+  if (insideInsert) {
+    throw new Error(
+      'Unfinished INSERT INTO HadithTable at end of dump (missing terminating semicolon). Refusing incomplete import.',
+    );
+  }
 
-  if (schemaColumns.length && schemaColumns.join(',') !== HADITH_TABLE_COLUMNS.join(',')) {
-    console.warn(
-      '[sync-sunnah-cache] CREATE TABLE column list differs from expected order:',
-      schemaColumns.join(', '),
+  if (!schemaColumns.length) {
+    throw new Error('HadithTable CREATE TABLE schema was not found in the dump');
+  }
+  if (schemaColumns.join(',') !== HADITH_TABLE_COLUMNS.join(',')) {
+    throw new Error(
+      `HadithTable column order mismatch. Expected [${HADITH_TABLE_COLUMNS.join(', ')}] but dump has [${schemaColumns.join(', ')}]`,
     );
   }
   if (!rows) throw new Error('No HadithTable INSERT rows parsed from dump');

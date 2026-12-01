@@ -1,11 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { HADITH_TABLE_COLUMNS, type HadithTableRow } from './columns.ts';
+import { DAILY_LIMIT } from './apiBudget.ts';
 
 const API_BASE = 'https://api.sunnah.com/v1';
 /** Stay under the public 5 req/sec ceiling. */
 const MIN_INTERVAL_MS = 250;
-/** Public documented daily ceiling. */
-const DAILY_LIMIT = 5000;
+
+export { DAILY_LIMIT };
 
 export interface ApiBackfillOptions {
   apiKey: string;
