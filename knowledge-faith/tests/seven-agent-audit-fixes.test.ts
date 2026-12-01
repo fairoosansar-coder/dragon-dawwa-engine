@@ -250,6 +250,18 @@ describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
     assert.equal(isAjwaPoisonQuestion('Are Ajwa dates toxic if overeaten?'), true);
     assert.equal(isAjwaPoisonQuestion('What nutrients are in Ajwa dates?'), false);
   });
+
+  it('hadith PodcastScriptPlayer chapters use desk roles, not research-board science cast', () => {
+    const playerSource = readFileSync(
+      path.join(root, 'src/engine/components/PodcastScriptPlayer.tsx'),
+      'utf8',
+    );
+    // Must not map Zainab/Amina by name alone to Modern Application in this player.
+    assert.equal(/zainab\|amina\|science\|foresight\|kindi/.test(playerSource), false);
+    assert.match(playerSource, /Shawahid\/defects|source verification/);
+    assert.match(playerSource, /science foresight\|modern/);
+    assert.match(playerSource, /Scriptural Evidence/);
+  });
 });
 
 describe('seven-agent audit fixes — ResearchDesk precedence & badges', () => {

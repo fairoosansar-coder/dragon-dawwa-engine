@@ -440,28 +440,41 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
     return result;
   }, [script]);
 
-  /** Thematic chapter pills for jump-to-moment — mirrors Seven-Agent board. */
+  /**
+   * Thematic chapter pills for jump-to-moment.
+   * Uses this hadith player's personasConfig roles — not the Seven-Agent
+   * research-board cast (where Zainab/Amina can be science foresight).
+   * Here: Zainab = Shawahid/defects, Amina = source verification → Scriptural.
+   */
   const dialogueChapters = React.useMemo(() => {
     const speech = dialogueItems
       .map((item, index) => ({ item, index }))
       .filter(entry => entry.item.type === 'speech');
     if (!speech.length) return [] as Array<{ title: string; index: number }>;
-    const chapterFor = (speaker: string, indexInSpeech: number, total: number): string => {
+    const chapterFor = (speaker: string, role: string, indexInSpeech: number, total: number): string => {
       if (indexInSpeech === 0) return 'Opening';
       if (indexInSpeech === total - 1) return 'Close';
       const s = speaker.toLowerCase();
-      if (/tariq|layla|imran|passage|hadith|seerah/.test(s)) return 'Scriptural Evidence';
-      if (/farhan|yusuf|fiqh|consensus/.test(s)) return 'Jurisprudence & Hikmah';
-      if (/zainab|amina|science|foresight|kindi/.test(s)) return 'Modern Application';
-      if (/host|feroz/.test(s)) {
-        const prev = speech[indexInSpeech - 1]?.item.speaker ?? '';
-        return chapterFor(prev, Math.max(0, indexInSpeech - 1), total);
+      const blob = `${s} ${role.toLowerCase()}`;
+      if (/host|feroz|narrator/.test(s)) {
+        const prev = speech[indexInSpeech - 1];
+        if (!prev) return 'Scriptural Evidence';
+        return chapterFor(prev.item.speaker, prev.item.role, Math.max(0, indexInSpeech - 1), total);
       }
+      // Hadith-desk jurisprudence / legal weight / contemporary fatwa.
+      if (/farhan|yusuf|fiqh|consensus|legal weight|verdict|fatwa/.test(blob)) {
+        return 'Jurisprudence & Hikmah';
+      }
+      // Only a true modern/science lane — never Zainab Shawahid or Amina Agent-7 verification.
+      if (/science foresight|modern(?:[-\s]?world|[-\s]?science)|1-step-ahead|empirical/.test(blob)) {
+        return 'Modern Application';
+      }
+      // Tariq takhrij, Layla isnad, Imran rijal, Zainab shawahid/defects, Amina source research.
       return 'Scriptural Evidence';
     };
     const stamped = speech.map((entry, speechIndex) => ({
       index: entry.index,
-      title: chapterFor(entry.item.speaker, speechIndex, speech.length),
+      title: chapterFor(entry.item.speaker, entry.item.role, speechIndex, speech.length),
     }));
     const seen = new Set<string>();
     const chips: Array<{ title: string; index: number }> = [];
