@@ -20,12 +20,15 @@ import {
   rememberCompletedSharedJob,
 } from '../src/server/research/jobs.ts';
 import type { ClaimEvidence, EvidencePassage, ResearchJobResponse } from '../src/shared/contracts/v1.ts';
+import { isAjwaPoisonQuestion } from '../src/server/modernWorldNativeRoundtables.ts';
 import {
   isSourcesOnlyOrUnavailable,
   isSynthesisUnavailablePlaceholder,
   reportOriginLabel,
   specialistHasFindings,
+  stampRoundtableChapters,
   visibleSpecialistAgents,
+  type RoundtableTurn,
   type SevenAgentResearchDossier,
   type SpecialistAgentFinding,
 } from '../src/shared/sevenAgentTypes.ts';
@@ -192,6 +195,42 @@ describe('seven-agent audit fixes — fallback status & confidence', () => {
     } satisfies SpecialistAgentFinding;
     assert.equal(specialistHasFindings(realFinding), true);
     assert.equal(visibleSpecialistAgents([realFinding], []).length, 1);
+  });
+});
+
+describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
+  it('stamps Zainab hadith evidence as Scriptural, Science Foresight as Modern', () => {
+    const turn = (
+      speaker: string,
+      role: string,
+      text: string,
+    ): RoundtableTurn => ({
+      speaker,
+      role,
+      voiceProfile: 'noor',
+      text,
+    });
+    const hadithCast = stampRoundtableChapters([
+      turn('Brother Feroz (Host)', 'Brother Feroz (Host)', 'Assalamu Alaikum.'),
+      turn('Dr. Zainab al-Mubarak', 'Dr. Zainab al-Mubarak', 'The narration is attested.'),
+      turn('Brother Feroz (Host)', 'Brother Feroz (Host)', 'Thank you.'),
+    ]);
+    assert.equal(hadithCast[1].chapter, 'Scriptural Evidence');
+
+    const foresight = stampRoundtableChapters([
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Assalamu Alaikum.'),
+      turn('Dr. Zainab al-Mubarak', 'Agent 06 · Science Foresight', 'Genetics echoes Fitrah.'),
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Verdict noted.'),
+    ]);
+    assert.equal(foresight[1].chapter, 'Modern Application');
+  });
+
+  it('does not treat Ajwa detox wellness as a poison question', () => {
+    assert.equal(isAjwaPoisonQuestion('Do Ajwa dates help with detoxification?'), false);
+    assert.equal(isAjwaPoisonQuestion('Ajwa dates and a gentle detoxify routine'), false);
+    assert.equal(isAjwaPoisonQuestion('Can Ajwa dates neutralize poison?'), true);
+    assert.equal(isAjwaPoisonQuestion('Are Ajwa dates toxic if overeaten?'), true);
+    assert.equal(isAjwaPoisonQuestion('What nutrients are in Ajwa dates?'), false);
   });
 });
 

@@ -199,12 +199,21 @@ function guestChapterAnchors(
 ): Array<{ index: number; chapter: string }> {
   const anchors: Array<{ index: number; chapter: string }> = [];
   for (let index = 1; index < turns.length - 1; index++) {
-    const blob = `${turns[index].speaker} ${turns[index].role}`;
-    if (/tariq|layla|hadith|seerah|qur|passage|takhrij/i.test(blob)) {
+    const speaker = turns[index].speaker ?? '';
+    const role = turns[index].role ?? '';
+    const blob = `${speaker} ${role}`;
+    const scienceLane = /science|foresight|modern(?:[-\s]?world|[-\s]?science)?/i.test(blob);
+    // Dr. Zainab is ROUNDTABLE_4_CAST hadith evidence; only Science Foresight roles are modern.
+    if (/zainab/i.test(speaker) || /zainab/i.test(role)) {
+      anchors.push({
+        index,
+        chapter: scienceLane ? 'Modern Application' : 'Scriptural Evidence',
+      });
+    } else if (/tariq|layla|hadith|seerah|qur|passage|takhrij|shawahid|matn/i.test(blob)) {
       anchors.push({ index, chapter: 'Scriptural Evidence' });
     } else if (/farhan|fiqh|consensus|jurisprud|yusuf/i.test(blob)) {
       anchors.push({ index, chapter: 'Jurisprudence & Hikmah' });
-    } else if (/zainab|science|foresight|modern|amina|kindi/i.test(blob)) {
+    } else if (scienceLane || /amina|kindi/i.test(blob)) {
       anchors.push({ index, chapter: 'Modern Application' });
     }
   }

@@ -213,9 +213,15 @@ function primordialUniversality(lang: Lang, question: string): RoundtableTurn[] 
   ];
 }
 
-function isAjwaPoisonQuestion(question: string): boolean {
+/** True when the asker pairs Ajwa with poison/toxin — not wellness “detox” wording. */
+export function isAjwaPoisonQuestion(question: string): boolean {
   const q = question.toLowerCase();
-  return /ajwa|அஜ்வா|අජ්වා/i.test(q) && /poison|toxi|விஷ(?!ய)|நஞ்ச|විෂ(?!ය)/i.test(q);
+  if (!/ajwa|அஜ்வா|අජ්වා/i.test(q)) return false;
+  // Avoid `/toxi/` — it matches detoxify/detoxification and hijacks micro-Sunnah wellness.
+  return (
+    /\bpoisons?\b|\bpoison(?:ous|ing|ed)\b|\btoxins?\b|\btoxic(?:ity)?\b/i.test(q) ||
+    /விஷ(?!ய)|நஞ்ச|විෂ(?!ය)/i.test(q)
+  );
 }
 
 function microSunnahAjwaSafety(lang: Lang): RoundtableTurn[] {
