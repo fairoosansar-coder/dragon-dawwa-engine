@@ -225,6 +225,24 @@ describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
     assert.equal(foresight[1].chapter, 'Modern Application');
   });
 
+  it('host probes inherit the previous guest chapter for jump pills', () => {
+    const turn = (
+      speaker: string,
+      role: string,
+      text: string,
+      voiceProfile: RoundtableTurn['voiceProfile'] = 'tariq',
+    ): RoundtableTurn => ({ speaker, role, voiceProfile, text });
+    const stamped = stampRoundtableChapters([
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Open.'),
+      turn('Dr. Tariq al-Mansoor', 'Agent 02 · Hadith', 'Seerah timeline.'),
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Is that just chronology?'),
+      turn('Shaykh Farhan al-Rashed', 'Agent 04 · Fiqh', 'Tadrij matters.', 'yusuf'),
+      turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Close.'),
+    ]);
+    assert.equal(stamped[2].chapter, 'Scriptural Evidence');
+    assert.equal(stamped[3].chapter, 'Jurisprudence & Hikmah');
+  });
+
   it('does not treat Ajwa detox wellness as a poison question', () => {
     assert.equal(isAjwaPoisonQuestion('Do Ajwa dates help with detoxification?'), false);
     assert.equal(isAjwaPoisonQuestion('Ajwa dates and a gentle detoxify routine'), false);

@@ -1399,12 +1399,15 @@ export function SevenAgentResearchBoard({
               lineTts.currentSourceIndex === idx;
             const isTurnLoading =
               isTurnActive && lineTts.status === 'loading';
+            const isHostTurn = /feroz|\bhost\b/i.test(turn.speaker);
             const turnAccent =
               turn.voiceProfile === 'noor'
                 ? { badgeBg: '#CCFBF1', badgeText: '#115E59', borderHex: '#14B8A6' }
                 : turn.voiceProfile === 'yusuf'
                   ? { badgeBg: '#FEF3C7', badgeText: '#78350F', borderHex: '#F59E0B' }
-                  : { badgeBg: '#D1FAE5', badgeText: '#064E3B', borderHex: '#10B981' };
+                  : isHostTurn
+                    ? { badgeBg: '#FEF9C3', badgeText: '#713F12', borderHex: '#CA8A04' }
+                    : { badgeBg: '#D1FAE5', badgeText: '#064E3B', borderHex: '#10B981' };
 
             return (
               <div

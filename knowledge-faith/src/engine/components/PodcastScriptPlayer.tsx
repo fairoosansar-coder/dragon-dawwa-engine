@@ -440,6 +440,39 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
     return result;
   }, [script]);
 
+  /** Thematic chapter pills for jump-to-moment — mirrors Seven-Agent board. */
+  const dialogueChapters = React.useMemo(() => {
+    const speech = dialogueItems
+      .map((item, index) => ({ item, index }))
+      .filter(entry => entry.item.type === 'speech');
+    if (!speech.length) return [] as Array<{ title: string; index: number }>;
+    const chapterFor = (speaker: string, indexInSpeech: number, total: number): string => {
+      if (indexInSpeech === 0) return 'Opening';
+      if (indexInSpeech === total - 1) return 'Close';
+      const s = speaker.toLowerCase();
+      if (/tariq|layla|imran|passage|hadith|seerah/.test(s)) return 'Scriptural Evidence';
+      if (/farhan|yusuf|fiqh|consensus/.test(s)) return 'Jurisprudence & Hikmah';
+      if (/zainab|amina|science|foresight|kindi/.test(s)) return 'Modern Application';
+      if (/host|feroz/.test(s)) {
+        const prev = speech[indexInSpeech - 1]?.item.speaker ?? '';
+        return chapterFor(prev, Math.max(0, indexInSpeech - 1), total);
+      }
+      return 'Scriptural Evidence';
+    };
+    const stamped = speech.map((entry, speechIndex) => ({
+      index: entry.index,
+      title: chapterFor(entry.item.speaker, speechIndex, speech.length),
+    }));
+    const seen = new Set<string>();
+    const chips: Array<{ title: string; index: number }> = [];
+    for (const row of stamped) {
+      if (seen.has(row.title)) continue;
+      seen.add(row.title);
+      chips.push(row);
+    }
+    return chips;
+  }, [dialogueItems]);
+
   // Pre-fetch next Gemini TTS audio clip in the background for 0ms latency
   // Automatically pre-loads host 2 / next speaker as soon as host 1 starts speaking
   const prefetchNextGeminiVoice = async (nextIndex: number) => {
@@ -1414,6 +1447,36 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       {/* Main Broadcast Dialogue Stream */}
       {activeTab === 'podcast' ? (
         <div ref={containerRef} className="space-y-4">
+          {dialogueChapters.length > 0 && (
+            <div
+              data-testid="roundtable-chapter-pills"
+              className="flex flex-wrap gap-2"
+              role="group"
+              aria-label="Roundtable chapters"
+            >
+              {dialogueChapters.map(chip => (
+                <button
+                  key={`${chip.title}-${chip.index}`}
+                  type="button"
+                  data-testid={`roundtable-chapter-${chip.index}`}
+                  onClick={() => {
+                    handlePlayFromLine(chip.index);
+                    document
+                      .getElementById(`dialogue-item-${chip.index}`)
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                  }}
+                  style={{
+                    backgroundColor: '#F4ECD8',
+                    color: '#064936',
+                    borderColor: '#C9A14E',
+                  }}
+                  className="max-w-full break-words rounded-full border px-3 py-1 text-left text-xs font-bold leading-snug cursor-pointer"
+                >
+                  {chip.title}
+                </button>
+              ))}
+            </div>
+          )}
           {dialogueItems.map((item, idx) => {
             const isCurrent = currentItemIndex === idx;
 

@@ -48,7 +48,7 @@ export function dossierLanguageInstruction(language: string): string {
     return [
       'OUTPUT LANGUAGE (MANDATORY): Write ALL dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), and Roundtable scripts natively in scholarly Tamil (தமிழ்).',
       'Do NOT draft English then translate. Do NOT transliterate English into Tamil script (no phonetic English-in-Tamil artifacts).',
-      'Roundtable turns: 2–4 short sentences each; Brother Feroz hosts with natural ping-pong, not roll-call monologues.',
+      'Roundtable turns: 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interjections and natural ping-pong — never 6-sentence roll-call monologues. Let Tariq, Farhan, and Zainab answer each other once when evidence warrants it.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
       'Keep original Arabic for Qur’an and Hadith quotes; cite Surah:Ayah and collection numbers in Arabic/Latin as usual.',
     ].join(' ');
@@ -57,14 +57,14 @@ export function dossierLanguageInstruction(language: string): string {
     return [
       'OUTPUT LANGUAGE (MANDATORY): Write ALL dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), and Roundtable scripts natively in scholarly Sinhala (සිංහල).',
       'Do NOT draft English then translate. Do NOT transliterate English into Sinhala letters (no phonetic English-in-Sinhala artifacts).',
-      'Roundtable turns: 2–4 short sentences each; Brother Feroz hosts with natural ping-pong, not roll-call monologues.',
+      'Roundtable turns: 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interjections and natural ping-pong — never 6-sentence roll-call monologues. Let Tariq, Farhan, and Zainab answer each other once when evidence warrants it.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
       'Keep original Arabic for Qur’an and Hadith quotes; cite Surah:Ayah and collection numbers in Arabic/Latin as usual.',
     ].join(' ');
   }
   return [
     'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), and Roundtable scripts in clear scholarly English.',
-    'Roundtable turns: 2–4 short sentences each; Brother Feroz hosts with natural ping-pong, not roll-call monologues.',
+    'Roundtable turns: 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interjections and natural ping-pong — never 6-sentence roll-call monologues. Let Tariq, Farhan, and Zainab answer each other once when evidence warrants it.',
     'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     'Keep original Arabic for Qur’an and Hadith quotes.',
   ].join(' ');

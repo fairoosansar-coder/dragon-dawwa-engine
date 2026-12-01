@@ -33,7 +33,7 @@ import {
   resolveModernWorldDossierById,
   resolveModernWorldDossierByQuestion,
 } from './modernWorldDossiers.ts';
-import { modernWorldNativeRoundtable } from './modernWorldNativeRoundtables.ts';
+import { isAjwaPoisonQuestion, modernWorldNativeRoundtable } from './modernWorldNativeRoundtables.ts';
 import { composeNativeRoundtableTurns } from './nativeRoundtable.ts';
 import { persistRoot } from './persist.ts';
 import {
@@ -906,9 +906,8 @@ export function citedRoundtableFromAgents(
 ): RoundtableTurn[] {
   const cleanQ = userFacingResearchQuestion(question);
   const c=studioCopy[language];
-  // விஷ(?!ய) / විෂ(?!ය) match poison words but not topic words (விஷயம் / විෂය).
-  const ajwaSafety =
-    /ajwa|அஜ்வா|අජ්වා/i.test(cleanQ) && /poison|toxi|விஷ(?!ய)|நஞ்ச|විෂ(?!ය)/i.test(cleanQ);
+  // Share the hub Ajwa gate — never treat detox/detoxify as poison safety dialogue.
+  const ajwaSafety = isAjwaPoisonQuestion(cleanQ);
   const safety={
     ta:{open:'அஜ்வா பேரீச்சம்பழத்தைப் பற்றிய ஹதீஸைக் கேட்கும்போது ஒரு கேள்வி வருகிறது. பாதுகாப்பைப் பற்றிச் சொல்வதும், அதைச் சோதித்துப் பார்க்கச் சொல்வதும் ஒன்றா?',follow:'ஒரு நிமிடம். இதை ஒருவர் “நானே சோதித்துப் பார்க்கலாம்” என்று எடுத்துக்கொண்டால்?',law:'இல்லை. நம்பிக்கை இருக்கிறதா என்று நிரூபிக்க, ஒருவர் தன்னை ஆபத்தில் தள்ள வேண்டியதில்லை.',science:'அப்படியானால், விஷம் உடலில் சென்றிருக்கலாம் என்று சந்தேகம் வந்தால்?',answer:'பேரீச்சம்பழம் சாப்பிட்டுவிட்டுக் காத்திருக்கக் கூடாது. உடனே நஞ்சு குறித்த அவசர உதவி மையத்தையோ மருத்துவச் சேவையையோ தொடர்புகொள்ள வேண்டும்.',close:'இப்போது வேறுபாடு தெளிவாகிறது. ஹதீஸைப் புரிந்துகொள்வது ஒரு விஷயம். விஷத்தைச் சோதித்துப் பார்ப்பது வேறு; அதைச் செய்யாதீர்கள்.'},
     en:{open:'When people hear the hadith about Ajwa dates, one question comes up. Is a promise of protection an invitation to test it?',follow:'Hang on. What if someone hears that and says, “I’ll try it myself”?',law:'No. Nobody needs to put themselves in danger to prove their faith.',science:'What if someone thinks they may already have been exposed?',answer:'Don’t eat dates and wait to see what happens. Contact a poison center or emergency medical service right away.',close:'That’s the distinction I’d keep. Take the report seriously without turning it into a dare.'},
@@ -931,40 +930,69 @@ export function citedRoundtableFromAgents(
     si:'නැහැ, ඒ දෙක වෙනස්. හදීසයේ සඳහන් වෙන්නේ ආරක්ෂාව ගැන. විෂ අරගෙන බලන්න කියලා එහි කියන්නේ නැහැ.',
   }[language]:brief('hadith_sunnah',generated.hadithSummary);
   const fiqhBridge=brief('fiqh_consensus',generated.fiqhSummary);
+  const scienceBridge=ajwaSafety?safety.answer:brief('modern_science',generated.scienceSummary);
+  const guestHandoff={
+    ta:`டாக்டர் தாரிக் குறிப்பிட்டதை வைத்துப் பார்த்தால்: ${fiqhBridge}`,
+    en:`Building on what Dr. Tariq just opened: ${fiqhBridge}`,
+    si:`ආචාර්ය තාරික් කී දෙය මත පදනම්ව: ${fiqhBridge}`,
+  }[language];
+  const scienceHandoff={
+    ta:`ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்: ${scienceBridge}`,
+    en:`Taking Shaykh Farhan’s limit seriously: ${scienceBridge}`,
+    si:`ෂෙයික් ෆර්හාන් කී සීමාව සමඟ: ${scienceBridge}`,
+  }[language];
   const host=(text:string):RoundtableTurn=>({speaker:'Brother Feroz (Host)',role:'Executive Roundtable Moderator',voiceProfile:'tariq',text});
+  // Poison safety keeps Host intercalations before each specialist.
+  // Ordinary episodes allow one guest→guest handoff (Farhan after Tariq; Zainab after Farhan).
+  if (ajwaSafety) {
+    return stampRoundtableChapters([
+      host(hostOpen),
+      {
+        speaker: 'Dr. Tariq al-Mansoor',
+        role: 'Agent 02 · Hadith & Takhrij Specialist',
+        voiceProfile: 'tariq',
+        text: hadithBridge,
+      },
+      host(safety.follow),
+      {
+        speaker: 'Shaykh Farhan al-Rashed',
+        role: 'Agent 04 · Classical Fiqh & Consensus Lead',
+        voiceProfile: 'yusuf',
+        text: safety.law,
+      },
+      host(safety.science),
+      {
+        speaker: 'Dr. Zainab al-Mubarak',
+        role: 'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
+        voiceProfile: 'noor',
+        text: safety.answer,
+      },
+      host(hostClose),
+    ]);
+  }
+  // Host → Tariq → Farhan (guest↔guest) → Host probe → Zainab → Host close.
   return stampRoundtableChapters([
-    {
-      speaker: 'Brother Feroz (Host)',
-      role: 'Executive Roundtable Moderator',
-      voiceProfile: 'tariq',
-      text: hostOpen,
-    },
+    host(hostOpen),
     {
       speaker: 'Dr. Tariq al-Mansoor',
       role: 'Agent 02 · Hadith & Takhrij Specialist',
       voiceProfile: 'tariq',
       text: hadithBridge,
     },
-    host(ajwaSafety?safety.follow:listenerProbe(language,hadithBridge,'source')),
     {
       speaker: 'Shaykh Farhan al-Rashed',
       role: 'Agent 04 · Classical Fiqh & Consensus Lead',
       voiceProfile: 'yusuf',
-      text: ajwaSafety?safety.law:fiqhBridge,
+      text: guestHandoff,
     },
-    host(ajwaSafety?safety.science:listenerProbe(language,fiqhBridge,'application')),
+    host(listenerProbe(language, guestHandoff, 'source')),
     {
       speaker: 'Dr. Zainab al-Mubarak',
       role: 'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
       voiceProfile: 'noor',
-      text: ajwaSafety?safety.answer:brief('modern_science',generated.scienceSummary),
+      text: scienceHandoff,
     },
-    {
-      speaker: 'Brother Feroz (Host)',
-      role: 'Executive Roundtable Moderator',
-      voiceProfile: 'tariq',
-      text: hostClose,
-    },
+    host(hostClose),
   ]);
 }
 
@@ -1063,7 +1091,7 @@ async function generateRoundtableAfterSynthesis(
     'Use a brief locator from the evidence when it matters. Keep citations and full quotations in the report rather than reciting a bibliography.',
     dossierLanguageInstruction(language),
     'Never invent citations absent from the synthesis. Never use generic placeholders like "awaiting live synthesis" or "opened sources only".',
-    `Keep speaker display names in this exact order: ${fallback.map(t=>t.speaker).join('; ')}. Tariq reads Hadith/Seerah, Farhan considers practice, Zainab examines what science does and does not establish. Feroz's follow-ups must respond to what was just said.`,
+    `Keep speaker display names in this exact order: ${fallback.map(t=>t.speaker).join('; ')}. Tariq reads Hadith/Seerah, Farhan considers practice and may answer Tariq directly, Zainab examines what science does and does not establish and may answer Farhan directly. Feroz owns skeptical probes — never a rigid roll-call.`,
   ].join('\n');
   const user = [
     `Question: ${userFacingResearchQuestion(question)}`,
@@ -1073,8 +1101,8 @@ async function generateRoundtableAfterSynthesis(
     'Suggested exchanges (keep any safety advice; adapt transitions to this evidence):',
     ...fallback.map(turn=>`${turn.speaker}: ${turn.text}`),
     '',
-    `Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] } in that order. If the final specialist offers a number, a causal explanation or an unanswered claim worth challenging, insert one extra Host question and a reply by that same specialist immediately before the host closes. Never invent a study to answer it.`,
-    'Every turn text MUST be written natively in the active UI language (keep Arabic quotes in Arabic).',
+    `Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] } in that order. Prefer one guest-to-guest handoff when the evidence warrants it. If the final specialist offers a number, a causal explanation or an unanswered claim worth challenging, insert one extra Host question and a reply by that same specialist immediately before the host closes. Never invent a study to answer it.`,
+    'Every turn text MUST be written natively in the active UI language (keep Arabic quotes in Arabic). Warm broadcast punctuation only — no bracketed stage directions.',
   ].join('\n');
 
   async function finalizeTurns(turns: RoundtableTurn[]): Promise<RoundtableTurn[]> {

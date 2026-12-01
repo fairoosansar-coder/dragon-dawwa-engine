@@ -21,14 +21,24 @@ test('Tamil Ajwa: seven alternating beats, four named speakers, no stage directi
 });
 test('retain evidence verbatim and reject wrong-role, wrong-language, role cue and lecture takes',()=>{
   const turns=citedRoundtableFromAgents('Is a gift really a loan?',fixture,[],'en');
+  // Ordinary path: Host → Tariq → Farhan (guest↔guest) → Host → Zainab → Host
+  assert.equal(turns.length,6);
   assert.equal(turns[1].text,fixture.hadithSummary);
-  assert.equal(turns[3].text,fixture.fiqhSummary);
-  assert.equal(turns[5].text,fixture.scienceSummary);
+  assert.match(turns[2].text,new RegExp(fixture.fiqhSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  assert.match(turns[4].text,new RegExp(fixture.scienceSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  assert.equal(turns[2].speaker,'Shaykh Farhan al-Rashed');
+  assert.equal(turns[1].speaker,'Dr. Tariq al-Mansoor');
   assert.deepEqual(mergePostSynthesisTurns(turns,turns,'en'),turns);
   for(const bad of [{speaker:'Other'}, {text:'[warm & reflective] Yes.'},{text:'One. Two. Three. Four. Five.'},{text:'untested '.repeat(83)}]){
     assert.equal(mergePostSynthesisTurns(turns,turns.map((t,i)=>i===1?{...t,...bad}:t),'en'),null);
   }
   assert.equal(mergePostSynthesisTurns(turns,turns,'ta'),null);
+});
+test('Ajwa detoxification does not open poison-center safety dialogue',()=>{
+  const detox=citedRoundtableFromAgents('Do Ajwa dates help with detoxification?',fixture,[],'en');
+  const spoken=detox.map(t=>t.text).join(' ');
+  assert.doesNotMatch(spoken,/poison center|I’ll try it myself|invitation to test/i);
+  assert.equal(detox.length,6);
 });
 test('broadcast speakers do not introduce themselves; absent agents never receive lines',()=>{
   const cast=['Tariq','Farhan','Zainab'].map((persona,i)=>({id:persona,persona,role:persona,speaker:persona+':',status:i===2?'not_run' as const:'ran' as const,finding:'இரண்டுக்கும் வேறுபாடு இருக்கிறது.'}));
@@ -40,11 +50,13 @@ test('Feroz can challenge a science claim and let the same guest narrow it befor
   const base=citedRoundtableFromAgents('Who was studied?',fixture,[],'en');
   const host=base.at(-1)!,science=base.at(-2)!;
   const extended=[...base.slice(0,-1),{...host,text:'Wait, who was actually included in that study?'},{...science,text:'We cannot tell from this evidence.'},host];
-  assert.equal(mergePostSynthesisTurns(base,extended,'en')?.length,9);
-  assert.equal(mergePostSynthesisTurns(base,extended.map((t,i)=>i===6?{...t,text:'Thanks for the explanation.'}:t),'en'),null);
-  assert.equal(mergePostSynthesisTurns(base,extended.map((t,i)=>i===7?{...t,speaker:host.speaker}:t),'en'),null);
+  // 6-turn template + host probe + same-guest reply before close => 8
+  assert.equal(mergePostSynthesisTurns(base,extended,'en')?.length,8);
+  assert.equal(mergePostSynthesisTurns(base,extended.map((t,i)=>i===5?{...t,text:'Thanks for the explanation.'}:t),'en'),null);
+  assert.equal(mergePostSynthesisTurns(base,extended.map((t,i)=>i===6?{...t,speaker:host.speaker}:t),'en'),null);
   assert.match(listenerProbe('ta','ஆறு மடங்கு','source'),/கணக்கு யாரை/);
   assert.match(studioDirection('ta'),/உம்மா and வாப்பா/);
+  assert.match(studioDirection('en'),/specialists answer each other|guest/);
 });
 test('oversized broadcast findings keep a substantive excerpt instead of a generic placeholder',()=>{
   const longFinding =
