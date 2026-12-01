@@ -202,8 +202,8 @@ function pacedLine(speaker: string, text: string, language: Lang): RoundtableLin
   if (speakableTurn(bridge, language)) {
     return { speaker, role: speaker, text: bridge };
   }
-  // Last resort: keep a short host-safe bridge rather than an 80-word monologue.
-  return { speaker, role: speaker, text: studioCopy[language].hook };
+  // Last resort: speech unavailable — never put a host question in a guest’s voice.
+  return { speaker, role: speaker, text: studioCopy[language].limit };
 }
 
 function corpusConversation(question: string, passages: readonly RoundtablePassage[], hostName: string): RoundtableLine[] | null {
@@ -293,7 +293,7 @@ function qasrRoundtableConversation(language: Lang, hostName: string): Roundtabl
       ),
       line(
         FARHAN,
-        'டாக்டர் ஜைனப் சொன்ன வரம்பை வைத்து: வேலை நகரில் நிலையாகத் தங்கினால் முக்கீம். ஹனஃபியில் 15 நாட்களுக்கு மேல்; ஷாஃபி/மாலிகியில் 4 நாட்களுக்கு மேல் எண்ணம் இருந்தால் முழுத் தொழுகை.',
+        'டாக்டர் ஜைனப் சொன்ன வரம்பை வைத்து: வேலை நகரில் நிலையாகத் தங்கினால் முக்கீம். ஹனஃபியில் 15 நாட்களுக்கு மேல்; ஷாஃபி, மாலிகி, ஹன்பலியில் 4 நாட்களுக்கு மேல் எண்ணம் இருந்தால் முழுத் தொழுகை.',
       ),
       line(
         hostName,
@@ -312,7 +312,7 @@ function qasrRoundtableConversation(language: Lang, hostName: string): Roundtabl
       ),
       line(
         FARHAN,
-        'ආචාර්ය සයිනබ් කී සීමාව සමඟ: රැකියා නගරයේ පදිංචි වූ පසු මුකීම්. හනෆි 15 දින; ෂාෆිඊ/මාලිකි 4 දිනට වැඩි අදහසක් නම් සම්පූර්ණ සලාතය.',
+        'ආචාර්ය සයිනබ් කී සීමාව සමඟ: රැකියා නගරයේ පදිංචි වූ පසු මුකීම්. හනෆි 15 දින; ෂාෆිඊ, මාලිකි සහ හන්බලි 4 දිනට වැඩි අදහසක් නම් සම්පූර්ණ සලාතය.',
       ),
       line(hostName, 'එහෙනම් කාර්යාලයේ හෝ නවාතැනේ රකආත් හතරම සම්පූර්ණයෙන්; නේවාසික ඉමාම් පිටුපසද සම්පූර්ණයෙන්.'),
     ];

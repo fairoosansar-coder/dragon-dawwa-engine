@@ -931,16 +931,26 @@ export function citedRoundtableFromAgents(
   }[language]:brief('hadith_sunnah',generated.hadithSummary);
   const fiqhBridge=brief('fiqh_consensus',generated.fiqhSummary);
   const scienceBridge=ajwaSafety?safety.answer:brief('modern_science',generated.scienceSummary);
-  const guestHandoff={
-    ta:`டாக்டர் தாரிக் குறிப்பிட்டதை வைத்துப் பார்த்தால்: ${fiqhBridge}`,
-    en:`Building on what Dr. Tariq just opened: ${fiqhBridge}`,
-    si:`ආචාර්ය තාරික් කී දෙය මත පදනම්ව: ${fiqhBridge}`,
-  }[language];
-  const scienceHandoff={
-    ta:`ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்: ${scienceBridge}`,
-    en:`Taking Shaykh Farhan’s limit seriously: ${scienceBridge}`,
-    si:`ෂෙයික් ෆර්හාන් කී සීමාව සමඟ: ${scienceBridge}`,
-  }[language];
+  /** Prefixed guest↔guest cue only when the combined beat stays speakable. */
+  const handoff=(prefix:string,body:string):string=>{
+    const combined=`${prefix} ${body}`.replace(/\s+/g,' ').trim();
+    if(speakableTurn(combined,language))return combined;
+    // Keep the evidence body; turn order already signals the guest handoff.
+    if(speakableTurn(body,language))return body;
+    const clipped=spokenFinding(combined,language);
+    if(clipped && clipped!==c.limit && speakableTurn(clipped,language))return clipped;
+    return body;
+  };
+  const guestHandoff=handoff({
+    ta:'டாக்டர் தாரிக் குறிப்பிட்டதை வைத்துப் பார்த்தால்:',
+    en:'Building on what Dr. Tariq just opened:',
+    si:'ආචාර්ය තාරික් කී දෙය මත පදනම්ව:',
+  }[language],fiqhBridge);
+  const scienceHandoff=handoff({
+    ta:'ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்:',
+    en:'Taking Shaykh Farhan’s limit seriously:',
+    si:'ෂෙයික් ෆර්හාන් කී සීමාව සමඟ:',
+  }[language],scienceBridge);
   const host=(text:string):RoundtableTurn=>({speaker:'Brother Feroz (Host)',role:'Executive Roundtable Moderator',voiceProfile:'tariq',text});
   // Poison safety keeps Host intercalations before each specialist.
   // Ordinary episodes allow one guest→guest handoff (Farhan after Tariq; Zainab after Farhan).

@@ -241,6 +241,15 @@ describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
     ]);
     assert.equal(stamped[2].chapter, 'Scriptural Evidence');
     assert.equal(stamped[3].chapter, 'Jurisprudence & Hikmah');
+
+    const customHost = stampRoundtableChapters([
+      turn('Brother Ahmed', 'Podcast Host', 'Open.'),
+      turn('Dr. Tariq al-Mansoor', 'Agent 02 · Hadith', 'Seerah timeline.'),
+      turn('Brother Ahmed', 'Podcast Host', 'Is that just chronology?'),
+      turn('Shaykh Farhan al-Rashed', 'Agent 04 · Fiqh', 'Tadrij matters.', 'yusuf'),
+      turn('Brother Ahmed', 'Podcast Host', 'Close.'),
+    ]);
+    assert.equal(customHost[2].chapter, 'Scriptural Evidence');
   });
 
   it('does not treat Ajwa detox wellness as a poison question', () => {

@@ -40,6 +40,21 @@ test('Ajwa detoxification does not open poison-center safety dialogue',()=>{
   assert.doesNotMatch(spoken,/poison center|I’ll try it myself|invitation to test/i);
   assert.equal(detox.length,6);
 });
+test('guest handoff prefixes never blow the speakable turn budget',()=>{
+  const longFiqh='Usul scholars stress tadrij across creed, character, and detailed law for a fractured society. '.repeat(6).trim();
+  const longScience='Staged-change research rediscovers identity norms before institutions. '.repeat(6).trim();
+  const turns=citedRoundtableFromAgents(
+    'Is a gift really a loan?',
+    {...fixture,fiqhSummary:longFiqh,scienceSummary:longScience},
+    [],
+    'en',
+  );
+  assert.equal(turns.length,6);
+  for(const turn of turns)assert.ok(speakableTurn(turn.text,'en'),turn.text);
+  // Evidence body is kept even when the handoff cue must be dropped.
+  assert.match(turns[2].text,/tadrij|Usul/i);
+  assert.match(turns[4].text,/Staged-change|identity/i);
+});
 test('broadcast speakers do not introduce themselves; absent agents never receive lines',()=>{
   const cast=['Tariq','Farhan','Zainab'].map((persona,i)=>({id:persona,persona,role:persona,speaker:persona+':',status:i===2?'not_run' as const:'ran' as const,finding:'இரண்டுக்கும் வேறுபாடு இருக்கிறது.'}));
   const script=writeBroadcastScript({question:'இதற்கு என்ன பொருள்?',language:'ta',agents:cast});

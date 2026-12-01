@@ -220,15 +220,20 @@ function guestChapterAnchors(
   return anchors;
 }
 
-/** True when the speaker is the studio host (Brother Feroz / Host). */
+/** True when the speaker is the studio host (Brother Feroz / Host / custom podcast host). */
 export function isRoundtableHostSpeaker(speaker: string | undefined): boolean {
-  return /feroz|\bhost\b|seeker/i.test(speaker ?? '');
+  const s = speaker ?? '';
+  if (/feroz|\bhost\b|seeker|anchor/i.test(s)) return true;
+  // Named specialists are never hosts — everything else (incl. custom podcast hosts) is.
+  return !/tariq|layla|imran|zainab|yusuf|farhan|amina|kindi|qasimi|mansoor|rashed|azhari|hasani|mubarak|passage|distinction/i.test(
+    s,
+  );
 }
 
 /**
  * Resolve a thematic chapter for one turn.
- * Host probes inherit the previous guest section so jump pills land on the
- * challenged beat, not the next specialist.
+ * Host probes (including custom podcast hosts) inherit the previous guest
+ * section so jump pills land on the challenged beat, not the next specialist.
  */
 export function chapterForRoundtableTurn(
   speaker: string | undefined,
@@ -240,7 +245,9 @@ export function chapterForRoundtableTurn(
   if (index === total - 1) return 'Close';
   const before = [...guestAnchors].reverse().find(anchor => anchor.index < index);
   const atOrAfter = guestAnchors.find(anchor => anchor.index >= index);
-  if (isRoundtableHostSpeaker(speaker)) {
+  const isGuestAnchor = guestAnchors.some(anchor => anchor.index === index);
+  // Non-guest beats (Feroz, Seeker, Brother Ahmed, …) inherit the prior section.
+  if (!isGuestAnchor || isRoundtableHostSpeaker(speaker)) {
     return before?.chapter || atOrAfter?.chapter || 'Scriptural Evidence';
   }
   return atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
