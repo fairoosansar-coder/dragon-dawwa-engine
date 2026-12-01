@@ -2,6 +2,14 @@
 
 Exact executables from the Open Passage ↔ Sunnah.com developer handover. They rebuild the offline SQLite comparison database; they do **not** touch Railway, production, or HadeethEnc records.
 
+For routine monthly sync, prefer the TypeScript entrypoint:
+
+```sh
+npm run sync-sunnah-cache -- --local /path/to/HadithTable.sql.gz
+```
+
+(`scripts/sync-sunnah-cache.ts` + `scripts/sunnah-cache/`). Live routes never call `api.sunnah.com`.
+
 | Script | Role |
 |---|---|
 | `import_snapshot.py` | Parse `HadithTable.sql.gz` into SQLite (parameterized inserts). |
