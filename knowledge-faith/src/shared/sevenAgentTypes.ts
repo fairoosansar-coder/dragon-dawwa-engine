@@ -152,12 +152,83 @@ export interface HikmahProofPillar {
   body: string;
 }
 
+/**
+ * Convert raw model confidence once at the synthesis boundary.
+ * Fractions ≤1 become percent points (0.98 → 98). Do not call again on the result —
+ * a second pass would turn a legitimate 1.0% into 100%.
+ */
+export function normalizeConfidencePercent(
+  score: number | null | undefined,
+): number | null {
+  if (score == null || !Number.isFinite(score)) return null;
+  const value = score <= 1 ? score * 100 : score;
+  if (!Number.isFinite(value) || value < 0) return null;
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * Format already-normalized percent points as `98.0%`.
+ * Does not re-interpret values ≤1 as fractions.
+ */
+export function formatConfidencePercent(
+  score: number | null | undefined,
+): string | null {
+  if (score == null || !Number.isFinite(score) || score < 0) return null;
+  return `${(Math.round(score * 10) / 10).toFixed(1)}%`;
+}
+
+/** Format agent confidence strings that may arrive as fractions or bare numbers. */
+export function formatAgentConfidenceLabel(raw: string | number | null | undefined): string {
+  if (raw == null) return '—';
+  const text = String(raw).trim();
+  if (!text || text === '—') return '—';
+  const hadPercentSign = /%/.test(text);
+  const numeric = Number(text.replace(/%/g, '').trim());
+  if (!Number.isFinite(numeric)) return text;
+  // Bare fraction without % → normalize once; percent-point values (with % or >1) format as-is.
+  const points =
+    !hadPercentSign && numeric <= 1 ? normalizeConfidencePercent(numeric) : numeric;
+  return formatConfidencePercent(points) ?? '—';
+}
+
+const PILLAR_TITLES: Record<
+  Lang,
+  Record<HikmahProofPillar['id'], string>
+> = {
+  en: {
+    scriptural: 'Scriptural Anchor',
+    historical: 'Asbab al-Nuzul / Historical Context',
+    rational: 'Rational Coherence',
+    modern: 'Modern-World Application',
+  },
+  ta: {
+    scriptural: 'வேத ஆதார நங்கூரம்',
+    historical: 'அஸ்பாப் அல்-நுஸூல் / வரலாற்றுப் பின்னணி',
+    rational: 'பகுத்தறிவு ஒத்திசைவு',
+    modern: 'நவீன உலகப் பயன்பாடு',
+  },
+  si: {
+    scriptural: 'ශාස්ත්‍රීය ආධාරකය',
+    historical: 'අස්බාබ් අල්-නුසූල් / ඓතිහාසික සන්දර්භය',
+    rational: 'තාර්කික අනුකූලතාව',
+    modern: 'නවීන ලෝක යෙදුම',
+  },
+};
+
+export function pillarsOfProofHeading(lang: Lang = 'en'): string {
+  if (lang === 'ta') return '✦ ஆதாரத் தூண்கள் (Pillars of Proof)';
+  if (lang === 'si') return '✦ සාක්ෂි කුළුණු (Pillars of Proof)';
+  return '✦ Pillars of Proof';
+}
+
 /** Derive Pillars of Proof from specialist findings — never invent when empty. */
 export function hikmahProofPillars(
   agents: readonly SpecialistAgentFinding[],
+  lang: Lang = 'en',
 ): HikmahProofPillar[] {
   const byId = (id: SpecialistAgentFinding['agentId']) =>
     agents.find(agent => agent.agentId === id && specialistHasFindings(agent));
+  const titles = PILLAR_TITLES[lang] ?? PILLAR_TITLES.en;
 
   const scriptural =
     byId('quran_tafsir')?.summary ||
@@ -176,20 +247,20 @@ export function hikmahProofPillars(
 
   const pillars: HikmahProofPillar[] = [];
   if (scriptural) {
-    pillars.push({ id: 'scriptural', title: 'Scriptural Anchor', body: scriptural });
+    pillars.push({ id: 'scriptural', title: titles.scriptural, body: scriptural });
   }
   if (historical) {
     pillars.push({
       id: 'historical',
-      title: 'Historical Context / Asbāb',
+      title: titles.historical,
       body: historical,
     });
   }
   if (rational) {
-    pillars.push({ id: 'rational', title: 'Rational Coherence', body: rational });
+    pillars.push({ id: 'rational', title: titles.rational, body: rational });
   }
   if (modern) {
-    pillars.push({ id: 'modern', title: 'Modern-World Application', body: modern });
+    pillars.push({ id: 'modern', title: titles.modern, body: modern });
   }
   return pillars;
 }
