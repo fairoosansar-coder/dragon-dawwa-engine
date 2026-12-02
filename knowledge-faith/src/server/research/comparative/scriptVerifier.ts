@@ -56,15 +56,44 @@ function normalize(text: string): string {
     .trim();
 }
 
-function excerptSupports(claim: string, excerpt: string): boolean {
+function hasNegation(text: string): boolean {
+  return /\b(not|no|never|neither|nor|without|cannot|cant|wont|dont|isnt|arent|wasnt|werent|nt)\b/.test(text);
+}
+
+/**
+ * Meaning-preserving support check.
+ * Bag-of-words overlap is rejected (it treats “entitled” as supporting “not entitled”).
+ * Prefer exact/near inclusion, then contiguous multi-word phrases with matching negation polarity.
+ */
+export function excerptSupports(claim: string, excerpt: string): boolean {
   const c = normalize(claim);
   const e = normalize(excerpt);
   if (!c || !e) return false;
-  if (e.includes(c) || c.includes(e)) return true;
-  const tokens = c.split(' ').filter(t => t.length > 3);
-  if (tokens.length < 2) return false;
-  const hits = tokens.filter(t => e.includes(t)).length;
-  return hits / tokens.length >= 0.55;
+  if (e.includes(c)) return true;
+  // Short excerpt may be fully contained in a longer quoted claim.
+  if (c.length > 24 && e.length >= 12 && c.includes(e)) return true;
+
+  const tokens = c.split(' ').filter(t => t.length > 2);
+  if (tokens.length < 4) return false;
+  const claimNeg = hasNegation(c);
+  for (let n = Math.min(8, tokens.length); n >= 4; n--) {
+    for (let i = 0; i + n <= tokens.length; i++) {
+      const phrase = tokens.slice(i, i + n).join(' ');
+      if (!e.includes(phrase)) continue;
+      // Window around the match in the excerpt must share negation polarity with the claim.
+      const at = e.indexOf(phrase);
+      const window = e.slice(Math.max(0, at - 18), at + phrase.length + 18);
+      if (hasNegation(window) !== claimNeg) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+function isBoilerplateSpeech(text: string): boolean {
+  return /comparative research desk|opened sources only|opened primary sources|script check|automated repair|personal playback|view sources|ai research|endorsement|assalamu alaikum|each tradition is presented|full citations stay|islamic perspective is stated|^\s*question:/i.test(
+    text,
+  );
 }
 
 function validateReference(record: ComparativeEvidenceRecord): boolean {
@@ -163,15 +192,54 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
     }
   }
 
-  // Meaning-preservation heuristic across EN/TA/SI: speech must mention at least one opened locator.
+  // Meaning-preservation: speech must mention at least one opened locator.
   const speechNorm = normalize(input.finalSpeechText);
   const locatorsMentioned = input.evidence.some(r => {
     const loc = normalize(r.locator);
     return loc && speechNorm.includes(loc.split(' ').slice(0, 3).join(' '));
   });
   if (input.evidence.length && !locatorsMentioned && input.spokenLines.length) {
-    // Soft signal — abstain rather than invent support
     abstain = true;
+  }
+
+  // Spoken assertions must themselves be grounded — claim metadata alone is not enough.
+  // A supported quotation paired with “Unicorns prove…” in speech must fail.
+  for (const line of input.spokenLines) {
+    if (!line.text?.trim() || isBoilerplateSpeech(line.text)) continue;
+    const linkedClaims = input.claims.filter(c => line.claimIds.includes(c.claimId));
+    const evidenceIds = linkedClaims.length
+      ? linkedClaims.flatMap(c => c.evidenceIds)
+      : input.evidence.map(e => e.id);
+    const passages = evidenceIds
+      .map(id => byId.get(id))
+      .filter(Boolean) as ComparativeEvidenceRecord[];
+    if (!passages.length) {
+      peripheralUnsupported.push(`spoken:${line.id}`);
+      failedClaims.push(`spoken:${line.id}`);
+      continue;
+    }
+    const combined = passages
+      .map(p => `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''} ${p.locator} ${p.work}`)
+      .join(' ');
+    const lineOk =
+      excerptSupports(line.text, combined)
+      || passages.some(p => {
+        const loc = normalize(p.locator);
+        const frag = normalize(p.permittedExcerpt).slice(0, 48);
+        const ln = normalize(line.text);
+        return (loc && ln.includes(loc.split(' ').slice(0, 3).join(' '))) && (frag.length < 12 || ln.includes(frag.slice(0, 24)));
+      });
+    if (!lineOk) {
+      // Treat as peripheral unless this line is tagged to the central comparative claim.
+      const isCentral = linkedClaims.some(c => c.tradition === 'comparative');
+      if (isCentral) {
+        centralOk = false;
+        failedClaims.push(`spoken:${line.id}`);
+      } else {
+        peripheralUnsupported.push(`spoken:${line.id}`);
+        failedClaims.push(`spoken:${line.id}`);
+      }
+    }
   }
 
   let outcome: ScriptCheckOutcome = 'pass';

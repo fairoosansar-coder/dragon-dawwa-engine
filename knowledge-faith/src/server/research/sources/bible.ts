@@ -39,17 +39,27 @@ function digest(text: string): string {
 }
 
 export function parseBibleLocator(text: string): { book: string; chapter: number; verseStart: number; verseEnd: number; raw: string } | null {
-  const m = text.match(
-    /\b((?:1|2|3)?\s?[A-Za-z]+)\s+(\d{1,3})\s*:\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\b/,
-  );
-  if (!m) return null;
-  const bookKey = m[1]!.replace(/\s+/g, '').toLowerCase();
-  const book = BOOK_ALIASES[bookKey] ?? m[1]!.replace(/\s+/g, '');
-  const chapter = Number(m[2]);
-  const verseStart = Number(m[3]);
-  const verseEnd = m[4] ? Number(m[4]) : verseStart;
-  if (![chapter, verseStart, verseEnd].every(n => Number.isInteger(n) && n > 0)) return null;
-  return { book, chapter, verseStart, verseEnd, raw: `${m[1]} ${chapter}:${verseStart}${verseEnd !== verseStart ? `-${verseEnd}` : ''}` };
+  // Scan every word+chapter:verse candidate and keep the first recognized Bible book.
+  // Otherwise “Gita 2:47 … Micah 6:8” would wrongly bind to “Gita”.
+  const re = /\b((?:1|2|3)?\s?[A-Za-z]+)\s+(\d{1,3})\s*:\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\b/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const bookKey = m[1]!.replace(/\s+/g, '').toLowerCase();
+    const book = BOOK_ALIASES[bookKey];
+    if (!book) continue;
+    const chapter = Number(m[2]);
+    const verseStart = Number(m[3]);
+    const verseEnd = m[4] ? Number(m[4]) : verseStart;
+    if (![chapter, verseStart, verseEnd].every(n => Number.isInteger(n) && n > 0)) continue;
+    return {
+      book,
+      chapter,
+      verseStart,
+      verseEnd,
+      raw: `${m[1]} ${chapter}:${verseStart}${verseEnd !== verseStart ? `-${verseEnd}` : ''}`,
+    };
+  }
+  return null;
 }
 
 /** Only Micah 6:8 has fixture text — never relabel that text under a different locator. */

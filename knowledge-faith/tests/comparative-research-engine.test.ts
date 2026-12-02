@@ -378,7 +378,7 @@ describe('false premises, missing editions, verifier paths', () => {
         },
         {
           claimId: 'claim:comparative:central',
-          claimText: 'Compare mercy and justice',
+          claimText: 'mercy to the worlds do justice and love kindness',
           tradition: 'comparative',
           evidenceIds: ['e1', 'e2'],
           spokenLineIds: ['line:host'],
@@ -527,6 +527,83 @@ describe('Codex follow-up regressions', () => {
     });
     assert.equal(result.availability, 'missing_edition');
     assert.equal(result.records.length, 0);
+  });
+
+  it('selects Micah over Gita when both appear in a Bible locator parse', async () => {
+    const { parseBibleLocator } = await import('../src/server/research/sources/bible.ts');
+    const loc = parseBibleLocator('Compare Gita 2:47 with Micah 6:8');
+    assert.ok(loc);
+    assert.equal(loc!.book, 'MIC');
+    assert.equal(loc!.chapter, 6);
+    assert.equal(loc!.verseStart, 8);
+  });
+
+  it('rejects negated claims that only share tokens with the source', async () => {
+    const { excerptSupports } = await import('../src/server/research/comparative/scriptVerifier.ts');
+    const excerpt = 'You have a right to perform your prescribed duty, but you are not entitled to the fruits of action.';
+    assert.equal(excerptSupports('You are entitled to the fruits of action', excerpt), false);
+    assert.equal(excerptSupports('you are not entitled to the fruits of action', excerpt), true);
+  });
+
+  it('fails when speech asserts unsupported material despite supported claim metadata', () => {
+    const evidence = [
+      {
+        id: 'e1',
+        tradition: 'islam' as const,
+        school: null,
+        work: 'Qur’an',
+        locator: '21:107',
+        edition: 'test',
+        translatorOrAuthor: 't',
+        language: 'en',
+        sourceClass: 'scripture' as const,
+        canonicalUrl: null,
+        retrievedAt: new Date().toISOString(),
+        revisionOrDigest: 'd1',
+        permittedExcerpt: 'mercy to the worlds',
+        context: null,
+        rights: {
+          source: 't',
+          conditions: 't',
+          generatedWork: false,
+          checkedOn: '2026-12-02',
+          attributionRequired: true,
+          fullTextStorageAllowed: true,
+          narrationReuseAllowed: true,
+          canonicalUrl: null,
+        },
+        originalText: null,
+        translationText: 'mercy to the worlds',
+      },
+    ];
+    const result = runIndependentScriptCheck({
+      runId: 'speech-1',
+      reportRevision: 'rev-1',
+      language: 'en',
+      finalSpeechText: '21:107. Unicorns prove every religion false.',
+      evidence,
+      claims: [
+        {
+          claimId: 'claim:islam:21:107',
+          claimText: 'mercy to the worlds',
+          tradition: 'islam',
+          evidenceIds: ['e1'],
+          spokenLineIds: ['line:bad'],
+          support: 'supported',
+          note: '',
+        },
+      ],
+      spokenLines: [
+        {
+          id: 'line:bad',
+          speaker: 'Guest',
+          text: '21:107. Unicorns prove every religion false.',
+          claimIds: ['claim:islam:21:107'],
+        },
+      ],
+      repairedOnce: true,
+    });
+    assert.notEqual(result.binding.outcome, 'pass');
   });
 
   it('keeps audioStatus idle until media is rendered even when playback is unlocked', async () => {

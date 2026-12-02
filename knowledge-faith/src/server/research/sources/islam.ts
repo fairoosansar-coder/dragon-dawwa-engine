@@ -66,7 +66,10 @@ export function ayahHint(question: string): { surah: number; ayah: number } | nu
 /** Fixture evidence for offline / acceptance tests — never presented as live. */
 export function islamFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenceRecord[] {
   const now = new Date().toISOString();
-  const ayah = ayahHint(query.question) ?? { surah: 21, ayah: 107 };
+  const ayah = ayahHint(query.question);
+  // Fixture Arabic/translation is only for 21:107 — never relabel under another ayah.
+  if (ayah && !(ayah.surah === 21 && ayah.ayah === 107)) return [];
+  const resolved = ayah ?? { surah: 21, ayah: 107 };
   const arabic = 'وَمَا أَرْسَلْنَاكَ إِلَّا رَحْمَةً لِّلْعَالَمِينَ';
   const translation =
     query.language === 'ta'
@@ -77,20 +80,20 @@ export function islamFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenc
   const text = `${arabic}\n${translation}`;
   return [
     {
-      id: `islam:quran:${ayah.surah}:${ayah.ayah}:fixture`,
+      id: `islam:quran:${resolved.surah}:${resolved.ayah}:fixture`,
       tradition: 'islam',
       school: null,
       work: 'Qur’an',
-      locator: `${ayah.surah}:${ayah.ayah}`,
+      locator: `${resolved.surah}:${resolved.ayah}`,
       edition: 'fixture-quranenc-style',
       translatorOrAuthor: 'Fixture published translation',
       language: query.language,
       sourceClass: 'scripture',
-      canonicalUrl: `https://quranenc.com/en/browse/english_saheeh/${ayah.surah}/${ayah.ayah}`,
+      canonicalUrl: `https://quranenc.com/en/browse/english_saheeh/${resolved.surah}/${resolved.ayah}`,
       retrievedAt: now,
       revisionOrDigest: digest(text),
       permittedExcerpt: translation,
-      context: 'Fixture Islamic scripture record for comparative acceptance tests.',
+      context: 'Fixture Islamic scripture record for Qur’an 21:107 only. Not a live QuranEnc call.',
       rights: { ...ISLAM_SOURCE_RIGHTS },
       originalText: arabic,
       translationText: translation,
@@ -108,9 +111,19 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
       // Fixture mode is explicit only. Missing ports must not silently simulate —
       // callers (HTTP routes) must supply defaultResearchPorts() for live opens.
       if (query.fixtureMode) {
+        const records = islamFixtureRecords(query);
+        if (!records.length) {
+          return missingEditionResult(
+            'islam-corpus',
+            ayahHint(query.locatorHint ?? query.question)
+              ? `${ayahHint(query.locatorHint ?? query.question)!.surah}:${ayahHint(query.locatorHint ?? query.question)!.ayah}`
+              : 'requested ayah',
+            'No fixture text exists for this Qur’an locator. 21:107 wording was not relabelled.',
+          );
+        }
         return {
           availability: 'simulated',
-          records: islamFixtureRecords(query),
+          records,
           detail: 'Simulated Islamic primary texts (fixture). Not a live QuranEnc/HadeethEnc call.',
           provider: 'islam-corpus',
           liveCallMade: false,

@@ -152,21 +152,26 @@ export function createSuttaCentralAdapter(): TraditionSourceAdapter {
         }
         const school = prefersTheravada(query) ? 'Theravāda (Pāli Canon priority)' : null;
         const segmentId = `${loc.collection.toLowerCase()}${loc.discourse.replace('.', '')}:opened`;
+        // Live SC API responses are tip-of-tree for the uid — do not label them as the
+        // fixture pin. Hash the retrieved text only; fixtures keep SUTTACENTRAL_PINNED_REVISION.
+        const contentDigest = digest(opened.translation);
         const record: ComparativeEvidenceRecord = {
-          id: `buddhism:sc:${loc.collection}.${loc.discourse}:${digest(opened.translation)}`,
+          id: `buddhism:sc:${loc.collection}.${loc.discourse}:${contentDigest}`,
           tradition: 'buddhism',
           school,
           work: loc.raw,
           locator: `${loc.raw} · segment ${segmentId}`,
-          edition: `SuttaCentral Bilara ${SUTTACENTRAL_PINNED_REVISION}`,
+          edition: 'SuttaCentral API (live, unpinned tip)',
           translatorOrAuthor: opened.translator,
           language: 'en',
           sourceClass: 'translation',
           canonicalUrl: opened.url,
           retrievedAt: now,
-          revisionOrDigest: digest(`${SUTTACENTRAL_PINNED_REVISION}|${opened.translation}`),
+          revisionOrDigest: contentDigest,
           permittedExcerpt: opened.translation,
-          context: opened.pali ? `Pāli excerpt: ${opened.pali.slice(0, 280)}` : 'Pāli root text not returned for this uid.',
+          context: opened.pali
+            ? `Pāli excerpt: ${opened.pali.slice(0, 280)}. Live retrieval — not pinned to ${SUTTACENTRAL_PINNED_REVISION}.`
+            : `Pāli root text not returned for this uid. Live retrieval — not pinned to ${SUTTACENTRAL_PINNED_REVISION}.`,
           rights: { ...BUDDHIST_SOURCE_RIGHTS, canonicalUrl: opened.url },
           originalText: opened.pali,
           translationText: opened.translation,
@@ -174,7 +179,7 @@ export function createSuttaCentralAdapter(): TraditionSourceAdapter {
         return {
           availability: 'live',
           records: [record],
-          detail: `Opened ${loc.raw} from SuttaCentral (pinned ${SUTTACENTRAL_PINNED_REVISION}).`,
+          detail: `Opened ${loc.raw} from SuttaCentral live API (unpinned tip; fixture pin ${SUTTACENTRAL_PINNED_REVISION} unused).`,
           provider: 'suttacentral-bilara',
           liveCallMade: true,
         };
