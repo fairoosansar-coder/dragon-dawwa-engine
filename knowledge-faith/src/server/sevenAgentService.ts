@@ -1302,7 +1302,8 @@ async function buildDynamicDossier(
     lang: language,
     verdictHeadline: generated.verdictHeadline,
     verdictClassification: generated.verdictClassification,
-    confidenceScore: normalizeConfidencePercent(generated.confidenceScore) ?? 98.5,
+    // generated.confidenceScore is already percent-points from normalizeGeneratedDossier — do not re-scale.
+    confidenceScore: generated.confidenceScore ?? 98.5,
     executiveSummary: generated.executiveSummary,
     agents,
     scienceForesight: {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -9,6 +9,7 @@ import {
   Library,
   Radio,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { useRemote } from '../../lib/api.ts';
 import { useApp } from '../../lib/store.tsx';
@@ -20,6 +21,13 @@ import {
   type SevenAgentResearchDossier,
 } from '../../shared/sevenAgentTypes.ts';
 import { LANGUAGE_NAMES, type Lang } from '../../shared/sources.ts';
+import {
+  podcastAvailability,
+  readSavedResearch,
+  writeSavedResearch,
+  type SavedResearchRecord,
+} from '../../engine/utils/savedResearch.ts';
+import { languageLabel } from '../../engine/utils/contentLanguage.ts';
 
 interface HistoryPayload {
   items: SevenAgentResearchDossier[];
@@ -37,24 +45,37 @@ export type JobHistoryItem = {
 /**
  * Single collapsible Saved Research Archive below the workspace.
  * Replaces the duplicate 7-agent history grids + separate saved-research lists.
+ * Also surfaces local Hadith workbench SavedResearchRecord entries.
  */
 export function RecentSevenAgentDossiers({
   activeQuestion,
   onSelectDossier,
   onOpenRoundtable,
   jobHistory = [],
+  onOpenLocalSaved,
+  onResearchLocalAgain,
   defaultOpen = false,
 }: {
   activeQuestion?: string;
   onSelectDossier: (dossier: SevenAgentResearchDossier) => void;
   onOpenRoundtable?: (dossier: SevenAgentResearchDossier) => void;
   jobHistory?: JobHistoryItem[];
+  onOpenLocalSaved?: (record: SavedResearchRecord) => void;
+  onResearchLocalAgain?: (record: SavedResearchRecord) => void;
   defaultOpen?: boolean;
 }) {
   const { lang, uiTheme, saved, isDossierSaved, toggleDossier } = useApp();
   const isObsidian = uiTheme === 'obsidian';
   const remote = useRemote<HistoryPayload>(`/api/research/seven-agents/history?lang=${lang}`);
   const [open, setOpen] = useState(defaultOpen);
+  const [localSaved, setLocalSaved] = useState<SavedResearchRecord[]>([]);
+
+  useEffect(() => {
+    const load = () => setLocalSaved(readSavedResearch());
+    load();
+    window.addEventListener('hadith_search_updated', load);
+    return () => window.removeEventListener('hadith_search_updated', load);
+  }, []);
 
   const combined = useMemo(() => {
     const map = new Map<string, SevenAgentResearchDossier>();
@@ -69,7 +90,8 @@ export function RecentSevenAgentDossiers({
     return sortDossiersNewestFirst([...map.values()]).slice(0, 12);
   }, [saved.dossiers, remote.data]);
 
-  const archiveEmpty = combined.length === 0 && jobHistory.length === 0;
+  const archiveEmpty =
+    combined.length === 0 && jobHistory.length === 0 && localSaved.length === 0;
   if (archiveEmpty) return null;
 
   const title =
@@ -84,6 +106,21 @@ export function RecentSevenAgentDossiers({
       : lang === 'si'
         ? 'නියෝජිත 7 වාර්තා සහ පෙර පර්යේෂණ — එකම ලාච්චුවක'
         : '7-agent dossiers and prior research — one drawer below the workspace';
+
+  const totalCount = combined.length + jobHistory.length + localSaved.length;
+
+  const removeLocal = (id: string) => {
+    const next = localSaved.filter(item => item.id !== id);
+    setLocalSaved(next);
+    writeSavedResearch(next);
+  };
+
+  const formatSavedDate = (timestamp: number): string =>
+    new Date(timestamp).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
 
   return (
     <section
@@ -119,9 +156,7 @@ export function RecentSevenAgentDossiers({
             </h3>
             <p style={{ color: isObsidian ? '#C8D6CE' : '#57534E' }} className="text-[11px]">
               {subtitle}
-              <span className="ml-1 font-semibold">
-                · {combined.length + jobHistory.length}
-              </span>
+              <span className="ml-1 font-semibold">· {totalCount}</span>
             </p>
           </div>
         </div>
@@ -286,6 +321,89 @@ export function RecentSevenAgentDossiers({
                   </article>
                 );
               })}
+            </div>
+          )}
+
+          {localSaved.length > 0 && (
+            <div data-testid="saved-research-library">
+              <p
+                style={{ color: isObsidian ? '#C8D6CE' : '#78716C' }}
+                className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider"
+              >
+                <Clock className="h-3 w-3" aria-hidden />
+                Hadith desk · device-saved reports
+              </p>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {localSaved.map(item => {
+                  const selected =
+                    activeQuestion?.trim() === item.question.trim() && item.language === lang;
+                  return (
+                    <div key={item.id} className="relative">
+                      <div
+                        data-testid="saved-research-card"
+                        onClick={event => {
+                          if ((event.target as HTMLElement).closest('button')) return;
+                          onOpenLocalSaved?.(item);
+                        }}
+                        className={`flex h-full w-full flex-col gap-2 rounded-xl border p-3.5 text-left shadow-sm transition ${
+                          selected
+                            ? 'border-[#0f6b4c] ring-2 ring-[#0f6b4c]'
+                            : isObsidian
+                              ? 'border-[rgba(212,175,55,0.28)] bg-[#0D3529]'
+                              : 'border-[#d4bc86] bg-[#fffaf3]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1 text-[10px] font-medium opacity-80">
+                          <Clock className="h-3 w-3" aria-hidden />
+                          {formatSavedDate(item.savedAt || item.timestamp)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onOpenLocalSaved?.(item)}
+                          className="line-clamp-3 break-words text-left text-sm font-semibold leading-snug cursor-pointer"
+                        >
+                          {item.question}
+                        </button>
+                        <span className="text-[11px] opacity-80">
+                          Content language: {languageLabel(item.language)}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#0f6b4c]">
+                          {podcastAvailability(item)}
+                        </span>
+                        <span className="mt-1 flex flex-wrap gap-2 border-t border-stone-200/30 pt-2">
+                          <button
+                            type="button"
+                            data-testid="saved-view-report"
+                            onClick={() => onOpenLocalSaved?.(item)}
+                            style={{ backgroundColor: '#0F6B4C', color: '#FFFFFF' }}
+                            className="rounded-lg px-2.5 py-1.5 text-xs font-bold cursor-pointer"
+                          >
+                            Open report
+                          </button>
+                          {onResearchLocalAgain && (
+                            <button
+                              type="button"
+                              data-testid="saved-research-again"
+                              onClick={() => onResearchLocalAgain(item)}
+                              className="rounded-lg px-2 py-1 text-[10px] font-semibold underline cursor-pointer"
+                            >
+                              Run Research Again
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeLocal(item.id)}
+                        className="absolute right-2 top-2 rounded p-1 opacity-70 hover:opacity-100 cursor-pointer"
+                        title="Remove from history"
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

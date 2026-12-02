@@ -14,6 +14,7 @@ import { RecentSevenAgentDossiers } from '../components/research/RecentSevenAgen
 import { SevenAgentCountdownCard } from '../components/research/SevenAgentCountdownCard.tsx';
 import { SevenAgentResearchBoard } from '../components/research/SevenAgentResearchBoard.tsx';
 import { ResearchActionRow, ResearchFrame } from '../engine/ResearchFrame.tsx';
+import { useDossier } from '../engine/DossierContext.tsx';
 import { researchQuestionsAlign } from '../shared/modernWorldBenchmarks.ts';
 import {
   isSourcesOnlyOrUnavailable,
@@ -57,6 +58,7 @@ const DESK_FRAME: Record<Exclude<ResearchDeskName, 'hadith'>, { title: string; a
 
 export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchScope; desk?: ResearchDeskName; params: URLSearchParams }) {
   const { t, lang, setLang } = useApp();
+  const dossierWorkbench = useDossier();
   const paramLang = params.get('lang');
   const bookParam = params.get('book') ?? '';
   const bookId = Number(bookParam);
@@ -726,14 +728,41 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
 
       {/* Tier 4 footer: one Saved Research Archive drawer (no duplicate grids). */}
       <RecentSevenAgentDossiers
-        activeQuestion={sevenAgentDossier?.question || activeResearchQuery}
+        activeQuestion={
+          desk === 'hadith'
+            ? dossierWorkbench.matn || sevenAgentDossier?.question || activeResearchQuery
+            : sevenAgentDossier?.question || activeResearchQuery
+        }
         jobHistory={history.map(item => ({
           id: item.id,
           question: item.question,
           language: item.language,
           href: researchHref(entry, item.id, item.language as Lang, false, selectedBook),
         }))}
+        onOpenLocalSaved={record => {
+          if (desk !== 'hadith') {
+            window.location.hash = `#/hadith/research?lang=${record.language}&q=${encodeURIComponent(record.question.trim().slice(0, 4000))}`;
+            return;
+          }
+          dossierWorkbench.openSaved(record);
+          window.setTimeout(() => {
+            document
+              .getElementById('dossier-results-anchor')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 60);
+        }}
+        onResearchLocalAgain={record => {
+          if (desk !== 'hadith') {
+            window.location.hash = `#/hadith/research?lang=${record.language}&q=${encodeURIComponent(record.question.trim().slice(0, 4000))}`;
+            return;
+          }
+          void dossierWorkbench.run(record.question, record.isnad || '', record.language);
+        }}
         onSelectDossier={selected => {
+          if (desk === 'hadith') {
+            void dossierWorkbench.run(selected.question, '', selected.lang);
+            return;
+          }
           setAskPending(false);
           setPendingQuestion(null);
           setResearchInFlight(false);
@@ -747,6 +776,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           }, 60);
         }}
         onOpenRoundtable={selected => {
+          if (desk === 'hadith') {
+            void dossierWorkbench.run(selected.question, '', selected.lang);
+            dossierWorkbench.setStep('roundtable');
+            return;
+          }
           setAskPending(false);
           setPendingQuestion(null);
           setResearchInFlight(false);

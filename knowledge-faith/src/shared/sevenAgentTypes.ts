@@ -152,7 +152,11 @@ export interface HikmahProofPillar {
   body: string;
 }
 
-/** Normalize model confidence: fractions ≤1 become percent points (0.98 → 98). */
+/**
+ * Convert raw model confidence once at the synthesis boundary.
+ * Fractions ≤1 become percent points (0.98 → 98). Do not call again on the result —
+ * a second pass would turn a legitimate 1.0% into 100%.
+ */
 export function normalizeConfidencePercent(
   score: number | null | undefined,
 ): number | null {
@@ -162,13 +166,15 @@ export function normalizeConfidencePercent(
   return Math.round(value * 10) / 10;
 }
 
-/** Display helper: `98.0%` or null when synthesis is incomplete. */
+/**
+ * Format already-normalized percent points as `98.0%`.
+ * Does not re-interpret values ≤1 as fractions.
+ */
 export function formatConfidencePercent(
   score: number | null | undefined,
 ): string | null {
-  const normalized = normalizeConfidencePercent(score);
-  if (normalized == null) return null;
-  return `${normalized.toFixed(1)}%`;
+  if (score == null || !Number.isFinite(score) || score < 0) return null;
+  return `${(Math.round(score * 10) / 10).toFixed(1)}%`;
 }
 
 /** Format agent confidence strings that may arrive as fractions or bare numbers. */
@@ -176,10 +182,13 @@ export function formatAgentConfidenceLabel(raw: string | number | null | undefin
   if (raw == null) return '—';
   const text = String(raw).trim();
   if (!text || text === '—') return '—';
+  const hadPercentSign = /%/.test(text);
   const numeric = Number(text.replace(/%/g, '').trim());
   if (!Number.isFinite(numeric)) return text;
-  const formatted = formatConfidencePercent(numeric);
-  return formatted ?? '—';
+  // Bare fraction without % → normalize once; percent-point values (with % or >1) format as-is.
+  const points =
+    !hadPercentSign && numeric <= 1 ? normalizeConfidencePercent(numeric) : numeric;
+  return formatConfidencePercent(points) ?? '—';
 }
 
 const PILLAR_TITLES: Record<

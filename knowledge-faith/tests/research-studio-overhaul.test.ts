@@ -14,14 +14,19 @@ import {
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 describe('research studio overhaul helpers', () => {
-  it('normalizes fraction confidence scores to percent points', () => {
+  it('normalizes fraction confidence scores to percent points once', () => {
     assert.equal(normalizeConfidencePercent(0.98), 98);
     assert.equal(normalizeConfidencePercent(0.985), 98.5);
+    assert.equal(normalizeConfidencePercent(0.01), 1);
     assert.equal(normalizeConfidencePercent(98.5), 98.5);
     assert.equal(normalizeConfidencePercent(null), null);
-    assert.equal(formatConfidencePercent(0.98), '98.0%');
+    // formatConfidencePercent formats percent-points only — never re-scales ≤1 into 100.
+    assert.equal(formatConfidencePercent(1), '1.0%');
     assert.equal(formatConfidencePercent(98), '98.0%');
+    assert.equal(formatConfidencePercent(normalizeConfidencePercent(0.01)), '1.0%');
+    assert.equal(formatConfidencePercent(normalizeConfidencePercent(0.98)), '98.0%');
     assert.equal(formatAgentConfidenceLabel('0.98'), '98.0%');
+    assert.equal(formatAgentConfidenceLabel('1%'), '1.0%');
     assert.equal(formatAgentConfidenceLabel('—'), '—');
   });
 
@@ -83,9 +88,15 @@ describe('research studio overhaul helpers', () => {
 
     assert.match(recent, /Saved Research Archive/);
     assert.match(recent, /saved-research-archive-toggle/);
+    assert.match(recent, /readSavedResearch/);
+    assert.match(recent, /onOpenLocalSaved/);
+    assert.match(recent, /saved-research-library/);
     assert.match(desk, /jobHistory=/);
+    assert.match(desk, /onOpenLocalSaved/);
+    assert.match(desk, /openSaved/);
     assert.equal(desk.includes('t.previousResearch'), false);
     assert.equal(dossierWorkbench.includes('RecentSevenAgentDossiers'), false);
+    assert.match(service, /already percent-points from normalizeGeneratedDossier/);
     assert.match(capture, /Run 7-Agent Research/);
     assert.match(capture, /query-language-bar/);
     assert.match(fuzzy, /badgeLabel: "Abu Dawud 2421"/);
