@@ -189,13 +189,13 @@ export function ReadingBar({
         </div>
         <div className="ml-auto flex items-center gap-1" data-reading-cluster>
           <IconButton label={t.barSearch} pressed={panel === 'search'} onClick={() => toggle('search')} id="kf-reading-search">
-            <Search className="h-4 w-4" aria-hidden />
+            <Search className="h-4 w-4" strokeWidth={2.25} aria-hidden />
           </IconButton>
           <IconButton label={t.barLanguage} pressed={panel === 'language'} onClick={() => toggle('language')} id="kf-reading-language">
-            <Globe className="h-4 w-4" aria-hidden />
+            <Globe className="h-4 w-4" strokeWidth={2.25} aria-hidden />
           </IconButton>
           <IconButton label={t.settings} pressed={panel === 'settings'} onClick={() => toggle('settings')} id="kf-reading-settings-button">
-            <Settings className="h-4 w-4" aria-hidden />
+            <Settings className="h-4 w-4" strokeWidth={2.25} aria-hidden />
           </IconButton>
         </div>
       </div>

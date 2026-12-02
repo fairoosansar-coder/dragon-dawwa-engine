@@ -75,7 +75,7 @@ export const UI_THEMES: Record<UiThemeId, { label: string; subtitle: string; san
     parchment: '#F5EEDC',
     pine: '#073C30',
     ink: '#172720',
-    muted: '#57534E',
+    muted: '#3F3A32',
     swatch: 'linear-gradient(135deg, #F7F3E8 0%, #073C30 100%)',
   },
   obsidian: {
@@ -85,7 +85,7 @@ export const UI_THEMES: Record<UiThemeId, { label: string; subtitle: string; san
     parchment: '#EFEAD8',
     pine: '#073C30',
     ink: '#14221D',
-    muted: '#4A5852',
+    muted: '#3A4742',
     swatch: 'linear-gradient(135deg, #F4F1E6 0%, #04241C 60%, #C6A15A 100%)',
   },
   sepia: {
@@ -95,7 +95,7 @@ export const UI_THEMES: Record<UiThemeId, { label: string; subtitle: string; san
     parchment: '#E8DEC8',
     pine: '#0B3B2D',
     ink: '#1C1610',
-    muted: '#5C4B35',
+    muted: '#4A3B2A',
     swatch: 'linear-gradient(135deg, #F2EAD9 0%, #C6A15A 100%)',
   },
 };

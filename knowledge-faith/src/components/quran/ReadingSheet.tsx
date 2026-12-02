@@ -342,15 +342,15 @@ export function ReadingSheet({
                 </p>
               )}
               <div className="mt-2 flex items-center justify-end gap-1">
-                <button type="button" aria-label={`${t.sheetPlayVerse} ${verse.ayah}`} className="rounded-full p-2 text-[#1c3d66]" onClick={() => (versePlaying ? pauseAudio() : onPlayAyah(verse.ayah))}>
-                  {versePlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                <button type="button" aria-label={`${t.sheetPlayVerse} ${verse.ayah}`} className="rounded-full p-2 text-[#16233B]" onClick={() => (versePlaying ? pauseAudio() : onPlayAyah(verse.ayah))}>
+                  {versePlaying ? <Pause className="h-4 w-4" strokeWidth={2.25} /> : <Play className="h-4 w-4" strokeWidth={2.25} />}
                 </button>
-                <button type="button" aria-pressed={isVerseSaved(verse.key)} aria-label={t.wordSave} className="rounded-full p-2 text-[#1c3d66]" onClick={() => toggleVerse(verse.key)}>
-                  <Bookmark className="h-4 w-4" />
+                <button type="button" aria-pressed={isVerseSaved(verse.key)} aria-label={t.wordSave} className="rounded-full p-2 text-[#16233B]" onClick={() => toggleVerse(verse.key)}>
+                  <Bookmark className="h-4 w-4" strokeWidth={2.25} />
                 </button>
                 <div className="relative">
-                  <button type="button" data-verse-more aria-label={t.settings} className="rounded-full p-2 text-[#1c3d66]" onClick={() => setMoreAyah(current => (current === verse.ayah ? null : verse.ayah))}>
-                    <MoreHorizontal className="h-4 w-4" />
+                  <button type="button" data-verse-more aria-label={t.settings} className="rounded-full p-2 text-[#16233B]" onClick={() => setMoreAyah(current => (current === verse.ayah ? null : verse.ayah))}>
+                    <MoreHorizontal className="h-4 w-4" strokeWidth={2.25} />
                   </button>
                   {verseMenu(verse)}
                 </div>
@@ -380,7 +380,7 @@ export function ReadingSheet({
             ))}
           </p>
           {page != null && (
-            <p data-page-number className="mt-4 text-center font-sans text-sm text-[#5c6b7a]">
+            <p data-page-number className="mt-4 text-center font-sans text-sm text-[#3d4a58]">
               {page}
             </p>
           )}
@@ -400,10 +400,10 @@ export function ReadingSheet({
 
       {showTranslation && footnotes.length > 0 && (
         <div className="mt-8 w-full border-t border-[#d5deea] pt-4">
-          <h3 className="text-xs font-medium uppercase tracking-[0.14em] text-[#6d7885]">{t.footnotes}</h3>
+          <h3 className="text-xs font-medium uppercase tracking-[0.14em] text-[#3d4a58]">{t.footnotes}</h3>
           <ul className="mt-3 space-y-3">
             {footnotes.map(verse => (
-              <li key={verse.key} lang={lang} className="whitespace-pre-wrap text-sm leading-relaxed text-[#3d4c5c]">
+              <li key={verse.key} lang={lang} className="whitespace-pre-wrap text-sm leading-relaxed text-[#2a3542]">
                 <span className="font-medium text-[#1c3d66]">{verse.ayah}. </span>
                 {verse.footnotes}
               </li>
