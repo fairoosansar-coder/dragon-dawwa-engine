@@ -139,6 +139,11 @@ export const TRADITION_LABELS: Record<FaithTradition, string> = {
   buddhism: 'Buddhism',
 };
 
+/** Per-tradition excerpt length used when grounding the central comparative claim. */
+export const CENTRAL_CLAIM_FRAGMENT_CHARS = 72;
+/** Max central claimText length — must fit CENTRAL_CLAIM_FRAGMENT_CHARS × up to 4 traditions. */
+export const CENTRAL_CLAIM_MAX_CHARS = 400;
+
 /** Feature flag — off by default; reversible without schema loss. */
 export function comparativeResearchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = (env.DD_COMPARATIVE_RESEARCH ?? env.COMPARATIVE_RESEARCH_ENABLED ?? '').trim().toLowerCase();

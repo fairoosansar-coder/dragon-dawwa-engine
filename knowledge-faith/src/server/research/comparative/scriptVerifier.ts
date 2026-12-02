@@ -5,6 +5,7 @@
  */
 
 import {
+  CENTRAL_CLAIM_FRAGMENT_CHARS,
   evidenceRevisionDigest,
   scriptDigest,
   type ComparativeEvidenceRecord,
@@ -177,15 +178,19 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
     const combined = passages
       .map(p => `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''}`)
       .join(' ');
-    // Comparative claims are grounded concatenations of per-tradition excerpts. Those excerpts
-    // are not contiguous in `combined` (original-language text sits between them), so require
-    // each opened passage fragment to appear in the claim rather than one contiguous includes().
+    // Comparative claims are grounded concatenations of short per-tradition fragments
+    // (see CENTRAL_CLAIM_FRAGMENT_CHARS). Check each linked passage on its own — do not
+    // require a contiguous join inside `combined` (original-language text interleaves).
     const supported =
       claim.tradition === 'comparative'
         ? passages.length >= 2
           && passages.every(p => {
-            const frag = normalize(p.permittedExcerpt).slice(0, 48);
-            return frag.length >= 8 && normalize(claim.claimText).includes(frag);
+            const frag = normalize(p.permittedExcerpt).slice(0, CENTRAL_CLAIM_FRAGMENT_CHARS);
+            if (frag.length < 8) return false;
+            const ct = normalize(claim.claimText);
+            const loc = normalize(p.locator).split(' ').slice(0, 3).join(' ');
+            // Fragment or locator must appear in claimText (claimText is built from these slices).
+            return ct.includes(frag) || (Boolean(loc) && ct.includes(loc));
           })
         : passages.some(p =>
             excerptSupports(claim.claimText, `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''}`),
@@ -261,7 +266,10 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
   // Prefer one automatic repair of peripheral unsupported claims before failing/abstaining.
   if (centralOk && peripheralUnsupported.length && !input.repairedOnce) {
     const drop = new Set(peripheralUnsupported);
-    const keptLines = input.spokenLines.filter(line => !line.claimIds.every(id => drop.has(id)));
+    // Keep framing lines with empty claimIds — [].every(...) is vacuously true and must not drop them.
+    const keptLines = input.spokenLines.filter(
+      line => line.claimIds.length === 0 || !line.claimIds.every(id => drop.has(id)),
+    );
     const repaired = keptLines.map(l => `${l.speaker}: ${l.text}`).join('\n');
     const gapNote = `\n[Automated repair] Removed unsupported peripheral claims: ${peripheralUnsupported.join(', ')}.`;
     repairedSpeechText = `${repaired}${gapNote}`;

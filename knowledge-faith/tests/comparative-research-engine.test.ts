@@ -130,6 +130,26 @@ describe('Islamic-only regression', () => {
 });
 
 describe('Christian–Islamic in Tamil', () => {
+  it('keeps central claim support when four long tradition excerpts are attached', async () => {
+    const result = await runComparativeResearch({
+      question:
+        'Compare mercy and compassion across Islam (21:107), Christianity (Micah 6:8), Hinduism (Bhagavad Gita 2.47), and Buddhism (Snp 1.8 Metta)',
+      language: 'en',
+      traditions: ['islam', 'christianity', 'hinduism', 'buddhism'],
+      fixtureMode: true,
+    });
+    assert.equal(
+      result.meta.scriptCheck?.outcome,
+      'pass',
+      `four-tradition central claim failed: ${result.meta.scriptCheck?.detail} ${JSON.stringify(result.meta.scriptCheck?.failedClaims)}`,
+    );
+    assert.equal(result.personalPlaybackUnlocked, true);
+    const central = result.episode.claims.find(c => c.claimId === 'claim:comparative:central');
+    assert.ok(central);
+    assert.ok((central!.evidenceIds?.length ?? 0) >= 2);
+    assert.ok((central!.claimText?.length ?? 0) <= 400);
+  });
+
   it('unlocks personal playback for Tamil and Sinhala framing without treating host lines as central claims', async () => {
     for (const language of ['ta', 'si'] as const) {
       const result = await runComparativeResearch({
@@ -307,6 +327,123 @@ describe('false premises, missing editions, verifier paths', () => {
       }),
       false,
     );
+  });
+
+  it('keeps host/editor framing lines when repairing peripheral claims', () => {
+    const evidence = [
+      {
+        id: 'e1',
+        tradition: 'islam' as const,
+        school: null,
+        work: 'Qur’an',
+        locator: '21:107',
+        edition: 'test',
+        translatorOrAuthor: 't',
+        language: 'en',
+        sourceClass: 'scripture' as const,
+        canonicalUrl: null,
+        retrievedAt: new Date().toISOString(),
+        revisionOrDigest: 'd1',
+        permittedExcerpt: 'mercy to the worlds',
+        context: null,
+        rights: {
+          source: 't',
+          conditions: 't',
+          generatedWork: false,
+          checkedOn: '2026-12-02',
+          attributionRequired: true,
+          fullTextStorageAllowed: true,
+          narrationReuseAllowed: true,
+          canonicalUrl: null,
+        },
+        originalText: null,
+        translationText: 'mercy to the worlds',
+      },
+      {
+        id: 'e2',
+        tradition: 'christianity' as const,
+        school: null,
+        work: 'Bible',
+        locator: 'Micah 6:8',
+        edition: 'test',
+        translatorOrAuthor: 't',
+        language: 'en',
+        sourceClass: 'translation' as const,
+        canonicalUrl: null,
+        retrievedAt: new Date().toISOString(),
+        revisionOrDigest: 'd2',
+        permittedExcerpt: 'do justice and love kindness',
+        context: null,
+        rights: {
+          source: 't',
+          conditions: 't',
+          generatedWork: false,
+          checkedOn: '2026-12-02',
+          attributionRequired: true,
+          fullTextStorageAllowed: false,
+          narrationReuseAllowed: false,
+          canonicalUrl: null,
+        },
+        originalText: null,
+        translationText: 'do justice and love kindness',
+      },
+    ];
+    const result = runIndependentScriptCheck({
+      runId: 'repair-framing',
+      reportRevision: 'rev-1',
+      language: 'en',
+      finalSpeechText: 'Host intro. mercy to the worlds. unicorns prove every religion false.',
+      evidence,
+      claims: [
+        {
+          claimId: 'claim:islam:21:107',
+          claimText: 'mercy to the worlds',
+          tradition: 'islam',
+          evidenceIds: ['e1'],
+          spokenLineIds: ['line:islam'],
+          support: 'supported',
+          note: '',
+        },
+        {
+          claimId: 'claim:christianity:Micah 6:8',
+          claimText: 'do justice and love kindness',
+          tradition: 'christianity',
+          evidenceIds: ['e2'],
+          spokenLineIds: ['line:christianity'],
+          support: 'supported',
+          note: '',
+        },
+        {
+          claimId: 'claim:comparative:central',
+          claimText: '21:107 mercy to the worlds · Micah 6:8 do justice and love kindness',
+          tradition: 'comparative',
+          evidenceIds: ['e1', 'e2'],
+          spokenLineIds: ['line:islam', 'line:christianity'],
+          support: 'supported',
+          note: '',
+        },
+        {
+          claimId: 'claim:peripheral:unicorn',
+          claimText: 'unicorns prove every religion false',
+          tradition: 'islam',
+          evidenceIds: ['e1'],
+          spokenLineIds: ['line:bad'],
+          support: 'unsupported',
+          note: 'peripheral',
+        },
+      ],
+      spokenLines: [
+        { id: 'line:host', speaker: 'Host', text: 'Assalamu alaikum. Today we compare only from opened primary sources.', claimIds: [] },
+        { id: 'line:islam', speaker: 'Islam', text: 'Qur’an 21:107: mercy to the worlds', claimIds: ['claim:islam:21:107'] },
+        { id: 'line:christianity', speaker: 'Christian', text: 'Bible Micah 6:8: do justice and love kindness', claimIds: ['claim:christianity:Micah 6:8'] },
+        { id: 'line:editor', speaker: 'Editor', text: 'Question: mercy and justice across opened sources.', claimIds: [] },
+        { id: 'line:bad', speaker: 'Guest', text: 'unicorns prove every religion false', claimIds: ['claim:peripheral:unicorn'] },
+      ],
+    });
+    assert.ok(result.repairedSpeechText);
+    assert.match(result.repairedSpeechText!, /Assalamu alaikum/);
+    assert.match(result.repairedSpeechText!, /Question: mercy and justice/);
+    assert.ok(!result.repairedSpeechText!.includes('unicorns prove every religion false'));
   });
 
   it('attempts one automatic repair for peripheral unsupported claims', () => {

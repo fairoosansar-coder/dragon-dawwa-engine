@@ -6,6 +6,8 @@
 
 import { randomUUID } from 'node:crypto';
 import {
+  CENTRAL_CLAIM_FRAGMENT_CHARS,
+  CENTRAL_CLAIM_MAX_CHARS,
   COMPARATIVE_ROLE_LABELS,
   TRADITION_LABELS,
   emptyComparativeMeta,
@@ -160,23 +162,22 @@ function buildClaims(
     });
   }
   if (traditions.length >= 2 && evidence.length >= 2) {
-    // Claim text must be grounded in opened excerpts — not the raw user question —
-    // so Role 7 can verify support against source records.
-    const grounded = evidence
-      .slice(0, 4)
-      .map(r => r.permittedExcerpt.slice(0, 120))
+    // Short equal fragments so up to four traditions always fit inside CENTRAL_CLAIM_MAX_CHARS
+    // (avoids Role 7 rejecting a truncated claim whose later evidenceIds were sliced off).
+    const primary = evidence.slice(0, 4);
+    const grounded = primary
+      .map(r => `${r.locator} ${r.permittedExcerpt.slice(0, CENTRAL_CLAIM_FRAGMENT_CHARS)}`.trim())
       .filter(Boolean)
-      .join(' ');
+      .join(' · ');
     claims.push({
       claimId: 'claim:comparative:central',
-      claimText: grounded.slice(0, 400) || evidence.map(r => r.locator).join(' · '),
+      claimText: grounded.slice(0, CENTRAL_CLAIM_MAX_CHARS) || primary.map(r => r.locator).join(' · '),
       tradition: 'comparative',
-      evidenceIds: evidence.slice(0, 4).map(r => r.id),
+      evidenceIds: primary.map(r => r.id),
       // Bound to tradition desk lines (opened excerpts), not host/editor framing.
-      spokenLineIds: evidence.slice(0, 4).map(r => `line:${r.tradition}`),
+      spokenLineIds: primary.map(r => `line:${r.tradition}`),
       support: 'supported',
-      note: `Central comparison grounded in opened locators (${evidence
-        .slice(0, 4)
+      note: `Central comparison grounded in opened locators (${primary
         .map(r => `${r.work} ${r.locator}`)
         .join('; ')}). Question retained separately: ${question.trim().slice(0, 120)}`,
     });
