@@ -130,6 +130,23 @@ describe('Islamic-only regression', () => {
 });
 
 describe('Christian–Islamic in Tamil', () => {
+  it('unlocks personal playback for Tamil and Sinhala framing without treating host lines as central claims', async () => {
+    for (const language of ['ta', 'si'] as const) {
+      const result = await runComparativeResearch({
+        question: 'Compare Micah 6:8 justice and kindness with Islamic mercy in Qur’an 21:107',
+        language,
+        traditions: ['islam', 'christianity'],
+        fixtureMode: true,
+      });
+      assert.equal(
+        result.meta.scriptCheck?.outcome,
+        'pass',
+        `${language}: ${result.meta.scriptCheck?.detail} failed=${JSON.stringify(result.meta.scriptCheck?.failedClaims)}`,
+      );
+      assert.equal(result.personalPlaybackUnlocked, true);
+    }
+  });
+
   it('runs Micah 6:8 + Islamic fixture in Tamil with Role 7 unlock path', async () => {
     const question = 'Compare Micah 6:8 justice and kindness with Islamic mercy in Qur’an 21:107';
     assert.ok(suggestTraditionsFromQuestion(question).includes('christianity'));

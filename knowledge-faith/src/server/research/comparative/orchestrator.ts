@@ -172,7 +172,8 @@ function buildClaims(
       claimText: grounded.slice(0, 400) || evidence.map(r => r.locator).join(' · '),
       tradition: 'comparative',
       evidenceIds: evidence.slice(0, 4).map(r => r.id),
-      spokenLineIds: ['line:host', 'line:editor'],
+      // Bound to tradition desk lines (opened excerpts), not host/editor framing.
+      spokenLineIds: evidence.slice(0, 4).map(r => `line:${r.tradition}`),
       support: 'supported',
       note: `Central comparison grounded in opened locators (${evidence
         .slice(0, 4)
@@ -197,7 +198,8 @@ function writeEpisode(
       : language === 'si'
         ? 'අස්සලාමු අලයිකුම්. අද සංසන්දනාත්මක අධ්‍යයනයේදී විවෘත කළ මූලාශ්‍ර පමණක් කතා කරමු.'
         : 'Assalamu alaikum. Today we compare only from opened primary sources — never from memory.';
-  lines.push({ id: 'line:host', speaker: 'Brother Feroz (Host)', text: hostIntro, claimIds: ['claim:comparative:central'] });
+  // Framing only — not a material comparative assertion for Role 7.
+  lines.push({ id: 'line:host', speaker: 'Brother Feroz (Host)', text: hostIntro, claimIds: [] });
 
   for (const tradition of traditions) {
     const record = evidence.find(e => e.tradition === tradition);
@@ -236,7 +238,8 @@ function writeEpisode(
       : language === 'si'
         ? `ප්‍රශ්නය: ${question.trim()}. එක් එක් සම්ප්‍රදාය එහිම යෙදුම්වලින්; ඉස්ලාමීය දෘෂ්ටිය පැහැදිලිව කියැවේ. සම්පූර්ණ උපුටා දැක්වීම් පිටපතේ.`
         : `Question: ${question.trim()}. Each tradition is presented on its own terms before the Islamic perspective is stated. Full citations stay in the transcript.`;
-  lines.push({ id: 'line:editor', speaker: 'Comparative Editor', text: editor, claimIds: ['claim:comparative:central'] });
+  // Framing / question restatement — verified via tradition desk lines + grounded central claim text.
+  lines.push({ id: 'line:editor', speaker: 'Comparative Editor', text: editor, claimIds: [] });
 
   const scriptText = lines.map(l => `${l.speaker}: ${l.text}`).join('\n');
   const showNotes = evidence

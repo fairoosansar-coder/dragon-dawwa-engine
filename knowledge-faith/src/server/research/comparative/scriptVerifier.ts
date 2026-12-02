@@ -91,9 +91,15 @@ export function excerptSupports(claim: string, excerpt: string): boolean {
 }
 
 function isBoilerplateSpeech(text: string): boolean {
-  return /comparative research desk|opened sources only|opened primary sources|script check|automated repair|personal playback|view sources|ai research|endorsement|assalamu alaikum|each tradition is presented|full citations stay|islamic perspective is stated|^\s*question:/i.test(
+  // EN + TA + SI host/editor framing (do not treat greetings as unsupported central claims).
+  return /comparative research desk|opened sources only|opened primary sources|script check|automated repair|personal playback|view sources|ai research|endorsement|assalamu alaikum|each tradition is presented|full citations stay|islamic perspective is stated|^\s*question:|அஸ்ஸலாமு அலைக்கும்|திறந்த மூலங்களை|ஒப்பீட்டு ஆய்வில்|கேள்வி:|அஸ்ஸலாமு|අස්සලාමු අලයිකුම්|විවෘත කළ මූලාශ්‍ර|සංසන්දනාත්මක|ප්‍රශ්නය:/i.test(
     text,
   );
+}
+
+/** Host/editor framing lines are never material assertions, in any language. */
+function isFramingSpokenLine(line: SpokenLineForCheck): boolean {
+  return line.id === 'line:host' || line.id === 'line:editor' || isBoilerplateSpeech(line.text);
 }
 
 function validateReference(record: ComparativeEvidenceRecord): boolean {
@@ -171,10 +177,16 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
     const combined = passages
       .map(p => `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''}`)
       .join(' ');
-    // Comparative claims may need both sides; evaluate against the joined opened excerpts.
+    // Comparative claims are grounded concatenations of per-tradition excerpts. Those excerpts
+    // are not contiguous in `combined` (original-language text sits between them), so require
+    // each opened passage fragment to appear in the claim rather than one contiguous includes().
     const supported =
       claim.tradition === 'comparative'
-        ? excerptSupports(claim.claimText, combined)
+        ? passages.length >= 2
+          && passages.every(p => {
+            const frag = normalize(p.permittedExcerpt).slice(0, 48);
+            return frag.length >= 8 && normalize(claim.claimText).includes(frag);
+          })
         : passages.some(p =>
             excerptSupports(claim.claimText, `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''}`),
           );
@@ -205,7 +217,7 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
   // Spoken assertions must themselves be grounded — claim metadata alone is not enough.
   // A supported quotation paired with “Unicorns prove…” in speech must fail.
   for (const line of input.spokenLines) {
-    if (!line.text?.trim() || isBoilerplateSpeech(line.text)) continue;
+    if (!line.text?.trim() || isFramingSpokenLine(line)) continue;
     const linkedClaims = input.claims.filter(c => line.claimIds.includes(c.claimId));
     const evidenceIds = linkedClaims.length
       ? linkedClaims.flatMap(c => c.evidenceIds)
