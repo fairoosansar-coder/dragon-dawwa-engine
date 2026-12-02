@@ -6,6 +6,7 @@
 
 import {
   CENTRAL_CLAIM_FRAGMENT_CHARS,
+  centralClaimPassageChunk,
   evidenceRevisionDigest,
   scriptDigest,
   type ComparativeEvidenceRecord,
@@ -178,19 +179,18 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
     const combined = passages
       .map(p => `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''}`)
       .join(' ');
-    // Comparative claims are grounded concatenations of short per-tradition fragments
-    // (see CENTRAL_CLAIM_FRAGMENT_CHARS). Check each linked passage on its own — do not
-    // require a contiguous join inside `combined` (original-language text interleaves).
+    // Comparative claims are grounded concatenations of short per-tradition fragments.
+    // Match the exact raw-then-normalize chunk from buildClaims — never normalize-then-slice
+    // the full excerpt (punctuation/diacritics shift the prefix). No locator-only fallback.
     const supported =
       claim.tradition === 'comparative'
         ? passages.length >= 2
           && passages.every(p => {
-            const frag = normalize(p.permittedExcerpt).slice(0, CENTRAL_CLAIM_FRAGMENT_CHARS);
-            if (frag.length < 8) return false;
+            const stored = normalize(centralClaimPassageChunk(p.locator, p.permittedExcerpt));
+            const wording = normalize(p.permittedExcerpt.slice(0, CENTRAL_CLAIM_FRAGMENT_CHARS));
+            if (wording.length < 8 || stored.length < 8) return false;
             const ct = normalize(claim.claimText);
-            const loc = normalize(p.locator).split(' ').slice(0, 3).join(' ');
-            // Fragment or locator must appear in claimText (claimText is built from these slices).
-            return ct.includes(frag) || (Boolean(loc) && ct.includes(loc));
+            return ct.includes(stored);
           })
         : passages.some(p =>
             excerptSupports(claim.claimText, `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''}`),

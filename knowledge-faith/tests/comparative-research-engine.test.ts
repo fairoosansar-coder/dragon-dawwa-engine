@@ -532,10 +532,10 @@ describe('false premises, missing editions, verifier paths', () => {
         },
         {
           claimId: 'claim:comparative:central',
-          claimText: 'mercy to the worlds do justice and love kindness',
+          claimText: '21:107 mercy to the worlds · Micah 6:8 do justice and love kindness',
           tradition: 'comparative',
           evidenceIds: ['e1', 'e2'],
-          spokenLineIds: ['line:host'],
+          spokenLineIds: ['line:islam', 'line:christianity'],
           support: 'supported',
           note: '',
         },
@@ -550,9 +550,9 @@ describe('false premises, missing editions, verifier paths', () => {
         },
       ],
       spokenLines: [
-        { id: 'line:host', speaker: 'Host', text: 'mercy to the worlds and do justice and love kindness', claimIds: ['claim:comparative:central'] },
-        { id: 'line:islam', speaker: 'Islam', text: 'mercy to the worlds', claimIds: ['claim:islam:21:107'] },
-        { id: 'line:christianity', speaker: 'Christian', text: 'do justice and love kindness', claimIds: ['claim:christianity:Micah 6:8'] },
+        { id: 'line:host', speaker: 'Host', text: 'Assalamu alaikum. Today we compare only from opened primary sources.', claimIds: [] },
+        { id: 'line:islam', speaker: 'Islam', text: 'Qur’an 21:107: mercy to the worlds', claimIds: ['claim:islam:21:107'] },
+        { id: 'line:christianity', speaker: 'Christian', text: 'Bible Micah 6:8: do justice and love kindness', claimIds: ['claim:christianity:Micah 6:8'] },
         { id: 'line:bad', speaker: 'Guest', text: 'unicorns prove every religion false', claimIds: ['claim:peripheral:unicorn'] },
       ],
     });
@@ -697,6 +697,31 @@ describe('Codex follow-up regressions', () => {
     const excerpt = 'You have a right to perform your prescribed duty, but you are not entitled to the fruits of action.';
     assert.equal(excerptSupports('You are entitled to the fruits of action', excerpt), false);
     assert.equal(excerptSupports('you are not entitled to the fruits of action', excerpt), true);
+  });
+
+  it('matches central claim fragments with the same raw-then-normalize slice as buildClaims', async () => {
+    const {
+      CENTRAL_CLAIM_FRAGMENT_CHARS,
+      centralClaimPassageChunk,
+    } = await import('../src/shared/research/comparative.ts');
+    const excerpt =
+      'He has told you, O man, what is good; and what does the LORD require of you but to do justice, and to love kindness, and to walk humbly with your God?';
+    const locator = 'Micah 6:8';
+    const stored = centralClaimPassageChunk(locator, excerpt);
+    // Bug: normalize-then-slice diverges from slice-then-normalize on punctuation.
+    const normalize = (text: string) =>
+      text
+        .toLocaleLowerCase('en')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const mismatched = normalize(excerpt).slice(0, CENTRAL_CLAIM_FRAGMENT_CHARS);
+    const matched = normalize(excerpt.slice(0, CENTRAL_CLAIM_FRAGMENT_CHARS));
+    assert.notEqual(mismatched, matched);
+    assert.ok(normalize(stored).includes(matched));
+    assert.equal(normalize(stored).includes(mismatched), false);
   });
 
   it('fails when speech asserts unsupported material despite supported claim metadata', () => {

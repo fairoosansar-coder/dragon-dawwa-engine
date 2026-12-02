@@ -144,6 +144,16 @@ export const CENTRAL_CLAIM_FRAGMENT_CHARS = 72;
 /** Max central claimText length — must fit CENTRAL_CLAIM_FRAGMENT_CHARS × up to 4 traditions. */
 export const CENTRAL_CLAIM_MAX_CHARS = 400;
 
+/**
+ * Exact raw chunk written into central claimText for one opened passage.
+ * Slice the raw excerpt first; callers that normalize must normalize this same chunk
+ * (never normalize-then-slice the full excerpt — prefixes diverge on punctuation/diacritics).
+ */
+export function centralClaimPassageChunk(locator: string, permittedExcerpt: string): string {
+  const excerptChunk = permittedExcerpt.slice(0, CENTRAL_CLAIM_FRAGMENT_CHARS);
+  return `${locator} ${excerptChunk}`.trim();
+}
+
 /** Feature flag — off by default; reversible without schema loss. */
 export function comparativeResearchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   const raw = (env.DD_COMPARATIVE_RESEARCH ?? env.COMPARATIVE_RESEARCH_ENABLED ?? '').trim().toLowerCase();

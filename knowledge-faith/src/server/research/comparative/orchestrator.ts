@@ -6,10 +6,10 @@
 
 import { randomUUID } from 'node:crypto';
 import {
-  CENTRAL_CLAIM_FRAGMENT_CHARS,
   CENTRAL_CLAIM_MAX_CHARS,
   COMPARATIVE_ROLE_LABELS,
   TRADITION_LABELS,
+  centralClaimPassageChunk,
   emptyComparativeMeta,
   evidenceRevisionDigest,
   scriptDigest,
@@ -166,7 +166,7 @@ function buildClaims(
     // (avoids Role 7 rejecting a truncated claim whose later evidenceIds were sliced off).
     const primary = evidence.slice(0, 4);
     const grounded = primary
-      .map(r => `${r.locator} ${r.permittedExcerpt.slice(0, CENTRAL_CLAIM_FRAGMENT_CHARS)}`.trim())
+      .map(r => centralClaimPassageChunk(r.locator, r.permittedExcerpt))
       .filter(Boolean)
       .join(' · ');
     claims.push({
