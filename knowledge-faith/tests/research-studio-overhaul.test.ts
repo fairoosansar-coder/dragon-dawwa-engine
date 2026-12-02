@@ -26,7 +26,9 @@ describe('research studio overhaul helpers', () => {
     assert.equal(formatConfidencePercent(normalizeConfidencePercent(0.01)), '1.0%');
     assert.equal(formatConfidencePercent(normalizeConfidencePercent(0.98)), '98.0%');
     assert.equal(formatAgentConfidenceLabel('0.98'), '98.0%');
+    assert.equal(formatAgentConfidenceLabel('0.5%'), '0.5%');
     assert.equal(formatAgentConfidenceLabel('1%'), '1.0%');
+    assert.equal(formatAgentConfidenceLabel('98.5%'), '98.5%');
     assert.equal(formatAgentConfidenceLabel('—'), '—');
   });
 
@@ -91,6 +93,9 @@ describe('research studio overhaul helpers', () => {
     assert.match(recent, /readSavedResearch/);
     assert.match(recent, /onOpenLocalSaved/);
     assert.match(recent, /saved-research-library/);
+    // Full desk history (up to 20) must remain reachable — no hard slice(0, 12).
+    assert.equal(recent.includes('jobHistory.slice(0, 12)'), false);
+    assert.equal(recent.includes('.slice(0, 12)'), false);
     assert.match(desk, /jobHistory=/);
     assert.match(desk, /onOpenLocalSaved/);
     assert.match(desk, /openSaved/);
@@ -99,6 +104,8 @@ describe('research studio overhaul helpers', () => {
     assert.match(service, /already percent-points from normalizeGeneratedDossier/);
     assert.match(capture, /Run 7-Agent Research/);
     assert.match(capture, /query-language-bar/);
+    assert.match(capture, /data-testid=\{active \? 'content-language-chip'/);
+    assert.equal(capture.includes('title="Content language used for research"'), false);
     assert.match(fuzzy, /badgeLabel: "Abu Dawud 2421"/);
     assert.match(fuzzy, /badgeLabel: "Bukhari 1 · Muslim 1907"/);
     assert.match(fuzzy, /badgeLabel: "Fabricated · Mawḍūʿ"/);

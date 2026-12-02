@@ -87,7 +87,9 @@ export function RecentSevenAgentDossiers({
     for (const d of saved.dossiers ?? []) merge(d);
     for (const d of remote.data?.saved ?? []) merge(d);
     for (const d of remote.data?.items ?? []) merge(d);
-    return sortDossiersNewestFirst([...map.values()]).slice(0, 12);
+    // Show the full merged set in the drawer (desk history keeps up to 20;
+    // Saved Library remains available for bookmark management).
+    return sortDossiersNewestFirst([...map.values()]);
   }, [saved.dossiers, remote.data]);
 
   const archiveEmpty =
@@ -416,7 +418,7 @@ export function RecentSevenAgentDossiers({
                 Prior desk research
               </p>
               <ul className="space-y-2">
-                {jobHistory.slice(0, 12).map(item => (
+                {jobHistory.map(item => (
                   <li key={item.id}>
                     <a
                       href={item.href}
