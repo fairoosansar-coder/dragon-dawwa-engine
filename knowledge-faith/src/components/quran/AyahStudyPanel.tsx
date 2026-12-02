@@ -124,7 +124,7 @@ export function AyahStudyPanel({
             </span>
           </p>
           {verse.footnotes?.trim() ? (
-            <p lang={lang} className="whitespace-pre-wrap text-sm leading-relaxed text-muted">
+            <p lang={lang} className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
               {verse.footnotes}
             </p>
           ) : null}
@@ -258,7 +258,7 @@ export function AyahStudyPanel({
                   <p data-tafsir-edition className="text-sm font-bold text-[#073C30]">
                     {data.tafsirTitle}
                   </p>
-                  <p className="text-[11px] text-stone-600">
+                  <p className="text-[11px] text-stone-700">
                     {data.editionLabel} · {langNative}
                   </p>
                 </div>
@@ -279,7 +279,7 @@ export function AyahStudyPanel({
               data-tafsir-text
               lang={lang}
               dir="ltr"
-              className="mt-4 space-y-2.5 text-base leading-relaxed text-stone-900"
+              className="mt-4 space-y-2.5 text-base font-medium leading-relaxed text-ink"
             >
               {tafsirLines.map((line, idx) => {
                 const active =
@@ -299,9 +299,9 @@ export function AyahStudyPanel({
                         lang,
                       });
                     }}
-                    className={`cursor-pointer rounded-xl px-3 py-1.5 transition ${
+                    className={`cursor-pointer rounded-xl px-3 py-1.5 text-ink transition ${
                       active
-                        ? 'border-l-4 border-[#D4AF37] bg-amber-50/90 font-medium text-stone-950 shadow-2xs'
+                        ? 'border-l-4 border-[#D4AF37] bg-amber-50/90 font-semibold text-ink shadow-2xs'
                         : 'hover:bg-white/80'
                     }`}
                   >
@@ -358,7 +358,7 @@ export function AyahStudyPanel({
 
                 <p lang={lang} className="mt-1.5 text-sm font-medium leading-relaxed text-ink">
                   {word.transliteration ? (
-                    <span className="font-mono text-xs text-stone-500">{word.transliteration}</span>
+                    <span className="font-mono text-xs text-stone-700">{word.transliteration}</span>
                   ) : null}
                   {word.translation ? (
                     <span className="font-semibold text-[#073C30]">
@@ -369,7 +369,7 @@ export function AyahStudyPanel({
                 </p>
 
                 {word.description && (
-                  <p lang={lang} className="mt-1 text-xs leading-relaxed text-stone-600">
+                  <p lang={lang} className="mt-1 text-xs leading-relaxed text-stone-800">
                     {word.description}
                   </p>
                 )}
