@@ -416,6 +416,23 @@ body {
   color: #D4AF37;
 }
 
+/* Footnote greys are parchment-safe; remap to ivory/gold on the dark mushaf sheet */
+[data-ui-theme="obsidian"] [data-reading-sheet] [data-footnotes] {
+  border-color: rgba(212, 175, 55, 0.35);
+}
+
+[data-ui-theme="obsidian"] [data-reading-sheet] [data-footnotes-heading] {
+  color: #C7C2B4;
+}
+
+[data-ui-theme="obsidian"] [data-reading-sheet] [data-footnotes-body] {
+  color: #EAE3D2;
+}
+
+[data-ui-theme="obsidian"] [data-reading-sheet] [data-footnotes-ayah] {
+  color: #E5C158;
+}
+
 [data-ui-theme="obsidian"] [data-reading-sheet] [data-verse-mode] button {
   color: #E5C158;
 }
