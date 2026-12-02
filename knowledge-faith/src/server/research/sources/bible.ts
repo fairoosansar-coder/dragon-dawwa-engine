@@ -52,15 +52,17 @@ export function parseBibleLocator(text: string): { book: string; chapter: number
   return { book, chapter, verseStart, verseEnd, raw: `${m[1]} ${chapter}:${verseStart}${verseEnd !== verseStart ? `-${verseEnd}` : ''}` };
 }
 
+/** Only Micah 6:8 has fixture text — never relabel that text under a different locator. */
+const FIXTURE_MICAH = { book: 'MIC', chapter: 6, verseStart: 8, verseEnd: 8, raw: 'Micah 6:8' } as const;
+
 export function bibleFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenceRecord[] {
   const now = new Date().toISOString();
-  const loc = parseBibleLocator(query.locatorHint ?? query.question) ?? {
-    book: 'MIC',
-    chapter: 6,
-    verseStart: 8,
-    verseEnd: 8,
-    raw: 'Micah 6:8',
-  };
+  const loc = parseBibleLocator(query.locatorHint ?? query.question);
+  if (loc && !(loc.book === 'MIC' && loc.chapter === 6 && loc.verseStart === 8)) {
+    // Honest missing fixture — do not paste Micah wording under John 3:16 etc.
+    return [];
+  }
+  const resolved = loc ?? FIXTURE_MICAH;
   const translation =
     query.language === 'ta'
       ? 'மனுஷனே, நன்மை இன்னதென்று அவர் உனக்கு அறிவித்திருக்கிறார்; நியாயம்செய்து, கிருபையில் பிரியமாயிருந்து, உன் தேவனுக்கு முன்பாக மனத்தாழ்மையாய் நடப்பதை அல்லாமல் வேறே எதைக் கர்த்தர் உன்னிடத்தில் கேட்கிறார்?'
@@ -69,21 +71,21 @@ export function bibleFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenc
         : 'He has told you, O man, what is good; and what does the LORD require of you but to do justice, and to love kindness, and to walk humbly with your God?';
   return [
     {
-      id: `christianity:bible:${loc.book}.${loc.chapter}.${loc.verseStart}:web-fixture`,
+      id: `christianity:bible:${resolved.book}.${resolved.chapter}.${resolved.verseStart}:web-fixture`,
       tradition: 'christianity',
       school: 'Protestant canon (fixture)',
       work: 'Bible',
-      locator: loc.raw,
+      locator: resolved.raw,
       edition: 'World English Bible (fixture)',
       translatorOrAuthor: 'World English Bible',
       language: query.language,
       sourceClass: 'translation',
-      canonicalUrl: `https://bible-api.com/${encodeURIComponent(loc.raw)}`,
+      canonicalUrl: `https://bible-api.com/${encodeURIComponent(resolved.raw)}`,
       retrievedAt: now,
       revisionOrDigest: digest(translation),
       permittedExcerpt: translation,
-      context: 'Fixture Bible passage. Canon noted as Protestant for the WEB edition.',
-      rights: { ...BIBLE_SOURCE_RIGHTS, canonicalUrl: `https://bible-api.com/${encodeURIComponent(loc.raw)}` },
+      context: 'Fixture Bible passage for Micah 6:8 only. Canon noted as Protestant for the WEB edition.',
+      rights: { ...BIBLE_SOURCE_RIGHTS, canonicalUrl: `https://bible-api.com/${encodeURIComponent(resolved.raw)}` },
       originalText: null,
       translationText: translation,
     },
@@ -140,9 +142,17 @@ export function createBibleAdapter(opts?: {
     rights: { ...BIBLE_SOURCE_RIGHTS },
     async fetchPrimary(query) {
       if (query.fixtureMode) {
+        const records = bibleFixtureRecords(query);
+        if (!records.length) {
+          return missingEditionResult(
+            'bible',
+            parseBibleLocator(query.locatorHint ?? query.question)?.raw ?? 'requested passage',
+            'No fixture text exists for this Bible locator. Micah 6:8 wording was not relabelled under another reference.',
+          );
+        }
         return {
           availability: 'simulated',
-          records: bibleFixtureRecords(query),
+          records,
           detail: 'Simulated Bible primary text (fixture). Not a live API.Bible / bible-api.com call.',
           provider: 'bible',
           liveCallMade: false,

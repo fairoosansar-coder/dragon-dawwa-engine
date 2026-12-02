@@ -510,3 +510,59 @@ describe('trilingual About disclosure', () => {
     }
   });
 });
+
+describe('Codex follow-up regressions', () => {
+  it('suggests Buddhism for “Compare Buddhism and Islam”', () => {
+    const suggested = suggestTraditionsFromQuestion('Compare Buddhism and Islam');
+    assert.ok(suggested.includes('buddhism'));
+    assert.ok(suggestTraditionsFromQuestion('Theravāda compassion and Islamic mercy').includes('buddhism'));
+  });
+
+  it('does not relabel Micah fixture text as John 3:16', async () => {
+    const registry = buildSourceRegistry();
+    const result = await registry.fetchTradition('christianity', {
+      question: 'John 3:16',
+      language: 'en',
+      fixtureMode: true,
+    });
+    assert.equal(result.availability, 'missing_edition');
+    assert.equal(result.records.length, 0);
+  });
+
+  it('keeps audioStatus idle until media is rendered even when playback is unlocked', async () => {
+    const result = await runComparativeResearch({
+      question: 'Micah 6:8 and Qur’an 21:107 on justice and mercy',
+      language: 'en',
+      traditions: ['islam', 'christianity'],
+      fixtureMode: true,
+    });
+    if (result.personalPlaybackUnlocked) {
+      assert.equal(result.meta.audioStatus, 'idle');
+    }
+  });
+
+  it('redacts reviewer identity when attributionConsent is false', () => {
+    const store = new HumanReviewStore();
+    store.sync('cmp-consent', 'rev-1', 'sha-1', true, null);
+    const review = store.submit({
+      reportKey: 'cmp-consent',
+      revision: 'rev-1',
+      contentSha256: 'sha-1',
+      reviewerId: 'monk-secret',
+      reviewerName: 'Secret Monk',
+      roles: ['section-reviewer', 'religious-reviewer'],
+      role: 'section',
+      qualification: 'Theravāda training',
+      organisation: 'Private vihara',
+      outcome: 'approved',
+      notes: 'ok',
+      declarationAccepted: true,
+      submittedAt: new Date().toISOString(),
+      sectionScope: 'buddhism',
+      attributionConsent: false,
+    });
+    assert.equal(review.reviews[0]?.reviewerName, 'Reviewer declined public attribution');
+    assert.equal(review.reviews[0]?.reviewerId, 'redacted');
+    assert.equal(review.reviews[0]?.organisation, '');
+  });
+});

@@ -154,7 +154,11 @@ export function suggestTraditionsFromQuestion(question: string): FaithTradition[
   if (/\b(?:hindu|hinduism|veda|vedanta|gita|bhagavad|upanishad|brahman|krishna|shiva|vishnu)\b|இந்து|கிதா|வேத|හින්දු|ගීතා/i.test(text)) {
     selected.push('hinduism');
   }
-  if (/\b(?:buddh|theravad|mahayana|sutta|sutra|dhamma|dharma|pali|nirvan|compassion|karuna|metta)\b|பௌத்த|தர்ம|බුද්ධ|ධර්ම|මෙත්තා/i.test(text)) {
+  if (
+    /\b(?:buddhism|buddhist|buddhists|buddha|theravada|theravāda|theravadin|mahayana|sutta|sutra|dhamma|dharma|pali|pāli|nirvana|nirvāṇa|compassion|karuna|mett[aā])\b|பௌத்த|தர்ம|බුද්ධ|ධර්ම|මෙත්තා/i.test(
+      text,
+    )
+  ) {
     selected.push('buddhism');
   }
   return [...new Set(selected)];

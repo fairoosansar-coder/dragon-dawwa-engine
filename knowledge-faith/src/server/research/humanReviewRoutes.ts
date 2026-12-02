@@ -171,7 +171,11 @@ export function humanReviewRouter(deps: { accounts: EditorAccount[]; reviews: Hu
         submittedAt: new Date().toISOString(),
         sectionScope,
         sectionLanguage: lang,
-        attributionConsent: req.body?.attributionConsent === true,
+        // Missing → store defaults to public attribution (Islamic desk legacy).
+        // Explicit false redacts identity (comparative section reviews).
+        attributionConsent: typeof req.body?.attributionConsent === 'boolean'
+          ? req.body.attributionConsent
+          : undefined,
       });
       res.status(201).json({
         ...review,

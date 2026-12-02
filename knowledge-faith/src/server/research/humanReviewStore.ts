@@ -78,6 +78,18 @@ function emptyRevision(revision: string, contentSha256: string): RevisionRecord 
   return { revision, contentSha256, reviews: [], exports: [] };
 }
 
+/** Redact reviewer identity when attributionConsent is false (including archived revisions). */
+function redactReviewAttribution(review: StoredReview): StoredReview {
+  if (review.attributionConsent !== false) return review;
+  return {
+    ...review,
+    reviewerId: 'redacted',
+    reviewerName: 'Reviewer declined public attribution',
+    organisation: '',
+    qualification: review.qualification ? 'Expertise recorded privately' : '',
+  };
+}
+
 function publicReview(record: ReportRecord, digitalReviewAvailable: boolean, viewer: PublicReviewer | null): PublicReview {
   const status = overallReviewStatus(record.current.reviews);
   return {
@@ -85,8 +97,11 @@ function publicReview(record: ReportRecord, digitalReviewAvailable: boolean, vie
     contentSha256: record.current.contentSha256,
     status,
     statusLabel: REVIEW_STATUS_LABEL[status],
-    reviews: record.current.reviews,
-    history: record.history,
+    reviews: record.current.reviews.map(redactReviewAttribution),
+    history: record.history.map(rev => ({
+      ...rev,
+      reviews: rev.reviews.map(redactReviewAttribution),
+    })),
     exports: record.current.exports,
     digitalReviewAvailable,
     viewer,
@@ -206,7 +221,9 @@ export class HumanReviewStore {
       contentSha256: input.contentSha256,
       sectionScope: input.sectionScope ?? null,
       sectionLanguage: input.sectionLanguage ?? null,
-      attributionConsent: input.attributionConsent === true,
+      // Legacy Islamic desk reviews stay publicly attributed unless the reviewer
+      // explicitly declines. Comparative section reviews should send false to redact.
+      attributionConsent: input.attributionConsent !== false,
     });
     this.reports.set(input.reportKey, record);
     this.save();

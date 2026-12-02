@@ -215,10 +215,17 @@ function writeEpisode(
       });
       continue;
     }
+    const excerpt = record.permittedExcerpt.slice(0, 320);
+    const publishedLangNote =
+      language !== 'en' && record.language === 'en'
+        ? language === 'ta'
+          ? ' (வெளியிடப்பட்ட ஆங்கிலப் பதிப்பு — இது தமிழ் மொழிபெயர்ப்பு அல்ல.)'
+          : ' (ප්‍රකාශිත ඉංග්‍රීසි සංස්කරණය — මෙය සිංහල පරිවර්තනයක් නොවේ.)'
+        : '';
     lines.push({
       id: `line:${tradition}`,
       speaker: `${TRADITION_LABELS[tradition]} desk`,
-      text: `${record.work} ${record.locator}: ${record.permittedExcerpt.slice(0, 320)}`,
+      text: `${record.work} ${record.locator}: ${excerpt}${publishedLangNote}`,
       claimIds: [`claim:${tradition}:${record.locator}`],
     });
   }
@@ -458,7 +465,8 @@ export async function runComparativeResearch(req: ComparativeRunRequest): Promis
       researchStatus: 'done',
       scriptCheckStatus: unlockOk ? 'done' : 'failed',
       scriptCheck: verification.binding,
-      audioStatus: personalPlaybackUnlocked ? 'done' : 'idle',
+      // Script check unlock enables listening; audio stays idle until a renderer produces playable media.
+      audioStatus: 'idle',
       humanReviewStatus: 'not_recorded',
       personalPlaybackUnlocked: unlockOk,
       publicShareBlocked: true,

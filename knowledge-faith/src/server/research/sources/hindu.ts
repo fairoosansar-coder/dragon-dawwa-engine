@@ -40,7 +40,10 @@ export function parseGitaLocator(text: string): { chapter: number; verse: number
 
 export function hinduFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenceRecord[] {
   const now = new Date().toISOString();
-  const loc = parseGitaLocator(query.locatorHint ?? query.question) ?? { chapter: 2, verse: 47, raw: 'Bhagavad Gita 2.47' };
+  const loc = parseGitaLocator(query.locatorHint ?? query.question);
+  // Fixture text is only for 2.47 — never relabel it under another verse.
+  if (loc && !(loc.chapter === 2 && loc.verse === 47)) return [];
+  const resolved = loc ?? { chapter: 2, verse: 47, raw: 'Bhagavad Gita 2.47' };
   const transliteration = 'karmany evadhikaras te ma phalesu kadacana';
   const translation =
     query.language === 'ta'
@@ -51,16 +54,16 @@ export function hinduFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenc
   const commentator = 'Swami Sivananda (fixture commentary attribution)';
   return [
     {
-      id: `hinduism:gita:${loc.chapter}.${loc.verse}:fixture`,
+      id: `hinduism:gita:${resolved.chapter}.${resolved.verse}:fixture`,
       tradition: 'hinduism',
       school: 'Vedānta (fixture school tag — not generalised to all Hindus)',
       work: 'Bhagavad Gītā',
-      locator: loc.raw,
+      locator: resolved.raw,
       edition: 'IITK Heritage-style fixture',
       translatorOrAuthor: 'Fixture translator',
       language: query.language,
       sourceClass: 'translation',
-      canonicalUrl: `https://www.gitasupersite.iitk.ac.in/srimad?language=dv&field_chapter_value=${loc.chapter}&field_nsutra_value=${loc.verse}`,
+      canonicalUrl: `https://www.gitasupersite.iitk.ac.in/srimad?language=dv&field_chapter_value=${resolved.chapter}&field_nsutra_value=${resolved.verse}`,
       retrievedAt: now,
       revisionOrDigest: digest(translation),
       permittedExcerpt: translation,
@@ -105,9 +108,17 @@ export function createHinduAdapter(): TraditionSourceAdapter {
     rights: { ...HINDU_SOURCE_RIGHTS },
     async fetchPrimary(query) {
       if (query.fixtureMode) {
+        const records = hinduFixtureRecords(query);
+        if (!records.length) {
+          return missingEditionResult(
+            'iitk-heritage',
+            parseGitaLocator(query.locatorHint ?? query.question)?.raw ?? 'requested passage',
+            'No fixture text exists for this Hindu locator. Bhagavad Gita 2.47 wording was not relabelled.',
+          );
+        }
         return {
           availability: 'simulated',
-          records: hinduFixtureRecords(query),
+          records,
           detail: 'Simulated Hindu primary text (fixture). Not a live IITK Heritage call.',
           provider: 'iitk-heritage',
           liveCallMade: false,

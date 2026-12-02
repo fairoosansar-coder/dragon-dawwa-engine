@@ -110,7 +110,7 @@ export function ComparativeResearchPanel({
           question,
           lang,
           traditions,
-          fixtureMode: true,
+          // Live adapters by default. Fixture mode is server/test-only — never force it from production UI.
         }),
       });
       const body = await res.json();
