@@ -724,8 +724,15 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         </details>
       )}
 
+      {/* Tier 4 footer: one Saved Research Archive drawer (no duplicate grids). */}
       <RecentSevenAgentDossiers
         activeQuestion={sevenAgentDossier?.question || activeResearchQuery}
+        jobHistory={history.map(item => ({
+          id: item.id,
+          question: item.question,
+          language: item.language,
+          href: researchHref(entry, item.id, item.language as Lang, false, selectedBook),
+        }))}
         onSelectDossier={selected => {
           setAskPending(false);
           setPendingQuestion(null);
@@ -753,20 +760,6 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           }, 80);
         }}
       />
-
-      <section>
-        <h2 className="font-display text-2xl font-bold text-pine">{t.previousResearch}</h2>
-        {history.length === 0 && <p className="mt-2 text-sm text-muted">{t.previousEmpty}</p>}
-        <ul className="mt-3 space-y-2">
-          {history.map(item => (
-            <li key={item.id}>
-              <a href={researchHref(entry, item.id, item.language as Lang, false, selectedBook)} className="text-sm font-medium text-pine hover:underline">
-                {item.question}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   );
 }

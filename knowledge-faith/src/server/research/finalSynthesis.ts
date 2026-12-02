@@ -87,6 +87,8 @@ export function hostReconciliationUserPrompt(input: {
 
   return [
     'Write the final multi-persona host reconciliation for Dragon Dawwa Institutional Research Studio.',
+    'Lead executive_report_markdown with a direct Core Insight / Core Verdict sentence. Qur’an cites need Arabic + translation + Surah:Ayah; Hadith cites need collection/book/number/grade (Sunnah.com locator when available).',
+    'Label historical context as Asbab al-Nuzul / Historical Context. Keep Agents 01–07 roles distinct. Prefer Claude Sonnet with Gemini fallback; never Grok.',
     `Category: ${input.categoryLabel}`,
     `Output language: ${input.language} (en = English, ta = Tamil, si = Sinhala). Write podcast_script and narrative fields in that language.`,
     languageRules,

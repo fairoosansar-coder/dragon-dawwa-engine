@@ -38,8 +38,11 @@ import {
   type HadithVoiceProfileId,
 } from '../../shared/hadithVoices.ts';
 import {
+  formatAgentConfidenceLabel,
+  formatConfidencePercent,
   hikmahProofPillars,
   isSourcesOnlyOrUnavailable,
+  pillarsOfProofHeading,
   reportOriginLabel,
   stampRoundtableChapters,
   visibleSpecialistAgents,
@@ -249,7 +252,11 @@ export function SevenAgentResearchBoard({
   const langLabel = LANGUAGE_NAMES[labelLang]?.native ?? 'English';
   const listenLabel = t.listen;
   const sourcesOnly = isSourcesOnlyOrUnavailable(dossier);
-  const proofPillars = sourcesOnly ? [] : hikmahProofPillars(dossier.agents);
+  const proofPillars = sourcesOnly ? [] : hikmahProofPillars(dossier.agents, lang);
+  const confidenceLabel =
+    sourcesOnly || dossier.confidenceScore == null
+      ? null
+      : formatConfidencePercent(dossier.confidenceScore);
   const visibleAgents = visibleSpecialistAgents(
     dossier.agents,
     dossier.retrievedPassages,
@@ -459,7 +466,7 @@ export function SevenAgentResearchBoard({
 
   return (
     <div data-testid="seven-agent-research-board" className={`${profileFontClass(lang)} space-y-6`}>
-      {/* 1. The Hikmah Synthesis — Core Insight Banner (sources_only stays honest) */}
+      {/* 1. The Hikmah Synthesis — Core Verdict Banner (sources_only stays honest) */}
       <section
         data-testid="seven-agent-executive-banner"
         style={{ backgroundColor: '#FFFFFF', color: '#1C1917', borderColor: '#E2D5B5' }}
@@ -490,7 +497,7 @@ export function SevenAgentResearchBoard({
                   : 'The Hikmah Synthesis'}
               </span>
             </span>
-            {sourcesOnly || dossier.confidenceScore == null ? (
+            {confidenceLabel == null ? (
               <span
                 data-testid="seven-agent-sources-only-banner"
                 style={{ backgroundColor: '#FEF3C7', color: '#78350F', borderColor: '#F59E0B' }}
@@ -500,10 +507,11 @@ export function SevenAgentResearchBoard({
               </span>
             ) : (
               <span
+                data-testid="seven-agent-confidence-badge"
                 style={{ backgroundColor: '#FEF3C7', color: '#78350F', borderColor: '#F59E0B' }}
                 className="rounded-full border px-3 py-1 font-mono text-xs font-extrabold"
               >
-                {dossier.confidenceScore}% · {dossier.verdictClassification}
+                {confidenceLabel} · {dossier.verdictClassification}
               </span>
             )}
             <span
@@ -528,7 +536,13 @@ export function SevenAgentResearchBoard({
           style={{ color: '#B45309' }}
           className="mt-3 text-[11px] font-extrabold uppercase tracking-[0.18em]"
         >
-          {sourcesOnly ? 'Opened Sources' : 'Core Insight'}
+          {sourcesOnly
+            ? 'Opened Sources'
+            : labelLang === 'ta'
+              ? 'முதன்மைத் தீர்ப்பு (Core Verdict)'
+              : labelLang === 'si'
+                ? 'ප්‍රධාන තීන්දුව (Core Verdict)'
+                : 'Core Verdict'}
         </p>
 
         <h2
@@ -556,7 +570,7 @@ export function SevenAgentResearchBoard({
               style={{ color: '#B45309' }}
               className="sm:col-span-2 text-[11px] font-extrabold uppercase tracking-widest"
             >
-              ✦ Pillars of Proof
+              {pillarsOfProofHeading(lang)}
             </p>
             {proofPillars.map((pillar, idx) => {
               const style = PROOF_PILLAR_STYLES[idx % PROOF_PILLAR_STYLES.length];
@@ -875,7 +889,229 @@ export function SevenAgentResearchBoard({
 
       {detailExpanded && (
       <div data-testid="seven-agent-expanded-detail" className="space-y-6">
-      {/* 2. Luminous Warm Ivory Spotlight Card: Modern Science & Prophetic Foresight (1 Step Ahead of Modern Science) */}
+      {/* 2. Multi-Voice Roundtable (tier 3 — before specialist matrix) */}
+      <section
+        id="seven-agent-roundtable-studio"
+        data-testid="seven-agent-roundtable-studio"
+        style={{
+          backgroundColor: '#FCF9F2',
+          color: '#1C1917',
+          borderColor: '#E2D5B5',
+        }}
+        className="relative z-10 scroll-mt-20 rounded-3xl border p-5 shadow-sm sm:scroll-mt-24 sm:p-7"
+      >
+        <div
+          style={{ borderColor: '#E5DEC9' }}
+          className="flex flex-wrap items-center justify-between gap-3 border-b pb-4"
+        >
+          <div className="flex items-center gap-3">
+            <span
+              style={{ backgroundColor: '#073C30', color: '#D4AF37' }}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-2xl shadow-xs"
+            >
+              <Radio className="h-5 w-5" aria-hidden />
+            </span>
+            <div>
+              <p
+                style={{ color: '#B45309' }}
+                className="text-[11px] font-extrabold uppercase tracking-widest"
+              >
+                ✦ DRAGON DAWWA LIVE · MULTI-VOICE ROUNDTABLE STUDIO
+              </p>
+              <h3
+                style={{ color: '#0F2922' }}
+                className="font-display text-lg font-extrabold sm:text-xl"
+              >
+                7-Agent Scholarly & Scientific Roundtable ({langLabel})
+              </h3>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="roundtable-play-all-btn"
+              onClick={() => handlePlayRoundtable(0)}
+              style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
+              className="inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-extrabold shadow-xs transition hover:opacity-95 cursor-pointer"
+            >
+              {isRoundtableLoading ? (
+                <AudioLoadingSpinner size={15} className="text-[#D4AF37]" />
+              ) : isRoundtablePlaying ? (
+                <Pause className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
+              ) : (
+                <Play className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
+              )}
+              <span>
+                {isRoundtableLoading
+                  ? loadingText
+                  : isRoundtablePlaying
+                    ? 'Pause'
+                    : `Play (${roundtableTurns.length})`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="roundtable-toggle-transcript-btn"
+              onClick={() => setRoundtableVisible(!isRoundtableVisible)}
+              style={{
+                backgroundColor: '#FFFFFF',
+                color: '#073C30',
+                borderColor: '#D6C8A9',
+              }}
+              className="rounded-lg border px-3 py-1.5 text-xs font-bold hover:bg-stone-50 cursor-pointer"
+            >
+              {isRoundtableVisible ? 'Hide speakers' : 'Show speakers'}
+            </button>
+          </div>
+        </div>
+
+        {isRoundtableVisible && roundtableChapters.length > 0 && (
+          <div
+            data-testid="roundtable-chapter-pills"
+            className="mt-4 flex flex-wrap gap-2"
+            role="group"
+            aria-label="Roundtable chapters"
+          >
+            {roundtableChapters.map(chip => (
+              <button
+                key={`${chip.title}-${chip.index}`}
+                type="button"
+                data-testid={`roundtable-chapter-${chip.index}`}
+                onClick={() => {
+                  // Chapter pills only render while the studio is already open —
+                  // do not call setRoundtableVisible(true) (it re-scrolls the studio
+                  // header after 60ms and overrides this turn-level jump).
+                  handlePlayRoundtable(chip.index);
+                  document
+                    .getElementById(`roundtable-turn-anchor-${chip.index}`)
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }}
+                style={{
+                  backgroundColor: '#F4ECD8',
+                  color: '#064936',
+                  borderColor: '#C9A14E',
+                }}
+                className="max-w-full break-words rounded-full border px-3 py-1 text-left text-xs font-bold leading-snug cursor-pointer"
+              >
+                {chip.title}
+                {roundtableTurns[chip.index]?.at
+                  ? ` · ${roundtableTurns[chip.index].at}`
+                  : ''}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {isRoundtableVisible && (
+        <div className="mt-4 space-y-3" data-testid="roundtable-speaker-list">
+          {roundtableTurns.map((turn, idx) => {
+            const isTurnActive =
+              lineTts.sessionId === roundtableSessionId &&
+              lineTts.status !== 'idle' &&
+              lineTts.currentSourceIndex === idx;
+            const isTurnLoading =
+              isTurnActive && lineTts.status === 'loading';
+            const isHostTurn = /feroz|\bhost\b/i.test(turn.speaker);
+            const turnAccent =
+              turn.voiceProfile === 'noor'
+                ? { badgeBg: '#CCFBF1', badgeText: '#115E59', borderHex: '#14B8A6' }
+                : turn.voiceProfile === 'yusuf'
+                  ? { badgeBg: '#FEF3C7', badgeText: '#78350F', borderHex: '#F59E0B' }
+                  : isHostTurn
+                    ? { badgeBg: '#FEF9C3', badgeText: '#713F12', borderHex: '#CA8A04' }
+                    : { badgeBg: '#D1FAE5', badgeText: '#064E3B', borderHex: '#10B981' };
+
+            return (
+              <div
+                key={idx}
+                id={`roundtable-turn-anchor-${idx}`}
+                data-testid={`roundtable-turn-${idx + 1}`}
+                data-tts-line-active={isTurnActive ? 'true' : undefined}
+                data-chapter={turn.chapter || undefined}
+                onClick={() => handlePlayRoundtable(idx)}
+                style={{
+                  backgroundColor: isTurnActive ? '#FFFBEB' : '#FFFFFF',
+                  color: '#1C1917',
+                  borderColor: isTurnActive ? '#F59E0B' : '#E7E0D0',
+                  borderLeftWidth: '4px',
+                  borderLeftColor: isTurnActive ? '#D97706' : turnAccent.borderHex,
+                }}
+                className="cursor-pointer scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition hover:shadow-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      style={{
+                        backgroundColor: turnAccent.badgeBg,
+                        color: turnAccent.badgeText,
+                      }}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-extrabold"
+                    >
+                      <Mic className="h-3.5 w-3.5" aria-hidden />
+                    </span>
+                    <span style={{ color: '#1C1917' }} className="text-xs font-extrabold">
+                      {turn.speaker}
+                    </span>
+                    <span
+                      style={{
+                        backgroundColor: turnAccent.badgeBg,
+                        color: turnAccent.badgeText,
+                      }}
+                      className="rounded-full px-2.5 py-0.5 text-[10px] font-bold"
+                    >
+                      {turn.role}
+                    </span>
+                    {turn.chapter && (
+                      <span
+                        style={{
+                          backgroundColor: '#F4ECD8',
+                          color: '#064936',
+                          borderColor: '#C9A14E',
+                        }}
+                        className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                      >
+                        {turn.chapter}
+                      </span>
+                    )}
+                  </div>
+
+                  <span
+                    style={{ color: isTurnActive ? '#B45309' : '#073C30' }}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-bold"
+                    aria-hidden={!isTurnActive}
+                  >
+                    {isTurnLoading ? (
+                      <>
+                        <AudioLoadingSpinner size={13} className="text-[#B45309]" />
+                        <span>{loadingText}</span>
+                      </>
+                    ) : isTurnActive ? (
+                      <>
+                        <Headphones className="h-3 w-3" aria-hidden />
+                        <span>Speaking…</span>
+                      </>
+                    ) : (
+                      <Headphones className="h-3.5 w-3.5 opacity-60" aria-hidden />
+                    )}
+                  </span>
+                </div>
+
+                <p
+                  lang={lang}
+                  style={{ color: '#292524', lineHeight: 1.8 }}
+                  className="mt-2 text-sm sm:text-[15px]"
+                >
+                  “{turn.text}”
+                </p>
+              </div>
+            );
+          })}
+        </div>
+        )}
+      </section>
+      {/* 3. Modern Science foresight + 7-Specialist matrix (tier 4) */}
       <section
         data-testid="modern-science-foresight-card"
         style={{
@@ -1129,7 +1365,7 @@ export function SevenAgentResearchBoard({
                         }}
                         className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold"
                       >
-                        {agent.confidenceScore}
+                        {formatAgentConfidenceLabel(agent.confidenceScore)}
                       </span>
                       <button
                         type="button"
@@ -1275,228 +1511,6 @@ export function SevenAgentResearchBoard({
         </div>
       </section>
 
-      {/* 4. Light Editorial 7-Agent Scholarly Roundtable Studio */}
-      <section
-        id="seven-agent-roundtable-studio"
-        data-testid="seven-agent-roundtable-studio"
-        style={{
-          backgroundColor: '#FCF9F2',
-          color: '#1C1917',
-          borderColor: '#E2D5B5',
-        }}
-        className="relative z-10 scroll-mt-20 rounded-3xl border p-5 shadow-sm sm:scroll-mt-24 sm:p-7"
-      >
-        <div
-          style={{ borderColor: '#E5DEC9' }}
-          className="flex flex-wrap items-center justify-between gap-3 border-b pb-4"
-        >
-          <div className="flex items-center gap-3">
-            <span
-              style={{ backgroundColor: '#073C30', color: '#D4AF37' }}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-2xl shadow-xs"
-            >
-              <Radio className="h-5 w-5" aria-hidden />
-            </span>
-            <div>
-              <p
-                style={{ color: '#B45309' }}
-                className="text-[11px] font-extrabold uppercase tracking-widest"
-              >
-                ✦ DRAGON DAWWA LIVE · MULTI-VOICE ROUNDTABLE STUDIO
-              </p>
-              <h3
-                style={{ color: '#0F2922' }}
-                className="font-display text-lg font-extrabold sm:text-xl"
-              >
-                7-Agent Scholarly & Scientific Roundtable ({langLabel})
-              </h3>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="roundtable-play-all-btn"
-              onClick={() => handlePlayRoundtable(0)}
-              style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
-              className="inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-extrabold shadow-xs transition hover:opacity-95 cursor-pointer"
-            >
-              {isRoundtableLoading ? (
-                <AudioLoadingSpinner size={15} className="text-[#D4AF37]" />
-              ) : isRoundtablePlaying ? (
-                <Pause className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
-              ) : (
-                <Play className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
-              )}
-              <span>
-                {isRoundtableLoading
-                  ? loadingText
-                  : isRoundtablePlaying
-                    ? 'Pause'
-                    : `Play (${roundtableTurns.length})`}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="roundtable-toggle-transcript-btn"
-              onClick={() => setRoundtableVisible(!isRoundtableVisible)}
-              style={{
-                backgroundColor: '#FFFFFF',
-                color: '#073C30',
-                borderColor: '#D6C8A9',
-              }}
-              className="rounded-lg border px-3 py-1.5 text-xs font-bold hover:bg-stone-50 cursor-pointer"
-            >
-              {isRoundtableVisible ? 'Hide speakers' : 'Show speakers'}
-            </button>
-          </div>
-        </div>
-
-        {isRoundtableVisible && roundtableChapters.length > 0 && (
-          <div
-            data-testid="roundtable-chapter-pills"
-            className="mt-4 flex flex-wrap gap-2"
-            role="group"
-            aria-label="Roundtable chapters"
-          >
-            {roundtableChapters.map(chip => (
-              <button
-                key={`${chip.title}-${chip.index}`}
-                type="button"
-                data-testid={`roundtable-chapter-${chip.index}`}
-                onClick={() => {
-                  // Chapter pills only render while the studio is already open —
-                  // do not call setRoundtableVisible(true) (it re-scrolls the studio
-                  // header after 60ms and overrides this turn-level jump).
-                  handlePlayRoundtable(chip.index);
-                  document
-                    .getElementById(`roundtable-turn-anchor-${chip.index}`)
-                    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                }}
-                style={{
-                  backgroundColor: '#F4ECD8',
-                  color: '#064936',
-                  borderColor: '#C9A14E',
-                }}
-                className="max-w-full break-words rounded-full border px-3 py-1 text-left text-xs font-bold leading-snug cursor-pointer"
-              >
-                {chip.title}
-                {roundtableTurns[chip.index]?.at
-                  ? ` · ${roundtableTurns[chip.index].at}`
-                  : ''}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {isRoundtableVisible && (
-        <div className="mt-4 space-y-3" data-testid="roundtable-speaker-list">
-          {roundtableTurns.map((turn, idx) => {
-            const isTurnActive =
-              lineTts.sessionId === roundtableSessionId &&
-              lineTts.status !== 'idle' &&
-              lineTts.currentSourceIndex === idx;
-            const isTurnLoading =
-              isTurnActive && lineTts.status === 'loading';
-            const isHostTurn = /feroz|\bhost\b/i.test(turn.speaker);
-            const turnAccent =
-              turn.voiceProfile === 'noor'
-                ? { badgeBg: '#CCFBF1', badgeText: '#115E59', borderHex: '#14B8A6' }
-                : turn.voiceProfile === 'yusuf'
-                  ? { badgeBg: '#FEF3C7', badgeText: '#78350F', borderHex: '#F59E0B' }
-                  : isHostTurn
-                    ? { badgeBg: '#FEF9C3', badgeText: '#713F12', borderHex: '#CA8A04' }
-                    : { badgeBg: '#D1FAE5', badgeText: '#064E3B', borderHex: '#10B981' };
-
-            return (
-              <div
-                key={idx}
-                id={`roundtable-turn-anchor-${idx}`}
-                data-testid={`roundtable-turn-${idx + 1}`}
-                data-tts-line-active={isTurnActive ? 'true' : undefined}
-                data-chapter={turn.chapter || undefined}
-                onClick={() => handlePlayRoundtable(idx)}
-                style={{
-                  backgroundColor: isTurnActive ? '#FFFBEB' : '#FFFFFF',
-                  color: '#1C1917',
-                  borderColor: isTurnActive ? '#F59E0B' : '#E7E0D0',
-                  borderLeftWidth: '4px',
-                  borderLeftColor: isTurnActive ? '#D97706' : turnAccent.borderHex,
-                }}
-                className="cursor-pointer scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition hover:shadow-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      style={{
-                        backgroundColor: turnAccent.badgeBg,
-                        color: turnAccent.badgeText,
-                      }}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px] font-extrabold"
-                    >
-                      <Mic className="h-3.5 w-3.5" aria-hidden />
-                    </span>
-                    <span style={{ color: '#1C1917' }} className="text-xs font-extrabold">
-                      {turn.speaker}
-                    </span>
-                    <span
-                      style={{
-                        backgroundColor: turnAccent.badgeBg,
-                        color: turnAccent.badgeText,
-                      }}
-                      className="rounded-full px-2.5 py-0.5 text-[10px] font-bold"
-                    >
-                      {turn.role}
-                    </span>
-                    {turn.chapter && (
-                      <span
-                        style={{
-                          backgroundColor: '#F4ECD8',
-                          color: '#064936',
-                          borderColor: '#C9A14E',
-                        }}
-                        className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
-                      >
-                        {turn.chapter}
-                      </span>
-                    )}
-                  </div>
-
-                  <span
-                    style={{ color: isTurnActive ? '#B45309' : '#073C30' }}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-bold"
-                    aria-hidden={!isTurnActive}
-                  >
-                    {isTurnLoading ? (
-                      <>
-                        <AudioLoadingSpinner size={13} className="text-[#B45309]" />
-                        <span>{loadingText}</span>
-                      </>
-                    ) : isTurnActive ? (
-                      <>
-                        <Headphones className="h-3 w-3" aria-hidden />
-                        <span>Speaking…</span>
-                      </>
-                    ) : (
-                      <Headphones className="h-3.5 w-3.5 opacity-60" aria-hidden />
-                    )}
-                  </span>
-                </div>
-
-                <p
-                  lang={lang}
-                  style={{ color: '#292524', lineHeight: 1.8 }}
-                  className="mt-2 text-sm sm:text-[15px]"
-                >
-                  “{turn.text}”
-                </p>
-              </div>
-            );
-          })}
-        </div>
-        )}
-      </section>
       </div>
       )}
     </div>

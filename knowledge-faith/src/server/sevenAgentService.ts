@@ -13,6 +13,8 @@ import {
 } from '../shared/modernWorldBenchmarks.ts';
 import {
   capByInsertOrder,
+  formatConfidencePercent,
+  normalizeConfidencePercent,
   sortDossiersNewestFirst,
   stampRoundtableChapters,
   type ModernScienceForesight,
@@ -644,10 +646,14 @@ function normalizeGeneratedDossier(raw: Partial<GeneratedDossierPayload> | null 
         }))
         .filter(p => p.domain && p.finding && p.oneStepAheadNote)
     : [];
+  const rawConfidence = Number(raw.confidenceScore);
+  const confidenceScore = normalizeConfidencePercent(
+    Number.isFinite(rawConfidence) ? rawConfidence : 98.5,
+  ) ?? 98.5;
   return {
     verdictHeadline: String(raw.verdictHeadline).trim(),
     verdictClassification: String(raw.verdictClassification ?? 'SCHOLARLY SYNTHESIS').trim() || 'SCHOLARLY SYNTHESIS',
-    confidenceScore: Number(raw.confidenceScore) || 98.5,
+    confidenceScore,
     executiveSummary: String(raw.executiveSummary ?? '').trim(),
     quransummary: String(raw.quransummary ?? '').trim(),
     quranArabic: raw.quranArabic ? String(raw.quranArabic).trim() : undefined,
@@ -696,18 +702,22 @@ function dossierPayloadComplete(payload: GeneratedDossierPayload | null | undefi
 function dossierSynthesisUserPrompt(question: string, evidencePacket: string, language: Lang): string {
   return [
     'Produce the Dragon Dawwa 7-Agent Islamic & Empirical Science Research dossier as JSON.',
-    'Analyze with rigorous classical Islamic scholarship (Qur’an with Surah:Ayah, Kutub al-Sittah with collection numbers, Isnad authenticity, 4 Sunni Fiqh schools, Arabic Maqasid) AND Modern Science foresight (1 step ahead).',
+    'Lead the Hikmah Synthesis with a direct Core Verdict / Core Insight sentence that answers the seeker first — no throat-clearing.',
+    'Qur’an citations MUST include Arabic + translation + Surah:Ayah. Hadith citations MUST include collection, book/chapter when opened, number, grade, and a Sunnah.com-style locator when available (HadeethEnc for lookup).',
+    'Keep Agents 01–07 roles distinct per LIVE_DOSSIER_OUTPUT_SCHEMA. Label historical context as “Asbab al-Nuzul / Historical Context” (localized), never “ASBB”.',
+    'Analyze with rigorous classical Islamic scholarship (Qur’an, Kutub al-Sittah, Isnad authenticity, 4 Sunni Fiqh schools, Arabic Maqasid) AND Modern Science foresight (1 step ahead).',
     RATIONAL_CIVILIZATIONAL_PROOF_DNA,
     LIVE_DOSSIER_OUTPUT_SCHEMA,
     dossierLanguageInstruction(language),
     'Cite specific Qur’an ayahs, Hadiths, and classical sources from the OPENED EVIDENCE PACKET when present. Never invent a citation that is not supported by opened evidence or well-established canonical references you are certain of from that packet.',
+    'confidenceScore: return a 0–100 percent (e.g. 98.5). If you return a fraction ≤1 (e.g. 0.98), it will be treated as 98%. Never invent a score when synthesis is incomplete.',
     `Seeker Question (user-facing only): ${JSON.stringify(userFacingResearchQuestion(question))}`,
     `Active UI language code: ${language} (${LANGUAGE_NAMES[language]?.english ?? language}).`,
     `Internal evidence rubric (follow silently; never paste into spoken Host lines): ${JSON.stringify(
       researchSystemInstructionsForQuestion(question) || 'Opened sources only; never invent citations.',
     )}`,
     '',
-    'OPENED EVIDENCE PACKET (retrieval / Parallel findings — prefer these):',
+    'OPENED EVIDENCE PACKET (retrieval / Parallel findings — prefer these; Parallel for non-hadith, HadeethEnc for hadith):',
     evidencePacket || '(No Parallel excerpts returned yet — still produce a rigorous synthesis; mark uncertainty honestly and avoid fabricating collection numbers.)',
     '',
     'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, hadithSummary, hadithArabic, hadithRef, hadithPoints, isnadSummary, isnadPoints, fiqhSummary, fiqhPoints, maqasidSummary, maqasidPoints, scienceHeadline, scienceSummary, sciencePoints, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints.',
@@ -889,7 +899,7 @@ function agentsFromGeneratedPayload(
       agentId: 'executive_synthesis',
       ...headers.executive_synthesis,
       verdictBadge: generated.verdictClassification,
-      confidenceScore: `${generated.confidenceScore || 98.5}%`,
+      confidenceScore: formatConfidencePercent(generated.confidenceScore) ?? '98.5%',
       summary: generated.executiveSummary,
       keyPoints: generated.executivePoints.slice(0, 4),
       citations: ['7-Agent Integrated Synthesis'],
@@ -1292,7 +1302,7 @@ async function buildDynamicDossier(
     lang: language,
     verdictHeadline: generated.verdictHeadline,
     verdictClassification: generated.verdictClassification,
-    confidenceScore: generated.confidenceScore || 98.5,
+    confidenceScore: normalizeConfidencePercent(generated.confidenceScore) ?? 98.5,
     executiveSummary: generated.executiveSummary,
     agents,
     scienceForesight: {

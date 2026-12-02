@@ -438,17 +438,36 @@ export function ResearchCapture({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="query-language-bar">
+          {(['en', 'ta', 'si'] as const).map(code => {
+            const active = lang === code;
+            return (
+              <button
+                key={code}
+                type="button"
+                data-testid={`content-language-${code}`}
+                data-content-language={code}
+                title={`Research language: ${languageLabel(code)}`}
+                aria-pressed={active}
+                onClick={() => setLang(code)}
+                className={`h-8 min-w-9 rounded-xl border px-2 text-[11px] font-extrabold tracking-wide ${
+                  active
+                    ? 'border-emerald-700 bg-[#0A3D2E] text-white'
+                    : darkSurface
+                      ? 'border-stone-700 bg-stone-800 text-stone-200'
+                      : 'border-stone-200 bg-stone-50 text-stone-700'
+                }`}
+              >
+                {languageChip(code)}
+              </button>
+            );
+          })}
           <button
             type="button"
             data-testid="content-language-chip"
             title="Content language used for research"
             onClick={() => setLang(lang === 'en' ? 'ta' : lang === 'ta' ? 'si' : 'en')}
-            className={`h-8 rounded-xl border px-2.5 text-[11px] font-semibold tracking-wide ${
-              darkSurface
-                ? 'border-stone-700 bg-stone-800 text-stone-200'
-                : 'border-stone-200 bg-stone-50 text-stone-700'
-            }`}
+            className="sr-only"
           >
             {languageChip(lang)} · {languageLabel(lang)}
           </button>
@@ -477,15 +496,19 @@ export function ResearchCapture({
                 <AudioLoadingSpinner size={14} className="text-[#D4AF37]" />
                 <span style={{ color: '#FFFFFF' }}>
                   {lang === 'ta'
-                    ? `ஆய்வு நடக்கிறது · ${remainingSeconds}s…`
+                    ? `7-முகவர் ஆய்வு · ${remainingSeconds}s…`
                     : lang === 'si'
-                      ? `පර්යේෂණය ක්‍රියාත්මකයි · ${remainingSeconds}s…`
-                      : `Researching · ${remainingSeconds}s…`}
+                      ? `නියෝජිත 7 පර්යේෂණ · ${remainingSeconds}s…`
+                      : `7-Agent Research · ${remainingSeconds}s…`}
                 </span>
               </>
             ) : (
               <span style={{ color: '#FFFFFF' }}>
-                {lang === 'ta' ? 'கேள் →' : lang === 'si' ? 'අසන්න →' : 'Ask →'}
+                {lang === 'ta'
+                  ? '7-முகவர் ஆய்வு இயக்கு'
+                  : lang === 'si'
+                    ? 'නියෝජිත 7 පර්යේෂණ ක්‍රියාත්මක කරන්න'
+                    : 'Run 7-Agent Research'}
               </span>
             )}
           </button>

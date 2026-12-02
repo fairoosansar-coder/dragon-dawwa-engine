@@ -15,9 +15,13 @@ export interface BenchmarkCorpusItem {
   id: string;
   title: string;
   tag: string;
+  /** Collection / grade badge shown on dossier pills — never raw purity fragments. */
   score: string;
   scoreValue: number;
   scoreType: 'success' | 'warning' | 'danger';
+  badgeLabel?: string;
+  collectionBadge?: string;
+  numberBadge?: string;
   matn: string;
   isnad: string;
   category: string;
