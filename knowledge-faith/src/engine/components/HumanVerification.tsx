@@ -42,11 +42,14 @@ export function latestHumanReview(): ShownHumanReview | null {
 const DECLARATION: Record<ReviewRole, string> = {
   sources: 'I have reviewed the source references, quotations, translations and their relevance to this report. Any limitations or required corrections are recorded in my review notes.',
   findings: 'I have reviewed the findings, interpretations and conclusions against the cited evidence, including the representation of scholarly differences and unresolved issues. Any limitations or required corrections are recorded in my review notes.',
+  section:
+    'I have reviewed only the section within my scoped expertise (tradition/school) after personal playback was available. This section review is not an institutional endorsement.',
 };
 
 const PANEL: Record<ReviewRole, string> = {
   sources: 'Reviewer 1 — Sources & Evidence',
   findings: 'Reviewer 2 — Findings & Interpretation',
+  section: 'Scoped section review — Tradition expertise',
 };
 
 function formatWhen(iso: string): string {

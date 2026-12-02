@@ -4,16 +4,23 @@ import { getLocalizedAnalysis } from '../../engine/utils/localizedAnalysis.ts';
 import { bindReport } from '../../engine/utils/reportBinding.ts';
 import { attachAgent7ToAnalysis } from '../../engine/utils/agent7SourceResearch.ts';
 import { reportIdFor } from '../../engine/utils/reportPresentation.ts';
-import { reportIdentity, type ReviewOutcome, type ReviewRole } from '../../shared/research/revision.ts';
+import {
+  reportIdentity,
+  type ReviewOutcome,
+  type ReviewRole,
+  type SectionTraditionScope,
+} from '../../shared/research/revision.ts';
 import type { Lang } from '../../shared/sources.ts';
 import { toLang } from '../../shared/sources.ts';
 import { UpstreamError } from '../http.ts';
 import { authenticate, type EditorAccount } from '../spiritual/editorialStore.ts';
 import { getResearchJob } from '../../engine/server/researchJobs.ts';
 import { HumanReviewStore, ReviewError } from './humanReviewStore.ts';
+import { readComparativeRun } from './comparative/archive.ts';
 
-const ROLES: ReviewRole[] = ['sources', 'findings'];
+const ROLES: ReviewRole[] = ['sources', 'findings', 'section'];
 const OUTCOMES: ReviewOutcome[] = ['approved', 'approved_with_corrections', 'revision_required'];
+const SECTION_SCOPES: SectionTraditionScope[] = ['islam', 'christianity', 'hinduism', 'buddhism'];
 
 function prepared(analysis: DragonDawwaAnalysis, lang: Lang) {
   const localized = getLocalizedAnalysis(analysis, lang);
@@ -82,18 +89,39 @@ export function humanReviewRouter(deps: { accounts: EditorAccount[]; reviews: Hu
       const user = authenticate(deps.accounts, req.headers.authorization);
       if (!user) throw new UpstreamError('Sign in with a reviewer access token.', 401);
       const lang = toLang(req.body?.lang ?? req.query.lang);
-      const identity = load(String(req.params.jobId), lang);
       const role = req.body?.role;
       const outcome = req.body?.outcome;
       if (!ROLES.includes(role)) throw new UpstreamError('Choose the review role assigned to this account.', 400);
       if (!OUTCOMES.includes(outcome)) throw new UpstreamError('Choose a review outcome.', 400);
       const qualification = text(req.body?.qualification, 300);
       if (!qualification) throw new UpstreamError('Qualification / relevant expertise is required.', 400);
-      deps.reviews.sync(String(req.params.jobId), identity.revision, identity.contentSha256, true, null);
+      const sectionScopeRaw = typeof req.body?.sectionScope === 'string' ? req.body.sectionScope : null;
+      const sectionScope =
+        sectionScopeRaw && SECTION_SCOPES.includes(sectionScopeRaw as SectionTraditionScope)
+          ? (sectionScopeRaw as SectionTraditionScope)
+          : null;
+      if (role === 'section' && !sectionScope) {
+        throw new UpstreamError('Section reviews require sectionScope.', 400);
+      }
+
+      // Comparative section reviews may bind to a comparative run id when the hadith engine job is absent.
+      let revision: string;
+      let contentSha256: string;
+      const comparative = readComparativeRun(String(req.params.jobId));
+      if (role === 'section' && comparative) {
+        revision = comparative.meta.scriptCheck?.reportRevision ?? `rev-${comparative.runId.slice(0, 12)}`;
+        contentSha256 = comparative.meta.scriptCheck?.scriptDigest ?? comparative.runId;
+      } else {
+        const identity = load(String(req.params.jobId), lang);
+        revision = identity.revision;
+        contentSha256 = identity.contentSha256;
+      }
+
+      deps.reviews.sync(String(req.params.jobId), revision, contentSha256, true, null);
       const review = deps.reviews.submit({
         reportKey: String(req.params.jobId),
-        revision: identity.revision,
-        contentSha256: identity.contentSha256,
+        revision,
+        contentSha256,
         reviewerId: user.id,
         reviewerName: user.name,
         roles: user.roles,
@@ -104,8 +132,17 @@ export function humanReviewRouter(deps: { accounts: EditorAccount[]; reviews: Hu
         notes: text(req.body?.notes, 4000),
         declarationAccepted: req.body?.declarationAccepted === true,
         submittedAt: new Date().toISOString(),
+        sectionScope,
+        sectionLanguage: lang,
+        attributionConsent: req.body?.attributionConsent === true,
       });
-      res.status(201).json({ ...review, cryptographicSignature: false });
+      res.status(201).json({
+        ...review,
+        cryptographicSignature: false,
+        institutionalEndorsement: false,
+        endorsementNote:
+          'Participation confers no institutional endorsement (including ACJU). Separate written confirmation is required before any endorsement claim.',
+      });
     } catch (error) {
       next(error instanceof ReviewError ? new UpstreamError(error.message, error.status) : error);
     }

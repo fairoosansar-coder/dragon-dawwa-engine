@@ -1,0 +1,255 @@
+/**
+ * Role 7 — Independent Automated Verifier.
+ * Runs separately from Role 6 (editor). Direct access to source records only.
+ * Never relies on the writer's self-assessment. A verifier outage never produces a pass.
+ */
+
+import {
+  evidenceRevisionDigest,
+  scriptDigest,
+  type ComparativeEvidenceRecord,
+  type MaterialClaimLink,
+  type ScriptCheckBinding,
+  type ScriptCheckOutcome,
+} from '../../../shared/research/comparative.ts';
+import { sha256Hex } from '../../../shared/research/revision.ts';
+
+export interface SpokenLineForCheck {
+  id: string;
+  speaker: string;
+  text: string;
+  claimIds: string[];
+}
+
+export interface VerifierInput {
+  runId: string;
+  reportRevision: string;
+  language: string;
+  /** Exact final text that will be sent to speech (all languages / intros / fallbacks). */
+  finalSpeechText: string;
+  evidence: readonly ComparativeEvidenceRecord[];
+  claims: readonly MaterialClaimLink[];
+  spokenLines: readonly SpokenLineForCheck[];
+  /** When rechecking after repair. */
+  repairedOnce?: boolean;
+  /** Simulate verifier timeout / outage in tests. */
+  forceTimeout?: boolean;
+  /** Simulate provider outage — must NOT pass. */
+  forceOutage?: boolean;
+  now?: string;
+}
+
+export interface VerifierResult {
+  binding: ScriptCheckBinding;
+  repairedSpeechText: string | null;
+  abstained: boolean;
+  centralComparisonSupported: boolean;
+}
+
+function normalize(text: string): string {
+  return text
+    .toLocaleLowerCase('en')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function excerptSupports(claim: string, excerpt: string): boolean {
+  const c = normalize(claim);
+  const e = normalize(excerpt);
+  if (!c || !e) return false;
+  if (e.includes(c) || c.includes(e)) return true;
+  const tokens = c.split(' ').filter(t => t.length > 3);
+  if (tokens.length < 2) return false;
+  const hits = tokens.filter(t => e.includes(t)).length;
+  return hits / tokens.length >= 0.55;
+}
+
+function validateReference(record: ComparativeEvidenceRecord): boolean {
+  return Boolean(record.work && record.locator && (record.permittedExcerpt || record.originalText || record.translationText));
+}
+
+/**
+ * Independent check of references, claim support, meaning preservation signals,
+ * and exact speech text binding. Peripheral unsupported claims may be repaired once.
+ */
+export function runIndependentScriptCheck(input: VerifierInput): VerifierResult {
+  const checkedAt = input.now ?? new Date().toISOString();
+  const digest = scriptDigest(input.finalSpeechText);
+  const evidenceRev = evidenceRevisionDigest(input.evidence);
+
+  if (input.forceOutage) {
+    return {
+      binding: {
+        runId: input.runId,
+        reportRevision: input.reportRevision,
+        language: input.language,
+        scriptDigest: digest,
+        evidenceRevision: evidenceRev,
+        checkedAt,
+        outcome: 'fail',
+        repairedOnce: Boolean(input.repairedOnce),
+        detail: 'Verifier outage — automated check did not pass. Personal playback remains locked.',
+        failedClaims: ['verifier_outage'],
+      },
+      repairedSpeechText: null,
+      abstained: false,
+      centralComparisonSupported: false,
+    };
+  }
+
+  if (input.forceTimeout) {
+    return {
+      binding: {
+        runId: input.runId,
+        reportRevision: input.reportRevision,
+        language: input.language,
+        scriptDigest: digest,
+        evidenceRevision: evidenceRev,
+        checkedAt,
+        outcome: 'timeout',
+        repairedOnce: Boolean(input.repairedOnce),
+        detail: 'Verifier timed out. Timeout is not a pass.',
+        failedClaims: ['verifier_timeout'],
+      },
+      repairedSpeechText: null,
+      abstained: false,
+      centralComparisonSupported: false,
+    };
+  }
+
+  const byId = new Map(input.evidence.map(r => [r.id, r]));
+  const failedClaims: string[] = [];
+  const peripheralUnsupported: string[] = [];
+  let centralOk = true;
+  let abstain = false;
+
+  for (const record of input.evidence) {
+    if (!validateReference(record)) {
+      failedClaims.push(`bad_ref:${record.id}`);
+    }
+  }
+
+  for (const claim of input.claims) {
+    const passages = claim.evidenceIds.map(id => byId.get(id)).filter(Boolean) as ComparativeEvidenceRecord[];
+    if (!passages.length) {
+      failedClaims.push(claim.claimId);
+      if (claim.tradition === 'comparative') centralOk = false;
+      continue;
+    }
+    const combined = passages
+      .map(p => `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''}`)
+      .join(' ');
+    // Comparative claims may need both sides; evaluate against the joined opened excerpts.
+    const supported =
+      claim.tradition === 'comparative'
+        ? excerptSupports(claim.claimText, combined)
+        : passages.some(p =>
+            excerptSupports(claim.claimText, `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''}`),
+          );
+    if (!supported) {
+      if (claim.support === 'abstain' || claim.support === 'insufficient') {
+        abstain = true;
+        failedClaims.push(claim.claimId);
+      } else if (claim.tradition === 'comparative') {
+        centralOk = false;
+        failedClaims.push(claim.claimId);
+      } else {
+        peripheralUnsupported.push(claim.claimId);
+        failedClaims.push(claim.claimId);
+      }
+    }
+  }
+
+  // Meaning-preservation heuristic across EN/TA/SI: speech must mention at least one opened locator.
+  const speechNorm = normalize(input.finalSpeechText);
+  const locatorsMentioned = input.evidence.some(r => {
+    const loc = normalize(r.locator);
+    return loc && speechNorm.includes(loc.split(' ').slice(0, 3).join(' '));
+  });
+  if (input.evidence.length && !locatorsMentioned && input.spokenLines.length) {
+    // Soft signal — abstain rather than invent support
+    abstain = true;
+  }
+
+  let outcome: ScriptCheckOutcome = 'pass';
+  let detail = 'Automated script check passed against opened source records.';
+  let repairedSpeechText: string | null = null;
+
+  // Prefer one automatic repair of peripheral unsupported claims before failing/abstaining.
+  if (centralOk && peripheralUnsupported.length && !input.repairedOnce) {
+    const drop = new Set(peripheralUnsupported);
+    const keptLines = input.spokenLines.filter(line => !line.claimIds.every(id => drop.has(id)));
+    const repaired = keptLines.map(l => `${l.speaker}: ${l.text}`).join('\n');
+    const gapNote = `\n[Automated repair] Removed unsupported peripheral claims: ${peripheralUnsupported.join(', ')}.`;
+    repairedSpeechText = `${repaired}${gapNote}`;
+    return runIndependentScriptCheck({
+      ...input,
+      finalSpeechText: repairedSpeechText,
+      claims: input.claims.filter(c => !drop.has(c.claimId)),
+      spokenLines: keptLines,
+      repairedOnce: true,
+    });
+  }
+
+  if (!centralOk) {
+    outcome = abstain ? 'abstain' : 'fail';
+    detail = abstain
+      ? 'Central comparison lacks clear source support — verifier abstains. Draft preserved; no pass issued.'
+      : 'Central comparison is unsupported by opened sources. Draft preserved; personal playback locked.';
+  } else if (peripheralUnsupported.length && input.repairedOnce) {
+    outcome = 'fail';
+    detail = 'Peripheral unsupported claims remained after one repair attempt.';
+  } else if (abstain) {
+    outcome = 'abstain';
+    detail = 'Verifier abstains: translation/attribution meaning could not be confirmed with confidence.';
+  } else if (failedClaims.length) {
+    outcome = 'fail';
+    detail = `Automated script check failed for claims: ${failedClaims.join(', ')}`;
+  }
+
+  return {
+    binding: {
+      runId: input.runId,
+      reportRevision: input.reportRevision,
+      language: input.language,
+      scriptDigest: repairedSpeechText ? scriptDigest(repairedSpeechText) : digest,
+      evidenceRevision: evidenceRev,
+      checkedAt,
+      outcome,
+      repairedOnce: Boolean(input.repairedOnce),
+      detail,
+      failedClaims,
+    },
+    repairedSpeechText,
+    abstained: outcome === 'abstain',
+    centralComparisonSupported: centralOk,
+  };
+}
+
+/** Reject stale checks when script, evidence, language, or report revision drifted. */
+export function isScriptCheckCurrent(
+  binding: ScriptCheckBinding,
+  expected: {
+    runId: string;
+    reportRevision: string;
+    language: string;
+    scriptDigest: string;
+    evidenceRevision: string;
+  },
+): boolean {
+  return (
+    binding.runId === expected.runId
+    && binding.reportRevision === expected.reportRevision
+    && binding.language === expected.language
+    && binding.scriptDigest === expected.scriptDigest
+    && binding.evidenceRevision === expected.evidenceRevision
+    && (binding.outcome === 'pass')
+  );
+}
+
+export function reportRevisionFrom(question: string, evidence: readonly ComparativeEvidenceRecord[], script: string): string {
+  return `rev-${sha256Hex(`${question}|${evidenceRevisionDigest(evidence)}|${scriptDigest(script)}`).slice(0, 12)}`;
+}

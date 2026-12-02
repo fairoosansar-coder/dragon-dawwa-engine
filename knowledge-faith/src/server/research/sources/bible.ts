@@ -1,0 +1,203 @@
+/**
+ * Christianity — permitted Bible adapter.
+ * Prefers API.Bible when API_BIBLE_KEY is set; otherwise uses bible-api.com for a
+ * documented public World English Bible edition, or fixtures in test mode.
+ * Records book, chapter, verse range, translation, and canon. Doctrine notes stay
+ * denominationally attributed and are never invented as consensus.
+ */
+
+import { createHash } from 'node:crypto';
+import type { ComparativeEvidenceRecord } from '../../../shared/research/comparative.ts';
+import type { AdapterFetchResult, PrimaryTextQuery, TraditionSourceAdapter } from './types.ts';
+import { missingEditionResult, unavailableResult } from './types.ts';
+
+const CHECKED_ON = '2026-12-02';
+
+export const BIBLE_SOURCE_RIGHTS = {
+  source: 'API.Bible (preferred) / bible-api.com World English Bible',
+  conditions:
+    'Use only permitted editions. Record book, chapter, verse range, translation, and canon. Denominational doctrine documents require official attribution. Full-text storage and narration follow edition licences; when restricted, store excerpt + canonical link only.',
+  generatedWork: false,
+  checkedOn: CHECKED_ON,
+  attributionRequired: true,
+  fullTextStorageAllowed: false,
+  narrationReuseAllowed: false,
+  canonicalUrl: 'https://scripture.api.bible/',
+} as const;
+
+const BOOK_ALIASES: Record<string, string> = {
+  genesis: 'GEN', exodus: 'EXO', leviticus: 'LEV', numbers: 'NUM', deuteronomy: 'DEU',
+  matthew: 'MAT', mark: 'MRK', luke: 'LUK', john: 'JHN', acts: 'ACT',
+  romans: 'ROM', '1corinthians': '1CO', '2corinthians': '2CO', galatians: 'GAL',
+  ephesians: 'EPH', philippians: 'PHP', colossians: 'COL', hebrews: 'HEB',
+  james: 'JAS', '1peter': '1PE', '2peter': '2PE', '1john': '1JN', revelation: 'REV',
+  psalms: 'PSA', psalm: 'PSA', isaiah: 'ISA', micah: 'MIC',
+};
+
+function digest(text: string): string {
+  return createHash('sha256').update(text).digest('hex').slice(0, 24);
+}
+
+export function parseBibleLocator(text: string): { book: string; chapter: number; verseStart: number; verseEnd: number; raw: string } | null {
+  const m = text.match(
+    /\b((?:1|2|3)?\s?[A-Za-z]+)\s+(\d{1,3})\s*:\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\b/,
+  );
+  if (!m) return null;
+  const bookKey = m[1]!.replace(/\s+/g, '').toLowerCase();
+  const book = BOOK_ALIASES[bookKey] ?? m[1]!.replace(/\s+/g, '');
+  const chapter = Number(m[2]);
+  const verseStart = Number(m[3]);
+  const verseEnd = m[4] ? Number(m[4]) : verseStart;
+  if (![chapter, verseStart, verseEnd].every(n => Number.isInteger(n) && n > 0)) return null;
+  return { book, chapter, verseStart, verseEnd, raw: `${m[1]} ${chapter}:${verseStart}${verseEnd !== verseStart ? `-${verseEnd}` : ''}` };
+}
+
+export function bibleFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenceRecord[] {
+  const now = new Date().toISOString();
+  const loc = parseBibleLocator(query.locatorHint ?? query.question) ?? {
+    book: 'MIC',
+    chapter: 6,
+    verseStart: 8,
+    verseEnd: 8,
+    raw: 'Micah 6:8',
+  };
+  const translation =
+    query.language === 'ta'
+      ? 'மனுஷனே, நன்மை இன்னதென்று அவர் உனக்கு அறிவித்திருக்கிறார்; நியாயம்செய்து, கிருபையில் பிரியமாயிருந்து, உன் தேவனுக்கு முன்பாக மனத்தாழ்மையாய் நடப்பதை அல்லாமல் வேறே எதைக் கர்த்தர் உன்னிடத்தில் கேட்கிறார்?'
+      : query.language === 'si'
+        ? 'මනුෂ්‍යය, යහපත් දේ කුමක්දැයි ඔහු ඔබට පෙන්වා ඇත. යුක්තිය කිරීමත්, කරුණාවට ප්‍රිය වීමත්, ඔබේ දෙවියන් වහන්සේ ඉදිරියේ යටහත්කමින් යාමත් මිස යෙහෝවා ඔබෙන් ඉල්ලන්නේ වෙන කුමක්ද?'
+        : 'He has told you, O man, what is good; and what does the LORD require of you but to do justice, and to love kindness, and to walk humbly with your God?';
+  return [
+    {
+      id: `christianity:bible:${loc.book}.${loc.chapter}.${loc.verseStart}:web-fixture`,
+      tradition: 'christianity',
+      school: 'Protestant canon (fixture)',
+      work: 'Bible',
+      locator: loc.raw,
+      edition: 'World English Bible (fixture)',
+      translatorOrAuthor: 'World English Bible',
+      language: query.language,
+      sourceClass: 'translation',
+      canonicalUrl: `https://bible-api.com/${encodeURIComponent(loc.raw)}`,
+      retrievedAt: now,
+      revisionOrDigest: digest(translation),
+      permittedExcerpt: translation,
+      context: 'Fixture Bible passage. Canon noted as Protestant for the WEB edition.',
+      rights: { ...BIBLE_SOURCE_RIGHTS, canonicalUrl: `https://bible-api.com/${encodeURIComponent(loc.raw)}` },
+      originalText: null,
+      translationText: translation,
+    },
+  ];
+}
+
+async function fetchBibleApiCom(locator: string, signal?: AbortSignal): Promise<{ text: string; translation: string; url: string } | null> {
+  const url = `https://bible-api.com/${encodeURIComponent(locator)}?translation=web`;
+  const res = await fetch(url, { signal, headers: { Accept: 'application/json' } });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { text?: string; translation_name?: string; reference?: string };
+  const text = String(body.text ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  return { text, translation: body.translation_name ?? 'World English Bible', url };
+}
+
+async function fetchApiBible(
+  loc: { book: string; chapter: number; verseStart: number; verseEnd: number },
+  apiKey: string,
+  bibleId: string,
+  signal?: AbortSignal,
+): Promise<{ text: string; translation: string; url: string } | null> {
+  const verseId =
+    loc.verseStart === loc.verseEnd
+      ? `${loc.book}.${loc.chapter}.${loc.verseStart}`
+      : `${loc.book}.${loc.chapter}.${loc.verseStart}-${loc.book}.${loc.chapter}.${loc.verseEnd}`;
+  const url = `https://api.scripture.api.bible/v1/bibles/${encodeURIComponent(bibleId)}/verses/${encodeURIComponent(verseId)}?content-type=text&include-notes=false&include-titles=false`;
+  const res = await fetch(url, {
+    signal,
+    headers: { 'api-key': apiKey, Accept: 'application/json' },
+  });
+  if (!res.ok) return null;
+  const body = (await res.json()) as { data?: { content?: string; reference?: string } };
+  const text = String(body.data?.content ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  return {
+    text,
+    translation: bibleId,
+    url: `https://scripture.api.bible/`,
+  };
+}
+
+export function createBibleAdapter(opts?: {
+  apiKey?: string | null;
+  bibleId?: string | null;
+  fetchImpl?: typeof fetch;
+}): TraditionSourceAdapter {
+  const apiKey = opts?.apiKey ?? process.env.API_BIBLE_KEY ?? null;
+  const bibleId = opts?.bibleId ?? process.env.API_BIBLE_ID ?? 'de4e12af7f28f599-01';
+  return {
+    tradition: 'christianity',
+    providerId: 'bible',
+    displayName: 'Permitted Bible editions',
+    rights: { ...BIBLE_SOURCE_RIGHTS },
+    async fetchPrimary(query) {
+      if (query.fixtureMode) {
+        return {
+          availability: 'simulated',
+          records: bibleFixtureRecords(query),
+          detail: 'Simulated Bible primary text (fixture). Not a live API.Bible / bible-api.com call.',
+          provider: 'bible',
+          liveCallMade: false,
+        };
+      }
+      const loc = parseBibleLocator(query.locatorHint ?? query.question);
+      if (!loc) {
+        return missingEditionResult(
+          'bible',
+          'unspecified',
+          'No book/chapter/verse locator could be resolved. Provide an explicit Bible reference; thematic discovery alone does not open an edition.',
+        );
+      }
+      const signal = query.signal ?? AbortSignal.timeout(15_000);
+      const now = new Date().toISOString();
+      try {
+        let opened: { text: string; translation: string; url: string } | null = null;
+        if (apiKey) {
+          opened = await fetchApiBible(loc, apiKey, bibleId, signal);
+        }
+        if (!opened) {
+          opened = await fetchBibleApiCom(loc.raw, signal);
+        }
+        if (!opened) {
+          return missingEditionResult('bible', loc.raw);
+        }
+        const record: ComparativeEvidenceRecord = {
+          id: `christianity:bible:${loc.book}.${loc.chapter}.${loc.verseStart}:${digest(opened.translation)}`,
+          tradition: 'christianity',
+          school: 'Canon as published by the selected edition',
+          work: 'Bible',
+          locator: loc.raw,
+          edition: opened.translation,
+          translatorOrAuthor: opened.translation,
+          language: 'en',
+          sourceClass: 'translation',
+          canonicalUrl: opened.url,
+          retrievedAt: now,
+          revisionOrDigest: digest(opened.text),
+          permittedExcerpt: opened.text.slice(0, 1200),
+          context: 'Opened from a permitted Bible edition. Denominational doctrine is not inferred from this verse alone.',
+          rights: { ...BIBLE_SOURCE_RIGHTS, canonicalUrl: opened.url },
+          originalText: null,
+          translationText: opened.text,
+        };
+        return {
+          availability: 'live',
+          records: [record],
+          detail: `Opened Bible ${loc.raw} (${opened.translation}).`,
+          provider: 'bible',
+          liveCallMade: true,
+        };
+      } catch (err) {
+        return unavailableResult('bible', err instanceof Error ? err.message : 'Bible adapter failed.');
+      }
+    },
+  };
+}

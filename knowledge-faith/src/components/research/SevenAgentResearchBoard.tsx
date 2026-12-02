@@ -173,12 +173,20 @@ export function SevenAgentResearchBoard({
   onToggleRoundtable,
   /** When true (e.g. Saved Library already expanded), show full 7-agent detail without a second Expand gate. */
   initialDetailExpanded = false,
+  /** Optional Multi-Faith pipeline pills (research / script check / audio / human review). */
+  pipelineStatuses,
 }: {
   dossier: SevenAgentResearchDossier;
   lang: Lang;
   roundtableOpen?: boolean;
   onToggleRoundtable?: (open: boolean) => void;
   initialDetailExpanded?: boolean;
+  pipelineStatuses?: {
+    research: string;
+    scriptCheck: string;
+    audio: string;
+    humanReview: string;
+  } | null;
 }) {
   const { isDossierSaved, toggleDossier, lang: uiLang, t } = useApp();
   const [internalRoundtableOpen, setInternalRoundtableOpen] = useState(roundtableOpen);
@@ -466,6 +474,34 @@ export function SevenAgentResearchBoard({
 
   return (
     <div data-testid="seven-agent-research-board" className={`${profileFontClass(lang)} space-y-6`}>
+      {pipelineStatuses && (
+        <div className="flex flex-wrap gap-1.5" data-testid="board-pipeline-status-pills">
+          {(
+            [
+              { id: 'research', label: t.statusResearch, status: pipelineStatuses.research },
+              { id: 'script', label: t.statusScriptCheck, status: pipelineStatuses.scriptCheck },
+              { id: 'audio', label: t.statusAudio, status: pipelineStatuses.audio },
+              {
+                id: 'human',
+                label:
+                  pipelineStatuses.humanReview === 'not_recorded'
+                    ? t.humanReviewNotRecorded
+                    : t.statusHumanReview,
+                status: pipelineStatuses.humanReview,
+              },
+            ] as const
+          ).map(pill => (
+            <span
+              key={pill.id}
+              data-status-pill={pill.id}
+              data-status={pill.status}
+              className="rounded-full border border-stone-300 bg-stone-50 px-2.5 py-0.5 text-[11px] font-medium text-stone-700"
+            >
+              {pill.label}
+            </span>
+          ))}
+        </div>
+      )}
       {/* 1. The Hikmah Synthesis — Core Verdict Banner (sources_only stays honest) */}
       <section
         data-testid="seven-agent-executive-banner"
