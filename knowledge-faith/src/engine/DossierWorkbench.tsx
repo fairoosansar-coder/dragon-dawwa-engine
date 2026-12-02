@@ -289,9 +289,6 @@ export default function DossierWorkbench() {
         isAnalyzing={d.isAnalyzing}
         analysisError={d.error}
         onRunEngine={(matn, isnad) => void d.run(matn, isnad)}
-        onOpenSaved={d.openSaved}
-        onResearchAgain={item => void d.run(item.question, item.isnad, item.language)}
-        onOpenFullReport={openFullReport}
         onClearInputs={d.clear}
         onSelectBenchmark={d.selectBenchmark}
         currentLanguage={d.lang}

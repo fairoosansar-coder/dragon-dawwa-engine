@@ -133,21 +133,21 @@ export function RecentSevenAgentDossiers({
       }
       className={`${profileFontClass(lang)} rounded-3xl border p-4 shadow-xs sm:p-5`}
     >
-      <button
-        type="button"
-        data-testid="saved-research-archive-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen(value => !value)}
-        className="flex w-full flex-wrap items-center justify-between gap-2 text-left cursor-pointer"
-      >
-        <div className="flex items-center gap-2">
+      <div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          data-testid="saved-research-archive-toggle"
+          aria-expanded={open}
+          onClick={() => setOpen(value => !value)}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
+        >
           <span
             style={{ backgroundColor: '#073C30', color: '#D4AF37' }}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl shadow-2xs"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl shadow-2xs"
           >
             <Library className="h-4 w-4" aria-hidden />
           </span>
-          <div>
+          <div className="min-w-0">
             <h3
               style={{ color: isObsidian ? '#F9E7B9' : '#0F2922' }}
               className="text-xs font-extrabold uppercase tracking-wider sm:text-sm"
@@ -159,27 +159,26 @@ export function RecentSevenAgentDossiers({
               <span className="ml-1 font-semibold">· {totalCount}</span>
             </p>
           </div>
-        </div>
-        <span className="inline-flex items-center gap-2">
-          <a
-            href="#/saved"
-            onClick={event => event.stopPropagation()}
-            style={{ color: isObsidian ? '#E5C158' : '#073C30' }}
-            className="text-xs font-extrabold underline"
-          >
-            {lang === 'ta'
-              ? `சேமித்தவை (${(saved.dossiers ?? []).length}) →`
-              : lang === 'si'
-                ? `සුරැකි ලැයිස්තුව (${(saved.dossiers ?? []).length}) →`
-                : `Open Saved Library (${(saved.dossiers ?? []).length}) →`}
-          </a>
-          {open ? (
-            <ChevronUp className="h-4 w-4 opacity-70" aria-hidden />
-          ) : (
-            <ChevronDown className="h-4 w-4 opacity-70" aria-hidden />
-          )}
-        </span>
-      </button>
+          <span className="ml-auto inline-flex shrink-0 items-center">
+            {open ? (
+              <ChevronUp className="h-4 w-4 opacity-70" aria-hidden />
+            ) : (
+              <ChevronDown className="h-4 w-4 opacity-70" aria-hidden />
+            )}
+          </span>
+        </button>
+        <a
+          href="#/saved"
+          style={{ color: isObsidian ? '#E5C158' : '#073C30' }}
+          className="shrink-0 text-xs font-extrabold underline"
+        >
+          {lang === 'ta'
+            ? `சேமித்தவை (${(saved.dossiers ?? []).length}) →`
+            : lang === 'si'
+              ? `සුරැකි ලැයිස්තුව (${(saved.dossiers ?? []).length}) →`
+              : `Open Saved Library (${(saved.dossiers ?? []).length}) →`}
+        </a>
+      </div>
 
       {open && (
         <div className="mt-3.5 space-y-4 border-t border-stone-200/40 pt-3.5">

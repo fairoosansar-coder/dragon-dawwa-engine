@@ -445,7 +445,7 @@ export function ResearchCapture({
               <button
                 key={code}
                 type="button"
-                data-testid={`content-language-${code}`}
+                data-testid={active ? 'content-language-chip' : `content-language-${code}`}
                 data-content-language={code}
                 title={`Research language: ${languageLabel(code)}`}
                 aria-pressed={active}
@@ -462,15 +462,6 @@ export function ResearchCapture({
               </button>
             );
           })}
-          <button
-            type="button"
-            data-testid="content-language-chip"
-            title="Content language used for research"
-            onClick={() => setLang(lang === 'en' ? 'ta' : lang === 'ta' ? 'si' : 'en')}
-            className="sr-only"
-          >
-            {languageChip(lang)} · {languageLabel(lang)}
-          </button>
           <button
             type="button"
             onClick={() => {

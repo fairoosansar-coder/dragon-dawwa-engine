@@ -48,9 +48,6 @@ interface HadithSearchFormProps {
   isAnalyzing: boolean;
   analysisError: string | null;
   onRunEngine: (matn: string, isnad: string) => void;
-  onOpenSaved?: (record: SavedResearchRecord) => void;
-  onResearchAgain?: (record: SavedResearchRecord) => void;
-  onOpenFullReport?: () => void;
   onClearInputs?: () => void;
   onSelectBenchmark?: (benchmarkId: string) => void;
   currentLanguage?: SupportedLanguage;
