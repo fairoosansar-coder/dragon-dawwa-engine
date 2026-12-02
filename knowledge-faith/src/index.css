@@ -9,13 +9,14 @@
   --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans Tamil', 'Noto Sans Sinhala', ui-sans-serif, system-ui, sans-serif;
   --font-arabic: 'Amiri Quran', 'Amiri', 'Scheherazade New', serif;
   --color-ink: #172720;
-  --color-muted: #57534E;
+  --color-muted: #3F3A32;
   --color-pine: #073C30;
   --color-moss: #0B4B3A;
   --color-mint: #e7f2ec;
   --color-sand: #F7F3E8;
   --color-parchment: #F5EEDC;
   --color-gold: #C6A15A;
+  --color-gold-on-light: #7A5C16;
   --color-lapis: #244875;
   --color-dd-emerald: #073C30;
   --color-dd-ivory: #F7F3E8;
@@ -30,11 +31,13 @@ html[data-ui-theme="parchment"],
 html[data-theme="parchment"] {
   --gold-leaf: #C6A15A;
   --gold-border: #C6A15A;
+  --color-gold-on-light: #7A5C16;
   --color-sand: #F7F3E8;
   --color-parchment: #F5EEDC;
   --color-pine: #073C30;
   --color-ink: #172720;
-  --color-muted: #57534E;
+  /* Darker muted so secondary labels stay readable on ivory/beige */
+  --color-muted: #3F3A32;
 }
 
 html[data-ui-theme="obsidian"],
@@ -43,7 +46,8 @@ html[data-theme="obsidian"] {
   --color-parchment: #EFEAD8;
   --color-pine: #073C30;
   --color-ink: #14221D;
-  --color-muted: #4A5852;
+  --color-muted: #3A4742;
+  --color-gold-on-light: #7A5C16;
 }
 
 html[data-ui-theme="sepia"],
@@ -52,7 +56,8 @@ html[data-theme="sepia"] {
   --color-parchment: #E8DEC8;
   --color-pine: #0B3B2D;
   --color-ink: #1C1610;
-  --color-muted: #5C4B35;
+  --color-muted: #4A3B2A;
+  --color-gold-on-light: #7A5C16;
 }
 
 html {
@@ -144,7 +149,8 @@ body {
   position: absolute;
   z-index: 2;
   inset: 0.65rem;
-  border: 1px solid #C6A15A;
+  /* Darker antique gold on cream plate (~5–6:1); keep luminous gold on emerald chrome */
+  border: 1px solid var(--color-gold-on-light, #7A5C16);
 }
 
 .quran-plate-corner,
@@ -271,7 +277,7 @@ body {
 }
 
 .quran-btn-arabic[aria-pressed='false'] {
-  color: rgb(22 35 59 / 0.55);
+  color: #3d4c5c;
   font-weight: 500;
 }
 
@@ -348,15 +354,33 @@ body {
 
 /* Semantic 3-Theme Contrast Guarantee: Any light/white card or reading surface inside Obsidian Emerald (Dark) keeps crisp dark charcoal ink */
 [data-ui-theme="obsidian"] .bg-white,
+[data-ui-theme="obsidian"] .bg-parchment,
+[data-ui-theme="obsidian"] .bg-sand,
 [data-ui-theme="obsidian"] .bg-\[\#FAF6EC\],
 [data-ui-theme="obsidian"] .bg-\[\#FCF9F2\],
 [data-ui-theme="obsidian"] .bg-\[\#FBF9F5\],
 [data-ui-theme="obsidian"] .bg-\[\#fffdf8\],
 [data-ui-theme="obsidian"] .quran-page,
-[data-ui-theme="obsidian"] .quran-sheet {
+[data-ui-theme="obsidian"] .quran-sheet,
+[data-ui-theme="obsidian"] [data-explanation] {
   --color-ink: #172720;
   --color-pine: #073C30;
-  --color-muted: #57534E;
+  --color-muted: #3F3A32;
+  color: #172720;
+}
+
+/*
+ * Critical: Explanation (Mukhtasar) and other light cards are nested inside [data-reading-sheet].
+ * Obsidian remaps the sheet to ivory ink for the dark mushaf — that inheritance made
+ * Tamil/English explanation body nearly invisible on bg-parchment. Force dark ink again.
+ */
+[data-ui-theme="obsidian"] [data-reading-sheet] [data-explanation],
+[data-ui-theme="obsidian"] [data-reading-sheet] .bg-parchment,
+[data-ui-theme="obsidian"] [data-reading-sheet] .bg-white,
+[data-ui-theme="obsidian"] [data-reading-sheet] .quran-sheet {
+  --color-ink: #172720;
+  --color-pine: #073C30;
+  --color-muted: #3F3A32;
   color: #172720;
 }
 
@@ -794,6 +818,7 @@ body {
   display: block;
   width: 24px;
   height: 24px;
+  stroke-width: 1.9;
 }
 
 .kf-nav-side:hover,
@@ -809,13 +834,21 @@ body {
   box-shadow: none;
 }
 
-/* Ivory (#F5F1E7) sits on the pale selected pill and disappears. Match the label's deep green; keep the gold accent. */
+/* Ivory (#F5F1E7) sits on the pale selected pill and disappears. Match the label's deep green; darken gold accents for light pills. */
 .kf-nav-side[aria-current='page'] .dd-primary-fill {
   fill: #0B4B3A;
 }
 
 .kf-nav-side[aria-current='page'] .dd-primary-stroke {
   stroke: #0B4B3A;
+}
+
+.kf-nav-side[aria-current='page'] .dd-accent-fill {
+  fill: var(--color-gold-on-light, #7A5C16);
+}
+
+.kf-nav-side[aria-current='page'] .dd-accent-stroke {
+  stroke: var(--color-gold-on-light, #7A5C16);
 }
 
 .kf-nav-dock[aria-current='page'] {

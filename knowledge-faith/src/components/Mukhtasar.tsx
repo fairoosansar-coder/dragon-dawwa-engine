@@ -28,7 +28,8 @@ export function Mukhtasar({ surah, ayah, lang }: { surah: number; ayah: number; 
 
   return (
     <details
-      className="mt-6 rounded-2xl border border-pine/10 bg-parchment px-4 py-3"
+      data-explanation
+      className="mt-6 rounded-2xl border border-pine/10 bg-parchment px-4 py-3 text-ink"
       onToggle={event => setOpen((event.currentTarget as HTMLDetailsElement).open)}
     >
       <summary className="flex min-h-11 cursor-pointer list-none items-center text-sm font-semibold text-pine [&::-webkit-details-marker]:hidden">
@@ -49,12 +50,14 @@ export function Mukhtasar({ surah, ayah, lang }: { surah: number; ayah: number; 
               <p className="text-muted">{passage.versionNote}</p>
               {span ? (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-widest text-muted">{verseSpanLabel(span.fromAya, span.toAya)}</p>
-                  <p lang={lang} className="whitespace-pre-wrap">
+                  <p className="text-xs font-semibold uppercase tracking-widest text-pine">
+                    {verseSpanLabel(span.fromAya, span.toAya)}
+                  </p>
+                  <p lang={lang} className="whitespace-pre-wrap font-medium text-ink">
                     {span.text}
                   </p>
                   {span.footnotes ? (
-                    <p lang={lang} className="whitespace-pre-wrap text-ink/80">
+                    <p lang={lang} className="whitespace-pre-wrap text-ink">
                       {span.footnotes}
                     </p>
                   ) : (
