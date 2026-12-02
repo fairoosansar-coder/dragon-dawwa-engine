@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Trash2, 
   RotateCcw, 
   Sparkles, 
   Search, 
@@ -18,8 +17,6 @@ import {
   Mic,
   MicOff,
   Loader2,
-  History,
-  Clock
 } from 'lucide-react';
 import { BenchmarkCorpusItem, FuzzyNormalizationResult } from '../types/normalization';
 import { BENCHMARK_CORPUS, normalizeHadithQuery } from '../utils/fuzzyNormalizer';
@@ -29,9 +26,7 @@ import { dictationCode, languageChip, languageLabel } from '../utils/contentLang
 import { beginDictationTap, isMicrophoneDenial, MICROPHONE_DENIED_MESSAGE, requestMicrophoneFromTap } from '../../views/microphoneTap.ts';
 import { AudioLoadingSpinner } from '../../components/AudioLoadingSpinner.tsx';
 import { useResearchCountdown } from '../../components/research/SevenAgentCountdownCard.tsx';
-import { publishFaithWallPost } from '../../lib/verseShare.ts';
 import {
-  podcastAvailability,
   readSavedResearch,
   upsertSavedResearch,
   writeSavedResearch,
@@ -53,9 +48,6 @@ interface HadithSearchFormProps {
   isAnalyzing: boolean;
   analysisError: string | null;
   onRunEngine: (matn: string, isnad: string) => void;
-  onOpenSaved?: (record: SavedResearchRecord) => void;
-  onResearchAgain?: (record: SavedResearchRecord) => void;
-  onOpenFullReport?: () => void;
   onClearInputs?: () => void;
   onSelectBenchmark?: (benchmarkId: string) => void;
   currentLanguage?: SupportedLanguage;
@@ -68,13 +60,9 @@ export function HadithSearchForm({
   isAnalyzing,
   analysisError,
   onRunEngine,
-  onOpenSaved,
-  onResearchAgain,
-  onOpenFullReport,
   onClearInputs,
   onSelectBenchmark,
   currentLanguage = 'en',
-  activeQuestion = '',
 }: HadithSearchFormProps) {
   const t = TRANSLATIONS[currentLanguage];
   const { remainingSeconds } = useResearchCountdown(Boolean(isAnalyzing), 12);
@@ -84,9 +72,6 @@ export function HadithSearchForm({
   const matnRef = useRef<HTMLTextAreaElement>(null);
   const [activeBenchmark, setActiveBenchmark] = useState<string | null>("saturday_fast");
   const [normalizationData, setNormalizationData] = useState<FuzzyNormalizationResult | null>(null);
-
-  // Local Storage Recent Searches State
-  const [recentSearches, setRecentSearches] = useState<SavedResearchRecord[]>([]);
 
   // Optical Media (Photo / Camera / Document) Modal State
   const [isMediaModalOpen, setIsMediaModalOpen] = useState<boolean>(false);
@@ -189,14 +174,6 @@ export function HadithSearchForm({
     };
   }, [attachOpen]);
 
-  // Load saved research from this device. Do not invent starter dossiers.
-  useEffect(() => {
-    const load = () => setRecentSearches(readSavedResearch());
-    load();
-    window.addEventListener('hadith_search_updated', load);
-    return () => window.removeEventListener('hadith_search_updated', load);
-  }, []);
-
   const saveSearchToLocalStorage = (matnText: string, isnadText: string, status: SavedResearchRecord['status'] = 'idle') => {
     const question = matnText.trim();
     if (!question) return;
@@ -208,34 +185,7 @@ export function HadithSearchForm({
       status,
     });
     writeSavedResearch(updated);
-    setRecentSearches(updated);
-  };
-
-  const handleRemoveRecentSearch = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const updated = recentSearches.filter(item => item.id !== id);
-    setRecentSearches(updated);
-    writeSavedResearch(updated);
-  };
-
-  const handleClearAllRecentSearches = () => {
-    setRecentSearches([]);
-    try {
-      localStorage.removeItem('dragon_dawwa_recent_searches');
-      window.dispatchEvent(new Event('hadith_search_updated'));
-    } catch (err) {
-      console.warn(err);
-    }
-  };
-
-  const handleSelectRecentSearch = (item: SavedResearchRecord) => {
-    setHadithMatn(item.question);
-    setIsnad(item.isnad || '');
-    onOpenSaved?.(item);
-  };
-
-  const formatSavedDate = (timestamp: number): string => {
-    return new Date(timestamp).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    window.dispatchEvent(new Event('hadith_search_updated'));
   };
 
   const handleApplyExtractedMedia = (matn: string, extractedIsnad: string, autoRun?: boolean) => {
@@ -551,7 +501,9 @@ export function HadithSearchForm({
                 }`}
               >
                 <div className="mb-1 flex items-start justify-between gap-2">
-                  <h4 style={{ color: '#1C1917' }} className="line-clamp-1 text-xs font-bold text-stone-900">{loc.title}</h4>
+                  <h4 style={{ color: '#1C1917' }} className="line-clamp-2 text-xs font-bold leading-snug text-stone-900">
+                    {loc.title}
+                  </h4>
                   <span
                     data-testid={`benchmark-badge-${item.id}`}
                     style={
@@ -561,12 +513,30 @@ export function HadithSearchForm({
                           ? { backgroundColor: '#451A03', color: '#FFFFFF', borderColor: '#F59E0B' }
                           : { backgroundColor: '#450A0A', color: '#FFFFFF', borderColor: '#EF4444' }
                     }
-                    className="shrink-0 rounded-full border-2 px-3 py-0.5 font-mono text-xs font-extrabold tracking-tight shadow-sm"
+                    className="shrink-0 rounded-full border-2 px-2.5 py-0.5 text-[10px] font-extrabold tracking-tight shadow-sm"
                   >
-                    {item.score}
+                    {item.badgeLabel || item.score}
                   </span>
                 </div>
-                <p style={{ color: '#57534E' }} className="truncate text-[11px] text-stone-600">{loc.tag}</p>
+                <div className="mt-1 flex flex-wrap items-center gap-1">
+                  {item.collectionBadge && (
+                    <span
+                      data-testid={`benchmark-collection-${item.id}`}
+                      className="rounded-md border border-stone-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-stone-700"
+                    >
+                      {item.collectionBadge}
+                    </span>
+                  )}
+                  {item.numberBadge && item.numberBadge !== '—' && (
+                    <span
+                      data-testid={`benchmark-number-${item.id}`}
+                      className="rounded-md border border-amber-400/60 bg-amber-50 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-amber-900"
+                    >
+                      #{item.numberBadge}
+                    </span>
+                  )}
+                </div>
+                <p style={{ color: '#57534E' }} className="mt-1 truncate text-[11px] text-stone-600">{loc.tag}</p>
               </button>
             );
           })}
@@ -859,147 +829,7 @@ export function HadithSearchForm({
         </form>
       </div>
 
-      {/* =========================================================================
-          RECENT SEARCH QUERIES (LOCAL STORAGE PERSISTENCE & QUICK ACCESS)
-          ========================================================================= */}
-      <div data-testid="saved-research-library" className="rounded-2xl border border-[#c4a46a] bg-[#f6efe2] p-5 shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#e4d3ae] pb-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#c4a46a] bg-[#fffaf3] text-[#0f6b4c]">
-              <History className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold tracking-wide text-[#0c3d2e]">Saved research</h3>
-                <span className="rounded-full border border-[#c4a46a] bg-[#fffaf3] px-2 py-0.5 text-[10px] font-semibold text-[#0c3d2e]">
-                  {recentSearches.length} saved
-                </span>
-              </div>
-              <p className="mt-0.5 text-[11px] text-[#3d3428]">
-                Open a card to load its question, report, and podcast. Research does not run again.
-              </p>
-            </div>
-          </div>
-          {recentSearches.length > 0 && (
-            <button
-              type="button"
-              onClick={handleClearAllRecentSearches}
-              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-lg border border-[#c4a46a] bg-[#fffaf3] px-2.5 py-1.5 text-[11px] font-medium text-[#3d3428] hover:border-[#9b2c2c] hover:text-[#9b2c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f6b4c]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Clear history
-            </button>
-          )}
-        </div>
-
-        {recentSearches.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-7 text-center text-xs text-[#3d3428]">
-            <Clock className="h-6 w-6 text-[#8a7040]" />
-            <span>No saved research yet. A finished question is kept on this device.</span>
-          </div>
-        ) : (
-          <div className="mt-3.5 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {recentSearches.map((item) => {
-              const selected = activeQuestion.trim() === item.question.trim() && item.language === currentLanguage;
-              return (
-                <div key={item.id} className="relative">
-                  <div
-                    data-testid="saved-research-card"
-                    onClick={(event) => {
-                      if ((event.target as HTMLElement).closest('button')) return;
-                      handleSelectRecentSearch(item);
-                    }}
-                    className={`flex h-full w-full flex-col gap-2 rounded-xl border bg-[#fffaf3] p-3.5 text-left shadow-sm transition hover:border-[#0f6b4c] hover:bg-white ${
-                      selected ? 'border-[#0f6b4c] ring-2 ring-[#0f6b4c]' : 'border-[#d4bc86]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1 text-[10px] font-medium text-[#3d3428]">
-                      <Clock className="h-3 w-3" />
-                      {formatSavedDate(item.savedAt || item.timestamp)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectRecentSearch(item)}
-                      className="line-clamp-3 break-words text-left text-sm font-semibold leading-snug text-[#0c3d2e] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f6b4c]"
-                    >
-                      {item.question}
-                    </button>
-                    <span className="text-[11px] text-[#3d3428]">Content language: {languageLabel(item.language)}</span>
-                    <span className="text-[11px] font-semibold text-[#0f6b4c]">{podcastAvailability(item)}</span>
-                    <span className="mt-1 flex flex-wrap gap-2 border-t border-[#eadcbe] pt-2">
-                      <button
-                        type="button"
-                        onClick={() => handleSelectRecentSearch(item)}
-                        style={{ backgroundColor: '#0F6B4C', color: '#FFFFFF' }}
-                        className="rounded-lg border border-[#0f6b4c] bg-[#0f6b4c] px-2.5 py-1.5 text-xs font-bold text-[#FFFFFF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0c3d2e]"
-                      >
-                        Open podcast
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="saved-view-report"
-                        className="rounded-lg px-2 py-1 text-[10px] font-semibold text-[#3d3428] underline decoration-[#c4a46a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f6b4c]"
-                        onClick={() => {
-                          handleSelectRecentSearch(item);
-                          onOpenFullReport?.();
-                        }}
-                      >
-                        View Full Report
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="share-podcast-to-wall-btn"
-                        className="rounded-lg border border-[#0f6b4c]/40 bg-[#e8f2ec] px-2.5 py-1 text-[10px] font-bold text-[#0c3d2e] hover:bg-[#d1fae5] cursor-pointer"
-                        onClick={async () => {
-                          const langCode: Lang =
-                            item.language === 'ta' || item.language === 'si' ? item.language : 'en';
-                          await publishFaithWallPost({
-                            type: 'podcast',
-                            podcastId: `saved-research-${item.id}`,
-                            podcastTitle: item.question.slice(0, 140),
-                            podcastDuration: '06:20',
-                            podcastCitations: ['7-Agent Hadith Dossier'],
-                            verse: {
-                              surah: 1,
-                              ayah: 1,
-                              surahName: 'Hadith Research Studio',
-                              arabic: 'طَلَبُ الْعِلْمِ فَرِيضَةٌ',
-                              translation: item.question,
-                            },
-                            lang: langCode,
-                            url: '#/hadith/research',
-                            reflection: `Shared Hadith Research Podcast: “${item.question.slice(0, 180)}”`,
-                            theme: 'emerald',
-                          });
-                          window.location.hash = '#/quran/wall';
-                        }}
-                      >
-                        Share to Faith Wall
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="saved-research-again"
-                        className="rounded-lg px-2 py-1 text-[10px] font-semibold text-[#3d3428] underline decoration-[#c4a46a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f6b4c]"
-                        onClick={() => onResearchAgain?.(item)}
-                      >
-                        Run Research Again
-                      </button>
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(event) => handleRemoveRecentSearch(item.id, event)}
-                    className="absolute right-2 top-2 rounded p-1 text-[#3d3428] hover:text-[#9b2c2c] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#0f6b4c]"
-                    title="Remove from history"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      {/* Saved research lives in the single Saved Research Archive drawer below the workspace. */}
 
       {/* Optical Hadith & Manuscript Scanner Modal (Live Camera / Photo Upload / Document OCR) */}
       <HadithMediaUploadModal

@@ -97,9 +97,9 @@ describe('DD-146 Hub research UI declutter', () => {
     assert.match(savedSource, /saved-open-studio-link/);
   });
 
-  it('uses a single primary Ask CTA on the research capture bar', () => {
-    assert.match(captureSource, /Ask →/);
-    assert.equal(captureSource.includes('Run 7-Agent Research →'), false);
+  it('uses a single primary Run 7-Agent Research CTA on the research capture bar', () => {
+    assert.match(captureSource, /Run 7-Agent Research/);
+    assert.equal(captureSource.includes('Ask →'), false);
   });
 
   it('keeps Hub copy oriented to ask → verdict → expand (no third-party attributions)', () => {

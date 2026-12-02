@@ -54,6 +54,23 @@ import type { ResearchAssignmentView } from '../../shared/contracts/v1.ts';
 const VERSION = '1.0.0' as const;
 const BUDGET = { queries: 6, opens: 4, callsPerSource: 12, timeMs: 20_000, concurrency: 2 } as const;
 
+/**
+ * Scholarly depth invariants for research-job retrieval (engine path):
+ * - Non-hadith deep retrieval: Parallel.ai; Hadith lookup: HadeethEnc.
+ * - Final synthesis: Claude Sonnet primary + Gemini fallback; never xAI/Grok.
+ * - Qur’an answers expect Arabic + translation + Surah:Ayah when an ayah is opened.
+ * - Hadith answers expect collection / book / number / grade (+ Sunnah.com locator when linked).
+ * - Offline / incomplete synthesis stays sources_only with null confidence (seven-agent board).
+ */
+/** Exported for tests / docs asserting scholarly routing invariants. */
+export const SCHOLARLY_DEPTH_INVARIANTS = {
+  primarySynthesis: 'claude-sonnet',
+  synthesisFallback: 'gemini',
+  nonHadithRetrieval: 'parallel',
+  hadithLookup: 'hadeethenc',
+  forbidGrok: true,
+} as const;
+
 const HADEETH_RIGHTS = {
   source: 'HadeethEnc.com',
   conditions: ISLAMHOUSE_RIGHTS.conditions,
