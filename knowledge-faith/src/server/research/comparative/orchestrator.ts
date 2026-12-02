@@ -6,12 +6,12 @@
 
 import { randomUUID } from 'node:crypto';
 import {
-  CENTRAL_CLAIM_MAX_CHARS,
   COMPARATIVE_ROLE_LABELS,
   TRADITION_LABELS,
   centralClaimPassageChunk,
   emptyComparativeMeta,
   evidenceRevisionDigest,
+  fitCentralClaimChunks,
   scriptDigest,
   type ComparativeJobMeta,
   type ComparativeRoleId,
@@ -162,22 +162,24 @@ function buildClaims(
     });
   }
   if (traditions.length >= 2 && evidence.length >= 2) {
-    // Short equal fragments so up to four traditions always fit inside CENTRAL_CLAIM_MAX_CHARS
-    // (avoids Role 7 rejecting a truncated claim whose later evidenceIds were sliced off).
+    // Full chunks only — never mid-chunk truncate claimText while keeping extra evidenceIds.
     const primary = evidence.slice(0, 4);
-    const grounded = primary
-      .map(r => centralClaimPassageChunk(r.locator, r.permittedExcerpt))
-      .filter(Boolean)
-      .join(' · ');
+    const allChunks = primary.map(r => centralClaimPassageChunk(r.locator, r.permittedExcerpt));
+    const fittedChunks = fitCentralClaimChunks(allChunks);
+    const included = primary.slice(0, fittedChunks.length);
+    const claimText =
+      fittedChunks.join(' · ')
+      || included.map(r => r.locator.split(/\s*·\s*/)[0]!).join(' · ')
+      || primary.map(r => r.locator.split(/\s*·\s*/)[0]!).join(' · ');
     claims.push({
       claimId: 'claim:comparative:central',
-      claimText: grounded.slice(0, CENTRAL_CLAIM_MAX_CHARS) || primary.map(r => r.locator).join(' · '),
+      claimText,
       tradition: 'comparative',
-      evidenceIds: primary.map(r => r.id),
+      evidenceIds: included.map(r => r.id),
       // Bound to tradition desk lines (opened excerpts), not host/editor framing.
-      spokenLineIds: primary.map(r => `line:${r.tradition}`),
+      spokenLineIds: included.map(r => `line:${r.tradition}`),
       support: 'supported',
-      note: `Central comparison grounded in opened locators (${primary
+      note: `Central comparison grounded in opened locators (${included
         .map(r => `${r.work} ${r.locator}`)
         .join('; ')}). Question retained separately: ${question.trim().slice(0, 120)}`,
     });

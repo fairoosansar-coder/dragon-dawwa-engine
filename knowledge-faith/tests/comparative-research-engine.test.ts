@@ -147,7 +147,30 @@ describe('Christian–Islamic in Tamil', () => {
     const central = result.episode.claims.find(c => c.claimId === 'claim:comparative:central');
     assert.ok(central);
     assert.ok((central!.evidenceIds?.length ?? 0) >= 2);
+    assert.equal(central!.evidenceIds?.length, central!.claimText.split(' · ').length);
     assert.ok((central!.claimText?.length ?? 0) <= 400);
+    // Every attached evidence id must have its full chunk present (no mid-chunk truncation).
+    const { centralClaimPassageChunk } = await import('../src/shared/research/comparative.ts');
+    for (const id of central!.evidenceIds) {
+      const rec = result.evidence.find(e => e.id === id);
+      assert.ok(rec);
+      assert.ok(central!.claimText.includes(centralClaimPassageChunk(rec!.locator, rec!.permittedExcerpt)));
+    }
+  });
+
+  it('fitCentralClaimChunks never cuts mid-chunk or retains overflow evidence', async () => {
+    const { fitCentralClaimChunks, CENTRAL_CLAIM_MAX_CHARS } = await import('../src/shared/research/comparative.ts');
+    const chunks = [
+      'A'.repeat(90),
+      'B'.repeat(90),
+      'C'.repeat(90),
+      'D'.repeat(90),
+    ];
+    const fitted = fitCentralClaimChunks(chunks, CENTRAL_CLAIM_MAX_CHARS);
+    assert.ok(fitted.length >= 2);
+    assert.ok(fitted.length < 4 || fitted.join(' · ').length <= CENTRAL_CLAIM_MAX_CHARS);
+    assert.ok(fitted.every(c => chunks.includes(c)));
+    assert.equal(fitted.join(' · ').length <= CENTRAL_CLAIM_MAX_CHARS, true);
   });
 
   it('unlocks personal playback for Tamil and Sinhala framing without treating host lines as central claims', async () => {

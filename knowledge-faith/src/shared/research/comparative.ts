@@ -148,10 +148,24 @@ export const CENTRAL_CLAIM_MAX_CHARS = 400;
  * Exact raw chunk written into central claimText for one opened passage.
  * Slice the raw excerpt first; callers that normalize must normalize this same chunk
  * (never normalize-then-slice the full excerpt — prefixes diverge on punctuation/diacritics).
+ * Locator is shortened (drop “· segment …” tails) so four traditions fit in CENTRAL_CLAIM_MAX_CHARS.
  */
 export function centralClaimPassageChunk(locator: string, permittedExcerpt: string): string {
+  const shortLocator = locator.split(/\s*·\s*/)[0]!.trim().slice(0, 48);
   const excerptChunk = permittedExcerpt.slice(0, CENTRAL_CLAIM_FRAGMENT_CHARS);
-  return `${locator} ${excerptChunk}`.trim();
+  return `${shortLocator} ${excerptChunk}`.trim();
+}
+
+/** Join passage chunks without cutting mid-chunk; returns only the chunks that fit. */
+export function fitCentralClaimChunks(chunks: readonly string[], maxChars = CENTRAL_CLAIM_MAX_CHARS): string[] {
+  const fitted: string[] = [];
+  for (const chunk of chunks) {
+    if (!chunk) continue;
+    const next = fitted.length ? `${fitted.join(' · ')} · ${chunk}` : chunk;
+    if (next.length > maxChars) break;
+    fitted.push(chunk);
+  }
+  return fitted;
 }
 
 /** Feature flag — off by default; reversible without schema loss. */
