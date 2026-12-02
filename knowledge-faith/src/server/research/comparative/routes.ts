@@ -10,6 +10,7 @@ import {
   type IslamicDomainId,
 } from '../../../shared/research/comparative.ts';
 import { UpstreamError } from '../../http.ts';
+import { defaultResearchPorts } from '../ports.ts';
 import { buildSourceRegistry, registryPublicSummary } from '../sources/registry.ts';
 import { archiveComparativeRun, readComparativeRun } from './archive.ts';
 import { runComparativeResearch } from './orchestrator.ts';
@@ -87,6 +88,7 @@ export function comparativeResearchRouter(deps?: {
       const islamicDomain = domainRaw && DOMAINS.includes(domainRaw as IslamicDomainId) ? (domainRaw as IslamicDomainId) : null;
       const ownerScope = typeof req.body?.ownerScope === 'string' ? req.body.ownerScope.slice(0, 120) : null;
       const fixtureMode = req.body?.fixtureMode === true || deps?.fixtureModeDefault === true || process.env.NODE_TEST_CONTEXT === '1';
+      const ports = fixtureMode ? undefined : defaultResearchPorts();
 
       const result = await runComparativeResearch({
         question,
@@ -95,6 +97,7 @@ export function comparativeResearchRouter(deps?: {
         islamicDomain,
         ownerScope,
         fixtureMode,
+        ports,
         forceVerifierTimeout: req.body?.forceVerifierTimeout === true,
         forceVerifierOutage: req.body?.forceVerifierOutage === true,
       });

@@ -9,6 +9,8 @@ import {
   COMPARATIVE_ROLE_LABELS,
   TRADITION_LABELS,
   emptyComparativeMeta,
+  evidenceRevisionDigest,
+  scriptDigest,
   type ComparativeJobMeta,
   type ComparativeRoleId,
   type ComparativeRoleStatus,
@@ -158,14 +160,24 @@ function buildClaims(
     });
   }
   if (traditions.length >= 2 && evidence.length >= 2) {
+    // Claim text must be grounded in opened excerpts — not the raw user question —
+    // so Role 7 can verify support against source records.
+    const grounded = evidence
+      .slice(0, 4)
+      .map(r => r.permittedExcerpt.slice(0, 120))
+      .filter(Boolean)
+      .join(' ');
     claims.push({
       claimId: 'claim:comparative:central',
-      claimText: `Comparative answer to: ${question.trim().slice(0, 160)}`,
+      claimText: grounded.slice(0, 400) || evidence.map(r => r.locator).join(' · '),
       tradition: 'comparative',
       evidenceIds: evidence.slice(0, 4).map(r => r.id),
       spokenLineIds: ['line:host', 'line:editor'],
       support: 'supported',
-      note: 'Central comparison requires support on each selected side.',
+      note: `Central comparison grounded in opened locators (${evidence
+        .slice(0, 4)
+        .map(r => `${r.work} ${r.locator}`)
+        .join('; ')}). Question retained separately: ${question.trim().slice(0, 120)}`,
     });
   }
   return claims;
@@ -373,11 +385,39 @@ export async function runComparativeResearch(req: ComparativeRunRequest): Promis
       };
     }
 
-    const verifierPassed = verification.binding.outcome === 'pass';
+    // Stale-check against the *final* speech text (post-repair). Compare the live
+    // speech digest to the binding — do not re-hash a new reportRevision here or a
+    // successful repair would falsely look stale.
+    const finalSpeechDigest = scriptDigest(episode.scriptText);
+    const finalEvidenceRevision = evidenceRevisionDigest(evidence);
+    let unlockOk = verification.binding.outcome === 'pass';
+    if (
+      unlockOk
+      && !isScriptCheckCurrent(verification.binding, {
+        runId,
+        reportRevision: verification.binding.reportRevision,
+        language: req.language,
+        scriptDigest: finalSpeechDigest,
+        evidenceRevision: finalEvidenceRevision,
+      })
+    ) {
+      verification = {
+        ...verification,
+        binding: {
+          ...verification.binding,
+          outcome: 'stale',
+          detail: 'Script check became stale before unlock — final speech digest no longer matches the verified binding.',
+        },
+      };
+      unlockOk = false;
+    }
+
     roles.push(
       roleStatus(
         'independent_verifier',
-        verification.binding.outcome === 'timeout' || verification.binding.outcome === 'fail'
+        verification.binding.outcome === 'timeout'
+          || verification.binding.outcome === 'fail'
+          || verification.binding.outcome === 'stale'
           ? 'failed'
           : verification.binding.outcome === 'abstain'
             ? 'failed'
@@ -389,39 +429,22 @@ export async function runComparativeResearch(req: ComparativeRunRequest): Promis
     findings.push({
       roleId: 'independent_verifier',
       tradition: 'meta',
-      status: verifierPassed ? 'completed' : 'failed',
+      status: unlockOk ? 'completed' : 'failed',
       summary: verification.binding.detail,
       evidenceIds: evidence.map(e => e.id),
     });
 
     const tallies = tallyRoles(roles);
-    const personalPlaybackUnlocked = verifierPassed;
+    const personalPlaybackUnlocked = unlockOk;
     const audioRenderKey = personalPlaybackUnlocked
       ? audioRenderIdentity({
           runId,
           language: req.language,
-          scriptDigest: verification.binding.scriptDigest,
+          scriptDigest: finalSpeechDigest,
           ownerScope: req.ownerScope ?? null,
           voiceConfig: 'script-constrained-v1',
         })
       : null;
-
-    // Stale-check guard (same binding must still match final speech)
-    if (
-      personalPlaybackUnlocked
-      && !isScriptCheckCurrent(verification.binding, {
-        runId,
-        reportRevision,
-        language: req.language,
-        scriptDigest: verification.binding.scriptDigest,
-        evidenceRevision: verification.binding.evidenceRevision,
-      })
-    ) {
-      verification = {
-        ...verification,
-        binding: { ...verification.binding, outcome: 'stale', detail: 'Script check became stale before unlock.' },
-      };
-    }
 
     const meta: ComparativeJobMeta = {
       ...emptyComparativeMeta({
@@ -433,11 +456,11 @@ export async function runComparativeResearch(req: ComparativeRunRequest): Promis
       roles,
       ...tallies,
       researchStatus: 'done',
-      scriptCheckStatus: verifierPassed ? 'done' : 'failed',
+      scriptCheckStatus: unlockOk ? 'done' : 'failed',
       scriptCheck: verification.binding,
       audioStatus: personalPlaybackUnlocked ? 'done' : 'idle',
       humanReviewStatus: 'not_recorded',
-      personalPlaybackUnlocked: verification.binding.outcome === 'pass',
+      personalPlaybackUnlocked: unlockOk,
       publicShareBlocked: true,
     };
 

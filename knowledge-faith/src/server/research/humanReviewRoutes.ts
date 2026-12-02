@@ -58,13 +58,50 @@ export function humanReviewRouter(deps: { accounts: EditorAccount[]; reviews: Hu
     return prepared(job.result as DragonDawwaAnalysis, lang);
   };
 
+  const loadComparativeIdentity = (runId: string, lang: Lang) => {
+    const comparative = readComparativeRun(runId);
+    if (!comparative) return null;
+    const revision = comparative.meta.scriptCheck?.reportRevision ?? `rev-${comparative.runId.slice(0, 12)}`;
+    const contentSha256 = comparative.meta.scriptCheck?.scriptDigest ?? comparative.runId;
+    return {
+      question: comparative.question,
+      reportId: comparative.runId,
+      revision,
+      contentSha256,
+      language: lang || comparative.language,
+      generatedAt: comparative.meta.scriptCheck?.checkedAt ?? new Date().toISOString(),
+    };
+  };
+
   router.get('/api/reports/:jobId/review', (req, res, next) => {
     try {
       const lang = toLang(req.query.lang);
-      const identity = load(String(req.params.jobId), lang);
+      const jobId = String(req.params.jobId);
       const viewer = viewerFrom(deps.accounts, req.headers.authorization);
+      const comparativeIdentity = loadComparativeIdentity(jobId, lang);
+      if (comparativeIdentity) {
+        const review = deps.reviews.sync(
+          jobId,
+          comparativeIdentity.revision,
+          comparativeIdentity.contentSha256,
+          deps.accounts.length > 0,
+          viewer,
+        );
+        res.set('Cache-Control', 'no-store');
+        res.json({
+          ...review,
+          question: comparativeIdentity.question,
+          reportId: comparativeIdentity.reportId,
+          language: comparativeIdentity.language,
+          generatedAt: comparativeIdentity.generatedAt,
+          cryptographicSignature: false,
+          researchMode: 'comparative',
+        });
+        return;
+      }
+      const identity = load(jobId, lang);
       const review = deps.reviews.sync(
-        String(req.params.jobId),
+        jobId,
         identity.revision,
         identity.contentSha256,
         deps.accounts.length > 0,

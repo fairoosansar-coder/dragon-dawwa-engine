@@ -11,6 +11,7 @@ import {
   scriptDigest,
 } from '../src/shared/research/comparative.ts';
 import { buildSourceRegistry } from '../src/server/research/sources/registry.ts';
+import { ayahHint, createIslamAdapter } from '../src/server/research/sources/islam.ts';
 import { parseBibleLocator } from '../src/server/research/sources/bible.ts';
 import { parseGitaLocator } from '../src/server/research/sources/hindu.ts';
 import { parseSuttaLocator, SUTTACENTRAL_PINNED_REVISION } from '../src/server/research/sources/suttacentral.ts';
@@ -92,6 +93,23 @@ describe('Islamic-only regression', () => {
     assert.ok(!suggested.includes('christianity') || suggested.length >= 1);
   });
 
+  it('does not treat Bible or Gita N:N tokens as Qur’an ayahs', () => {
+    assert.equal(ayahHint('Compare Micah 6:8 with Islamic mercy'), null);
+    assert.equal(ayahHint('Bhagavad Gita 2:47 and intention'), null);
+    assert.deepEqual(ayahHint('Qur’an 21:107 as mercy to the worlds'), { surah: 21, ayah: 107 });
+  });
+
+  it('refuses to simulate Islamic sources when ports are missing outside fixture mode', async () => {
+    const adapter = createIslamAdapter(undefined);
+    const result = await adapter.fetchPrimary({
+      question: 'Qur’an 21:107',
+      language: 'en',
+      fixtureMode: false,
+    });
+    assert.equal(result.availability, 'unavailable');
+    assert.equal(result.records.length, 0);
+  });
+
   it('opens islamic fixture scripture without comparative traditions', async () => {
     const result = await runComparativeResearch({
       question: 'Qur’an 21:107 as mercy to the worlds',
@@ -106,6 +124,8 @@ describe('Islamic-only regression', () => {
     assert.equal(christian?.status, 'not_needed');
     assert.ok(result.evidence.some(e => e.tradition === 'islam'));
     assert.equal(result.meta.humanReviewStatus, 'not_recorded');
+    const islam = result.evidence.find(e => e.tradition === 'islam');
+    assert.equal(islam?.locator, '21:107');
   });
 });
 
@@ -383,8 +403,9 @@ describe('false premises, missing editions, verifier paths', () => {
       ],
     });
     assert.equal(result.binding.repairedOnce, true);
-    assert.ok(result.repairedSpeechText === null || result.binding.detail.length > 0);
-    assert.ok(!result.binding.failedClaims.includes('claim:peripheral:unicorn') || result.binding.repairedOnce);
+    assert.ok(result.repairedSpeechText, 'repair must return the repaired speech for the orchestrator');
+    assert.match(result.repairedSpeechText!, /Automated repair/);
+    assert.ok(!result.repairedSpeechText!.includes('unicorns prove every religion false'));
   });
 });
 
@@ -425,10 +446,12 @@ describe('job reliability & zero-human-review playback', () => {
     assert.equal(result.meta.humanReviewStatus, 'not_recorded');
     assert.equal(result.meta.publicShareBlocked, true);
     const outcome = result.meta.scriptCheck?.outcome;
-    assert.equal(result.personalPlaybackUnlocked, outcome === 'pass');
-    if (outcome === 'pass') {
-      assert.ok(result.audioRenderKey);
-    }
+    assert.equal(outcome, 'pass', `expected script check pass, got ${outcome}: ${result.meta.scriptCheck?.detail}`);
+    assert.equal(result.personalPlaybackUnlocked, true);
+    assert.ok(result.audioRenderKey);
+    // Islamic locator must not be Micah's 6:8
+    const islam = result.evidence.find(e => e.tradition === 'islam');
+    assert.equal(islam?.locator, '21:107');
     // Human review must never gate personal listening.
     assert.equal(result.meta.humanReviewStatus, 'not_recorded');
   });

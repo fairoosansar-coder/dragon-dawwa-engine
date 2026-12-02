@@ -28,11 +28,37 @@ function digest(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 24);
 }
 
-function ayahHint(question: string): { surah: number; ayah: number } | null {
-  const m = question.match(/\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b/);
-  if (!m) return null;
-  const surah = Number(m[1]);
-  const ayah = Number(m[2]);
+/**
+ * Resolve a Qur’an surah:ayah only when the locator is explicitly Islamic.
+ * Bare `N:N` tokens (e.g. Micah 6:8, Gita 2.47 written with a colon) must not
+ * be treated as Qur’an locators — that misattributes foreign verses.
+ */
+export function ayahHint(question: string): { surah: number; ayah: number } | null {
+  const text = question.replace(/\s+/g, ' ').trim();
+  // Prefer explicit Qur’an / Surah markers (including Arabic digits separators already normalised above).
+  const explicit =
+    text.match(
+      /\b(?:qur['’ʼ]?an|quran|surah|sura|ayah|aya|آية|سورة|குர்ஆன்|சூரா|කුර්ආන|සූරා)\b[^0-9]{0,24}\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b/i,
+    )
+    ?? text.match(/\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b[^A-Za-z0-9]{0,12}\b(?:qur['’ʼ]?an|quran|surah|sura)\b/i);
+  if (explicit) {
+    const surah = Number(explicit[1]);
+    const ayah = Number(explicit[2]);
+    if (Number.isInteger(surah) && Number.isInteger(ayah) && surah >= 1 && surah <= 114 && ayah >= 1) {
+      return { surah, ayah };
+    }
+  }
+  // Reject Bible / Gita / sutta-shaped prefixes before accepting a bare N:N.
+  const bibleOrOther = /\b(?:micah|matthew|mark|luke|john|romans|genesis|exodus|psalm|isaiah|hebrews|revelation|bhagavad|gita|bg|mn|dn|sn|an|snp)\s+\d{1,3}\s*[:.：]/i.test(text);
+  if (bibleOrOther) return null;
+  // Only accept a bare N:N when the question also signals Islamic scripture intent.
+  if (!/\b(?:qur['’ʼ]?an|quran|islam|islamic|ayah|surah|mercy to the worlds|رحمة)\b|قرآن|آية/i.test(text)) {
+    return null;
+  }
+  const bare = text.match(/\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b/);
+  if (!bare) return null;
+  const surah = Number(bare[1]);
+  const ayah = Number(bare[2]);
   if (!Number.isInteger(surah) || !Number.isInteger(ayah) || surah < 1 || surah > 114 || ayah < 1) return null;
   return { surah, ayah };
 }
@@ -79,11 +105,22 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
     displayName: 'Islamic corpus (QuranEnc / HadeethEnc / Sunnah cache)',
     rights: { ...ISLAM_SOURCE_RIGHTS },
     async fetchPrimary(query) {
-      if (query.fixtureMode || !ports) {
+      // Fixture mode is explicit only. Missing ports must not silently simulate —
+      // callers (HTTP routes) must supply defaultResearchPorts() for live opens.
+      if (query.fixtureMode) {
         return {
           availability: 'simulated',
           records: islamFixtureRecords(query),
           detail: 'Simulated Islamic primary texts (fixture). Not a live QuranEnc/HadeethEnc call.',
+          provider: 'islam-corpus',
+          liveCallMade: false,
+        };
+      }
+      if (!ports) {
+        return {
+          availability: 'unavailable',
+          records: [],
+          detail: 'Islamic ResearchPorts were not supplied. No fixture or model memory was substituted.',
           provider: 'islam-corpus',
           liveCallMade: false,
         };

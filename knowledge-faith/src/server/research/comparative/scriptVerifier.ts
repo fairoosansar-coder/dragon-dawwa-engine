@@ -185,13 +185,18 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
     const repaired = keptLines.map(l => `${l.speaker}: ${l.text}`).join('\n');
     const gapNote = `\n[Automated repair] Removed unsupported peripheral claims: ${peripheralUnsupported.join(', ')}.`;
     repairedSpeechText = `${repaired}${gapNote}`;
-    return runIndependentScriptCheck({
+    const rechecked = runIndependentScriptCheck({
       ...input,
       finalSpeechText: repairedSpeechText,
       claims: input.claims.filter(c => !drop.has(c.claimId)),
       spokenLines: keptLines,
       repairedOnce: true,
     });
+    // Inner pass sets repairedSpeechText null — preserve the repaired speech for the orchestrator.
+    return {
+      ...rechecked,
+      repairedSpeechText: rechecked.repairedSpeechText ?? repairedSpeechText,
+    };
   }
 
   if (!centralOk) {
