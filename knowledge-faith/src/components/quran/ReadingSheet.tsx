@@ -380,7 +380,7 @@ export function ReadingSheet({
             ))}
           </p>
           {page != null && (
-            <p data-page-number className="mt-4 text-center font-sans text-sm text-[#3d4a58]">
+            <p data-page-number className="mt-4 text-center font-sans text-sm text-muted">
               {page}
             </p>
           )}
@@ -399,21 +399,21 @@ export function ReadingSheet({
       )}
 
       {showTranslation && footnotes.length > 0 && (
-        <div data-footnotes className="mt-8 w-full border-t border-[#d5deea] pt-4">
-          <h3 data-footnotes-heading className="text-xs font-medium uppercase tracking-[0.14em] text-[#3d4a58]">
+        <div data-footnotes className="mt-8 w-full border-t border-pine/20 pt-4">
+          <h3 data-footnotes-heading className="text-xs font-medium uppercase tracking-[0.14em] text-muted">
             {t.footnotes}
           </h3>
           <ul className="mt-3 space-y-3">
             {footnotes.map(verse => (
-              <li key={verse.key} lang={lang} data-footnotes-body className="whitespace-pre-wrap text-sm leading-relaxed text-[#2a3542]">
-                <span data-footnotes-ayah className="font-medium text-[#1c3d66]">{verse.ayah}. </span>
+              <li key={verse.key} lang={lang} data-footnotes-body className="whitespace-pre-wrap text-sm leading-relaxed text-ink">
+                <span data-footnotes-ayah className="font-medium text-pine">{verse.ayah}. </span>
                 {verse.footnotes}
               </li>
             ))}
           </ul>
         </div>
       )}
-      {copied && <p className="mt-3 text-sm text-[#1c3d66]">{copied}</p>}
+      {copied && <p className="mt-3 text-sm text-pine">{copied}</p>}
       {children ? <div className="mt-8">{children}</div> : null}
 
       {choice && (
