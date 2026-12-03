@@ -6,6 +6,7 @@ export {
   createSuttaCentralAdapter,
   buddhistFixtureRecords,
   parseSuttaLocator,
+  toSuttaUid,
   BUDDHIST_SOURCE_RIGHTS,
   SUTTACENTRAL_PINNED_REVISION,
 } from './suttacentral.ts';

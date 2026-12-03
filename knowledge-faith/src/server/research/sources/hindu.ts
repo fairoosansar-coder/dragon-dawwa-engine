@@ -9,7 +9,7 @@ import type { ComparativeEvidenceRecord } from '../../../shared/research/compara
 import type { AdapterFetchResult, PrimaryTextQuery, TraditionSourceAdapter } from './types.ts';
 import { missingEditionResult, unavailableResult } from './types.ts';
 
-const CHECKED_ON = '2026-12-02';
+const CHECKED_ON = '2026-12-03';
 
 export const HINDU_SOURCE_RIGHTS = {
   source: 'IIT Kanpur Heritage / Gita Supersite (where covered) + permitted editions',
@@ -20,7 +20,7 @@ export const HINDU_SOURCE_RIGHTS = {
   attributionRequired: true,
   fullTextStorageAllowed: false,
   narrationReuseAllowed: false,
-  canonicalUrl: 'https://www.gitasupersite.iitk.ac.in/',
+  canonicalUrl: 'https://heritage.iitk.ac.in/',
 } as const;
 
 function digest(text: string): string {
@@ -63,7 +63,7 @@ export function hinduFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenc
       translatorOrAuthor: 'Fixture translator',
       language: query.language,
       sourceClass: 'translation',
-      canonicalUrl: `https://www.gitasupersite.iitk.ac.in/srimad?language=dv&field_chapter_value=${resolved.chapter}&field_nsutra_value=${resolved.verse}`,
+      canonicalUrl: `https://heritage.iitk.ac.in/SBG/${resolved.chapter}.${resolved.verse}`,
       retrievedAt: now,
       revisionOrDigest: digest(translation),
       permittedExcerpt: translation,
@@ -75,29 +75,114 @@ export function hinduFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenc
   ];
 }
 
+interface HeritageAuthor {
+  id?: number;
+  slug?: string;
+  name?: string;
+  display_name?: string;
+  tradition?: string;
+}
+
+interface HeritageTextRow {
+  text?: string;
+  language_code?: string;
+  language?: string | { code?: string; name?: string };
+  slug?: string;
+  label?: string;
+  script?: string;
+  source_type?: string;
+  scheme?: string;
+  target_script_code?: string;
+  author?: HeritageAuthor | string | null;
+  is_primary?: boolean;
+}
+
+function langCode(row: HeritageTextRow): string {
+  if (typeof row.language === 'string') return row.language.toLowerCase();
+  if (row.language && typeof row.language === 'object') {
+    return String(row.language.code ?? row.language.name ?? '').toLowerCase();
+  }
+  return String(row.language_code ?? '').toLowerCase();
+}
+
+function authorName(row: HeritageTextRow): string {
+  if (!row.author) return row.label || row.slug || 'Heritage published translation';
+  if (typeof row.author === 'string') return row.author;
+  return row.author.display_name || row.author.name || row.slug || 'Heritage published translation';
+}
+
 /**
- * Best-effort Heritage scrape of the public Gita Supersite HTML page.
- * If the page shape changes or the edition is missing, return missing_edition —
- * never invent a verse from model memory.
+ * Live Heritage Scripture Server JSON (successor of Gita Supersite HTML).
+ * Public `/api/SBG/{chapter}/{verse}/` returns moolam + attributed translations.
+ * Prefer a published English translation; keep Sanskrit / IAST separate from translation.
  */
-async function fetchGitaSupersite(
+async function fetchGitaHeritage(
   chapter: number,
   verse: number,
   signal?: AbortSignal,
-): Promise<{ translation: string; transliteration: string | null; url: string } | null> {
-  const url = `https://www.gitasupersite.iitk.ac.in/srimad?language=dv&field_chapter_value=${chapter}&field_nsutra_value=${verse}`;
+): Promise<{
+  translation: string;
+  sanskrit: string | null;
+  transliteration: string | null;
+  translator: string;
+  url: string;
+} | null> {
+  const url = `https://heritage.iitk.ac.in/api/SBG/${chapter}/${verse}/`;
   const res = await fetch(url, {
     signal,
-    headers: { Accept: 'text/html', 'User-Agent': 'DragonDawwaComparativeResearch/1.0' },
+    headers: { Accept: 'application/json', 'User-Agent': 'DragonDawwaComparativeResearch/1.0' },
   });
+  if (res.status === 404) return null;
   if (!res.ok) return null;
-  const html = await res.text();
-  // Conservative extract: look for English meaning blocks; abstain if none found.
-  const eng = html.match(/<div[^>]*class="[^"]*translation[^"]*"[^>]*>([\s\S]*?)<\/div>/i)
-    ?? html.match(/English\s*(?:Meaning|Translation)[:\s]*<\/[^>]+>\s*<[^>]+>([\s\S]*?)<\//i);
-  const raw = eng ? eng[1]!.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '';
-  if (raw.length < 20) return null;
-  return { translation: raw.slice(0, 1200), transliteration: null, url };
+  const body = (await res.json()) as {
+    verse?: { ref?: string } | null;
+    moolams?: HeritageTextRow[];
+    translations?: HeritageTextRow[];
+    transliterations?: HeritageTextRow[];
+  };
+
+  const moolam =
+    (body.moolams ?? []).find(m => m.is_primary)
+    ?? (body.moolams ?? []).find(m => /devanagari/i.test(String(m.script ?? '')))
+    ?? (body.moolams ?? [])[0]
+    ?? null;
+  const sanskrit = String(moolam?.text ?? '').replace(/\s+/g, ' ').trim() || null;
+
+  const translations = body.translations ?? [];
+  const english = translations.filter(t => {
+    const code = langCode(t);
+    return code === 'en' || code.startsWith('en') || /english/i.test(code);
+  });
+  // Prefer well-known attributed editions when present; never invent wording.
+  const preferredOrder = ['etsiva', 'etgb', 'etadi', 'etpurohit'];
+  english.sort((a, b) => {
+    const ai = preferredOrder.indexOf(String(a.slug ?? '').toLowerCase());
+    const bi = preferredOrder.indexOf(String(b.slug ?? '').toLowerCase());
+    return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+  });
+  const chosen = english[0] ?? null;
+  const translation = String(chosen?.text ?? '')
+    .replace(/^\s*\d+\.\d+\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (translation.length < 20) return null;
+
+  const trlitRows = (body.transliterations ?? []).filter(t => {
+    const sourceType = String(t.source_type ?? '').toLowerCase();
+    const script = String(t.target_script_code ?? t.script ?? t.scheme ?? '').toLowerCase();
+    return sourceType === 'moolam' && (/iast|latin|iso|en/.test(script) || script === 'iast');
+  });
+  const transliteration = String(trlitRows[0]?.text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim() || null;
+
+  return {
+    translation: translation.slice(0, 1200),
+    sanskrit,
+    transliteration,
+    translator: authorName(chosen ?? {}),
+    url: `https://heritage.iitk.ac.in/SBG/${chapter}.${verse}`,
+  };
 }
 
 export function createHinduAdapter(): TraditionSourceAdapter {
@@ -135,35 +220,43 @@ export function createHinduAdapter(): TraditionSourceAdapter {
       const signal = query.signal ?? AbortSignal.timeout(15_000);
       const now = new Date().toISOString();
       try {
-        const opened = await fetchGitaSupersite(loc.chapter, loc.verse, signal);
+        const opened = await fetchGitaHeritage(loc.chapter, loc.verse, signal);
         if (!opened) {
-          return missingEditionResult('iitk-heritage', loc.raw);
+          return {
+            ...missingEditionResult('iitk-heritage', loc.raw),
+            liveCallMade: true,
+          };
         }
+        const originalText = opened.sanskrit || opened.transliteration;
         const record: ComparativeEvidenceRecord = {
           id: `hinduism:gita:${loc.chapter}.${loc.verse}:${digest(opened.translation)}`,
           tradition: 'hinduism',
           school: query.schoolHint ?? null,
           work: 'Bhagavad Gītā',
           locator: loc.raw,
-          edition: 'Gita Supersite (IITK)',
-          translatorOrAuthor: 'As published on Gita Supersite',
+          edition: 'IITK Heritage Scripture Server (Gita Supersite successor)',
+          translatorOrAuthor: opened.translator,
           language: 'en',
           sourceClass: 'translation',
           canonicalUrl: opened.url,
           retrievedAt: now,
           revisionOrDigest: digest(opened.translation),
           permittedExcerpt: opened.translation,
-          context: opened.transliteration
-            ? `Transliteration kept separate: ${opened.transliteration}`
-            : 'Transliteration not returned by this page extract.',
+          context: [
+            opened.sanskrit ? `Sanskrit moolam: ${opened.sanskrit.slice(0, 220)}` : null,
+            opened.transliteration ? `Transliteration kept separate: ${opened.transliteration.slice(0, 220)}` : null,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            || 'Transliteration not returned by this Heritage extract.',
           rights: { ...HINDU_SOURCE_RIGHTS, canonicalUrl: opened.url },
-          originalText: opened.transliteration,
+          originalText,
           translationText: opened.translation,
         };
         return {
           availability: 'live',
           records: [record],
-          detail: `Opened ${loc.raw} from Gita Supersite.`,
+          detail: `Opened ${loc.raw} from IITK Heritage Scripture Server (${opened.translator}).`,
           provider: 'iitk-heritage',
           liveCallMade: true,
         };

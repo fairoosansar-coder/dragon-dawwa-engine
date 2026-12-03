@@ -128,7 +128,7 @@ async function fetchApiBible(
     headers: { 'api-key': apiKey, Accept: 'application/json' },
   });
   if (!res.ok) return null;
-  const body = (await res.json()) as { data?: { content?: string; reference?: string } };
+  const body = (await res.json()) as { data?: { content?: string; reference?: string; bibleId?: string } };
   const text = String(body.data?.content ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return null;
   return {
@@ -138,13 +138,47 @@ async function fetchApiBible(
   };
 }
 
+/** When API_BIBLE_ID is unset, discover a usable English bibleId from API.Bible. */
+async function discoverApiBibleId(apiKey: string, signal?: AbortSignal): Promise<string | null> {
+  try {
+    const res = await fetch('https://api.scripture.api.bible/v1/bibles', {
+      signal,
+      headers: { 'api-key': apiKey, Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      data?: Array<{ id?: string; abbr?: string; name?: string; language?: { id?: string; name?: string } }>;
+    };
+    const list = body.data ?? [];
+    if (!list.length) return null;
+    // Only English editions — otherwise return null so bible-api.com WEB fallback runs.
+    // Never pick a Spanish/etc. edition and later label the record language as "en".
+    const english = list.filter(b => {
+      const lang = String(b.language?.id ?? b.language?.name ?? '').toLowerCase();
+      return lang === 'eng' || lang.startsWith('en');
+    });
+    if (!english.length) return null;
+    const preferred = english.find(b => /web|world english/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
+      ?? english.find(b => /kjv|asv|bsb|nasb|csb|niv/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
+      ?? english[0];
+    return preferred?.id ?? null;
+  } catch {
+    // Network/JSON failures must not skip the bible-api.com WEB fallback.
+    return null;
+  }
+}
+
 export function createBibleAdapter(opts?: {
   apiKey?: string | null;
   bibleId?: string | null;
   fetchImpl?: typeof fetch;
 }): TraditionSourceAdapter {
   const apiKey = opts?.apiKey ?? process.env.API_BIBLE_KEY ?? null;
-  const bibleId = opts?.bibleId ?? process.env.API_BIBLE_ID ?? 'de4e12af7f28f599-01';
+  // null/undefined means "discover dynamically"; empty string is treated as unset too.
+  const configuredBibleId = opts?.bibleId ?? process.env.API_BIBLE_ID ?? null;
+  let cachedBibleId: string | null = configuredBibleId && String(configuredBibleId).trim()
+    ? String(configuredBibleId).trim()
+    : null;
   return {
     tradition: 'christianity',
     providerId: 'bible',
@@ -181,13 +215,26 @@ export function createBibleAdapter(opts?: {
       try {
         let opened: { text: string; translation: string; url: string } | null = null;
         if (apiKey) {
-          opened = await fetchApiBible(loc, apiKey, bibleId, signal);
+          try {
+            if (!cachedBibleId) {
+              cachedBibleId = await discoverApiBibleId(apiKey, signal);
+            }
+            if (cachedBibleId) {
+              opened = await fetchApiBible(loc, apiKey, cachedBibleId, signal);
+            }
+          } catch {
+            // Discovery or API.Bible verse fetch threw — fall through to WEB.
+            opened = null;
+          }
         }
         if (!opened) {
           opened = await fetchBibleApiCom(loc.raw, signal);
         }
         if (!opened) {
-          return missingEditionResult('bible', loc.raw);
+          return {
+            ...missingEditionResult('bible', loc.raw),
+            liveCallMade: true,
+          };
         }
         const record: ComparativeEvidenceRecord = {
           id: `christianity:bible:${loc.book}.${loc.chapter}.${loc.verseStart}:${digest(opened.translation)}`,
