@@ -23,6 +23,7 @@ import {
 import { DomainResearchForm } from './DomainResearchForm.tsx';
 import { questionsToResearch, separateQuestions } from '../shared/research/questions.ts';
 import { useApp } from '../lib/store.tsx';
+import { profileFontClass, wallFontClass } from '../lib/typography.ts';
 import { Button, ErrorNote, Loading, Notice } from '../components/ui.tsx';
 import { FullReport } from './FullReport.tsx';
 import {
@@ -735,7 +736,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           {showComparativeSuggestion && (
             <div
               data-testid="comparative-mode-suggestion"
-              className="font-profile-en mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-gold/45 bg-parchment px-3 py-2 text-[13px] text-ink"
+              className={`${profileFontClass(lang)} mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-gold/45 bg-parchment px-3 py-2 text-[13px] text-ink`}
             >
               <span className="font-medium text-pine">{t.suggestComparativeMode}</span>
               <button
@@ -863,10 +864,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       {openedPassagesForSourcesOnly && !isCountdownActive && (
         <section
           data-testid="sources-only-opened-passages"
-          className="font-profile-en space-y-3 rounded-3xl border border-gold/60 bg-parchment p-5 text-[13px] text-ink"
+          className={`${profileFontClass(lang)} space-y-3 rounded-3xl border border-gold/60 bg-parchment p-5 text-[13px] text-ink`}
         >
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-wall-en text-xl font-bold text-pine">Illuminated Folios · Opened passages</h2>
+            <h2 className={`${wallFontClass(lang)} text-xl font-bold text-pine`}>Illuminated Folios · Opened passages</h2>
             <span
               data-testid="sources-only-desk-badge"
               className="rounded-full border border-gold/55 bg-sand px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-pine"
@@ -923,54 +924,54 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             className="rounded-3xl border border-gold bg-parchment p-5 text-ink shadow-sm"
             data-research-answer
           >
-            <h2 className="font-wall-en text-xl font-bold text-pine sm:text-2xl">Answer</h2>
+            <h2 className={`${wallFontClass(lang)} text-xl font-bold text-pine sm:text-2xl`}>Answer</h2>
             {job?.interpretation?.meaning && (
-              <p className="font-profile-en mt-2 text-[13px] leading-relaxed text-muted sm:text-[14px]">
-                {job.interpretation.meaning}
+              <p className={`${profileFontClass(lang)} mt-2 text-[13px] leading-relaxed text-muted sm:text-[14px]`}>
+                <ContentText text={job.interpretation.meaning} />
               </p>
             )}
             {job?.interpretation?.scopes?.length ? (
-              <ul className="font-profile-en mt-3 list-disc space-y-1 pl-5 text-[13px] text-ink/85 sm:text-[14px]">
+              <ul className={`${profileFontClass(lang)} mt-3 list-disc space-y-1 pl-5 text-[13px] text-ink/85 sm:text-[14px]`}>
                 {job.interpretation.scopes.map(scope => (
-                  <li key={scope.id}>{scope.text}</li>
+                  <li key={scope.id}><ContentText text={scope.text} /></li>
                 ))}
               </ul>
             ) : null}
             {liveModel.answer ? (
-              <p className="font-profile-en mt-3 whitespace-pre-wrap text-[13px] leading-relaxed text-ink sm:text-[14px]">
+              <p className={`${profileFontClass(lang)} mt-3 whitespace-pre-wrap text-[13px] leading-relaxed text-ink sm:text-[14px]`}>
                 <ContentText text={liveModel.answer} />
               </p>
             ) : (
-              <p className="font-profile-en mt-3 text-[13px] text-muted">No answer was written from the retrieved passages.</p>
+              <p className={`${profileFontClass(lang)} mt-3 text-[13px] text-muted`}>No answer was written from the retrieved passages.</p>
             )}
             {job?.materialParts?.some(part => part.status === 'unresolved') && (
-              <ul className="font-profile-en mt-3 space-y-1 text-[13px] text-ink/85 sm:text-[14px]" data-material-coverage>
+              <ul className={`${profileFontClass(lang)} mt-3 space-y-1 text-[13px] text-ink/85 sm:text-[14px]`} data-material-coverage>
                 {job.materialParts.filter(part => part.status === 'unresolved').map(part => (
                   <li key={part.id}><span className="font-semibold text-pine">{materialPartLabel(part.kind)}. </span><ContentText text={part.note} /></li>
                 ))}
               </ul>
             )}
             {job?.parallel?.liveCallMade && job.parallel.status === 'running' && (
-              <p className="font-profile-en mt-3 text-[13px] leading-relaxed text-muted sm:text-[14px]" data-parallel-status>
+              <p className={`${profileFontClass(lang)} mt-3 text-[13px] leading-relaxed text-muted sm:text-[14px]`} data-parallel-status>
                 Further sources are still being read. Findings already supported stay on this page. A later revision will not replace audio that is playing.
               </p>
             )}
             {job?.parallel?.liveCallMade && job.parallel.status === 'failed' && (
-              <p className="font-profile-en mt-3 text-[13px] leading-relaxed text-muted sm:text-[14px]" data-parallel-status>
+              <p className={`${profileFontClass(lang)} mt-3 text-[13px] leading-relaxed text-muted sm:text-[14px]`} data-parallel-status>
                 One research source failed. That is a source failure, not a finding that the subject is absent.
               </p>
             )}
             {job?.parallel && !job.parallel.liveCallMade && (
-              <p className="font-profile-en mt-3 text-[13px] leading-relaxed text-muted sm:text-[14px]" data-parallel-status>
+              <p className={`${profileFontClass(lang)} mt-3 text-[13px] leading-relaxed text-muted sm:text-[14px]`} data-parallel-status>
                 Further source research was not called.
               </p>
             )}
             {liveModel.answerArabic && (
               <p className="mt-3 font-arabic text-2xl leading-loose text-ink" dir="rtl" lang="ar">{liveModel.answerArabic}</p>
             )}
-            <h3 className="mt-4 font-wall-en text-lg font-bold text-pine">Citations</h3>
-            {citedPassages.length === 0 && <p className="font-profile-en mt-2 text-[13px] text-muted">No passage was kept.</p>}
-            <ul className="font-profile-en mt-2 space-y-2 text-[13px] sm:text-[14px]">
+            <h3 className={`${wallFontClass(lang)} mt-4 text-lg font-bold text-pine`}>Citations</h3>
+            {citedPassages.length === 0 && <p className={`${profileFontClass(lang)} mt-2 text-[13px] text-muted`}>No passage was kept.</p>}
+            <ul className={`${profileFontClass(lang)} mt-2 space-y-2 text-[13px] sm:text-[14px]`}>
               {citedPassages.map(passage => (
                 <li key={passage.id}>
                   <span className="font-semibold text-pine">{passage.locator}</span>
