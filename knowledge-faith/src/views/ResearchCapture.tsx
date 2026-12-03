@@ -299,8 +299,8 @@ export function ResearchCapture({
   return (
     <div
       data-omni-console={variant}
-      style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}
-      className="rounded-2xl border border-stone-200 bg-white p-3.5 text-stone-900 shadow-sm sm:p-4"
+      style={{ backgroundColor: 'var(--color-parchment)', color: 'var(--color-ink)' }}
+      className="font-profile-en rounded-2xl border border-gold/50 bg-parchment p-3.5 text-ink shadow-sm sm:p-4"
     >
       {/* Collapsible Isnad Accordion */}
       <div className="mb-2">
@@ -310,7 +310,7 @@ export function ResearchCapture({
           aria-expanded={isnadOpen}
           onClick={() => setIsnadOpen(open => !open)}
           className={`inline-flex items-center gap-1 text-[11px] font-semibold transition ${
-            darkSurface ? 'text-amber-300 hover:text-amber-200' : 'text-emerald-800 hover:text-emerald-950'
+            darkSurface ? 'text-amber-300 hover:text-amber-200' : 'text-pine hover:text-moss'
           }`}
         >
           <span>{isnadOpen ? '− Hide narrator chain / Isnad' : '+ Add specific narrator chain / Isnad (Optional)'}</span>
@@ -330,7 +330,7 @@ export function ResearchCapture({
             className={`mt-1.5 w-full rounded-xl border px-3 py-1.5 font-mono text-xs focus:outline-none ${
               darkSurface
                 ? 'border-stone-700 bg-stone-950/80 text-stone-200 placeholder:text-stone-500 focus:border-amber-500'
-                : 'border-stone-200 bg-stone-50 text-stone-800 placeholder:text-stone-400 focus:border-emerald-700'
+                : 'border-gold/40 bg-sand text-ink placeholder:text-muted focus:border-pine'
             }`}
           />
         )}
@@ -348,17 +348,17 @@ export function ResearchCapture({
         maxLength={4000}
         disabled={disabled}
         placeholder="Ask any question across Qur'an, Hadith, Fiqh, or classical sciences..."
-        className={`min-h-[60px] w-full resize-none bg-transparent pb-2 pt-0.5 text-xs leading-relaxed outline-none sm:text-[13px] ${
+        className={`min-h-[60px] w-full resize-none bg-transparent pb-2 pt-0.5 text-[13px] leading-relaxed outline-none sm:text-[14px] ${
           darkSurface
             ? 'text-stone-100 placeholder:text-stone-500'
-            : 'text-stone-800 placeholder:text-stone-400'
+            : 'text-ink placeholder:text-muted'
         }`}
       />
 
       {/* Integrated Bottom Action Dock (Single Row) */}
       <div
         className={`flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 ${
-          darkSurface ? 'border-stone-800' : 'border-stone-100'
+          darkSurface ? 'border-stone-800' : 'border-gold/30'
         }`}
       >
         <div className="flex items-center gap-1.5">
@@ -370,48 +370,48 @@ export function ResearchCapture({
               aria-haspopup="menu"
               disabled={disabled}
               onClick={() => setAttachOpen(open => !open)}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition disabled:opacity-50 ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-[13px] font-medium transition disabled:opacity-50 ${
                 darkSurface
                   ? 'border-stone-700 bg-stone-800/80 text-stone-200 hover:bg-stone-800'
-                  : 'border-stone-200 bg-stone-50 text-stone-700 hover:bg-stone-100'
+                  : 'border-gold/40 bg-sand text-pine hover:bg-parchment'
               }`}
             >
-              <Paperclip className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
+              <Paperclip className="h-3.5 w-3.5 text-pine" aria-hidden />
               <span>Attach / OCR</span>
             </button>
             {attachOpen && (
               <div
                 role="menu"
-                className="absolute bottom-full left-0 z-20 mb-1.5 w-48 overflow-hidden rounded-xl border border-stone-200 bg-white py-1 text-stone-800 shadow-lg"
+                className="absolute bottom-full left-0 z-20 mb-1.5 w-48 overflow-hidden rounded-xl border border-gold/45 bg-parchment py-1 text-ink shadow-lg"
               >
                 <button
                   type="button"
                   role="menuitem"
                   data-research-capture="photo"
-                  className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-stone-700 hover:bg-stone-50"
+                  className="flex h-9 w-full items-center gap-2 px-3 text-left text-[13px] text-ink hover:bg-sand"
                   onClick={() => chooseCapture('camera')}
                 >
-                  <Camera className="h-3.5 w-3.5 text-emerald-700" aria-hidden />
+                  <Camera className="h-3.5 w-3.5 text-pine" aria-hidden />
                   Take Photo
                 </button>
                 <button
                   type="button"
                   role="menuitem"
                   data-research-capture="upload-photo"
-                  className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-stone-700 hover:bg-stone-50"
+                  className="flex h-9 w-full items-center gap-2 px-3 text-left text-[13px] text-ink hover:bg-sand"
                   onClick={() => chooseCapture('upload_photo')}
                 >
-                  <ImageIcon className="h-3.5 w-3.5 text-stone-500" aria-hidden />
+                  <ImageIcon className="h-3.5 w-3.5 text-muted" aria-hidden />
                   Upload Photo
                 </button>
                 <button
                   type="button"
                   role="menuitem"
                   data-research-capture="upload-file"
-                  className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs text-stone-700 hover:bg-stone-50"
+                  className="flex h-9 w-full items-center gap-2 px-3 text-left text-[13px] text-ink hover:bg-sand"
                   onClick={() => chooseCapture('upload_file')}
                 >
-                  <FileText className="h-3.5 w-3.5 text-emerald-700" aria-hidden />
+                  <FileText className="h-3.5 w-3.5 text-pine" aria-hidden />
                   Upload File / PDF
                 </button>
               </div>
@@ -426,10 +426,10 @@ export function ResearchCapture({
             title={recording ? 'Stop dictation' : 'Dictate the question'}
             className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
               recording
-                ? 'animate-pulse border-emerald-500 bg-emerald-600 text-white shadow-sm'
+                ? 'animate-pulse border-pine bg-pine text-[#F9E7B9] shadow-sm'
                 : darkSurface
                   ? 'border-stone-700 bg-stone-800/80 text-stone-400 hover:text-stone-200'
-                  : 'border-stone-200 bg-stone-50 text-stone-500 hover:bg-stone-100 hover:text-stone-700'
+                  : 'border-gold/40 bg-sand text-muted hover:bg-parchment hover:text-pine'
             }`}
           >
             {transcribing ? (
@@ -456,10 +456,10 @@ export function ResearchCapture({
                 onClick={() => setLang(code)}
                 className={`h-8 min-w-9 rounded-xl border px-2 text-[11px] font-extrabold tracking-wide ${
                   active
-                    ? 'border-emerald-700 bg-[#0A3D2E] text-white'
+                    ? 'border-pine bg-pine text-[#F9E7B9]'
                     : darkSurface
                       ? 'border-stone-700 bg-stone-800 text-stone-200'
-                      : 'border-stone-200 bg-stone-50 text-stone-700'
+                      : 'border-gold/40 bg-sand text-ink'
                 }`}
               >
                 {languageChip(code)}
@@ -473,8 +473,8 @@ export function ResearchCapture({
               setIsnadChain('');
             }}
             disabled={disabled || !value}
-            className={`h-8 rounded-xl px-2.5 text-xs font-medium transition disabled:opacity-40 ${
-              darkSurface ? 'text-stone-400 hover:text-white' : 'text-stone-500 hover:text-stone-800'
+            className={`h-8 rounded-xl px-2.5 text-[13px] font-medium transition disabled:opacity-40 ${
+              darkSurface ? 'text-stone-400 hover:text-white' : 'text-muted hover:text-pine'
             }`}
           >
             Clear

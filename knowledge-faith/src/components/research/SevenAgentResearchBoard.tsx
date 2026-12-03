@@ -230,23 +230,23 @@ function ComparativeSevenRoleBoard({
 
       <section
         data-testid="comparative-role-matrix"
-        className="space-y-4 rounded-3xl border border-[#E2D5B5] bg-white p-5 shadow-sm sm:p-7"
+        className="space-y-4 rounded-3xl border border-gold/55 bg-parchment p-5 text-ink shadow-sm sm:p-7"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-xl font-bold text-[#073C30]">
+            <h2 className={`${wallFontClass(lang)} text-xl font-bold text-pine`}>
               {t.comparativeResearch}
             </h2>
             {question && (
-              <p className="mt-1 text-sm italic text-stone-600">“{question}”</p>
+              <p className="mt-1 text-[13px] italic text-muted sm:text-[14px]">“{question}”</p>
             )}
           </div>
-          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-900">
+          <span className="rounded-full border border-pine/40 bg-pine px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#F9E7B9]">
             7 roles
           </span>
         </div>
         {verificationNote && (
-          <p className="text-xs text-stone-600" data-testid="comparative-board-verification-note">
+          <p className="text-[13px] text-muted" data-testid="comparative-board-verification-note">
             {verificationNote}
           </p>
         )}
@@ -266,38 +266,38 @@ function ComparativeSevenRoleBoard({
                 data-testid={`comparative-role-card-${stage.number}`}
                 className={`rounded-2xl border p-3 ${
                   notNeeded
-                    ? 'border-stone-200 bg-stone-50/80 opacity-80'
+                    ? 'border-gold/25 bg-sand/70 opacity-80'
                     : status === 'completed'
-                      ? 'border-emerald-200 bg-emerald-50/50'
+                      ? 'border-pine/35 bg-sand'
                       : status === 'failed'
                         ? 'border-rose-200 bg-rose-50/50'
-                        : 'border-[#E5DEC9] bg-[#FFFDF9]'
+                        : 'border-gold/40 bg-sand'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 lang={lang} className="truncate text-sm font-extrabold text-stone-900">
+                    <h3 lang={lang} className="truncate text-[13px] font-extrabold text-pine sm:text-[14px]">
                       {stage.label[lang] ?? stage.label.en}
                     </h3>
-                    <p lang={lang} className="mt-0.5 line-clamp-2 text-[11px] text-stone-600">
+                    <p lang={lang} className="mt-0.5 line-clamp-2 text-[11px] text-muted">
                       {stage.role[lang] ?? stage.role.en}
                     </p>
                   </div>
                   {notNeeded ? (
                     <span
                       data-testid={`board-not-needed-${stage.id}`}
-                      className="shrink-0 rounded-full border border-stone-300 bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-stone-600"
+                      className="shrink-0 rounded-full border border-gold/35 bg-parchment px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted"
                     >
                       {t.notNeeded}
                     </span>
                   ) : (
-                    <span className="shrink-0 rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-stone-700">
+                    <span className="shrink-0 rounded-full border border-gold/35 bg-parchment px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-pine">
                       {status}
                     </span>
                   )}
                 </div>
                 {live?.detail && !notNeeded && (
-                  <p className="mt-2 text-[11px] leading-relaxed text-stone-600">{live.detail}</p>
+                  <p className="mt-2 text-[11px] leading-relaxed text-muted">{live.detail}</p>
                 )}
               </article>
             );
@@ -306,7 +306,7 @@ function ComparativeSevenRoleBoard({
         {scriptText && (
           <pre
             data-testid="comparative-board-script"
-            className="max-h-64 overflow-auto whitespace-pre-wrap rounded-2xl border border-emerald-200/70 bg-emerald-50/40 p-3 text-[12px] leading-relaxed text-stone-800"
+            className="max-h-64 overflow-auto whitespace-pre-wrap rounded-2xl border border-gold/40 bg-sand p-3 text-[12px] leading-relaxed text-ink"
           >
             {scriptText}
           </pre>
@@ -714,8 +714,8 @@ function IslamicSevenAgentResearchBoard({
       {/* 1. The Hikmah Synthesis — Core Verdict Banner (sources_only stays honest) */}
       <section
         data-testid="seven-agent-executive-banner"
-        style={{ backgroundColor: '#FFFFFF', color: '#1C1917', borderColor: '#E2D5B5' }}
-        className="relative overflow-visible rounded-3xl border bg-white p-5 text-stone-900 shadow-sm sm:p-7"
+        style={{ backgroundColor: 'var(--color-parchment)', color: 'var(--color-ink)', borderColor: 'var(--color-gold)' }}
+        className="relative overflow-visible rounded-3xl border border-gold bg-parchment p-5 text-ink shadow-sm sm:p-7"
       >
         {/* Top Gilded Accent Bar — clip here so the More menu is not trapped by section overflow */}
         <div
@@ -792,7 +792,7 @@ function IslamicSevenAgentResearchBoard({
 
         <h2
           lang={lang}
-          style={{ color: '#0F2922' }}
+          style={{ color: 'var(--color-pine)' }}
           className={`${wallFontClass(lang, dossier.verdictHeadline)} mt-1.5 text-xl font-extrabold leading-snug sm:text-2xl`}
         >
           {dossier.verdictHeadline}
@@ -800,8 +800,8 @@ function IslamicSevenAgentResearchBoard({
 
         <p
           lang={lang}
-          style={{ color: '#3F3A32' }}
-          className="mt-2.5 max-w-4xl text-sm leading-relaxed sm:text-base"
+          style={{ color: 'var(--color-muted)' }}
+          className={`${profileFontClass(lang, dossier.executiveSummary)} mt-2.5 max-w-4xl text-[13px] leading-relaxed sm:text-[14px]`}
         >
           {dossier.executiveSummary}
         </p>
@@ -825,10 +825,10 @@ function IslamicSevenAgentResearchBoard({
                   data-testid={`hikmah-pillar-${pillar.id}`}
                   style={{
                     borderTopColor: style.stripe,
-                    backgroundColor: '#FFFDF8',
-                    borderColor: '#E5DEC9',
+                    backgroundColor: 'var(--color-sand)',
+                    borderColor: 'var(--color-gold)',
                   }}
-                  className="rounded-2xl border border-t-4 p-3.5 shadow-2xs"
+                  className="rounded-2xl border border-t-4 border-gold/40 bg-sand p-3.5 shadow-2xs"
                 >
                   <span
                     style={{ backgroundColor: style.badge, color: style.text }}
@@ -838,8 +838,8 @@ function IslamicSevenAgentResearchBoard({
                   </span>
                   <p
                     lang={lang}
-                    style={{ color: '#292524' }}
-                    className="mt-2 text-xs leading-relaxed sm:text-[13px]"
+                    style={{ color: 'var(--color-ink)' }}
+                    className={`${profileFontClass(lang, pillar.body)} mt-2 text-[13px] leading-relaxed`}
                   >
                     {pillar.body}
                   </p>
@@ -860,11 +860,11 @@ function IslamicSevenAgentResearchBoard({
             data-testid="board-listen-verdict-btn"
             onClick={handlePlayVerdict}
             style={{
-              backgroundColor: isVerdictPlaying || isVerdictLoading ? '#FEF3C7' : '#FFFFFF',
-              color: '#073C30',
-              borderColor: '#D6C8A9',
+              backgroundColor: isVerdictPlaying || isVerdictLoading ? '#F9E7B9' : 'var(--color-sand)',
+              color: 'var(--color-pine)',
+              borderColor: 'var(--color-gold)',
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition hover:bg-stone-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gold/50 bg-sand px-3 py-1.5 text-[13px] font-bold text-pine transition hover:bg-parchment cursor-pointer"
           >
             {isVerdictLoading ? (
               <AudioLoadingSpinner size={14} className="text-[#B45309]" />
