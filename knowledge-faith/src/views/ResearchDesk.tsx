@@ -924,21 +924,21 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             className="rounded-3xl border border-gold bg-parchment p-5 text-ink shadow-sm"
             data-research-answer
           >
-            <h2 className={`${wallFontClass(lang, liveModel.answer)} text-xl font-bold text-pine sm:text-2xl`}>Answer</h2>
+            <h2 className={`${wallFontClass(lang)} text-xl font-bold text-pine sm:text-2xl`}>Answer</h2>
             {job?.interpretation?.meaning && (
-              <p className={`${profileFontClass(lang, job.interpretation.meaning)} mt-2 text-[13px] leading-relaxed text-muted sm:text-[14px]`}>
-                {job.interpretation.meaning}
+              <p className={`${profileFontClass(lang)} mt-2 text-[13px] leading-relaxed text-muted sm:text-[14px]`}>
+                <ContentText text={job.interpretation.meaning} />
               </p>
             )}
             {job?.interpretation?.scopes?.length ? (
               <ul className={`${profileFontClass(lang)} mt-3 list-disc space-y-1 pl-5 text-[13px] text-ink/85 sm:text-[14px]`}>
                 {job.interpretation.scopes.map(scope => (
-                  <li key={scope.id}>{scope.text}</li>
+                  <li key={scope.id}><ContentText text={scope.text} /></li>
                 ))}
               </ul>
             ) : null}
             {liveModel.answer ? (
-              <p className={`${profileFontClass(lang, liveModel.answer)} mt-3 whitespace-pre-wrap text-[13px] leading-relaxed text-ink sm:text-[14px]`}>
+              <p className={`${profileFontClass(lang)} mt-3 whitespace-pre-wrap text-[13px] leading-relaxed text-ink sm:text-[14px]`}>
                 <ContentText text={liveModel.answer} />
               </p>
             ) : (
