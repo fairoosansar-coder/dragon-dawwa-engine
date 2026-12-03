@@ -252,6 +252,12 @@ function ComparativeSevenRoleBoard({
   const studioSessionId = `${sessionPrefix}roundtable`;
   const lineTts = useLineByLineTts(sessionPrefix);
   const profile = resolveHadithVoiceProfile(voiceProfile);
+  const mixAudioRef = useRef<HTMLAudioElement | null>(null);
+  const mixUrlRef = useRef<string | null>(null);
+  const [mixPlaying, setMixPlaying] = useState(false);
+  const [mixBusy, setMixBusy] = useState(false);
+  const [mixActiveTurn, setMixActiveTurn] = useState(-1);
+  const [mixDetail, setMixDetail] = useState<string | null>(null);
 
   const turns = (spokenLines?.length
     ? spokenLines
@@ -274,41 +280,30 @@ function ComparativeSevenRoleBoard({
     text: string;
     claimIds: string[];
     evidenceIds?: string[];
+    actId?: string;
   }>;
 
   const visibleTurns = turns
     .map((turn, index) => ({ turn, index }))
     .filter(({ turn }) => Boolean(turn.text?.trim()));
 
-  const handlePlayStudio = (
-    startTurnIdx = 0,
-    source: 'main' | 'transcript' = 'main',
-  ) => {
-    // Role 7 gate — never speak until personal playback is unlocked.
-    if (!personalPlaybackUnlocked) return;
-    // Pass full turn list + startIndex so TTS expansion keeps source indices aligned.
-    // currentSourceIndex maps speech chunks back to transcript turns for highlighting.
+  useEffect(() => {
+    return () => {
+      if (mixAudioRef.current) {
+        mixAudioRef.current.pause();
+        mixAudioRef.current = null;
+      }
+      if (mixUrlRef.current) {
+        URL.revokeObjectURL(mixUrlRef.current);
+        mixUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  const playLineByLineFallback = (startTurnIdx: number) => {
     const lines = visibleTurns.map(({ turn }) => turn.text);
     const speakers = visibleTurns.map(({ turn }) => turn.speaker);
     if (!lines.length || !lines.some(t => t.trim())) return;
-    // Main Play control: toggle pause/resume on the active session.
-    if (source === 'main' && lineTts.sessionId === studioSessionId && lineTts.status === 'playing') {
-      lineTts.pause();
-      return;
-    }
-    if (source === 'main' && lineTts.sessionId === studioSessionId && lineTts.status === 'paused') {
-      void lineTts.jumpToSource(Math.max(0, lineTts.currentSourceIndex));
-      return;
-    }
-    // Transcript turn clicks always seek/start at that source turn (even mid-playback).
-    if (
-      source === 'transcript'
-      && lineTts.sessionId === studioSessionId
-      && lineTts.status !== 'idle'
-    ) {
-      void lineTts.jumpToSource(startTurnIdx);
-      return;
-    }
     setAudioPlaybackRate(speed);
     void lineTts.start({
       sessionId: studioSessionId,
@@ -319,6 +314,120 @@ function ComparativeSevenRoleBoard({
       voiceProfile: profile.id,
       speed,
     });
+  };
+
+  const stopMixPlayback = () => {
+    if (mixAudioRef.current) {
+      mixAudioRef.current.pause();
+      mixAudioRef.current = null;
+    }
+    setMixPlaying(false);
+    setMixActiveTurn(-1);
+  };
+
+  const startMixFromBase64 = (audioBase64: string, mimeType: string) => {
+    stopMixPlayback();
+    lineTts.stop();
+    const bytes = Uint8Array.from(atob(audioBase64), c => c.charCodeAt(0));
+    const blob = new Blob([bytes], { type: mimeType || 'audio/mpeg' });
+    if (mixUrlRef.current) URL.revokeObjectURL(mixUrlRef.current);
+    const url = URL.createObjectURL(blob);
+    mixUrlRef.current = url;
+    const audio = new Audio(url);
+    audio.playbackRate = speed;
+    mixAudioRef.current = audio;
+    const n = Math.max(1, visibleTurns.length);
+    audio.ontimeupdate = () => {
+      if (!audio.duration || !Number.isFinite(audio.duration)) return;
+      const idx = Math.min(n - 1, Math.floor((audio.currentTime / audio.duration) * n));
+      setMixActiveTurn(idx);
+    };
+    audio.onended = () => {
+      setMixPlaying(false);
+      setMixActiveTurn(-1);
+    };
+    audio.onpause = () => setMixPlaying(false);
+    audio.onplay = () => setMixPlaying(true);
+    void audio.play().then(() => setMixPlaying(true)).catch(() => {
+      setMixPlaying(false);
+      playLineByLineFallback(0);
+    });
+  };
+
+  const handlePlayStudio = (
+    startTurnIdx = 0,
+    source: 'main' | 'transcript' = 'main',
+  ) => {
+    // Role 7 gate — never speak until personal playback is unlocked.
+    if (!personalPlaybackUnlocked) return;
+    const lines = visibleTurns.map(({ turn }) => turn.text);
+    if (!lines.length || !lines.some(t => t.trim())) return;
+
+    // Prefer mastered studio-mix (voices + foley + ambient bed) for the main Play control.
+    if (source === 'main' && runId) {
+      if (mixPlaying && mixAudioRef.current) {
+        mixAudioRef.current.pause();
+        setMixPlaying(false);
+        return;
+      }
+      if (mixAudioRef.current && !mixPlaying) {
+        void mixAudioRef.current.play().then(() => setMixPlaying(true)).catch(() => playLineByLineFallback(0));
+        return;
+      }
+      if (mixBusy) return;
+      setMixBusy(true);
+      setMixDetail('Mixing multi-voice + atmosphere…');
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/research/comparative/jobs/${encodeURIComponent(runId)}/studio-mix`,
+            {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/json' },
+            },
+          );
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok || !body?.mix?.audioBase64) {
+            setMixDetail(body?.error || body?.mix?.detail || 'Studio mix unavailable — using voice-only playback');
+            playLineByLineFallback(0);
+            return;
+          }
+          setMixDetail(
+            typeof body.mix.detail === 'string'
+              ? body.mix.detail
+              : `Mixed with ${Array.isArray(body.mix.cuesUsed) ? body.mix.cuesUsed.length : 0} atmosphere cue(s)`,
+          );
+          startMixFromBase64(String(body.mix.audioBase64), String(body.mix.mimeType || 'audio/mpeg'));
+        } catch (err) {
+          setMixDetail(err instanceof Error ? err.message : 'Studio mix failed');
+          playLineByLineFallback(0);
+        } finally {
+          setMixBusy(false);
+        }
+      })();
+      return;
+    }
+
+    // Transcript seek / no runId: line-by-line TTS (keeps turn highlighting).
+    stopMixPlayback();
+    if (source === 'main' && lineTts.sessionId === studioSessionId && lineTts.status === 'playing') {
+      lineTts.pause();
+      return;
+    }
+    if (source === 'main' && lineTts.sessionId === studioSessionId && lineTts.status === 'paused') {
+      void lineTts.jumpToSource(Math.max(0, lineTts.currentSourceIndex));
+      return;
+    }
+    if (
+      source === 'transcript'
+      && lineTts.sessionId === studioSessionId
+      && lineTts.status !== 'idle'
+    ) {
+      void lineTts.jumpToSource(startTurnIdx);
+      return;
+    }
+    playLineByLineFallback(startTurnIdx);
   };
 
   const archivePayload: SevenAgentResearchDossier = {
@@ -373,9 +482,13 @@ function ComparativeSevenRoleBoard({
     })),
     roundtableTurns: visibleTurns.map(({ turn }) => ({
       speaker: turn.speaker,
-      role: turn.speaker,
+      // Avoid duplicate "Islamic Scholar Desk / Islamic Scholar Desk" headers on reopen.
+      role: turn.actId
+        ? String(turn.actId).replace(/_/g, ' ')
+        : comparativeHadithVoiceProfileForSpeaker(turn.speaker),
       voiceProfile: comparativeHadithVoiceProfileForSpeaker(turn.speaker),
       text: turn.text,
+      actId: turn.actId,
     })),
     // Keep archive script for reopen/TTS — not rendered as a second visible transcript block.
     roundtableScriptText: scriptText || visibleTurns.map(({ turn }) => `${turn.speaker}: ${turn.text}`).join('\n'),
@@ -636,15 +749,25 @@ function ComparativeSevenRoleBoard({
           evidence={evidence}
           studioCues={studioCues}
           activeTurnIndex={
-            lineTts.sessionId === studioSessionId && lineTts.status !== 'idle'
-              ? Math.max(0, lineTts.currentSourceIndex)
-              : -1
+            mixPlaying || mixActiveTurn >= 0
+              ? Math.max(0, mixActiveTurn)
+              : lineTts.sessionId === studioSessionId && lineTts.status !== 'idle'
+                ? Math.max(0, lineTts.currentSourceIndex)
+                : -1
           }
-          playing={lineTts.sessionId === studioSessionId && lineTts.status === 'playing'}
-          unlocked={Boolean(personalPlaybackUnlocked)}
+          playing={
+            mixPlaying
+            || (lineTts.sessionId === studioSessionId && lineTts.status === 'playing')
+          }
+          unlocked={Boolean(personalPlaybackUnlocked) && !mixBusy}
           onPlayToggle={() => handlePlayStudio(0, 'main')}
           onSeekTurn={index => handlePlayStudio(index, 'transcript')}
         />
+        {(mixBusy || mixDetail) && (
+          <p className="text-[11px] text-muted" data-testid="studio-mix-status">
+            {mixBusy ? 'Mixing multi-voice + atmosphere…' : mixDetail}
+          </p>
+        )}
 
         {/* Script retained only as a non-visible test hook — never re-render the raw concat under the cards. */}
         {scriptText && personalPlaybackUnlocked && (
@@ -1699,15 +1822,18 @@ function IslamicSevenAgentResearchBoard({
                     <span style={{ color: '#1C1917' }} className="text-xs font-extrabold">
                       {turn.speaker}
                     </span>
-                    <span
-                      style={{
-                        backgroundColor: turnAccent.badgeBg,
-                        color: turnAccent.badgeText,
-                      }}
-                      className="rounded-full px-2.5 py-0.5 text-[10px] font-bold"
-                    >
-                      {turn.role}
-                    </span>
+                    {turn.role
+                      && turn.role.trim().toLowerCase() !== turn.speaker.trim().toLowerCase() && (
+                      <span
+                        style={{
+                          backgroundColor: turnAccent.badgeBg,
+                          color: turnAccent.badgeText,
+                        }}
+                        className="rounded-full px-2.5 py-0.5 text-[10px] font-bold"
+                      >
+                        {turn.role}
+                      </span>
+                    )}
                     {turn.chapter && (
                       <span
                         style={{

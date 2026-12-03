@@ -25,6 +25,51 @@ export const BIBLE_SOURCE_RIGHTS = {
   canonicalUrl: 'https://scripture.api.bible/',
 } as const;
 
+/** Public-domain WEB edition id on API.Bible. */
+export const WEB_BIBLE_ID = '9879dbb7cfe39e4d-01';
+
+/** Public-domain English editions: narration + paraphrase permitted with attribution. */
+export function isPublicDomainBibleEdition(editionOrId: string | null | undefined): boolean {
+  const s = String(editionOrId ?? '').toLowerCase();
+  if (!s) return false;
+  if (s.includes(WEB_BIBLE_ID.toLowerCase())) return true;
+  if (/\bweb\b|world english bible/.test(s)) return true;
+  if (/\bkjv\b|king james/.test(s)) return true;
+  if (/\basv\b|american standard/.test(s)) return true;
+  return false;
+}
+
+export function rightsForBibleEdition(
+  editionOrId: string | null | undefined,
+  canonicalUrl?: string | null,
+): {
+  source: string;
+  conditions: string;
+  generatedWork: boolean;
+  checkedOn: string;
+  attributionRequired: boolean;
+  fullTextStorageAllowed: boolean;
+  narrationReuseAllowed: boolean;
+  canonicalUrl: string | null;
+  license: string | null;
+} {
+  const pd = isPublicDomainBibleEdition(editionOrId);
+  return {
+    source: BIBLE_SOURCE_RIGHTS.source,
+    generatedWork: BIBLE_SOURCE_RIGHTS.generatedWork,
+    checkedOn: BIBLE_SOURCE_RIGHTS.checkedOn,
+    attributionRequired: BIBLE_SOURCE_RIGHTS.attributionRequired,
+    fullTextStorageAllowed: pd,
+    narrationReuseAllowed: pd,
+    // paraphrasePermitted for PD editions is expressed via narrationReuseAllowed + conditions.
+    license: pd ? 'PublicDomain' : null,
+    canonicalUrl: canonicalUrl ?? BIBLE_SOURCE_RIGHTS.canonicalUrl,
+    conditions: pd
+      ? 'Public-domain English Bible edition (WEB / KJV / ASV). Full-text storage, narration, and localized summary/explanation permitted with attribution. Denominational doctrine is not inferred from the verse alone.'
+      : BIBLE_SOURCE_RIGHTS.conditions,
+  };
+}
+
 const BOOK_ALIASES: Record<string, string> = {
   genesis: 'GEN', exodus: 'EXO', leviticus: 'LEV', numbers: 'NUM', deuteronomy: 'DEU',
   matthew: 'MAT', mark: 'MRK', luke: 'LUK', john: 'JHN', acts: 'ACT',
@@ -95,7 +140,10 @@ export function bibleFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenc
       revisionOrDigest: digest(translation),
       permittedExcerpt: translation,
       context: 'Fixture Bible passage for Micah 6:8 only. Canon noted as Protestant for the WEB edition.',
-      rights: { ...BIBLE_SOURCE_RIGHTS, canonicalUrl: `https://bible-api.com/${encodeURIComponent(resolved.raw)}` },
+      rights: rightsForBibleEdition(
+        'World English Bible (fixture)',
+        `https://bible-api.com/${encodeURIComponent(resolved.raw)}`,
+      ),
       originalText: null,
       translationText: translation,
     },
@@ -118,15 +166,28 @@ async function fetchApiBible(
   bibleId: string,
   signal?: AbortSignal,
 ): Promise<{ text: string; translation: string; url: string } | null> {
+  const headers = { 'api-key': apiKey, Accept: 'application/json' };
+  // Multi-verse ranges: passages endpoint returns the full span (avoids mid-verse truncation).
+  if (loc.verseStart !== loc.verseEnd) {
+    const passageId = `${loc.book}.${loc.chapter}.${loc.verseStart}-${loc.book}.${loc.chapter}.${loc.verseEnd}`;
+    const passageUrl =
+      `https://api.scripture.api.bible/v1/bibles/${encodeURIComponent(bibleId)}/passages/${encodeURIComponent(passageId)}`
+      + `?content-type=text&include-notes=false&include-titles=false`;
+    const passageRes = await fetch(passageUrl, { signal, headers });
+    if (passageRes.ok) {
+      const body = (await passageRes.json()) as { data?: { content?: string } };
+      const text = String(body.data?.content ?? '').replace(/\s+/g, ' ').trim();
+      if (text) {
+        return { text, translation: bibleId, url: 'https://scripture.api.bible/' };
+      }
+    }
+  }
   const verseId =
     loc.verseStart === loc.verseEnd
       ? `${loc.book}.${loc.chapter}.${loc.verseStart}`
       : `${loc.book}.${loc.chapter}.${loc.verseStart}-${loc.book}.${loc.chapter}.${loc.verseEnd}`;
   const url = `https://api.scripture.api.bible/v1/bibles/${encodeURIComponent(bibleId)}/verses/${encodeURIComponent(verseId)}?content-type=text&include-notes=false&include-titles=false`;
-  const res = await fetch(url, {
-    signal,
-    headers: { 'api-key': apiKey, Accept: 'application/json' },
-  });
+  const res = await fetch(url, { signal, headers });
   if (!res.ok) return null;
   const body = (await res.json()) as { data?: { content?: string; reference?: string; bibleId?: string } };
   const text = String(body.data?.content ?? '').replace(/\s+/g, ' ').trim();
@@ -158,8 +219,10 @@ async function discoverApiBibleId(apiKey: string, signal?: AbortSignal): Promise
       return lang === 'eng' || lang.startsWith('en');
     });
     if (!english.length) return null;
-    const preferred = english.find(b => /web|world english/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
-      ?? english.find(b => /kjv|asv|bsb|nasb|csb|niv/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
+    const preferred = english.find(b => String(b.id ?? '') === WEB_BIBLE_ID)
+      ?? english.find(b => /web|world english/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
+      ?? english.find(b => /kjv|asv/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
+      ?? english.find(b => /bsb|nasb|csb|niv/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
       ?? english[0];
     return preferred?.id ?? null;
   } catch {
@@ -217,9 +280,18 @@ export function createBibleAdapter(opts?: {
         if (apiKey) {
           try {
             if (!cachedBibleId) {
-              cachedBibleId = await discoverApiBibleId(apiKey, signal);
-            }
-            if (cachedBibleId) {
+              // Prefer the known public-domain WEB id before discovery.
+              cachedBibleId = WEB_BIBLE_ID;
+              const webTry = await fetchApiBible(loc, apiKey, cachedBibleId, signal);
+              if (webTry) {
+                opened = webTry;
+              } else {
+                cachedBibleId = await discoverApiBibleId(apiKey, signal);
+                if (cachedBibleId) {
+                  opened = await fetchApiBible(loc, apiKey, cachedBibleId, signal);
+                }
+              }
+            } else {
               opened = await fetchApiBible(loc, apiKey, cachedBibleId, signal);
             }
           } catch {
@@ -236,22 +308,33 @@ export function createBibleAdapter(opts?: {
             liveCallMade: true,
           };
         }
+        const rights = rightsForBibleEdition(opened.translation, opened.url);
+        // Never mid-truncate PD passages (e.g. Luke 10:25-37). Restricted editions stay excerpted.
+        const permittedExcerpt = rights.narrationReuseAllowed
+          ? opened.text.trim()
+          : opened.text.slice(0, 1200);
+        const editionLabel =
+          opened.translation === WEB_BIBLE_ID || /web|world english/i.test(opened.translation)
+            ? `World English Bible (${WEB_BIBLE_ID})`
+            : opened.translation;
         const record: ComparativeEvidenceRecord = {
           id: `christianity:bible:${loc.book}.${loc.chapter}.${loc.verseStart}:${digest(opened.translation)}`,
           tradition: 'christianity',
           school: 'Canon as published by the selected edition',
           work: 'Bible',
           locator: loc.raw,
-          edition: opened.translation,
-          translatorOrAuthor: opened.translation,
+          edition: editionLabel,
+          translatorOrAuthor: editionLabel,
           language: 'en',
           sourceClass: 'translation',
           canonicalUrl: opened.url,
           retrievedAt: now,
           revisionOrDigest: digest(opened.text),
-          permittedExcerpt: opened.text.slice(0, 1200),
-          context: 'Opened from a permitted Bible edition. Denominational doctrine is not inferred from this verse alone.',
-          rights: { ...BIBLE_SOURCE_RIGHTS, canonicalUrl: opened.url },
+          permittedExcerpt,
+          context: rights.narrationReuseAllowed
+            ? 'Opened from a public-domain Bible edition (WEB/KJV/ASV). Narration and localized summary permitted with attribution. Denominational doctrine is not inferred from this verse alone.'
+            : 'Opened from a permitted Bible edition. Narration reuse not permitted for this source — cite + localized summary only. Denominational doctrine is not inferred from this verse alone.',
+          rights,
           originalText: null,
           translationText: opened.text,
         };

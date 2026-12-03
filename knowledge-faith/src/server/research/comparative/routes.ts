@@ -21,6 +21,7 @@ import { mixComparativeEpisode } from '../../audio/comparativeEpisodeMix.ts';
 import { synthesizeHadithVoice } from '../../elevenlabsTts.ts';
 import { comparativeHadithVoiceProfileForSpeaker } from '../../../shared/geminiVoices.ts';
 import { archiveComparativeRun, readComparativeRun } from './archive.ts';
+import { ensureGuaranteedStudioCues } from './dossierWriter.ts';
 import { runComparativeResearch, type ComparativeRunResult } from './orchestrator.ts';
 
 function ownerFromRequest(req: Request): string | null {
@@ -327,7 +328,7 @@ export function comparativeResearchRouter(deps?: {
 
       const mix = await mixComparativeEpisode({
         clips,
-        cues: found.episode.studioCues ?? [],
+        cues: ensureGuaranteedStudioCues(found.episode.studioCues ?? [], lines),
       });
       res.json({
         runId: found.runId,

@@ -7,7 +7,10 @@ import {
   comparativeStudioVoiceForSpeaker,
   isRecognizedComparativeStudioSpeaker,
 } from '../src/server/audio/comparativeStudioVoices.ts';
-import { enforceHalalVocalDuffPrompt } from '../src/server/audio/elevenlabsSound.ts';
+import {
+  enforceHalalVocalDuffPrompt,
+  proceduralAtmosphereWavBase64,
+} from '../src/server/audio/elevenlabsSound.ts';
 import {
   canonicalQuranUrl,
   canonicalSunnahUrl,
@@ -67,6 +70,22 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     assert.match(mix, /normalize=0/);
     assert.match(mix, /afade=t=in.*adelay/);
     assert.match(mix, /refusing stacked-cue episode/);
+    // Audible atmosphere levels (not near-silent beds).
+    assert.match(mix, /0\.112/);
+    assert.match(mix, /0\.2/);
+  });
+
+  it('builds a non-silent procedural atmosphere WAV when ElevenLabs is unavailable', () => {
+    const b64 = proceduralAtmosphereWavBase64(1.5, 'sfx');
+    const buf = Buffer.from(b64, 'base64');
+    assert.ok(buf.length > 44);
+    assert.equal(buf.toString('utf8', 0, 4), 'RIFF');
+    let peak = 0;
+    for (let i = 44; i + 1 < buf.length; i += 2) {
+      const sample = Math.abs(buf.readInt16LE(i));
+      if (sample > peak) peak = sample;
+    }
+    assert.ok(peak > 100, `expected audible procedural peak, got ${peak}`);
   });
 
   it('grounds the well opening only when the opened record supports it', () => {

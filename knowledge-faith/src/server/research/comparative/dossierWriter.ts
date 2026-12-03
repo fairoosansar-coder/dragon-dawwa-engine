@@ -61,10 +61,22 @@ function makeCue(
   };
 }
 
+/**
+ * Live Role 6 is the production default whenever Anthropic/Gemini keys exist.
+ * Deterministic template only for explicit fixture/demo, unit tests, or zero keys.
+ */
 function liveSynthesisEnabled(): boolean {
-  if (process.env.COMPARATIVE_LIVE_SYNTHESIS === '1') return true;
   if (process.env.COMPARATIVE_LIVE_SYNTHESIS === '0') return false;
-  return process.env.NODE_TEST_CONTEXT == null;
+  if (process.env.DD_COMPARATIVE_FIXTURE_DEMO === '1') return false;
+  if (process.env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT != null) {
+    // Tests stay deterministic unless explicitly opted into live synthesis.
+    return process.env.COMPARATIVE_LIVE_SYNTHESIS === '1';
+  }
+  return true;
+}
+
+function llmKeysPresent(): boolean {
+  return anthropicConfigured() || geminiConfigured();
 }
 
 function speakerForTradition(tradition: FaithTradition): string {
@@ -944,8 +956,10 @@ function applyNarrationPolicy(
 function validateLiveTurns(
   turns: LivePayload['turns'],
   evidence: readonly ComparativeEvidenceRecord[],
-): ComparativeSpokenLine[] | null {
-  if (!turns || turns.length < 6 || turns.length > 12) return null;
+): { lines: ComparativeSpokenLine[] | null; reason: string | null } {
+  if (!turns || turns.length < 6 || turns.length > 12) {
+    return { lines: null, reason: `turn_count_${turns?.length ?? 0}` };
+  }
   const byId = new Map(evidence.map(e => [e.id, e]));
   const out: ComparativeSpokenLine[] = [];
   for (let i = 0; i < turns.length; i++) {
@@ -956,7 +970,9 @@ function validateLiveTurns(
       ?.replace(/\[(?:SFX|AUDIO CUE|MUSIC|PAUSE)[^\]]*\]/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!speaker || !text) return null;
+    if (!speaker || !text) {
+      return { lines: null, reason: `empty_turn_${i}` };
+    }
     const evidenceIds = (turn.evidenceIds ?? []).filter(id => byId.has(id));
     const isHostOrEditor = /brother feroz|\(host\)|comparative editor/i.test(speaker);
     // Only first/last greeting/close may skip quote grounding — never mid-body material claims.
@@ -973,7 +989,9 @@ function validateLiveTurns(
     const skipGrounding = isEdgeFraming || (isSourceCheckPrompt && !recitedExcerpt);
 
     if (!skipGrounding) {
-      if (!evidenceIds.length) return null;
+      if (!evidenceIds.length) {
+        return { lines: null, reason: `missing_evidenceIds_turn_${i}` };
+      }
       const passages = evidenceIds.map(id => byId.get(id)!);
       const combined = passages
         .map(p => `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''} ${p.locator} ${p.work}`)
@@ -987,6 +1005,11 @@ function validateLiveTurns(
           || (locTok && ln.includes(locTok)),
         );
       });
+      // ta/si paraphrase often cites numeric locators (4:36, 6014) without English work names.
+      const citesLocatorDigits = passages.some(p => {
+        const nums = `${p.locator}`.match(/\d{2,}/g) ?? [];
+        return nums.some(n => ln.includes(n));
+      });
       const excerptGrounded =
         excerptSupports(text, combined)
         || passages.some(p => {
@@ -995,10 +1018,16 @@ function validateLiveTurns(
           return Boolean(loc && ln.includes(loc.split(/\s+/)[0]!.toLowerCase()))
             && (frag.length < 12 || ln.includes(frag.slice(0, 24)));
         });
-      // Verbatim recitations must overlap opened text; paraphrase desk turns may cite work/locator.
-      const grounded = recitedExcerpt ? excerptGrounded : (excerptGrounded || citesOpened);
-      if (!grounded && recitedExcerpt) return null;
-      if (!grounded && !isHostOrEditor) return null;
+      // Verbatim recitations must overlap opened text; paraphrase desk turns may cite work/locator/digits.
+      const grounded = recitedExcerpt
+        ? excerptGrounded
+        : (excerptGrounded || citesOpened || citesLocatorDigits);
+      if (!grounded && recitedExcerpt) {
+        return { lines: null, reason: `ungrounded_recitation_turn_${i}` };
+      }
+      if (!grounded && !isHostOrEditor) {
+        return { lines: null, reason: `ungrounded_desk_turn_${i}` };
+      }
     }
 
     const scrubbed = applyNarrationPolicy(text, evidence);
@@ -1025,7 +1054,7 @@ function validateLiveTurns(
       actId: parseActId(turn.actId),
     });
   }
-  return out;
+  return { lines: out, reason: null };
 }
 
 async function tryLiveSynthesis(input: {
@@ -1035,10 +1064,16 @@ async function tryLiveSynthesis(input: {
   evidence: readonly ComparativeEvidenceRecord[];
   claims: MaterialClaimLink[];
   signal?: AbortSignal;
-}): Promise<ComparativeEpisodeDraft | null> {
-  if (!liveSynthesisEnabled()) return null;
-  if (!anthropicConfigured() && !geminiConfigured()) return null;
-  if (!input.evidence.length) return null;
+}): Promise<{ draft: ComparativeEpisodeDraft | null; failReason: string | null }> {
+  if (!liveSynthesisEnabled()) {
+    return { draft: null, failReason: 'live_synthesis_gated_off' };
+  }
+  if (!llmKeysPresent()) {
+    return { draft: null, failReason: 'no_llm_keys(ANTHROPIC_API_KEY|GEMINI_API_KEY)' };
+  }
+  if (!input.evidence.length) {
+    return { draft: null, failReason: 'empty_evidence' };
+  }
 
   const langRule =
     input.language === 'ta'
@@ -1126,20 +1161,19 @@ async function tryLiveSynthesis(input: {
     }
   }
   if (!payload) {
-    if (liveFailReason) {
-      console.warn(`[comparative/role6] live synthesis unavailable (${liveFailReason}); using deterministic fallback`);
-    }
-    return null;
+    return { draft: null, failReason: liveFailReason ?? 'llm_empty_payload' };
   }
 
-  const liveLines = validateLiveTurns(payload.turns, input.evidence);
-  if (!liveLines) {
-    console.warn('[comparative/role6] live turns failed grounding validation; using deterministic fallback');
-    return null;
+  const validated = validateLiveTurns(payload.turns, input.evidence);
+  if (!validated.lines) {
+    return {
+      draft: null,
+      failReason: `validation:${validated.reason ?? 'rejected'}`,
+    };
   }
 
   // Bind claim ids onto live lines by tradition desk speakers where possible.
-  const lines: SpokenLineForCheck[] = liveLines.map(line => {
+  const lines: SpokenLineForCheck[] = validated.lines.map(line => {
     const tradition = traditionFromSpeaker(line.speaker);
     const claim = tradition ? input.claims.find(c => c.tradition === tradition) : undefined;
     const central = input.claims.find(c => c.tradition === 'comparative');
@@ -1153,7 +1187,7 @@ async function tryLiveSynthesis(input: {
     };
   });
 
-  const studioCues = parseLiveCues(payload.cues, lines);
+  const studioCues = ensureGuaranteedStudioCues(parseLiveCues(payload.cues, lines), lines);
 
   const base = buildDeterministicDossier(
     input.question,
@@ -1173,7 +1207,133 @@ async function tryLiveSynthesis(input: {
     dossier.islamicSynthesis,
   );
 
-  return toDraft(dossier, lines, input.claims, input.evidence, 'live', studioCues);
+  return {
+    draft: toDraft(dossier, lines, input.claims, input.evidence, 'live', studioCues),
+    failReason: null,
+  };
+}
+
+/**
+ * Guarantee audible atmosphere: intro chime+bed, scene foley, act-transition chimes, outro bed.
+ * Never leave studioCues empty for a comparative episode with spoken lines.
+ */
+export function ensureGuaranteedStudioCues(
+  cues: readonly ComparativeStudioCue[],
+  lines: SpokenLineForCheck[],
+): ComparativeStudioCue[] {
+  const out = [...cues];
+  const has = (idPrefix: string) => out.some(c => c.id.includes(idPrefix));
+  const firstId = lines[0]?.id ?? null;
+  const lastId = lines[lines.length - 1]?.id ?? null;
+  const traditionIdx = Math.max(0, lines.findIndex(l => /buddh|christian|hindu|tradition/i.test(l.speaker)));
+  const islamicIdx = Math.max(0, lines.findIndex(l => /islamic scholar|islam desk/i.test(l.speaker)));
+  const commonIdx = Math.max(0, lines.findIndex(l => /comparative editor/i.test(l.speaker)));
+
+  if (!has('opening-chime') && !has('opening-well') && !has('sfx:opening')) {
+    out.unshift(
+      makeCue(
+        'cue:sfx:opening-chime',
+        'sfx',
+        'soft reverent acoustic studio chime, warm wooden room tone, subtle natural resonance, no melody instruments',
+        2.2,
+        'opening_scene',
+        firstId,
+        'Ambience: Studio intro chime',
+      ),
+    );
+  }
+  if (!has('opening-hum') && !has('music:opening')) {
+    out.push(
+      makeCue(
+        'cue:music:opening-hum',
+        'music',
+        'soft a cappella vocal hum pad with distant soft duff frame-drum pulse, sparse contemplative atmosphere under speech',
+        6,
+        'opening_scene',
+        firstId,
+        'Bed: Subtle vocal hum & duff',
+      ),
+    );
+  }
+  if (!has('scene-foley') && !has('opening-well')) {
+    out.push(
+      makeCue(
+        'cue:sfx:scene-foley',
+        'sfx',
+        'quiet night air and stone well water dip, gentle page turn, calm acoustic room tone for scriptural scene',
+        4.5,
+        'opening_scene',
+        firstId,
+        'Ambience: Scene foley',
+      ),
+    );
+  }
+  if (!has('transition-tradition') && lines[traditionIdx]) {
+    out.push(
+      makeCue(
+        'cue:sfx:transition-tradition',
+        'sfx',
+        'subtle 1.2-second warm acoustic transition chime and soft breath pause, -18 dB studio chapter separator',
+        1.2,
+        'tradition_seat',
+        lines[traditionIdx]?.id ?? null,
+        'Ambience: Act transition',
+      ),
+    );
+  }
+  if (!has('transition-islamic') && lines[islamicIdx]) {
+    out.push(
+      makeCue(
+        'cue:sfx:transition-islamic',
+        'sfx',
+        'subtle warm acoustic transition chime separating tradition seat from islamic seat, soft room tone',
+        1.2,
+        'islamic_seat',
+        lines[islamicIdx]?.id ?? null,
+        'Ambience: Act transition',
+      ),
+    );
+  }
+  if (!has('transition-common') && lines[commonIdx]) {
+    out.push(
+      makeCue(
+        'cue:sfx:transition-common',
+        'sfx',
+        'subtle warm acoustic transition chime into common seat debate, soft breath pause',
+        1.2,
+        'common_seat',
+        lines[commonIdx]?.id ?? null,
+        'Ambience: Act transition',
+      ),
+    );
+  }
+  if (!has('closing-hum') && !has('music:closing')) {
+    out.push(
+      makeCue(
+        'cue:music:closing-hum',
+        'music',
+        'warm human vocal hum and gentle duff cadence swell after closing sign-off, fade out',
+        4,
+        'closing',
+        lastId,
+        'Bed: Closing vocal hum & duff',
+      ),
+    );
+  }
+  if (!has('closing-well') && !has('sfx:closing')) {
+    out.push(
+      makeCue(
+        'cue:sfx:closing-well',
+        'sfx',
+        'quiet footsteps stopping on gravel near stone well, soft ambient room tone, gentle water echo fading',
+        3.5,
+        'closing',
+        lastId,
+        'Ambience: Closing scene',
+      ),
+    );
+  }
+  return out;
 }
 
 /**
@@ -1188,8 +1348,18 @@ export async function writeComparativeEpisode(input: {
   claims: MaterialClaimLink[];
   signal?: AbortSignal;
 }): Promise<ComparativeEpisodeDraft> {
-  const live = await tryLiveSynthesis(input);
+  const { draft: live, failReason } = await tryLiveSynthesis(input);
   if (live) return live;
+
+  const reason =
+    failReason
+    ?? (!llmKeysPresent() ? 'no_llm_keys' : 'unknown');
+  console.warn(
+    `[comparative/role6] using deterministic fallback — reason=${reason} `
+    + `anthropic=${anthropicConfigured()} gemini=${geminiConfigured()} `
+    + `NODE_ENV=${process.env.NODE_ENV ?? ''} FIXTURE_DEMO=${process.env.DD_COMPARATIVE_FIXTURE_DEMO ?? ''} `
+    + `LIVE_FLAG=${process.env.COMPARATIVE_LIVE_SYNTHESIS ?? ''}`,
+  );
 
   const dossier = buildDeterministicDossier(
     input.question,
@@ -1210,6 +1380,6 @@ export async function writeComparativeEpisode(input: {
     input.claims,
     input.evidence,
     'deterministic_fallback',
-    studioCues,
+    ensureGuaranteedStudioCues(studioCues, lines),
   );
 }
