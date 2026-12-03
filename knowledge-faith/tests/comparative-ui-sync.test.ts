@@ -83,6 +83,14 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
       ['islam', 'buddhism'],
     );
     assert.deepEqual(
+      suggestTraditionsFromQuestion('தம்மபதம் மற்றும் குர்ஆன் என்ன சொல்கின்றன?'),
+      ['islam', 'buddhism'],
+    );
+    assert.deepEqual(
+      suggestTraditionsFromQuestion('ධම්මපද සහ කුර්ආන් කුමක් කියයිද?'),
+      ['islam', 'buddhism'],
+    );
+    assert.deepEqual(
       suggestTraditionsFromQuestion('How do the Gita and Vedas speak of duty compared with Islam?'),
       ['islam', 'hinduism'],
     );
@@ -128,10 +136,17 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(board, /IslamicSevenAgentResearchBoard/);
     assert.match(board, /visibleRoundtableTurns/);
     assert.match(board, /Boolean\(turn\.text\?\.trim\(\)\)/);
-    assert.match(board, /normalizeConfidencePercent\(dossier\.confidenceScore\)/);
+    assert.equal(board.includes('normalizeConfidencePercent(dossier.confidenceScore)'), false);
     assert.match(panel, /COMPARATIVE_ROLE_STAGES/);
     assert.match(panel, /t\.rolesCompletedLabel/);
     assert.match(panel, /r\.applicable && r\.status === 'completed'/);
+    // Active mode pills: deep pine #073C30 + gold leaf #F9E7B9 (never mint + white).
+    assert.match(panel, /backgroundColor: '#073C30'/);
+    assert.match(panel, /color: '#F9E7B9'/);
+    assert.match(panel, /bg-\[#073C30\]/);
+    assert.match(panel, /text-\[#F9E7B9\]/);
+    assert.match(panel, /data-mode-chrome/);
+    assert.match(panel, /border-gold\/40 bg-sand text-ink/);
   });
 });
 
@@ -157,6 +172,15 @@ describe('desk hygiene — empty turns + saved history dedupe', () => {
     assert.match(archive, /uniqueJobHistory/);
     assert.match(archive, /normalizeResearchQuestion/);
     assert.match(archive, /t\.priorDeskResearch/);
-    assert.match(archive, /normalizeConfidencePercent\(item\.confidenceScore\)/);
+    assert.match(archive, /isSourcesOnlyOrUnavailable/);
+    assert.equal(archive.includes('normalizeConfidencePercent(item.confidenceScore)'), false);
+  });
+
+  it('locks active Research Mode pills to deep pine + gold leaf in CSS', () => {
+    const css = readFileSync(path.join(root, 'src/index.css'), 'utf8');
+    assert.match(css, /#073C30 !important/);
+    assert.match(css, /#F9E7B9 !important/);
+    assert.match(css, /data-mode-chrome='active'/);
+    assert.match(css, /never mint \+ white/);
   });
 });

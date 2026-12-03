@@ -16,7 +16,7 @@ import { useApp } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import {
   formatConfidencePercent,
-  normalizeConfidencePercent,
+  isSourcesOnlyOrUnavailable,
   preferNewerDossier,
   sortDossiersNewestFirst,
   type SevenAgentResearchDossier,
@@ -94,14 +94,18 @@ export function RecentSevenAgentDossiers({
     return sortDossiersNewestFirst([...map.values()]);
   }, [saved.dossiers, remote.data]);
 
-  // Hide prior-desk links that already appear as 7-agent dossier cards (same question).
+  // Hide prior-desk links that already appear as finished 7-agent cards (same question).
+  // Keep the job link when the only matching dossier is sources_only / unavailable.
   const uniqueJobHistory = useMemo(() => {
-    const dossierQuestions = new Set(
-      combined.map(d => normalizeResearchQuestion(d.question)).filter(Boolean),
+    const finishedQuestions = new Set(
+      combined
+        .filter(d => !isSourcesOnlyOrUnavailable(d))
+        .map(d => normalizeResearchQuestion(d.question))
+        .filter(Boolean),
     );
     return jobHistory.filter(item => {
       const key = normalizeResearchQuestion(item.question);
-      return !key || !dossierQuestions.has(key);
+      return !key || !finishedQuestions.has(key);
     });
   }, [combined, jobHistory]);
 
@@ -204,9 +208,7 @@ export function RecentSevenAgentDossiers({
                 const isCurrent =
                   activeQuestion?.trim().toLowerCase() === item.question.trim().toLowerCase();
                 const itemLang: Lang = item.lang ?? lang;
-                const confidenceLabel = formatConfidencePercent(
-                  normalizeConfidencePercent(item.confidenceScore),
-                );
+                const confidenceLabel = formatConfidencePercent(item.confidenceScore);
 
                 return (
                   <article

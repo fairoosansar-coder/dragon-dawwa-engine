@@ -112,11 +112,23 @@ body {
   color: var(--color-ink);
 }
 
+/* Active Research Mode pills: deep pine + gold leaf — never mint + white. */
 [data-testid='mode-islamic'][aria-pressed='true'],
-[data-testid='mode-comparative'][aria-pressed='true'] {
-  background-color: var(--color-pine);
-  border-color: var(--color-pine);
-  color: #F9E7B9;
+[data-testid='mode-comparative'][aria-pressed='true'],
+[data-testid='mode-islamic'][data-mode-chrome='active'],
+[data-testid='mode-comparative'][data-mode-chrome='active'] {
+  background-color: #073C30 !important;
+  border-color: #073C30 !important;
+  color: #F9E7B9 !important;
+}
+
+[data-testid='mode-islamic'][aria-pressed='false'],
+[data-testid='mode-comparative'][aria-pressed='false'],
+[data-testid='mode-islamic'][data-mode-chrome='idle'],
+[data-testid='mode-comparative'][data-mode-chrome='idle'] {
+  background-color: var(--color-sand);
+  border-color: color-mix(in srgb, var(--color-gold) 40%, transparent);
+  color: var(--color-ink);
 }
 
 .arabic {

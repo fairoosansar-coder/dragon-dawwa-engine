@@ -42,7 +42,6 @@ import {
   formatConfidencePercent,
   hikmahProofPillars,
   isSourcesOnlyOrUnavailable,
-  normalizeConfidencePercent,
   pillarsOfProofHeading,
   reportOriginLabel,
   stampRoundtableChapters,
@@ -466,12 +465,12 @@ function IslamicSevenAgentResearchBoard({
   const listenLabel = t.listen;
   const sourcesOnly = isSourcesOnlyOrUnavailable(dossier);
   const proofPillars = sourcesOnly ? [] : hikmahProofPillars(dossier.agents, lang);
-  // Normalize once at display so any leaked 0..1 fraction becomes percent points;
+  // Dossier confidence is already percent-points from normalizeGeneratedDossier;
   // sources_only / unavailable keep a null badge (no invented %).
   const confidenceLabel =
     sourcesOnly || dossier.confidenceScore == null
       ? null
-      : formatConfidencePercent(normalizeConfidencePercent(dossier.confidenceScore));
+      : formatConfidencePercent(dossier.confidenceScore);
   const visibleAgents = visibleSpecialistAgents(
     dossier.agents,
     dossier.retrievedPassages,

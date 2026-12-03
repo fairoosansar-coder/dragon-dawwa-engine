@@ -117,13 +117,24 @@ export function ComparativeResearchPanel({
       data-research-mode={mode}
       className={`${profileFontClass(lang)} mt-3 space-y-3 rounded-2xl border border-gold/45 bg-parchment p-3 text-[13px] text-ink`}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" data-testid="research-mode-toggle">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-pine/70">{t.researchModeLabel}</span>
         <button
           type="button"
           data-testid="mode-islamic"
+          data-mode-chrome={mode === 'islamic' ? 'active' : 'idle'}
           aria-pressed={mode === 'islamic'}
-          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${mode === 'islamic' ? 'border-pine bg-pine text-[#F9E7B9]' : 'border-gold/40 bg-sand text-ink hover:border-pine/50'}`}
+          // Explicit deep-pine + gold-leaf hex (not mint/white) — matches #149 contrast polish.
+          style={
+            mode === 'islamic'
+              ? { backgroundColor: '#073C30', color: '#F9E7B9', borderColor: '#073C30' }
+              : undefined
+          }
+          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${
+            mode === 'islamic'
+              ? 'border-[#073C30] bg-[#073C30] text-[#F9E7B9]'
+              : 'border-gold/40 bg-sand text-ink hover:border-pine/50'
+          }`}
           onClick={() => onModeChange('islamic')}
         >
           {t.islamicResearch}
@@ -131,8 +142,18 @@ export function ComparativeResearchPanel({
         <button
           type="button"
           data-testid="mode-comparative"
+          data-mode-chrome={mode === 'comparative' ? 'active' : 'idle'}
           aria-pressed={mode === 'comparative'}
-          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${mode === 'comparative' ? 'border-pine bg-pine text-[#F9E7B9]' : 'border-gold/40 bg-sand text-ink hover:border-pine/50'}`}
+          style={
+            mode === 'comparative'
+              ? { backgroundColor: '#073C30', color: '#F9E7B9', borderColor: '#073C30' }
+              : undefined
+          }
+          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${
+            mode === 'comparative'
+              ? 'border-[#073C30] bg-[#073C30] text-[#F9E7B9]'
+              : 'border-gold/40 bg-sand text-ink hover:border-pine/50'
+          }`}
           onClick={() => onModeChange('comparative')}
         >
           {t.comparativeResearch}
