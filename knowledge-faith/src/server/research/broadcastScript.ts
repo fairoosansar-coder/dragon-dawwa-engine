@@ -3,6 +3,11 @@
  * The writer sees agent JSON that already ran. It does not choose a domain,
  * a source, or a role. Speaker labels stay the podcast player’s labels.
  * The host line is a generated presenter, not a research agent.
+ *
+ * Comparative Research (Role 6) produces its own script via the comparative
+ * orchestrator; Role 7 independently verifies the exact final speech text
+ * (bound to runId, reportRevision, language, scriptDigest, evidenceRevision)
+ * before personal playback unlocks. This module remains the Islamic-desk writer.
  */
 
 import { userFacingResearchQuestion } from '../../shared/modernWorldBenchmarks.ts';

@@ -7,6 +7,7 @@ import {
   type ReviewOutcome,
   type ReviewRole,
   type ReviewStatus,
+  type SectionTraditionScope,
 } from '../../shared/research/revision.ts';
 
 export interface StoredReview {
@@ -21,6 +22,11 @@ export interface StoredReview {
   submittedAt: string;
   revision: string;
   contentSha256: string;
+  /** Comparative section scope — applies only to that tradition section. */
+  sectionScope?: SectionTraditionScope | null;
+  sectionLanguage?: string | null;
+  /** Public attribution requires explicit consent. */
+  attributionConsent?: boolean;
 }
 
 export interface StoredExport {
@@ -72,6 +78,18 @@ function emptyRevision(revision: string, contentSha256: string): RevisionRecord 
   return { revision, contentSha256, reviews: [], exports: [] };
 }
 
+/** Redact reviewer identity when attributionConsent is false (including archived revisions). */
+function redactReviewAttribution(review: StoredReview): StoredReview {
+  if (review.attributionConsent !== false) return review;
+  return {
+    ...review,
+    reviewerId: 'redacted',
+    reviewerName: 'Reviewer declined public attribution',
+    organisation: '',
+    qualification: review.qualification ? 'Expertise recorded privately' : '',
+  };
+}
+
 function publicReview(record: ReportRecord, digitalReviewAvailable: boolean, viewer: PublicReviewer | null): PublicReview {
   const status = overallReviewStatus(record.current.reviews);
   return {
@@ -79,8 +97,11 @@ function publicReview(record: ReportRecord, digitalReviewAvailable: boolean, vie
     contentSha256: record.current.contentSha256,
     status,
     statusLabel: REVIEW_STATUS_LABEL[status],
-    reviews: record.current.reviews,
-    history: record.history,
+    reviews: record.current.reviews.map(redactReviewAttribution),
+    history: record.history.map(rev => ({
+      ...rev,
+      reviews: rev.reviews.map(redactReviewAttribution),
+    })),
     exports: record.current.exports,
     digitalReviewAvailable,
     viewer,
@@ -143,24 +164,48 @@ export class HumanReviewStore {
     notes: string;
     declarationAccepted: boolean;
     submittedAt: string;
+    sectionScope?: SectionTraditionScope | null;
+    sectionLanguage?: string | null;
+    attributionConsent?: boolean;
   }): PublicReview {
-    const requiredRole = input.role === 'sources' ? 'source-checker' : 'religious-reviewer';
-    if (!input.roles.includes(requiredRole)) {
+    const requiredRole =
+      input.role === 'sources'
+        ? 'source-checker'
+        : input.role === 'section'
+          ? 'religious-reviewer'
+          : 'religious-reviewer';
+    if (!input.roles.includes(requiredRole) && !(input.role === 'section' && input.roles.includes('section-reviewer'))) {
       throw new ReviewError('This account is not authorised for that review role.', 403);
     }
     if (!input.declarationAccepted) throw new ReviewError('The declaration must be confirmed before a review is recorded.', 400);
+    if (input.role === 'section' && !input.sectionScope) {
+      throw new ReviewError('Section reviews require a tradition scope (islam / christianity / hinduism / buddhism).', 400);
+    }
     const record = this.reports.get(input.reportKey) ?? { current: emptyRevision(input.revision, input.contentSha256), history: [] };
     if (record.current.revision !== input.revision || record.current.contentSha256 !== input.contentSha256) {
       throw new ReviewError('This review does not match the current report revision. Reload the report and review that revision.', 409);
     }
-    if (record.current.reviews.some(review => review.reviewerId === input.reviewerId && review.role === input.role)) {
-      throw new ReviewError('This account has already submitted this review role for the current revision.', 409);
-    }
-    if (record.current.reviews.some(review => review.reviewerId === input.reviewerId)) {
-      throw new ReviewError('The same account cannot complete both review roles for this revision.', 403);
-    }
-    if (record.current.reviews.some(review => review.role === input.role)) {
-      throw new ReviewError('This role already has a review for the current revision.', 409);
+    if (input.role === 'section') {
+      if (
+        record.current.reviews.some(
+          review =>
+            review.reviewerId === input.reviewerId
+            && review.role === 'section'
+            && review.sectionScope === input.sectionScope,
+        )
+      ) {
+        throw new ReviewError('This account has already submitted a section review for this tradition on the current revision.', 409);
+      }
+    } else {
+      if (record.current.reviews.some(review => review.reviewerId === input.reviewerId && review.role === input.role)) {
+        throw new ReviewError('This account has already submitted this review role for the current revision.', 409);
+      }
+      if (record.current.reviews.some(review => review.reviewerId === input.reviewerId && review.role !== 'section')) {
+        throw new ReviewError('The same account cannot complete both review roles for this revision.', 403);
+      }
+      if (record.current.reviews.some(review => review.role === input.role)) {
+        throw new ReviewError('This role already has a review for the current revision.', 409);
+      }
     }
     record.current.reviews.push({
       role: input.role,
@@ -174,10 +219,23 @@ export class HumanReviewStore {
       submittedAt: input.submittedAt,
       revision: input.revision,
       contentSha256: input.contentSha256,
+      sectionScope: input.sectionScope ?? null,
+      sectionLanguage: input.sectionLanguage ?? null,
+      // Legacy Islamic desk reviews stay publicly attributed unless the reviewer
+      // explicitly declines. Comparative section reviews should send false to redact.
+      attributionConsent: input.attributionConsent !== false,
     });
     this.reports.set(input.reportKey, record);
     this.save();
     return publicReview(record, true, null);
+  }
+
+  /**
+   * Corrections create a new revision and invalidate affected checks / review badges
+   * by archiving the current revision when contentSha256 changes (via sync).
+   */
+  invalidateOnRevision(reportKey: string, revision: string, contentSha256: string): PublicReview {
+    return this.sync(reportKey, revision, contentSha256, true, null);
   }
 
   /** Records which revision was exported. It does not change any review or the verification status. */

@@ -25,6 +25,7 @@ import { questionsToResearch, separateQuestions } from '../shared/research/quest
 import { useApp } from '../lib/store.tsx';
 import { Button, ErrorNote, Loading, Notice } from '../components/ui.tsx';
 import { FullReport } from './FullReport.tsx';
+import { ComparativeResearchPanel } from '../components/research/ComparativeResearchPanel.tsx';
 
 const DossierWorkbench = lazy(() => import('../engine/DossierWorkbench.tsx'));
 
@@ -91,7 +92,23 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const researchRouteKey = (job: string | null, q: string | null, reportId: string | null) =>
     `${job ?? ''}|${q?.trim() ?? ''}|${reportId ?? ''}`;
   const [instantDossier, setInstantDossier] = useState<SevenAgentResearchDossier | null>(null);
+  const [comparativeEnabled, setComparativeEnabled] = useState(false);
   const remote = useRemote<ResearchJobResponse>(jobId ? `/api/research/jobs/${jobId}` : null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch('/api/config')
+      .then(res => res.json())
+      .then((body: { comparativeResearch?: boolean }) => {
+        if (!cancelled) setComparativeEnabled(body.comparativeResearch === true);
+      })
+      .catch(() => {
+        if (!cancelled) setComparativeEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const roundtableParam = params.get('roundtable') === '1';
   // Prefer hash lang for fetches so dossier reopen does not start a wrong-lang live run
   // before setLang(paramLang) commits on the next effect tick.
@@ -538,6 +555,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
               setClarify(false);
               void submit(undefined, { asked });
             }}
+          />
+          <ComparativeResearchPanel
+            enabled={comparativeEnabled}
+            question={question}
+            onQuestionRetain={retained => setQuestion(retained)}
           />
         </ResearchFrame>
       )}

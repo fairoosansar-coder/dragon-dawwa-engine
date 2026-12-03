@@ -65,9 +65,12 @@ function stable(value: unknown): unknown {
   return value ?? null;
 }
 
-export type ReviewRole = 'sources' | 'findings';
+export type ReviewRole = 'sources' | 'findings' | 'section';
 export type ReviewOutcome = 'approved' | 'approved_with_corrections' | 'revision_required';
 export type ReviewStatus = 'awaiting' | 'in_progress' | 'corrections_required' | 'human_verified';
+
+/** Scoped section expertise for comparative post-playback review. */
+export type SectionTraditionScope = 'islam' | 'christianity' | 'hinduism' | 'buddhism';
 
 export const REVIEW_STATUS_LABEL: Record<ReviewStatus, string> = {
   awaiting: 'Awaiting human verification',
@@ -130,5 +133,7 @@ export function overallReviewStatus(reviews: { role: ReviewRole; outcome: Review
   const sources = reviews.find(review => review.role === 'sources' && review.outcome === 'approved');
   const findings = reviews.find(review => review.role === 'findings' && review.outcome === 'approved');
   if (sources && findings) return 'human_verified';
+  // Section-only reviews (comparative) never imply full human_verified for the whole episode.
+  if (reviews.some(review => review.role === 'section')) return 'in_progress';
   return 'in_progress';
 }
