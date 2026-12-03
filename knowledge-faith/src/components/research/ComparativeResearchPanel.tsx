@@ -5,6 +5,7 @@
 
 import { useMemo, useState } from 'react';
 import { useApp } from '../../lib/store.tsx';
+import { profileFontClass } from '../../lib/typography.ts';
 import {
   TRADITION_LABELS,
   type FaithTradition,
@@ -69,7 +70,7 @@ export function ComparativeResearchPanel({
   onQuestionRetain?: (q: string) => void;
   onSuggest?: () => void | Promise<void>;
 }) {
-  const { t } = useApp();
+  const { t, lang } = useApp();
   const [sourcesOpen, setSourcesOpen] = useState(false);
 
   const statusPills = useMemo(() => {
@@ -113,7 +114,7 @@ export function ComparativeResearchPanel({
     <section
       data-testid="comparative-research-panel"
       data-research-mode={mode}
-      className="font-profile-en mt-3 space-y-3 rounded-2xl border border-gold/45 bg-parchment p-3 text-[13px] text-ink"
+      className={`${profileFontClass(lang)} mt-3 space-y-3 rounded-2xl border border-gold/45 bg-parchment p-3 text-[13px] text-ink`}
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-pine/70">{t.researchModeLabel}</span>
