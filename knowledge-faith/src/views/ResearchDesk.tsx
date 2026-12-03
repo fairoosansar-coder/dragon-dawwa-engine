@@ -920,7 +920,18 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           comparativeSpokenLines={comparativeResult.spokenLines}
           comparativePlaybackUnlocked={comparativeResult.personalPlaybackUnlocked}
           comparativeRunId={comparativeResult.runId}
-          comparativeEvidence={comparativeResult.evidence}
+          comparativeEvidence={comparativeResult.evidence.map(item => ({
+            id: item.id,
+            tradition: item.tradition,
+            work: item.work,
+            locator: item.locator,
+            permittedExcerpt: item.permittedExcerpt,
+            originalText: item.originalText,
+            translationText: item.translationText,
+            canonicalUrl: item.canonicalUrl,
+            fullTextStorageAllowed: item.rights?.fullTextStorageAllowed,
+            narrationReuseAllowed: item.rights?.narrationReuseAllowed,
+          }))}
         />
       )}
       {remote.error && !savedReport && !sevenAgentDossier && !isCountdownActive && (

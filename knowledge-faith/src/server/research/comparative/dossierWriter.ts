@@ -422,6 +422,41 @@ function evidencePacket(evidence: readonly ComparativeEvidenceRecord[]): string 
     .join('\n\n');
 }
 
+/** True when the turn appears to recite a primary excerpt (not a bare locator mention). */
+function inventsSpokenExcerpt(text: string): boolean {
+  return (
+    /[\u0600-\u06FF]{8,}/.test(text)
+    || /["“«][^"”»]{40,}["”»]/.test(text)
+    || (
+      /\b(?:bukhari|muslim|tirmidhi|snp|micah|gita|bhagavad|qur['’]?an)\b/i.test(text)
+      && text.length > 220
+    )
+  );
+}
+
+/**
+ * When narrationReuseAllowed is false, never leave the excerpt in spoken/TTS text.
+ * Replace with the same locator stub used by deterministic spokenQuote().
+ */
+function applyNarrationPolicy(
+  text: string,
+  evidence: readonly ComparativeEvidenceRecord[],
+): string {
+  for (const rec of evidence) {
+    if (rec.rights.narrationReuseAllowed) continue;
+    const needles = [rec.permittedExcerpt, rec.translationText, rec.originalText]
+      .map(s => s?.trim())
+      .filter((s): s is string => Boolean(s && s.length >= 24));
+    for (const chunk of needles) {
+      const needle = chunk.slice(0, Math.min(64, chunk.length)).toLowerCase();
+      if (needle.length >= 24 && text.toLowerCase().includes(needle)) {
+        return spokenQuote(rec);
+      }
+    }
+  }
+  return text;
+}
+
 function validateLiveTurns(
   turns: LivePayload['turns'],
   evidence: readonly ComparativeEvidenceRecord[],
@@ -444,14 +479,12 @@ function validateLiveTurns(
     const isSourceCheckPrompt =
       isHostOrEditor
       && /source-check|challenge|confirm before|மூலச் சரிபார்ப்|මූලාශ්‍ර පරීක්ෂා/i.test(text);
-    const looksLikeQuote =
-      /:/.test(text)
-      || /\b\d{1,3}\s*[:：]\s*\d{1,3}\b/.test(text)
-      || /\b(?:bukhari|muslim|tirmidhi|snp|micah|gita)\b/i.test(text)
-      || /[\u0600-\u06FF]{8,}/.test(text);
-    // Source-check prompts without invented quotes may skip grounding; any citation-like
-    // source-check must still bind to opened records (unique live id — never collide).
-    const skipGrounding = isEdgeFraming || (isSourceCheckPrompt && !looksLikeQuote);
+    // Do NOT treat a bare colon as a quote — ordinary “source-check challenge: …” must stay framing.
+    const looksLikeQuote = inventsSpokenExcerpt(text)
+      || /\b\d{1,3}\s*[:：]\s*\d{1,3}\b/.test(text);
+    // Pure source-check prompts (even with locator names) skip grounding; turns that
+    // recite long excerpts still require evidence binding.
+    const skipGrounding = isEdgeFraming || (isSourceCheckPrompt && !inventsSpokenExcerpt(text));
 
     if (!skipGrounding) {
       if (!evidenceIds.length) return null;
@@ -474,14 +507,14 @@ function validateLiveTurns(
 
     const lineId = isEdgeFraming
       ? (i === 0 ? 'line:host' : 'line:host:close')
-      : isSourceCheckPrompt && !looksLikeQuote
+      : isSourceCheckPrompt && !inventsSpokenExcerpt(text)
         ? `line:host:source-check:${i}`
         : `line:live:${i}`;
 
     out.push({
       id: lineId,
       speaker,
-      text: quoteWithoutMidSentenceTruncate(text),
+      text: quoteWithoutMidSentenceTruncate(applyNarrationPolicy(text, evidence)),
       claimIds: [],
       evidenceIds,
     });
@@ -505,6 +538,7 @@ async function tryLiveSynthesis(input: {
     'You are Role 6 Comparative Editor for Dragon Dawwa Institutional Research Studio.',
     'Use ONLY the opened primary-source records provided. Never invent verses, hadith numbers, grades, or translations.',
     'Never truncate a quotation mid-word or mid-sentence.',
+    'When a record has narrationReuseAllowed=false, do NOT speak its excerpt aloud in any turn — cite work + locator only and state that narration reuse is not permitted.',
     'Produce (1) executiveVerdict (2) islamicSynthesis (3) 6–8 broadcast turns with Brother Feroz Host, tradition desks, Comparative Editor.',
     'Include a mid-episode source-check challenge and a closing takeaway.',
     'Every material claim/quote turn must list evidenceIds from the opened records.',

@@ -227,6 +227,8 @@ function ComparativeSevenRoleBoard({
     originalText?: string | null;
     translationText?: string | null;
     canonicalUrl?: string | null;
+    fullTextStorageAllowed?: boolean;
+    narrationReuseAllowed?: boolean;
   }>;
 }) {
   const { t, saved, toggleDossier, isDossierSaved } = useApp();
@@ -369,7 +371,8 @@ function ComparativeSevenRoleBoard({
       id: item.id,
       locator: `${item.work} ${item.locator}`.trim(),
       text: item.permittedExcerpt,
-      arabic: item.originalText ?? null,
+      // Never persist original/full text when the source forbids full-text storage.
+      arabic: item.fullTextStorageAllowed === false ? null : (item.originalText ?? null),
       provider: item.tradition,
       collection: item.work,
       canonicalUrl: item.canonicalUrl ?? null,
@@ -772,6 +775,8 @@ export function SevenAgentResearchBoard({
     originalText?: string | null;
     translationText?: string | null;
     canonicalUrl?: string | null;
+    fullTextStorageAllowed?: boolean;
+    narrationReuseAllowed?: boolean;
   }> | null;
 }) {
   if (!dossier && comparativeRoles?.length) {
