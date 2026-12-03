@@ -34,6 +34,11 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(desk, /suggestComparativeMode/);
     // Comparative Run must not kick Islamic seven-agents or lock chips / wipe prior result.
     assert.match(desk, /researchMode === 'comparative'\s*\?\s*null/);
+    // Stale Islamic ?job= polls must also stay off in Comparative mode.
+    assert.match(
+      desk,
+      /researchMode === 'comparative' \? null : jobId \? `\/api\/research\/jobs\/\$\{jobId\}` : null/,
+    );
     assert.match(desk, /Keep the prior comparativeResult until a successful response replaces it/);
     assert.match(desk, /comparativeQuestion=\{comparativeResult\.question\}/);
     assert.match(desk, /comparativePendingQuestion/);
@@ -73,6 +78,14 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
       'Compare Micah 6:8 in the Bible with Qur’an 21:107 on mercy',
     );
     assert.deepEqual(suggested, ['islam', 'christianity']);
+    assert.deepEqual(
+      suggestTraditionsFromQuestion('What does the Dhammapada say about kindness versus the Qur’an?'),
+      ['islam', 'buddhism'],
+    );
+    assert.deepEqual(
+      suggestTraditionsFromQuestion('How do the Gita and Vedas speak of duty compared with Islam?'),
+      ['islam', 'hinduism'],
+    );
   });
 
   it('renders comparative roles 01–07 with Not needed badges for deselected traditions', () => {
@@ -115,5 +128,35 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(board, /IslamicSevenAgentResearchBoard/);
     assert.match(board, /visibleRoundtableTurns/);
     assert.match(board, /Boolean\(turn\.text\?\.trim\(\)\)/);
+    assert.match(board, /normalizeConfidencePercent\(dossier\.confidenceScore\)/);
+    assert.match(panel, /COMPARATIVE_ROLE_STAGES/);
+    assert.match(panel, /t\.rolesCompletedLabel/);
+    assert.match(panel, /r\.applicable && r\.status === 'completed'/);
+  });
+});
+
+describe('desk hygiene — empty turns + saved history dedupe', () => {
+  const archive = readFileSync(
+    path.join(root, 'src/components/research/RecentSevenAgentDossiers.tsx'),
+    'utf8',
+  );
+  const podcast = readFileSync(
+    path.join(root, 'src/engine/components/PodcastScriptPlayer.tsx'),
+    'utf8',
+  );
+
+  it('skips blank roundtable/podcast speaker headers without shifting audio indices', () => {
+    assert.match(board, /visibleRoundtableTurns/);
+    assert.match(board, /filter\(\(\{ turn \}\) => Boolean\(turn\.text\?\.trim\(\)\)\)/);
+    assert.match(podcast, /Hide empty speaker-label turns/);
+    assert.match(podcast, /if \(!item\.text\.trim\(\)\)/);
+    assert.match(podcast, /Keep empty speaker-label turns in the array/);
+  });
+
+  it('dedupes Saved Research prior-desk links against dossier questions', () => {
+    assert.match(archive, /uniqueJobHistory/);
+    assert.match(archive, /normalizeResearchQuestion/);
+    assert.match(archive, /t\.priorDeskResearch/);
+    assert.match(archive, /normalizeConfidencePercent\(item\.confidenceScore\)/);
   });
 });

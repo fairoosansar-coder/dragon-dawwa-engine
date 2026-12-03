@@ -16,10 +16,12 @@ import { useApp } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import {
   formatConfidencePercent,
+  normalizeConfidencePercent,
   preferNewerDossier,
   sortDossiersNewestFirst,
   type SevenAgentResearchDossier,
 } from '../../shared/sevenAgentTypes.ts';
+import { normalizeResearchQuestion } from '../../shared/modernWorldBenchmarks.ts';
 import { LANGUAGE_NAMES, type Lang } from '../../shared/sources.ts';
 import {
   podcastAvailability,
@@ -64,7 +66,7 @@ export function RecentSevenAgentDossiers({
   onResearchLocalAgain?: (record: SavedResearchRecord) => void;
   defaultOpen?: boolean;
 }) {
-  const { lang, uiTheme, saved, isDossierSaved, toggleDossier } = useApp();
+  const { t, lang, uiTheme, saved, isDossierSaved, toggleDossier } = useApp();
   const isObsidian = uiTheme === 'obsidian';
   const remote = useRemote<HistoryPayload>(`/api/research/seven-agents/history?lang=${lang}`);
   const [open, setOpen] = useState(defaultOpen);
@@ -92,8 +94,19 @@ export function RecentSevenAgentDossiers({
     return sortDossiersNewestFirst([...map.values()]);
   }, [saved.dossiers, remote.data]);
 
+  // Hide prior-desk links that already appear as 7-agent dossier cards (same question).
+  const uniqueJobHistory = useMemo(() => {
+    const dossierQuestions = new Set(
+      combined.map(d => normalizeResearchQuestion(d.question)).filter(Boolean),
+    );
+    return jobHistory.filter(item => {
+      const key = normalizeResearchQuestion(item.question);
+      return !key || !dossierQuestions.has(key);
+    });
+  }, [combined, jobHistory]);
+
   const archiveEmpty =
-    combined.length === 0 && jobHistory.length === 0 && localSaved.length === 0;
+    combined.length === 0 && uniqueJobHistory.length === 0 && localSaved.length === 0;
   if (archiveEmpty) return null;
 
   const title =
@@ -109,7 +122,7 @@ export function RecentSevenAgentDossiers({
         ? 'නියෝජිත 7 වාර්තා සහ පෙර පර්යේෂණ — එකම ලාච්චුවක'
         : '7-agent dossiers and prior research — one drawer below the workspace';
 
-  const totalCount = combined.length + jobHistory.length + localSaved.length;
+  const totalCount = combined.length + uniqueJobHistory.length + localSaved.length;
 
   const removeLocal = (id: string) => {
     const next = localSaved.filter(item => item.id !== id);
@@ -191,7 +204,9 @@ export function RecentSevenAgentDossiers({
                 const isCurrent =
                   activeQuestion?.trim().toLowerCase() === item.question.trim().toLowerCase();
                 const itemLang: Lang = item.lang ?? lang;
-                const confidenceLabel = formatConfidencePercent(item.confidenceScore);
+                const confidenceLabel = formatConfidencePercent(
+                  normalizeConfidencePercent(item.confidenceScore),
+                );
 
                 return (
                   <article
@@ -408,17 +423,17 @@ export function RecentSevenAgentDossiers({
             </div>
           )}
 
-          {jobHistory.length > 0 && (
+          {uniqueJobHistory.length > 0 && (
             <div data-testid="saved-research-job-history">
               <p
                 style={{ color: isObsidian ? '#C8D6CE' : '#78716C' }}
                 className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider"
               >
                 <Clock className="h-3 w-3" aria-hidden />
-                Prior desk research
+                {t.priorDeskResearch}
               </p>
               <ul className="space-y-2">
-                {jobHistory.map(item => (
+                {uniqueJobHistory.map(item => (
                   <li key={item.id}>
                     <a
                       href={item.href}

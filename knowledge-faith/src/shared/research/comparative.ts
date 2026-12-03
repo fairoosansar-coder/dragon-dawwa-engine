@@ -319,7 +319,7 @@ export function suggestTraditionsFromQuestion(question: string): FaithTradition[
     selected.push('hinduism');
   }
   if (
-    /\b(?:buddhism|buddhist|buddhists|buddha|theravada|theravāda|theravadin|mahayana|sutta|sutra|dhamma|dharma|pali|pāli|nirvana|nirvāṇa|compassion|karuna|mett[aā])\b|பௌத்த|தர்ம|බුද්ධ|ධර්ම|මෙත්තා/i.test(
+    /\b(?:buddhism|buddhist|buddhists|buddha|theravada|theravāda|theravadin|mahayana|sutta|sutra|dhammapada|dhamma|dharma|pali|pāli|nirvana|nirvāṇa|compassion|karuna|mett[aā])\b|பௌத்த|தர்ம|ධம്മபத|දම්මපද|බුද්ධ|ධර්ම|මෙත්තා/i.test(
       text,
     )
   ) {

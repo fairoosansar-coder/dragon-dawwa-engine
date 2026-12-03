@@ -42,6 +42,7 @@ import {
   formatConfidencePercent,
   hikmahProofPillars,
   isSourcesOnlyOrUnavailable,
+  normalizeConfidencePercent,
   pillarsOfProofHeading,
   reportOriginLabel,
   stampRoundtableChapters,
@@ -242,7 +243,7 @@ function ComparativeSevenRoleBoard({
             )}
           </div>
           <span className="rounded-full border border-pine/40 bg-pine px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#F9E7B9]">
-            7 roles
+            {t.sevenRolesBadge}
           </span>
         </div>
         {verificationNote && (
@@ -465,10 +466,12 @@ function IslamicSevenAgentResearchBoard({
   const listenLabel = t.listen;
   const sourcesOnly = isSourcesOnlyOrUnavailable(dossier);
   const proofPillars = sourcesOnly ? [] : hikmahProofPillars(dossier.agents, lang);
+  // Normalize once at display so any leaked 0..1 fraction becomes percent points;
+  // sources_only / unavailable keep a null badge (no invented %).
   const confidenceLabel =
     sourcesOnly || dossier.confidenceScore == null
       ? null
-      : formatConfidencePercent(dossier.confidenceScore);
+      : formatConfidencePercent(normalizeConfidencePercent(dossier.confidenceScore));
   const visibleAgents = visibleSpecialistAgents(
     dossier.agents,
     dossier.retrievedPassages,

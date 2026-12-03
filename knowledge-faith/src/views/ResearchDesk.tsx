@@ -113,7 +113,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   /** Bumped to ignore late comparative responses after dossier select / mode leave / newer submit. */
   const comparativeSubmitGenerationRef = useRef(0);
   const comparativeAbortRef = useRef<AbortController | null>(null);
-  const remote = useRemote<ResearchJobResponse>(jobId ? `/api/research/jobs/${jobId}` : null);
+  // Comparative mode must not poll leftover Islamic research jobs from a stale ?job= URL.
+  const remote = useRemote<ResearchJobResponse>(
+    researchMode === 'comparative' ? null : jobId ? `/api/research/jobs/${jobId}` : null,
+  );
 
   useEffect(() => {
     let cancelled = false;
