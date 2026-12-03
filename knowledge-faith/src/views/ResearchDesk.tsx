@@ -484,6 +484,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       spokenLines: Array.isArray(episode.spokenLines)
         ? (episode.spokenLines as ComparativePanelResult['spokenLines'])
         : [],
+      studioCues: Array.isArray(episode.studioCues)
+        ? (episode.studioCues as ComparativePanelResult['studioCues'])
+        : [],
       dossier: (episode.dossier as ComparativePanelResult['dossier']) ?? null,
       evidence: Array.isArray(body.evidence)
         ? (body.evidence as ComparativePanelResult['evidence'])
@@ -918,6 +921,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           comparativeAsyncStage={comparativeResult.asyncStage}
           comparativeDossier={comparativeResult.dossier}
           comparativeSpokenLines={comparativeResult.spokenLines}
+          comparativeStudioCues={comparativeResult.studioCues ?? []}
           comparativePlaybackUnlocked={comparativeResult.personalPlaybackUnlocked}
           comparativeRunId={comparativeResult.runId}
           comparativeEvidence={comparativeResult.evidence.map(item => ({

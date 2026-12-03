@@ -15,6 +15,7 @@ import {
   type ComparativeRoleStatus,
   type ComparativeEvidenceRecord,
   type ComparativeScholarlyDossier,
+  type ComparativeStudioCue,
   type ResearchMode,
 } from '../../shared/research/comparative.ts';
 import { normalizeComparativeCanonicalUrl } from '../../shared/research/canonicalUrls.ts';
@@ -32,6 +33,7 @@ export interface ComparativeSpokenLineView {
   text: string;
   claimIds: string[];
   evidenceIds?: string[];
+  actId?: string;
 }
 
 export interface ComparativePanelResult {
@@ -46,6 +48,7 @@ export interface ComparativePanelResult {
   scriptText: string;
   showNotes: string;
   spokenLines?: ComparativeSpokenLineView[];
+  studioCues?: ComparativeStudioCue[];
   dossier?: ComparativeScholarlyDossier | null;
   evidence: ComparativeEvidenceRecord[];
   limitations: string[];

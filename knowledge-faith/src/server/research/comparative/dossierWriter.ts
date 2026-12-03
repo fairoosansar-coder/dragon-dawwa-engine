@@ -42,8 +42,23 @@ function makeCue(
   durationSeconds: number,
   actId?: ComparativeBroadcastActId,
   beforeLineId?: string | null,
+  label?: string,
 ): ComparativeStudioCue {
-  return { id, type, prompt, durationSeconds, actId, beforeLineId: beforeLineId ?? null };
+  return {
+    id,
+    type,
+    prompt,
+    durationSeconds,
+    actId,
+    beforeLineId: beforeLineId ?? null,
+    label:
+      label
+      || (type === 'sfx'
+        ? 'Ambience'
+        : type === 'music'
+          ? 'Bed: Subtle vocal hum & duff'
+          : 'Pause'),
+  };
 }
 
 function liveSynthesisEnabled(): boolean {
@@ -387,6 +402,7 @@ export function buildDeterministicRoundtable(
       4.5,
       'opening_scene',
       'line:host',
+      'Ambience: Stone well & night air',
     ),
     makeCue(
       'cue:music:opening-hum',
@@ -395,6 +411,7 @@ export function buildDeterministicRoundtable(
       6,
       'opening_scene',
       'line:host',
+      'Bed: Subtle vocal hum & duff',
     ),
   );
   lines.push({
@@ -554,6 +571,7 @@ export function buildDeterministicRoundtable(
       3.5,
       'closing',
       'line:host:close',
+      'Ambience: Footsteps by the well',
     ),
     makeCue(
       'cue:music:closing-hum',
@@ -562,6 +580,7 @@ export function buildDeterministicRoundtable(
       5,
       'closing',
       'line:host:close',
+      'Bed: Returning vocal hum & duff',
     ),
   );
   lines.push({
@@ -757,6 +776,11 @@ function parseLiveCues(
         Math.min(22, Math.max(0.2, Number(cue.durationSeconds) || 3)),
         parseActId(cue.actId),
         beforeIdx != null ? lines[beforeIdx]?.id ?? null : null,
+        type === 'sfx'
+          ? 'Ambience: Scene atmosphere'
+          : type === 'music'
+            ? 'Bed: Subtle vocal hum & duff'
+            : 'Pause',
       ),
     );
   }

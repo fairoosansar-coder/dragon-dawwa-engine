@@ -108,6 +108,8 @@ export interface ComparativeStudioCue {
   type: 'sfx' | 'music' | 'pause';
   prompt: string;
   durationSeconds: number;
+  /** Short human label for the Live Studio atmosphere banner. */
+  label?: string;
   /** Act this cue belongs to (opening/closing ambient, scene foley, etc.). */
   actId?: ComparativeBroadcastActId;
   /** Insert before this spoken line id when mixing (optional). */

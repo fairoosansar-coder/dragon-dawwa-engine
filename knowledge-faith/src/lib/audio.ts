@@ -221,6 +221,16 @@ export function resetAudioForTests() {
   setStatus(media ? 'idle' : 'unavailable');
 }
 
+/**
+ * Shared HTMLAudioElement used by line-by-line TTS / recitation.
+ * Safe for Web Audio AnalyserNode tap-in (Live Studio Stage orbs).
+ */
+export function getSharedAudioElement(): HTMLAudioElement | null {
+  const audio = element();
+  if (!audio || typeof HTMLAudioElement === 'undefined') return null;
+  return audio instanceof HTMLAudioElement ? audio : null;
+}
+
 export function useAudioState(): { id: string | null; playing: boolean; status: AudioStatus; currentTime: number; duration: number } {
   const snapshot = useSyncExternalStore(
     cb => {
