@@ -425,15 +425,20 @@ function evidencePacket(evidence: readonly ComparativeEvidenceRecord[]): string 
 }
 
 /**
- * Contiguous spoken-span length that counts as a recited excerpt.
+ * Contiguous spoken-span length that counts as a recited excerpt for long sources.
  * 48 chars avoids common short English phrase collisions while still catching
  * mid-verse quotes via step-1 scanning.
  */
 const RECITATION_OVERLAP_CHARS = 48;
 
+/** Floor so tiny fragments ("of the") never count as a short-source full match. */
+const SHORT_EXCERPT_MIN_CHARS = 12;
+
 /**
- * True when any contiguous spoken span of `minLen` appears inside the source.
- * Scans every spoken offset (step 1) so mid-verse quotes cannot slip between sparse samples.
+ * True when spoken text appears to recite from `source`.
+ * - Long sources (≥ minLen): any contiguous spoken span of `minLen` inside source.
+ * - Short sources (< minLen): the entire source must appear as a contiguous substring
+ *   (so protected Gita/Bible snippets under 48 chars still scrub/detect).
  */
 function excerptWindowsOverlap(
   spoken: string,
@@ -442,7 +447,14 @@ function excerptWindowsOverlap(
 ): boolean {
   const ln = spoken.toLowerCase().replace(/\s+/g, ' ').trim();
   const chunk = source.toLowerCase().replace(/\s+/g, ' ').trim();
-  if (chunk.length < minLen || ln.length < minLen) return false;
+  if (!chunk || !ln) return false;
+
+  // Short protected excerpts: require full verbatim appearance (not a partial window).
+  if (chunk.length < minLen) {
+    return chunk.length >= SHORT_EXCERPT_MIN_CHARS && ln.includes(chunk);
+  }
+
+  if (ln.length < minLen) return false;
   for (let i = 0; i + minLen <= ln.length; i++) {
     if (chunk.includes(ln.slice(i, i + minLen))) return true;
   }
@@ -451,7 +463,7 @@ function excerptWindowsOverlap(
 
 /**
  * True when the turn appears to recite a primary excerpt (not a bare locator mention).
- * Uses opened-record overlap so mid-verse quotes still count; minLen avoids false triggers.
+ * Uses opened-record overlap so mid-verse quotes and short full excerpts still count.
  */
 function inventsSpokenExcerpt(
   text: string,
@@ -479,9 +491,9 @@ function applyNarrationPolicy(
     if (rec.rights.narrationReuseAllowed) continue;
     const bodies = [rec.permittedExcerpt, rec.translationText, rec.originalText]
       .map(s => s?.trim())
-      .filter((s): s is string => Boolean(s && s.length >= RECITATION_OVERLAP_CHARS));
+      .filter((s): s is string => Boolean(s && s.length >= SHORT_EXCERPT_MIN_CHARS));
     for (const chunk of bodies) {
-      // Same threshold as inventsSpokenExcerpt — flagged recitations are scrubbed for TTS.
+      // Same matcher as inventsSpokenExcerpt — flagged recitations are scrubbed for TTS.
       if (excerptWindowsOverlap(text, chunk, RECITATION_OVERLAP_CHARS)) {
         return { text: spokenQuote(rec), blocked: true };
       }
