@@ -428,9 +428,6 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     comparativeAbortRef.current = null;
     setComparativePendingQuestion(null);
     setComparativeBusy(false);
-    // Mode leave bumps generation so submitComparative's finally skips clearing this lock;
-    // clear it here so Islamic countdown chrome does not stick after a cancelled comparative run.
-    setResearchInFlight(false);
   }
 
   function clearComparativeChrome() {
@@ -760,7 +757,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             error={comparativeError}
             busy={comparativeBusy}
             onModeChange={next => {
-              if (next !== 'comparative') invalidateComparativeSubmit();
+              // Only when actually leaving Comparative: bump generation / abort, and drop the
+              // comparative-held sticky lock (finally skips clearing after the generation bump).
+              // Do not clear researchInFlight on a no-op Islamic re-click — that lock is shared.
+              if (researchMode === 'comparative' && next !== 'comparative') {
+                invalidateComparativeSubmit();
+                setResearchInFlight(false);
+              }
               setResearchMode(next);
               setComparativeError(null);
               if (next === 'comparative') {

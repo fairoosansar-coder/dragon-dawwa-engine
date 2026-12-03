@@ -48,9 +48,17 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(desk, /Generation token: dossier select/);
     assert.match(desk, /signal: controller\.signal/);
     assert.match(desk, /if \(generation !== comparativeSubmitGenerationRef\.current\) return/);
-    // Mode leave must clear researchInFlight itself (finally skips after generation bump).
-    assert.match(desk, /function invalidateComparativeSubmit\(\) \{[\s\S]*?setResearchInFlight\(false\)/);
-    assert.match(desk, /if \(next !== 'comparative'\) invalidateComparativeSubmit\(\)/);
+    // Real Comparative→Islamic leave clears researchInFlight; no-op Islamic re-click must not.
+    assert.match(
+      desk,
+      /researchMode === 'comparative' && next !== 'comparative'\) \{\s*invalidateComparativeSubmit\(\);\s*setResearchInFlight\(false\);/,
+    );
+    // invalidateComparativeSubmit itself must not clear the shared Islamic sticky lock.
+    const invalidateBlock = desk.match(
+      /function invalidateComparativeSubmit\(\) \{[\s\S]*?\n  \}/,
+    )?.[0] ?? '';
+    assert.match(invalidateBlock, /setComparativeBusy\(false\)/);
+    assert.equal(invalidateBlock.includes('setResearchInFlight'), false);
     assert.match(desk, /onSelectDossier=\{selected => \{[\s\S]*?clearComparativeChrome\(\)/);
     assert.match(capture, /data-research-mode=\{researchMode\}/);
     assert.match(capture, /t\.runComparativeResearch/);
