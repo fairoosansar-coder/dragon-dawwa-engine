@@ -424,19 +424,16 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         addressedTo = 'Shaykh Farhan al-Rashed';
       }
 
-      const trimmedSpeech = speechText.trim();
-      // Skip empty speaker labels (e.g. "DR. ZAINAB:" with no body) so they do not
-      // render a blank duplicate header above the next populated turn.
-      if (!trimmedSpeech) continue;
-
       const pConfig = personasConfig[detectedSpeaker];
+      // Keep empty speaker-label turns in the array so saved clip / audioCache indices
+      // stay aligned; hide them at render time (playback already auto-advances empty text).
       result.push({
         id: i,
         type: 'speech',
         speaker: detectedSpeaker,
         speakerName: pConfig.name,
         role: pConfig.role,
-        text: trimmedSpeech,
+        text: speechText.trim(),
         soundEffect: 'none',
         addressedTo
       });
@@ -454,7 +451,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
   const dialogueChapters = React.useMemo(() => {
     const speech = dialogueItems
       .map((item, index) => ({ item, index }))
-      .filter(entry => entry.item.type === 'speech');
+      .filter(entry => entry.item.type === 'speech' && Boolean(entry.item.text.trim()));
     if (!speech.length) return [] as Array<{ title: string; index: number }>;
     const chapterFor = (speaker: string, role: string, indexInSpeech: number, total: number): string => {
       if (indexInSpeech === 0) return 'Opening';
@@ -1528,6 +1525,12 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
                   </div>
                 </div>
               );
+            }
+
+            // Hide empty speaker-label turns (blank duplicate headers) without
+            // removing them from dialogueItems — preserves saved audioCache indices.
+            if (!item.text.trim()) {
+              return <div id={`dialogue-item-${idx}`} key={idx} className="hidden" aria-hidden />;
             }
 
             // Render Dialogue Block

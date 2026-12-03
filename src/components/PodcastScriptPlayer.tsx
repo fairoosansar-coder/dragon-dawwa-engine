@@ -312,18 +312,15 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         addressedTo = 'Sheikh Yusuf al-Azhari';
       }
 
-      const trimmedSpeech = speechText.trim();
-      // Skip empty speaker labels so they do not render a blank duplicate header.
-      if (!trimmedSpeech) continue;
-
       const pConfig = personasConfig[detectedSpeaker];
+      // Keep empty speaker-label turns for audio-cache index stability; hide at render.
       result.push({
         id: i,
         type: 'speech',
         speaker: detectedSpeaker,
         speakerName: pConfig.name,
         role: pConfig.role,
-        text: trimmedSpeech,
+        text: speechText.trim(),
         soundEffect: 'none',
         addressedTo
       });
@@ -1201,6 +1198,11 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
                   </div>
                 </div>
               );
+            }
+
+            // Hide empty speaker-label turns without shifting audio-cache indices.
+            if (!item.text.trim()) {
+              return <div id={`dialogue-item-${idx}`} key={idx} className="hidden" aria-hidden />;
             }
 
             // Render Dialogue Block
