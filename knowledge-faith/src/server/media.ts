@@ -37,6 +37,11 @@ function assertFitsReader(length: number): void {
   if (length > MAX_BYTES) throw new UpstreamError(MEDIA_TOO_LARGE, 413);
 }
 
+function hasContentEncoding(response: Response): boolean {
+  const encoding = response.headers.get('content-encoding');
+  return Boolean(encoding && encoding !== 'identity');
+}
+
 async function fetchIslamHouse(url: URL): Promise<Response> {
   return fetch(url, {
     redirect: 'follow',
@@ -45,7 +50,7 @@ async function fetchIslamHouse(url: URL): Promise<Response> {
   });
 }
 
-/** Stream the body and refuse once it exceeds the reader limit (chunked / no Content-Length). */
+/** Stream the body and refuse once it exceeds the reader limit (chunked / decoded). */
 async function readBoundedBody(response: Response): Promise<Buffer> {
   if (!response.body || typeof (response.body as ReadableStream<Uint8Array>).getReader !== 'function') {
     const body = Buffer.from(await response.arrayBuffer());
@@ -70,17 +75,22 @@ async function readBoundedBody(response: Response): Promise<Buffer> {
 }
 
 /**
- * Size check for `?check=1`. Uses Content-Length when present; otherwise streams a
- * bounded body check so chunked oversized responses still reject before the UI embeds.
+ * Size check for `?check=1`.
+ * Content-Length alone is enough when the body is not encoded; otherwise (or when the
+ * header is missing) stream a bounded decoded-body check so the UI never embeds a 413.
  */
 export async function probeMedia(url: URL): Promise<{ type: string; length: number }> {
   const response = await fetchIslamHouse(url);
   assertIslamHouseFile(response);
   const declared = Number(response.headers.get('content-length') || 0);
   const type = response.headers.get('content-type') || 'application/octet-stream';
-  if (declared > 0) {
+  if (declared > MAX_BYTES) {
     await response.body?.cancel().catch(() => undefined);
-    assertFitsReader(declared);
+    throw new UpstreamError(MEDIA_TOO_LARGE, 413);
+  }
+  // Wire Content-Length is not the decoded size when Content-Encoding is set.
+  if (declared > 0 && !hasContentEncoding(response)) {
+    await response.body?.cancel().catch(() => undefined);
     return { type, length: declared };
   }
   const body = await readBoundedBody(response);
@@ -91,8 +101,14 @@ export async function readMedia(url: URL): Promise<{ type: string; body: Buffer 
   const response = await fetchIslamHouse(url);
   assertIslamHouseFile(response);
   const declared = Number(response.headers.get('content-length') || 0);
-  assertFitsReader(declared);
-  const body = declared > 0 ? Buffer.from(await response.arrayBuffer()) : await readBoundedBody(response);
+  if (declared > MAX_BYTES) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new UpstreamError(MEDIA_TOO_LARGE, 413);
+  }
+  const body =
+    declared > 0 && !hasContentEncoding(response)
+      ? Buffer.from(await response.arrayBuffer())
+      : await readBoundedBody(response);
   assertFitsReader(body.length);
   return { type: response.headers.get('content-type') || 'application/octet-stream', body };
 }
