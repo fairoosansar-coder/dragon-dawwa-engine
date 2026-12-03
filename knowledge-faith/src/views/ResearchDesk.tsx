@@ -109,6 +109,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const [comparativePendingQuestion, setComparativePendingQuestion] = useState<string | null>(null);
   const [comparativeError, setComparativeError] = useState<string | null>(null);
   const [comparativeResult, setComparativeResult] = useState<ComparativePanelResult | null>(null);
+  /** Bumped to ignore late comparative responses after dossier select / mode leave / newer submit. */
+  const comparativeSubmitGenerationRef = useRef(0);
+  const comparativeAbortRef = useRef<AbortController | null>(null);
   const remote = useRemote<ResearchJobResponse>(jobId ? `/api/research/jobs/${jobId}` : null);
 
   useEffect(() => {
@@ -418,6 +421,22 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setComparativeError(null);
   }
 
+  /** Drop in-flight comparative work so a late fetch cannot rewrite Islamic dossier chrome. */
+  function invalidateComparativeSubmit() {
+    comparativeSubmitGenerationRef.current += 1;
+    comparativeAbortRef.current?.abort();
+    comparativeAbortRef.current = null;
+    setComparativePendingQuestion(null);
+    setComparativeBusy(false);
+  }
+
+  function clearComparativeChrome() {
+    invalidateComparativeSubmit();
+    setResearchMode('islamic');
+    setComparativeResult(null);
+    setComparativeError(null);
+  }
+
   async function suggestComparativeFromApi() {
     setComparativeError(null);
     try {
@@ -447,6 +466,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setComparativePendingQuestion(trimmed);
     setResearchInFlight(true);
     setComparativeBusy(true);
+    // Generation token: dossier select / mode leave / newer submit bumps this so late success is ignored.
+    const generation = ++comparativeSubmitGenerationRef.current;
+    comparativeAbortRef.current?.abort();
+    const controller = new AbortController();
+    comparativeAbortRef.current = controller;
     try {
       let traditions = comparativeTraditions.length ? comparativeTraditions : suggestTraditionsFromQuestion(trimmed);
       if (!traditions.includes('islam')) traditions = ['islam', ...traditions];
@@ -454,6 +478,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        signal: controller.signal,
         body: JSON.stringify({
           question: trimmed,
           // New comparative runs follow the language chip (`lang`), not a stale URL ?lang= reopen override.
@@ -461,7 +486,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           traditions,
         }),
       });
+      if (generation !== comparativeSubmitGenerationRef.current) return;
       const body = await res.json();
+      if (generation !== comparativeSubmitGenerationRef.current) return;
       if (!res.ok) throw new Error(body.error || 'Comparative research failed');
       setComparativeResult({
         runId: body.runId,
@@ -482,8 +509,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       }
       setQuestion(trimmed);
     } catch (err) {
+      if (generation !== comparativeSubmitGenerationRef.current) return;
+      if (controller.signal.aborted) return;
       setComparativeError(err instanceof Error ? err.message : 'Comparative research failed');
     } finally {
+      if (generation !== comparativeSubmitGenerationRef.current) return;
+      if (comparativeAbortRef.current === controller) comparativeAbortRef.current = null;
       setComparativePendingQuestion(null);
       setComparativeBusy(false);
       setResearchInFlight(false);
@@ -726,6 +757,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             error={comparativeError}
             busy={comparativeBusy}
             onModeChange={next => {
+              // Only when actually leaving Comparative: bump generation / abort, and drop the
+              // comparative-held sticky lock (finally skips clearing after the generation bump).
+              // Do not clear researchInFlight on a no-op Islamic re-click — that lock is shared.
+              if (researchMode === 'comparative' && next !== 'comparative') {
+                invalidateComparativeSubmit();
+                setResearchInFlight(false);
+              }
               setResearchMode(next);
               setComparativeError(null);
               if (next === 'comparative') {
@@ -984,11 +1022,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             return;
           }
           // Archived Islamic dossiers must leave Comparative chrome so the board can render.
-          setResearchMode('islamic');
-          setComparativeResult(null);
-          setComparativeError(null);
-          setComparativePendingQuestion(null);
-          setComparativeBusy(false);
+          // Also bump the submit generation / abort so a late comparative success cannot overwrite this dossier.
+          clearComparativeChrome();
           setAskPending(false);
           setPendingQuestion(null);
           setResearchInFlight(false);
@@ -1007,11 +1042,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             dossierWorkbench.setStep('roundtable');
             return;
           }
-          setResearchMode('islamic');
-          setComparativeResult(null);
-          setComparativeError(null);
-          setComparativePendingQuestion(null);
-          setComparativeBusy(false);
+          clearComparativeChrome();
           setAskPending(false);
           setPendingQuestion(null);
           setResearchInFlight(false);
