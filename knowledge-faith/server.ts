@@ -29,7 +29,7 @@ import {
   PREPARED_TEXT_QUARANTINE_MESSAGE,
   preparedTextQuarantined,
 } from './src/shared/bookReadiness.ts';
-import { allowedMediaUrl, readMedia } from './src/server/media.ts';
+import { allowedMediaUrl, probeMedia, readMedia } from './src/server/media.ts';
 import { listNames, readName } from './src/server/names.ts';
 import { cancelSharedResearchJob, getSharedResearchJob, startSharedResearchJob } from './src/server/research/jobs.ts';
 import { listCommunityPodcasts, publishCommunityPodcast } from './src/server/research/communityPodcasts.ts';
@@ -489,6 +489,12 @@ app.get('/api/library/media', async (req, res, next) => {
   try {
     const url = allowedMediaUrl(typeof req.query.url === 'string' ? req.query.url : '');
     if (!url) throw new UpstreamError('That file address is not an IslamHouse media file.', 400);
+    // Lightweight size probe for the Publication file UI (avoids embedding CF/HTML errors).
+    if (req.query.check === '1') {
+      await probeMedia(url);
+      res.json({ ok: true });
+      return;
+    }
     const file = await readMedia(url);
     res.setHeader('Content-Type', file.type.split(';')[0] || 'application/octet-stream');
     res.setHeader('Content-Disposition', 'inline');
