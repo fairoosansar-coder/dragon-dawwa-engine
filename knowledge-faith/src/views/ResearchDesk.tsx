@@ -25,7 +25,15 @@ import { questionsToResearch, separateQuestions } from '../shared/research/quest
 import { useApp } from '../lib/store.tsx';
 import { Button, ErrorNote, Loading, Notice } from '../components/ui.tsx';
 import { FullReport } from './FullReport.tsx';
-import { ComparativeResearchPanel } from '../components/research/ComparativeResearchPanel.tsx';
+import {
+  ComparativeResearchPanel,
+  type ComparativePanelResult,
+} from '../components/research/ComparativeResearchPanel.tsx';
+import {
+  suggestTraditionsFromQuestion,
+  type FaithTradition,
+  type ResearchMode,
+} from '../shared/research/comparative.ts';
 
 const DossierWorkbench = lazy(() => import('../engine/DossierWorkbench.tsx'));
 
@@ -93,6 +101,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     `${job ?? ''}|${q?.trim() ?? ''}|${reportId ?? ''}`;
   const [instantDossier, setInstantDossier] = useState<SevenAgentResearchDossier | null>(null);
   const [comparativeEnabled, setComparativeEnabled] = useState(false);
+  const [researchMode, setResearchMode] = useState<ResearchMode>('islamic');
+  const [comparativeTraditions, setComparativeTraditions] = useState<FaithTradition[]>(['islam']);
+  const [traditionsTouched, setTraditionsTouched] = useState(false);
+  const [comparativeBusy, setComparativeBusy] = useState(false);
+  /** In-flight comparative question for countdown chrome — never feeds Islamic seven-agents. */
+  const [comparativePendingQuestion, setComparativePendingQuestion] = useState<string | null>(null);
+  const [comparativeError, setComparativeError] = useState<string | null>(null);
+  const [comparativeResult, setComparativeResult] = useState<ComparativePanelResult | null>(null);
   const remote = useRemote<ResearchJobResponse>(jobId ? `/api/research/jobs/${jobId}` : null);
 
   useEffect(() => {
@@ -126,16 +142,19 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     return '';
   }, [pendingQuestion, instantDossier?.question, remote.data?.job.question, askedParam]);
 
+  // Comparative mode must never kick the Islamic seven-agent pipeline.
   const sevenAgentRemote = useRemote<SevenAgentResearchDossier>(
-    reportIdParam
-      ? `/api/research/seven-agents/${encodeURIComponent(reportIdParam)}?lang=${researchLang}${
-          jobParam ? `&job=${encodeURIComponent(jobParam)}` : ''
-        }`
-      : activeResearchQuery
-        ? `/api/research/seven-agents?q=${encodeURIComponent(activeResearchQuery)}&lang=${researchLang}${
+    researchMode === 'comparative'
+      ? null
+      : reportIdParam
+        ? `/api/research/seven-agents/${encodeURIComponent(reportIdParam)}?lang=${researchLang}${
             jobParam ? `&job=${encodeURIComponent(jobParam)}` : ''
           }`
-        : null,
+        : activeResearchQuery
+          ? `/api/research/seven-agents?q=${encodeURIComponent(activeResearchQuery)}&lang=${researchLang}${
+              jobParam ? `&job=${encodeURIComponent(jobParam)}` : ''
+            }`
+          : null,
   );
   const dossierMatchesActiveQuestion = (dossier: SevenAgentResearchDossier | null | undefined) => {
     if (!dossier || dossier.lang !== researchLang) return false;
@@ -181,15 +200,33 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const jobStatus = remote.data?.job.status;
   const jobIsLive = jobStatus === 'running' || jobStatus === 'queued';
 
+  // Auto-select traditions from the question while Comparative is active (unless user edited chips).
+  useEffect(() => {
+    if (!comparativeEnabled || researchMode !== 'comparative' || traditionsTouched) return;
+    const suggested = suggestTraditionsFromQuestion(question);
+    setComparativeTraditions(suggested.includes('islam') ? suggested : ['islam', ...suggested]);
+  }, [comparativeEnabled, researchMode, question, traditionsTouched]);
+
   // Enter sticky flight when a run is clearly underway (Ask, reload into live job, or 7-agent fetch).
   useEffect(() => {
+    if (researchMode === 'comparative') {
+      if (comparativeBusy) setResearchInFlight(true);
+      return;
+    }
     if (sevenAgentDossier) return;
     if (askPending || sevenAgentRemote.loading || jobIsLive) setResearchInFlight(true);
-  }, [sevenAgentDossier, askPending, sevenAgentRemote.loading, jobIsLive]);
+  }, [researchMode, comparativeBusy, sevenAgentDossier, askPending, sevenAgentRemote.loading, jobIsLive]);
 
   // Leave sticky countdown when a board arrives, or when the run settled without one.
   // Job / Parallel polling stays independent of board arrival (see jobPollNeeded below).
   useEffect(() => {
+    if (researchMode === 'comparative') {
+      if (!comparativeBusy && researchInFlight) {
+        setResearchInFlight(false);
+        setPendingQuestion(null);
+      }
+      return;
+    }
     if (askPending) return;
     if (sevenAgentDossier) {
       setResearchInFlight(false);
@@ -209,6 +246,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       setPendingQuestion(null);
     }
   }, [
+    researchMode,
+    comparativeBusy,
     sevenAgentDossier,
     researchInFlight,
     askPending,
@@ -222,9 +261,20 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     jobId,
   ]);
 
+  const suggestedTraditions = useMemo(
+    () => suggestTraditionsFromQuestion(question),
+    [question],
+  );
+  const showComparativeSuggestion =
+    comparativeEnabled &&
+    researchMode === 'islamic' &&
+    suggestedTraditions.length > 1;
+
   const isCountdownActive =
-    !sevenAgentDossier &&
-    (askPending || researchInFlight || sevenAgentRemote.loading || jobIsLive);
+    researchMode === 'comparative'
+      ? comparativeBusy || askPending
+      : !sevenAgentDossier &&
+        (askPending || researchInFlight || sevenAgentRemote.loading || jobIsLive);
 
   // Parallel / job completion poll independently of seven-agent board arrival.
   const parallelPending =
@@ -351,13 +401,107 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     });
   }
 
+  function applySuggestedTraditions(
+    next: FaithTradition[],
+    mode: 'auto' | 'user' | 'sync' = 'auto',
+  ) {
+    const normalized = next.includes('islam') ? next : (['islam', ...next] as FaithTradition[]);
+    setComparativeTraditions(normalized);
+    // 'sync' preserves an existing user edit lock; 'user' locks; 'auto' unlocks for question-driven suggest.
+    if (mode === 'user') setTraditionsTouched(true);
+    else if (mode === 'auto') setTraditionsTouched(false);
+  }
+
+  function switchToComparativeFromSuggestion() {
+    applySuggestedTraditions(suggestedTraditions);
+    setResearchMode('comparative');
+    setComparativeError(null);
+  }
+
+  async function suggestComparativeFromApi() {
+    setComparativeError(null);
+    try {
+      const res = await fetch('/api/research/comparative/suggest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ question }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || 'Suggest failed');
+      const next = (body.suggestions as FaithTradition[]) ?? ['islam'];
+      applySuggestedTraditions(next);
+      if (typeof body.retainedQuestion === 'string') setQuestion(body.retainedQuestion);
+    } catch (err) {
+      setComparativeError(err instanceof Error ? err.message : 'Suggest failed');
+    }
+  }
+
+  async function submitComparative(asked: string) {
+    const trimmed = asked.trim();
+    if (trimmed.length < 3) return;
+    setError(null);
+    setComparativeError(null);
+    // Keep the prior comparativeResult until a successful response replaces it.
+    setInstantDossier(null);
+    setComparativePendingQuestion(trimmed);
+    setResearchInFlight(true);
+    setComparativeBusy(true);
+    try {
+      let traditions = comparativeTraditions.length ? comparativeTraditions : suggestTraditionsFromQuestion(trimmed);
+      if (!traditions.includes('islam')) traditions = ['islam', ...traditions];
+      const res = await fetch('/api/research/comparative/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          question: trimmed,
+          // New comparative runs follow the language chip (`lang`), not a stale URL ?lang= reopen override.
+          lang,
+          traditions,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || 'Comparative research failed');
+      setComparativeResult({
+        runId: body.runId,
+        question: typeof body.question === 'string' && body.question.trim() ? body.question.trim() : trimmed,
+        traditions: body.traditions,
+        roles: body.roles,
+        pipelineStatuses: body.pipelineStatuses,
+        personalPlaybackUnlocked: body.personalPlaybackUnlocked,
+        scriptText: body.episode?.scriptText ?? '',
+        showNotes: body.episode?.showNotes ?? '',
+        evidence: body.evidence ?? [],
+        limitations: body.limitations ?? [],
+        verificationNote: body.verificationNote ?? '',
+      });
+      if (Array.isArray(body.traditions) && body.traditions.length) {
+        // Sync chips to the server scope; preserve any user edit lock (do not clear traditionsTouched).
+        applySuggestedTraditions(body.traditions as FaithTradition[], 'sync');
+      }
+      setQuestion(trimmed);
+    } catch (err) {
+      setComparativeError(err instanceof Error ? err.message : 'Comparative research failed');
+    } finally {
+      setComparativePendingQuestion(null);
+      setComparativeBusy(false);
+      setResearchInFlight(false);
+    }
+  }
+
   async function submit(event?: FormEvent, extra?: { clarified?: boolean; prior?: string | null; force?: boolean; asked?: string }) {
     event?.preventDefault();
     const clarifying = extra?.clarified === true;
     const field = extra?.asked ?? question;
+    if (researchMode === 'comparative' && comparativeEnabled) {
+      await submitComparative(field);
+      return;
+    }
     const pieces = questionsToResearch(field, clarifying ? null : remote.data?.job.question ?? null, clarifying);
     if (!pieces.length) return;
     setError(null);
+    setComparativeResult(null);
     setInstantDossier(null);
     setPendingQuestion(pieces[0] ?? field);
     setResearchInFlight(true);
@@ -541,6 +685,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             running={isCountdownActive}
             clarify={clarify}
             clarifyText={t.clarifyMeaning}
+            researchMode={researchMode}
             onQuestion={setQuestion}
             onSubmit={(event, asked) => {
               if (clarify) {
@@ -556,10 +701,40 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
               void submit(undefined, { asked });
             }}
           />
+          {showComparativeSuggestion && (
+            <div
+              data-testid="comparative-mode-suggestion"
+              className="mt-2 flex flex-wrap items-center gap-2 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950"
+            >
+              <span className="font-medium">{t.suggestComparativeMode}</span>
+              <button
+                type="button"
+                data-testid="switch-to-comparative-pill"
+                className="rounded-full border border-emerald-700 bg-emerald-800 px-3 py-1 text-[11px] font-semibold text-[#F9E7B9]"
+                onClick={switchToComparativeFromSuggestion}
+              >
+                {t.switchToComparative}
+              </button>
+            </div>
+          )}
           <ComparativeResearchPanel
             enabled={comparativeEnabled}
             question={question}
+            mode={researchMode}
+            traditions={comparativeTraditions}
+            result={comparativeResult}
+            error={comparativeError}
+            busy={comparativeBusy}
+            onModeChange={next => {
+              setResearchMode(next);
+              setComparativeError(null);
+              if (next === 'comparative') {
+                if (!traditionsTouched) applySuggestedTraditions(suggestTraditionsFromQuestion(question));
+              }
+            }}
+            onTraditionsChange={next => applySuggestedTraditions(next, 'user')}
             onQuestionRetain={retained => setQuestion(retained)}
+            onSuggest={() => void suggestComparativeFromApi()}
           />
         </ResearchFrame>
       )}
@@ -593,18 +768,41 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
 
       {isCountdownActive && (
         <SevenAgentCountdownCard
-          key={activeResearchQuery || question || 'in-flight'}
-          question={activeResearchQuery || question}
+          key={`${researchMode}:${
+            researchMode === 'comparative'
+              ? comparativePendingQuestion || question || 'in-flight'
+              : activeResearchQuery || question || 'in-flight'
+          }`}
+          question={
+            researchMode === 'comparative'
+              ? comparativePendingQuestion || question
+              : activeResearchQuery || question
+          }
           lang={lang}
+          researchMode={researchMode}
+          traditions={comparativeTraditions}
         />
       )}
 
-      {sevenAgentDossier && !isCountdownActive && (
+      {sevenAgentDossier && !isCountdownActive && researchMode !== 'comparative' && (
         <SevenAgentResearchBoard
           dossier={sevenAgentDossier}
           lang={lang}
           roundtableOpen={sourcesOnlyBoard ? false : roundtableOpen}
           onToggleRoundtable={sourcesOnlyBoard ? undefined : setRoundtableOpen}
+        />
+      )}
+      {comparativeResult && !isCountdownActive && researchMode === 'comparative' && (
+        <SevenAgentResearchBoard
+          dossier={null}
+          lang={lang}
+          comparativeRoles={comparativeResult.roles}
+          pipelineStatuses={comparativeResult.pipelineStatuses}
+          comparativeScript={
+            comparativeResult.personalPlaybackUnlocked ? comparativeResult.scriptText : null
+          }
+          comparativeQuestion={comparativeResult.question}
+          comparativeVerificationNote={comparativeResult.verificationNote}
         />
       )}
       {remote.error && !savedReport && !sevenAgentDossier && !isCountdownActive && (
@@ -785,6 +983,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             void dossierWorkbench.run(selected.question, '', selected.lang);
             return;
           }
+          // Archived Islamic dossiers must leave Comparative chrome so the board can render.
+          setResearchMode('islamic');
+          setComparativeResult(null);
+          setComparativeError(null);
+          setComparativePendingQuestion(null);
+          setComparativeBusy(false);
           setAskPending(false);
           setPendingQuestion(null);
           setResearchInFlight(false);
@@ -803,6 +1007,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             dossierWorkbench.setStep('roundtable');
             return;
           }
+          setResearchMode('islamic');
+          setComparativeResult(null);
+          setComparativeError(null);
+          setComparativePendingQuestion(null);
+          setComparativeBusy(false);
           setAskPending(false);
           setPendingQuestion(null);
           setResearchInFlight(false);

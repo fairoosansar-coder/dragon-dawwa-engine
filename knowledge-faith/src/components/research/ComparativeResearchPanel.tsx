@@ -1,15 +1,16 @@
 /**
  * Opt-in Comparative Research controls + pipeline status pills + sources drawer.
- * Preserves Islamic-only default; scope is retained across follow-ups unless changed.
+ * Mode / traditions / run state are owned by ResearchDesk so the top Run CTA stays unified.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useApp } from '../../lib/store.tsx';
 import {
   TRADITION_LABELS,
   type FaithTradition,
   type ComparativeRoleStatus,
   type ComparativeEvidenceRecord,
+  type ResearchMode,
 } from '../../shared/research/comparative.ts';
 
 type Pipeline = {
@@ -21,6 +22,8 @@ type Pipeline = {
 
 export interface ComparativePanelResult {
   runId: string;
+  /** Question that produced this run — keep board heading stable if the input box changes. */
+  question: string;
   traditions: FaithTradition[];
   roles: ComparativeRoleStatus[];
   pipelineStatuses: Pipeline;
@@ -44,23 +47,30 @@ function pillClass(status: string): string {
 export function ComparativeResearchPanel({
   enabled,
   question,
+  mode,
+  traditions,
+  result,
+  error,
+  busy,
+  onModeChange,
+  onTraditionsChange,
   onQuestionRetain,
+  onSuggest,
 }: {
   enabled: boolean;
   question: string;
+  mode: ResearchMode;
+  traditions: FaithTradition[];
+  result: ComparativePanelResult | null;
+  error: string | null;
+  busy?: boolean;
+  onModeChange: (mode: ResearchMode) => void;
+  onTraditionsChange: (traditions: FaithTradition[]) => void;
   onQuestionRetain?: (q: string) => void;
+  onSuggest?: () => void | Promise<void>;
 }) {
-  const { t, lang } = useApp();
-  const [mode, setMode] = useState<'islamic' | 'comparative'>('islamic');
-  const [traditions, setTraditions] = useState<FaithTradition[]>(['islam']);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<ComparativePanelResult | null>(null);
+  const { t } = useApp();
   const [sourcesOpen, setSourcesOpen] = useState(false);
-
-  useEffect(() => {
-    // Preserve selected scope on follow-ups unless the user changes it.
-  }, [traditions]);
 
   const statusPills = useMemo(() => {
     if (!result) return null;
@@ -79,64 +89,24 @@ export function ComparativeResearchPanel({
 
   if (!enabled) return null;
 
-  async function suggest() {
-    setError(null);
-    try {
-      const res = await fetch('/api/research/comparative/suggest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ question }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || 'Suggest failed');
-      const next = (body.suggestions as FaithTradition[]) ?? ['islam'];
-      setTraditions(next.includes('islam') ? next : ['islam', ...next]);
-      if (typeof body.retainedQuestion === 'string') onQuestionRetain?.(body.retainedQuestion);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Suggest failed');
-    }
-  }
-
-  async function runComparative() {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/research/comparative/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          question,
-          lang,
-          traditions,
-          // Live adapters by default. Fixture mode is server/test-only — never force it from production UI.
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || 'Comparative research failed');
-      setResult({
-        runId: body.runId,
-        traditions: body.traditions,
-        roles: body.roles,
-        pipelineStatuses: body.pipelineStatuses,
-        personalPlaybackUnlocked: body.personalPlaybackUnlocked,
-        scriptText: body.episode?.scriptText ?? '',
-        showNotes: body.episode?.showNotes ?? '',
-        evidence: body.evidence ?? [],
-        limitations: body.limitations ?? [],
-        verificationNote: body.verificationNote ?? '',
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Comparative research failed');
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function toggleTradition(id: FaithTradition) {
     if (id === 'islam') return; // Islam is always included in comparative mode
-    setTraditions(prev => (prev.includes(id) ? prev.filter(t => t !== id) : [...prev, id]));
+    const next = traditions.includes(id)
+      ? traditions.filter(item => item !== id)
+      : [...traditions, id];
+    onTraditionsChange(next.includes('islam') ? next : ['islam', ...next]);
+  }
+
+  async function suggest() {
+    if (onSuggest) {
+      await onSuggest();
+      return;
+    }
+    // Fallback: client-side suggestion without retaining server question rewrite.
+    const { suggestTraditionsFromQuestion } = await import('../../shared/research/comparative.ts');
+    const next = suggestTraditionsFromQuestion(question);
+    onTraditionsChange(next.includes('islam') ? next : ['islam', ...next]);
+    onQuestionRetain?.(question);
   }
 
   return (
@@ -151,7 +121,7 @@ export function ComparativeResearchPanel({
           type="button"
           data-testid="mode-islamic"
           className={`rounded-full border px-3 py-1 text-xs font-semibold ${mode === 'islamic' ? 'border-emerald-700 bg-emerald-800 text-[#F9E7B9]' : 'border-stone-300 text-stone-700'}`}
-          onClick={() => setMode('islamic')}
+          onClick={() => onModeChange('islamic')}
         >
           {t.islamicResearch}
         </button>
@@ -159,45 +129,36 @@ export function ComparativeResearchPanel({
           type="button"
           data-testid="mode-comparative"
           className={`rounded-full border px-3 py-1 text-xs font-semibold ${mode === 'comparative' ? 'border-emerald-700 bg-emerald-800 text-[#F9E7B9]' : 'border-stone-300 text-stone-700'}`}
-          onClick={() => setMode('comparative')}
+          onClick={() => onModeChange('comparative')}
         >
           {t.comparativeResearch}
         </button>
       </div>
 
       {mode === 'comparative' && (
-        <>
-          <div className="flex flex-wrap gap-2" data-testid="tradition-selector">
-            {ALL.map(id => (
-              <button
-                key={id}
-                type="button"
-                data-tradition={id}
-                disabled={id === 'islam'}
-                aria-pressed={traditions.includes(id)}
-                className={`rounded-full border px-2.5 py-1 text-xs ${traditions.includes(id) ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-stone-300 text-stone-600'}`}
-                onClick={() => toggleTradition(id)}
-              >
-                {TRADITION_LABELS[id]}
-              </button>
-            ))}
-            <button type="button" className="text-xs font-semibold text-emerald-800 underline" onClick={() => void suggest()}>
-              Suggest from question
-            </button>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" data-testid="tradition-selector">
+          {ALL.map(id => (
             <button
+              key={id}
               type="button"
-              data-testid="run-comparative"
-              disabled={busy || !question.trim()}
-              className="rounded-full border border-[#E6C665] bg-[#064936] px-4 py-1.5 text-xs font-semibold text-[#F9E7B9] disabled:opacity-50"
-              onClick={() => void runComparative()}
+              data-tradition={id}
+              disabled={id === 'islam' || busy}
+              aria-pressed={traditions.includes(id)}
+              className={`rounded-full border px-2.5 py-1 text-xs ${traditions.includes(id) ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-stone-300 text-stone-600'}`}
+              onClick={() => toggleTradition(id)}
             >
-              {busy ? 'Running…' : 'Run comparative research'}
+              {TRADITION_LABELS[id]}
             </button>
-          </div>
-        </>
+          ))}
+          <button
+            type="button"
+            className="text-xs font-semibold text-emerald-800 underline disabled:opacity-50"
+            disabled={busy}
+            onClick={() => void suggest()}
+          >
+            Suggest from question
+          </button>
+        </div>
       )}
 
       {error && (
@@ -225,7 +186,14 @@ export function ComparativeResearchPanel({
         <div className="space-y-2" data-testid="comparative-result">
           <p className="text-[11px] text-stone-600">{result.verificationNote}</p>
           <p className="text-xs text-stone-700">
-            Roles completed {result.roles.filter(r => r.applicable && (r.status === 'completed' || r.status === 'failed' || r.status === 'not_needed')).length}
+            Roles completed{' '}
+            {
+              result.roles.filter(
+                r =>
+                  r.applicable &&
+                  (r.status === 'completed' || r.status === 'failed' || r.status === 'not_needed'),
+              ).length
+            }
             {' / '}
             applicable {result.roles.filter(r => r.applicable).length}
             {' · '}
@@ -234,7 +202,7 @@ export function ComparativeResearchPanel({
           <ul className="grid gap-1 text-[11px] text-stone-600 sm:grid-cols-2">
             {result.roles.map(role => (
               <li key={role.id} data-role={role.id} data-role-status={role.status}>
-                {role.label}: {role.status === 'not_needed' ? 'Not needed' : role.status}
+                {role.label}: {role.status === 'not_needed' ? t.notNeeded : role.status}
               </li>
             ))}
           </ul>
