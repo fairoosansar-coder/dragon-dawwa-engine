@@ -38,6 +38,30 @@ function text(value: unknown, max: number): string {
   return (typeof value === 'string' ? value.trim() : '').slice(0, max);
 }
 
+/** Split long turns so synthesizeHadithVoice (2800-char hard slice) does not drop tails. */
+export function chunkSpeechForTts(raw: string, maxChars = 2500): string[] {
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  if (cleaned.length <= maxChars) return [cleaned];
+  const chunks: string[] = [];
+  let remaining = cleaned;
+  while (remaining.length > maxChars) {
+    const window = remaining.slice(0, maxChars);
+    const breakAt = Math.max(
+      window.lastIndexOf('. '),
+      window.lastIndexOf('? '),
+      window.lastIndexOf('! '),
+      window.lastIndexOf('। '),
+      window.lastIndexOf(' '),
+    );
+    const cut = breakAt > maxChars * 0.4 ? breakAt + 1 : maxChars;
+    chunks.push(remaining.slice(0, cut).trim());
+    remaining = remaining.slice(cut).trim();
+  }
+  if (remaining) chunks.push(remaining);
+  return chunks;
+}
+
 function parseTraditions(raw: unknown): FaithTradition[] {
   if (!Array.isArray(raw)) return [];
   const out: FaithTradition[] = [];
@@ -267,6 +291,10 @@ export function comparativeResearchRouter(deps?: {
       if (found.meta.ownerScope && found.meta.ownerScope !== requester) {
         throw new UpstreamError('This comparative run belongs to another account.', 403);
       }
+      // Match job GET: anonymous callers cannot mix ownerless unlocked runs (paid TTS).
+      if (!found.meta.ownerScope && !requester && process.env.ALLOW_UNAUTHENTICATED_RESEARCH_FOR_TESTS !== '1') {
+        throw new UpstreamError('Authentication required to mix comparative studio audio.', 401);
+      }
       if (!found.personalPlaybackUnlocked) {
         throw new UpstreamError('Studio mix locked until Role 7 script check passes.', 403);
       }
@@ -276,19 +304,23 @@ export function comparativeResearchRouter(deps?: {
       const clips = [];
       for (const line of lines) {
         const profile = comparativeHadithVoiceProfileForSpeaker(line.speaker);
-        const voice = await synthesizeHadithVoice({
-          text: line.text,
-          lang: found.language,
-          voiceProfile: profile,
-          speaker: line.speaker,
-          modelId: 'eleven_multilingual_v2',
-        });
-        clips.push({
-          lineId: line.id,
-          speaker: line.speaker,
-          audioBase64: voice.audioBase64,
-          mimeType: voice.mimeType,
-        });
+        // synthesizeHadithVoice truncates at ~2800 chars — chunk long turns like line-by-line TTS.
+        const chunks = chunkSpeechForTts(line.text);
+        for (let i = 0; i < chunks.length; i++) {
+          const voice = await synthesizeHadithVoice({
+            text: chunks[i]!,
+            lang: found.language,
+            voiceProfile: profile,
+            speaker: line.speaker,
+            modelId: 'eleven_multilingual_v2',
+          });
+          clips.push({
+            lineId: chunks.length === 1 ? line.id : `${line.id}#${i + 1}`,
+            speaker: line.speaker,
+            audioBase64: voice.audioBase64,
+            mimeType: voice.mimeType,
+          });
+        }
       }
 
       const mix = await mixComparativeEpisode({

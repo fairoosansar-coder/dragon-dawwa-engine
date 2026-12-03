@@ -223,7 +223,9 @@ export function resetAudioForTests() {
 
 /**
  * Shared HTMLAudioElement used by line-by-line TTS / recitation.
- * Safe for Web Audio AnalyserNode tap-in (Live Studio Stage orbs).
+ * Do NOT attach MediaElementSource / AnalyserNode here — that permanently
+ * reroutes the element and silences cross-origin Quran/Hadith CDN playback.
+ * Live Studio Stage orbs use a CSS/JS cadence pulse instead.
  */
 export function getSharedAudioElement(): HTMLAudioElement | null {
   const audio = element();

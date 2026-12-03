@@ -327,6 +327,13 @@ function orderRecords(records: ComparativeEvidenceRecord[]): ComparativeEvidence
   });
 }
 
+/** True when the opened record itself narrates a well / thirst / watering scene. */
+function recordSupportsWellScene(record: ComparativeEvidenceRecord | undefined): boolean {
+  if (!record) return false;
+  const blob = `${record.work} ${record.locator} ${record.permittedExcerpt ?? ''} ${record.translationText ?? ''}`.toLowerCase();
+  return /well|thirst|water(?:ed|ing)?|dog|bucket|fountain|cistern|கிணறு|தாகம்|ළිඳ|පිපාස/i.test(blob);
+}
+
 function openingSceneText(
   language: 'en' | 'ta' | 'si',
   sceneRecord: ComparativeEvidenceRecord | undefined,
@@ -335,19 +342,30 @@ function openingSceneText(
     ? `${sceneRecord.work} ${sceneRecord.locator.split(/\s*·\s*/)[0]!.trim()}`
     : null;
   const phrase = sceneRecord ? shortGroundingPhrase(sceneRecord) : '';
+  const wellScene = recordSupportsWellScene(sceneRecord);
+
   if (language === 'ta') {
+    if (cite && wellScene) {
+      return `அஸ்ஸலாமு அலைக்கும். ஒரு கல் கிணற்றருகே நின்ற ஒரு மனிதனின் காட்சியிலிருந்து தொடங்குவோம் — ${cite} திறக்கப்பட்ட பதிவில்: “${phrase || cite}”. இன்று திறந்த முதன்மை மூலங்களில் மட்டும் பேசுகிறோம்.`;
+    }
     return cite
-      ? `அஸ்ஸலாமு அலைக்கும். ஒரு கல் கிணற்றருகே நின்ற ஒரு மனிதனின் காட்சியிலிருந்து தொடங்குவோம் — ${cite} திறக்கப்பட்ட பதிவில்: “${phrase || cite}”. இன்று திறந்த முதன்மை மூலங்களில் மட்டும் பேசுகிறோம்.`
-      : 'அஸ்ஸலாமு அலைக்கும். ஒரு கல் கிணற்றுக் காட்சியுடன் தொடங்குகிறோம் — இன்று திறந்த முதன்மை மூலங்களில் மட்டும் பேசுகிறோம்.';
+      ? `அஸ்ஸலாமு அலைக்கும். கோட்பாட்டைப் பெயரிடுவதற்கு முன், திறக்கப்பட்ட ${cite} பதிவிலிருந்து தொடங்குவோம்: “${phrase || cite}”. இன்று திறந்த முதன்மை மூலங்களில் மட்டும் பேசுகிறோம்.`
+      : 'அஸ்ஸலாமு அலைக்கும். கோட்பாட்டைப் பெயரிடுவதற்கு முன் திறந்த முதன்மை மூலங்களில் மட்டும் நிற்கிறோம் — மாதிரி நினைவிலிருந்து அல்ல.';
   }
   if (language === 'si') {
+    if (cite && wellScene) {
+      return `අස්සලාමු අලයිකුම්. ගල් ළිඳක් අසල සිටින මිනිසෙකුගේ දසුනකින් අරඹමු — ${cite} විවෘත වාර්තාවේ: “${phrase || cite}”. අද විවෘත ප්‍රාථමික මූලාශ්‍ර පමණක් කතා කරමු.`;
+    }
     return cite
-      ? `අස්සලාමු අලයිකුම්. ගල් ළිඳක් අසල සිටින මිනිසෙකුගේ දසුනකින් අරඹමු — ${cite} විවෘත වාර්තාවේ: “${phrase || cite}”. අද විවෘත ප්‍රාථමික මූලාශ්‍ර පමණක් කතා කරමු.`
-      : 'අස්සලාමු අලයිකුම්. ගල් ළිඳක දසුනකින් අරඹමු — අද විවෘත ප්‍රාථමික මූලාශ්‍ර පමණක් කතා කරමු.';
+      ? `අස්සලාමු අලයිකුම්. ධර්මය නම් කිරීමට පෙර විවෘත ${cite} වාර්තාවෙන් අරඹමු: “${phrase || cite}”. අද විවෘත ප්‍රාථමික මූලාශ්‍ර පමණක් කතා කරමු.`
+      : 'අස්සලාමු අලයිකුම්. ධර්මය නම් කිරීමට පෙර විවෘත ප්‍රාථමික මූලාශ්‍ර තුළම රැඳෙමු — ආකෘති මතකයෙන් නොවේ.';
+  }
+  if (cite && wellScene) {
+    return `Assalamu alaikum. Picture a thirsty man at a stone well — before we name any doctrine. From the opened record ${cite}: “${phrase || cite}”. Tonight we speak only from opened primary sources — never from model memory.`;
   }
   return cite
-    ? `Assalamu alaikum. Picture a thirsty man at a stone well — before we name any doctrine. From the opened record ${cite}: “${phrase || cite}”. Tonight we speak only from opened primary sources — never from model memory.`
-    : 'Assalamu alaikum. Picture a thirsty man at a stone well before we name any doctrine. Tonight we speak only from opened primary sources — never from model memory.';
+    ? `Assalamu alaikum. Before we name any doctrine, we open with the primary record itself — ${cite}: “${phrase || cite}”. Tonight we speak only from opened primary sources — never from model memory.`
+    : 'Assalamu alaikum. Before we name any doctrine, we stay with opened primary sources only — never from model memory.';
 }
 
 function closingTakeaway(
@@ -362,7 +380,7 @@ function closingTakeaway(
   if (language === 'si') {
     return `අවසාන ගැනීම: එක් එක් කථිකයාට එක අමතක නොවන පාඩමක්. අද සංසන්දනය ${scope} සම්ප්‍රදායන්හි විවෘත මූලාශ්‍ර තුළම රැඳුණි. මෙය Dragon Dawwa සංසන්දනාත්මක පර්යේෂණ විකාශනයයි.`;
   }
-  return `Closing takeaway — one unforgettable line from each seat, then we return to the well. The question “${question.trim()}” stays within ${scope}. This is the Dragon Dawwa Comparative Research broadcast.`;
+  return `Closing takeaway — one unforgettable line from each seat, then we return to the opening motif. The question “${question.trim()}” stays within ${scope}. This is the Dragon Dawwa Comparative Research broadcast.`;
 }
 
 function commonSeatCliche(language: 'en' | 'ta' | 'si'): string {
@@ -413,20 +431,24 @@ export function buildDeterministicRoundtable(
   const otherTraditions = traditions.filter(t => t !== 'islam');
   const islamRecords = orderRecords(recordsFor('islam', evidence));
   const sceneRecord =
-    islamRecords.find(r => /bukhari|muslim|hadith/i.test(`${r.work} ${r.locator}`))
+    islamRecords.find(r => recordSupportsWellScene(r))
+    ?? islamRecords.find(r => /bukhari|muslim|hadith/i.test(`${r.work} ${r.locator}`))
     ?? islamRecords[0]
     ?? evidence[0];
+  const wellOpening = recordSupportsWellScene(sceneRecord);
 
-  // Act 1 — Concrete scene (SFX + host parable; music bed soft under open).
+  // Act 1 — Concrete scene (SFX + host framing from opened record; music bed soft under open).
   studioCues.push(
     makeCue(
-      'cue:sfx:opening-well',
+      wellOpening ? 'cue:sfx:opening-well' : 'cue:sfx:opening-room',
       'sfx',
-      'night desert air, quiet stone well ambience, gentle water bucket dip, subtle natural atmosphere',
+      wellOpening
+        ? 'night desert air, quiet stone well ambience, gentle water bucket dip, subtle natural atmosphere'
+        : 'quiet study room tone, soft night air through a window, gentle paper rustle, subtle natural atmosphere',
       4.5,
       'opening_scene',
       'line:host',
-      'Ambience: Stone well & night air',
+      wellOpening ? 'Ambience: Stone well & night air' : 'Ambience: Quiet study & night air',
     ),
     makeCue(
       'cue:music:opening-hum',
@@ -589,13 +611,15 @@ export function buildDeterministicRoundtable(
   // Act 5 — Closing anchor (SFX motif return + soft vocal/duff).
   studioCues.push(
     makeCue(
-      'cue:sfx:closing-well',
+      wellOpening ? 'cue:sfx:closing-well' : 'cue:sfx:closing-room',
       'sfx',
-      'quiet footsteps stopping on gravel near stone well, soft ambient room tone, gentle water echo fading',
+      wellOpening
+        ? 'quiet footsteps stopping on gravel near stone well, soft ambient room tone, gentle water echo fading'
+        : 'soft chair settle, quiet room tone fading, gentle night air under speech',
       3.5,
       'closing',
       'line:host:close',
-      'Ambience: Footsteps by the well',
+      wellOpening ? 'Ambience: Footsteps by the well' : 'Ambience: Quiet room fading',
     ),
     makeCue(
       'cue:music:closing-hum',

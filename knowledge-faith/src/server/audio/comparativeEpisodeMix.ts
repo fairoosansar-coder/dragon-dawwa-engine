@@ -10,6 +10,7 @@ import { spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   writeFileSync,
   rmSync,
@@ -126,8 +127,8 @@ export async function mixComparativeEpisode(input: {
     };
   }
 
-  const work = path.join(tmpDir(), createHash('sha1').update(String(Date.now())).digest('hex').slice(0, 12));
-  mkdirSync(work, { recursive: true });
+  // Exclusive per-render directory — never share filenames across concurrent mixes.
+  const work = mkdtempSync(path.join(tmpDir(), 'ep-'));
 
   try {
     // Normalize every speech clip to identical PCM so concat cannot fail on rate/codec mismatch.
@@ -143,14 +144,14 @@ export async function mixComparativeEpisode(input: {
       const ok = await toPcmWav(raw, wav);
       if (!ok) {
         return {
-          ok: true,
-          engine: 'concat-fallback',
-          mimeType: clip.mimeType || 'audio/mpeg',
-          audioBase64: clip.audioBase64,
+          ok: false,
+          engine: 'unavailable',
+          mimeType: 'audio/mpeg',
+          audioBase64: null,
           loudnessTargetLufs,
           gapMs,
           cuesUsed,
-          detail: `ffmpeg normalize failed for clip ${i}; returned first usable clip.`,
+          detail: `ffmpeg normalize failed for clip ${i}; refusing partial episode.`,
         };
       }
       lineOffsetsSec.push(cursorSec);
@@ -160,19 +161,31 @@ export async function mixComparativeEpisode(input: {
     }
 
     const silence = path.join(work, 'gap.wav');
-    await runFfmpeg([
+    const gapOk = await runFfmpeg([
       '-f', 'lavfi',
       '-i', `anullsrc=r=${SAMPLE_RATE}:cl=mono`,
       '-t', String(gapMs / 1000),
       '-c:a', 'pcm_s16le',
       silence,
     ]);
+    if (gapOk.code !== 0 || !existsSync(silence)) {
+      return {
+        ok: false,
+        engine: 'unavailable',
+        mimeType: 'audio/mpeg',
+        audioBase64: null,
+        loudnessTargetLufs,
+        gapMs,
+        cuesUsed,
+        detail: `ffmpeg gap generation failed. ${gapOk.stderr.slice(0, 180)}`,
+      };
+    }
 
     const listFile = path.join(work, 'concat.txt');
     const listBody = speechWavs
       .flatMap((f, idx) => {
         const rows = [`file '${f.replace(/'/g, "'\\''")}'`];
-        if (idx < speechWavs.length - 1 && existsSync(silence)) {
+        if (idx < speechWavs.length - 1) {
           rows.push(`file '${silence.replace(/'/g, "'\\''")}'`);
         }
         return rows;
@@ -190,14 +203,14 @@ export async function mixComparativeEpisode(input: {
     ]);
     if (concat.code !== 0 || !existsSync(speechOut)) {
       return {
-        ok: true,
-        engine: 'concat-fallback',
-        mimeType: input.clips[0]!.mimeType || 'audio/mpeg',
-        audioBase64: input.clips[0]!.audioBase64,
+        ok: false,
+        engine: 'unavailable',
+        mimeType: 'audio/mpeg',
+        audioBase64: null,
         loudnessTargetLufs,
         gapMs,
         cuesUsed,
-        detail: `ffmpeg concat failed; returned first clip. ${concat.stderr.slice(0, 180)}`,
+        detail: `ffmpeg concat failed; refusing partial first-clip episode. ${concat.stderr.slice(0, 180)}`,
       };
     }
 

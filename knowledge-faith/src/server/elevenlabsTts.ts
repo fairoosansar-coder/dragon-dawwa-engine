@@ -393,8 +393,10 @@ export async function synthesizeHadithVoice(input: {
         lang === 'ta' || lang === 'si' ? lang : 'en',
       )
     : null;
+  // Include speaker + Gemini fallback voice so tradition desks that share an
+  // ElevenLabs ID (Buddhism/Christianity/Hinduism) never replay each other's cache.
   const cacheIdentity = comparativeCast
-    ? `cmp:${comparativeCast.role}:${comparativeCast.elevenLabsVoiceId}`
+    ? `cmp:${comparativeCast.role}:${comparativeCast.elevenLabsVoiceId}:${input.speaker ?? ''}:${comparativeCast.geminiVoice}`
     : speakerVoice
       ? `speaker:${speakerVoice.speaker}:${speakerVoice.voice}`
       : profile.id;

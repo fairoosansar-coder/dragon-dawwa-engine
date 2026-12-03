@@ -9,7 +9,8 @@ export function canonicalQuranUrl(surah: number, ayah: number, endAyah?: number)
 }
 
 export function canonicalSunnahUrl(collectionPath: string): string {
-  const cleaned = collectionPath.replace(/^\/+/, '').replace(/:/g, '/');
+  // Preserve collection:number (e.g. bukhari:6013) — sunnah.com locators use a colon.
+  const cleaned = collectionPath.replace(/^\/+/, '').replace(/\s+/g, '');
   return `https://sunnah.com/${cleaned}`;
 }
 

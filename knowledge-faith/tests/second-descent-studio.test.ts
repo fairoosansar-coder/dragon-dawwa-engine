@@ -10,6 +10,7 @@ import {
 import { enforceHalalVocalDuffPrompt } from '../src/server/audio/elevenlabsSound.ts';
 import {
   canonicalQuranUrl,
+  canonicalSunnahUrl,
   canonicalSuttaCentralUrl,
   normalizeComparativeCanonicalUrl,
 } from '../src/shared/research/canonicalUrls.ts';
@@ -58,9 +59,21 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     );
     assert.match(mix, /toPcmWav/);
     assert.match(mix, /cleanupWork\(work\)/);
+    assert.match(mix, /mkdtempSync/);
     assert.match(mix, /beforeLineId/);
     assert.match(mix, /for \(const cue of input\.cues/);
     assert.equal(mix.includes('cueFiles[0]'), false);
+    assert.match(mix, /refusing partial/);
+  });
+
+  it('grounds the well opening only when the opened record supports it', () => {
+    const writer = readFileSync(
+      new URL('../src/server/research/comparative/dossierWriter.ts', import.meta.url),
+      'utf8',
+    );
+    assert.match(writer, /function recordSupportsWellScene/);
+    assert.match(writer, /wellOpening/);
+    assert.match(writer, /Before we name any doctrine, we open with the primary record itself/);
   });
 
   it('keeps Metta-specific localization gated to Snp 1.8 records in dossierWriter', () => {
@@ -99,6 +112,16 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     assert.equal(
       normalizeComparativeCanonicalUrl('http://localhost:5173/api/research/session/x'),
       null,
+    );
+    // Preserve sunnah.com collection:number colon (never rewrite to slash).
+    assert.equal(canonicalSunnahUrl('bukhari:6013'), 'https://sunnah.com/bukhari:6013');
+    assert.equal(
+      normalizeComparativeCanonicalUrl(null, {
+        work: 'Sahih al-Bukhari',
+        locator: 'bukhari:6013',
+        tradition: 'islam',
+      }),
+      'https://sunnah.com/bukhari:6013',
     );
   });
 });

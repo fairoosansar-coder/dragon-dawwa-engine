@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Pause, Play, Radio, X } from 'lucide-react';
-import { getSharedAudioElement, useAudioState } from '../../lib/audio.ts';
+import { useAudioState } from '../../lib/audio.ts';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import {
   normalizeComparativeCanonicalUrl,
@@ -100,13 +100,13 @@ function useVocalAmplitude(active: boolean): number {
   const audioState = useAudioState();
   const [level, setLevel] = useState(0.18);
   const rafRef = useRef<number | null>(null);
-  const ctxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
-  const dataRef = useRef<Uint8Array | null>(null);
-  const fallbackRef = useRef(0);
+  const phaseRef = useRef(0);
 
   useEffect(() => {
+    // Never attach MediaElementSource to the shared recitation <audio>:
+    // createMediaElementSource permanently reroutes output and goes silent for
+    // cross-origin Quran/Hadith CDN URLs without CORS. Drive orbs with a
+    // cadence-matched CSS/JS pulse while studio playback is active instead.
     if (!active || audioState.status !== 'playing') {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -115,73 +115,21 @@ function useVocalAmplitude(active: boolean): number {
     }
 
     let cancelled = false;
-    const tickFallback = () => {
-      fallbackRef.current += 0.08;
-      const pulse = 0.22 + Math.sin(fallbackRef.current) * 0.12 + Math.sin(fallbackRef.current * 2.3) * 0.06;
-      setLevel(Math.max(0.14, Math.min(0.92, pulse)));
-      rafRef.current = requestAnimationFrame(tickFallback);
+    const tick = () => {
+      if (cancelled) return;
+      phaseRef.current += 0.085;
+      const p = phaseRef.current;
+      // Speech-like cadence: primary syllable pulse + softer breath envelope.
+      const pulse =
+        0.28 +
+        Math.sin(p) * 0.16 +
+        Math.sin(p * 2.15) * 0.08 +
+        Math.sin(p * 5.1) * 0.04;
+      setLevel(Math.max(0.14, Math.min(0.94, pulse)));
+      rafRef.current = requestAnimationFrame(tick);
     };
+    rafRef.current = requestAnimationFrame(tick);
 
-    const connect = async () => {
-      const el = getSharedAudioElement();
-      if (!el) {
-        tickFallback();
-        return;
-      }
-      try {
-        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!Ctx) {
-          tickFallback();
-          return;
-        }
-        if (!ctxRef.current) ctxRef.current = new Ctx();
-        const ctx = ctxRef.current;
-        if (ctx.state === 'suspended') {
-          try {
-            await ctx.resume();
-          } catch {
-            /* Autoplay policies may keep it suspended — CSS fallback below. */
-          }
-        }
-        if (ctx.state !== 'running') {
-          tickFallback();
-          return;
-        }
-        if (!analyserRef.current) {
-          analyserRef.current = ctx.createAnalyser();
-          analyserRef.current.fftSize = 256;
-          analyserRef.current.smoothingTimeConstant = 0.82;
-        }
-        // One MediaElementSource per element — create once.
-        if (!sourceRef.current) {
-          sourceRef.current = ctx.createMediaElementSource(el);
-          sourceRef.current.connect(analyserRef.current);
-          analyserRef.current.connect(ctx.destination);
-        }
-        const analyser = analyserRef.current;
-        const buf = new Uint8Array(analyser.frequencyBinCount);
-        dataRef.current = buf;
-
-        const read = () => {
-          if (cancelled) return;
-          analyser.getByteTimeDomainData(buf);
-          let sum = 0;
-          for (let i = 0; i < buf.length; i++) {
-            const v = (buf[i]! - 128) / 128;
-            sum += v * v;
-          }
-          const rms = Math.sqrt(sum / buf.length);
-          const next = Math.max(0.14, Math.min(0.98, 0.18 + rms * 3.4));
-          setLevel(next);
-          rafRef.current = requestAnimationFrame(read);
-        };
-        read();
-      } catch {
-        tickFallback();
-      }
-    };
-
-    void connect();
     return () => {
       cancelled = true;
       if (rafRef.current) cancelAnimationFrame(rafRef.current);

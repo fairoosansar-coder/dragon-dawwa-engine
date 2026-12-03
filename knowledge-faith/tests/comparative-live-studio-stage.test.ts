@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('Comparative Live Studio Stage UI', () => {
-  it('ships reactive orbs, atmosphere pill, source drawer, and audio analyser tap', () => {
+  it('ships reactive orbs, atmosphere pill, source drawer, and safe amplitude pulse', () => {
     const stage = readFileSync(
       path.join(root, 'src/components/research/ComparativeLiveStudioStage.tsx'),
       'utf8',
@@ -17,16 +17,26 @@ describe('Comparative Live Studio Stage UI', () => {
       path.join(root, 'src/components/research/SevenAgentResearchBoard.tsx'),
       'utf8',
     );
+    const routes = readFileSync(
+      path.join(root, 'src/server/research/comparative/routes.ts'),
+      'utf8',
+    );
 
     assert.match(stage, /studio-voice-orbs/);
     assert.match(stage, /studio-atmosphere-pill/);
     assert.match(stage, /comparative-source-drawer/);
-    assert.match(stage, /AnalyserNode|createAnalyser/);
-    assert.match(stage, /getSharedAudioElement/);
+    // Orbs use a cadence pulse — never attach Web Audio to the shared element.
+    assert.match(stage, /Speech-like cadence|cadence-matched/);
+    assert.equal(/createMediaElementSource\(/.test(stage), false);
+    assert.equal(/import \{[^}]*getSharedAudioElement/.test(stage), false);
     assert.match(stage, /ACT I · THE CONCRETE SCENE/);
     assert.match(stage, /opacity: 0\.55|opacity = .*0\.55/);
     assert.match(audio, /export function getSharedAudioElement/);
+    assert.match(audio, /Do NOT attach MediaElementSource/);
     assert.match(board, /ComparativeLiveStudioStage/);
     assert.match(board, /comparativeStudioCues/);
+    // Studio-mix requires auth for ownerless runs (same as job GET).
+    assert.match(routes, /Authentication required to mix comparative studio audio/);
+    assert.match(routes, /chunkSpeechForTts/);
   });
 });
