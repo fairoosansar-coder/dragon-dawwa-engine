@@ -37,7 +37,26 @@ function liveSynthesisEnabled(): boolean {
 }
 
 function speakerForTradition(tradition: FaithTradition): string {
-  return `${TRADITION_LABELS[tradition]} desk`;
+  switch (tradition) {
+    case 'islam':
+      return 'Islamic Scholar Desk';
+    case 'buddhism':
+      return 'Buddhism Desk';
+    case 'christianity':
+      return 'Christianity Desk';
+    case 'hinduism':
+      return 'Hinduism Desk';
+  }
+}
+
+/** Match live/deterministic speaker labels back to a tradition for claim binding. */
+function traditionFromSpeaker(speaker: string): FaithTradition | undefined {
+  const s = speaker.toLowerCase();
+  if (/islamic scholar|\bislam\b/.test(s)) return 'islam';
+  if (/buddh/.test(s)) return 'buddhism';
+  if (/christian/.test(s)) return 'christianity';
+  if (/hindu/.test(s)) return 'hinduism';
+  return undefined;
 }
 
 function recordsFor(tradition: FaithTradition, evidence: readonly ComparativeEvidenceRecord[]) {
@@ -65,14 +84,74 @@ function narrationBody(record: ComparativeEvidenceRecord): string {
   return record.translationText?.trim() || excerpt;
 }
 
+/** Short opened-English fragment so Role 7 can ground without a 250-word dump. */
+function shortGroundingPhrase(record: ComparativeEvidenceRecord): string {
+  const raw = (record.permittedExcerpt || record.translationText || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!raw) return '';
+  if (raw.length <= 72) return raw;
+  const slice = raw.slice(0, 72);
+  const cut = Math.max(slice.lastIndexOf(' '), slice.lastIndexOf(','));
+  return `${(cut > 40 ? slice.slice(0, cut) : slice).trim()}…`;
+}
+
+/**
+ * Deterministic ta/si spoken cite: never dump a long English primary block into the
+ * broadcast. Keep citation + localized teaching + a short grounded English phrase;
+ * full English remains in the written dossier quotes.
+ */
+function localizedSpokenTeaching(
+  record: ComparativeEvidenceRecord,
+  language: 'en' | 'ta' | 'si',
+): string {
+  const cite = `${record.work} ${record.locator.split(/\s*·\s*/)[0]!.trim()}`;
+  const attribution = record.translatorOrAuthor ? ` (${record.translatorOrAuthor})` : '';
+  const grounded = shortGroundingPhrase(record);
+  const englishBit = grounded ? ` Opened English: “${grounded}”` : '';
+  if (record.tradition === 'buddhism') {
+    if (language === 'si') {
+      return `${cite}${attribution}: කරණීය මෙත්තා සූත්‍රයේදී මෙත්තා යනු සියලු සත්ත්වයන් කෙරෙහි බැඳුම් රහිත යහපත් කැමැත්ත වඩන භාවනාවකි — මවක් තම එකම දරුවා රැක ගන්නා සේ. එය නිර්මාතෘ දෙවි කෙනෙකු කේන්ද්‍ර කර නොගෙන නිබ්බාන අරමුණින් ඉදිරිපත් වේ.${englishBit}`;
+    }
+    if (language === 'ta') {
+      return `${cite}${attribution}: கரணீய மெத்தா சூத்திரத்தில் மெத்தா என்பது எல்லா உயிர்களிடமும் தடையற்ற நல்மனம் வளர்ப்பது — ஒரு தாய் தன் ஒரே குழந்தையைக் காப்பது போல். படைத்த இறைவன் இல்லாத தம்ம வழியில் நிப்பான நோக்கத்துடன் இது நிற்கிறது.${englishBit}`;
+    }
+  }
+  if (record.tradition === 'islam') {
+    if (language === 'si') {
+      return `${cite}${attribution}: රහ්මා යනු අල්ලාහ්ගේ අර්-රහ්මාන් ගුණයට බැඳුණු දයාවයි — මැවීමට කරුණාව ප්‍රකාශ කිරීම නමස්කාරයකි.${englishBit}`;
+    }
+    if (language === 'ta') {
+      return `${cite}${attribution}: ரஹ்மா என்பது அல்லாஹ்வின் அர்-ரஹ்மான் பண்போடு பிணைந்த கருணை — படைப்புக்குக் காட்டும் கருணை வழிபாட்டின் அம்சமாகும்.${englishBit}`;
+    }
+  }
+  if (language === 'si') {
+    return `${cite}${attribution}: විවෘත මූලාශ්‍රයේ ඉගැන්වීම ඉලක්ක භාෂාවෙන් සාරාංශ කෙරේ; සම්පූර්ණ ඉංග්‍රීසි පාඨය ලිඛිත ඩොසියේ ඇත.${englishBit}`;
+  }
+  if (language === 'ta') {
+    return `${cite}${attribution}: திறந்த மூலத்தின் போதனை இலக்கு மொழியில் சுருக்கப்படுகிறது; முழு ஆங்கில உரை எழுத்து ஆவணத்தில் உள்ளது.${englishBit}`;
+  }
+  return `${cite}${attribution}`;
+}
+
 function fullQuote(record: ComparativeEvidenceRecord): string {
   const body = quoteWithoutMidSentenceTruncate(storageBody(record));
   return `${record.work} ${record.locator}: ${body}`;
 }
 
-function spokenQuote(record: ComparativeEvidenceRecord): string {
-  const body = quoteWithoutMidSentenceTruncate(narrationBody(record));
-  if (!record.rights.narrationReuseAllowed) return body;
+function spokenQuote(
+  record: ComparativeEvidenceRecord,
+  language: 'en' | 'ta' | 'si' = 'en',
+): string {
+  if (!record.rights.narrationReuseAllowed) {
+    return quoteWithoutMidSentenceTruncate(narrationBody(record));
+  }
+  const raw = narrationBody(record).trim();
+  // Avoid dumping long English primary text into ta/si spoken turns.
+  if (language !== 'en' && record.language === 'en' && raw.length > 160) {
+    return localizedSpokenTeaching(record, language);
+  }
+  const body = quoteWithoutMidSentenceTruncate(raw);
   return `${record.work} ${record.locator}: ${body}`;
 }
 
@@ -257,7 +336,7 @@ export function buildDeterministicRoundtable(
     lines.push({
       id: primaryBlocked ? `line:rights:blocked:${tradition}` : `line:${tradition}`,
       speaker: speakerForTradition(tradition),
-      text: spokenQuote(primary),
+      text: spokenQuote(primary, language),
       claimIds: claim ? [claim.claimId] : [`claim:${tradition}:${primary.locator}`],
       evidenceIds: [primary.id],
     });
@@ -266,7 +345,7 @@ export function buildDeterministicRoundtable(
       lines.push({
         id: extrasBlocked ? `line:rights:blocked:${tradition}:more` : `line:${tradition}:more`,
         speaker: speakerForTradition(tradition),
-        text: extras.map(spokenQuote).join('\n'),
+        text: extras.map(r => spokenQuote(r, language)).join('\n'),
         claimIds: claim ? [claim.claimId] : extras.map(r => `claim:${tradition}:${r.locator}`),
         evidenceIds: extras.map(r => r.id),
       });
@@ -510,7 +589,7 @@ function validateLiveTurns(
   turns: LivePayload['turns'],
   evidence: readonly ComparativeEvidenceRecord[],
 ): ComparativeSpokenLine[] | null {
-  if (!turns || turns.length < 6 || turns.length > 8) return null;
+  if (!turns || turns.length < 6 || turns.length > 9) return null;
   const byId = new Map(evidence.map(e => [e.id, e]));
   const out: ComparativeSpokenLine[] = [];
   for (let i = 0; i < turns.length; i++) {
@@ -602,22 +681,35 @@ async function tryLiveSynthesis(input: {
 
   const langRule =
     input.language === 'ta'
-      ? 'Write ALL spoken turn text, executiveVerdict, and islamicSynthesis in natural idiomatic Tamil (தமிழ்). Translate/explain the user question and opened English/Arabic/Pāli sources into Tamil. Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.'
+      ? [
+          'LANGUAGE MASTERY: Write EVERY spoken turn, executiveVerdict, and islamicSynthesis in natural idiomatic Tamil (தமிழ்).',
+          'Never paste a long English scripture block into spoken turns — summarize and explain opened English/Pāli/Arabic sources in Tamil while keeping exact citations (e.g. Snp 1.8, Qur’an 21:107) and translator attribution clear.',
+          'Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.',
+        ].join(' ')
       : input.language === 'si'
-        ? 'Write ALL spoken turn text, executiveVerdict, and islamicSynthesis in natural idiomatic Sinhala (සිංහල). Translate/explain the user question and opened English/Arabic/Pāli sources into Sinhala. Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.'
-        : 'Write ALL spoken turn text, executiveVerdict, and islamicSynthesis in clear natural English. Never dump system labels or debug telemetry into spoken turns.';
+        ? [
+            'LANGUAGE MASTERY: Write EVERY spoken turn, executiveVerdict, and islamicSynthesis in natural idiomatic Sinhala (සිංහල).',
+            'Never paste a long English scripture block into spoken turns — summarize and explain opened English/Pāli/Arabic sources in Sinhala while keeping exact citations (e.g. Snp 1.8, Qur’an 21:107) and translator attribution clear.',
+            'Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.',
+          ].join(' ')
+        : 'LANGUAGE MASTERY: Write EVERY spoken turn, executiveVerdict, and islamicSynthesis in clear natural English. Never dump system labels or debug telemetry into spoken turns.';
 
   const system = [
-    'You are Role 6 Comparative Editor for Dragon Dawwa Institutional Research Studio.',
-    'Use ONLY the opened primary-source records provided. Never invent verses, hadith numbers, grades, or translations.',
+    'You are Role 6 Comparative Editor & Podcast Writer for Dragon Dawwa Institutional Research Studio.',
+    'Use ONLY the opened primary-source records provided as ground truth. Never invent verses, hadith numbers, grades, or translations.',
     'Never truncate a quotation mid-word or mid-sentence.',
-    'When a record has narrationReuseAllowed=false, do NOT speak its excerpt aloud in any turn — cite work + locator only and state that narration reuse is not permitted.',
-    'When narrationReuseAllowed=true (including SuttaCentral Bilara ms/sujato CC0), quote and explain the opened text directly with attribution.',
-    'Produce (1) executiveVerdict — structured comparative dossier prose with clear headings and linguistic contrast (e.g. mettā vs raḥmah) and inline [evidenceId] citations where claims are made.',
+    'When a record has narrationReuseAllowed=false, do NOT speak its excerpt aloud — cite work + locator only and state that narration reuse is not permitted.',
+    'When narrationReuseAllowed=true (including SuttaCentral Bilara ms/sujato CC0), explain the opened text with attribution — prefer short quoted phrases (enough for grounding) plus teaching explanation over dumping the entire English block into non-English dialogue.',
+    'Every tradition desk that opens a record must keep that tradition’s spoken turn (do not skip Buddhism/Christianity/Hinduism desks). Include work+locator and a short grounded phrase from the opened excerpt so Role 7 can verify.',
+    'DEEP SCHOLARLY EXPLANATION (not database dumps):',
+    '1) Tradition-specific first: e.g. for Buddhism explain Mettā from Karaniya Metta Sutta (Snp 1.8) — radiating unconditional goodwill like a mother guarding her only child, aimed at inner liberation (Nibbāna) without a Creator deity — accurately on its own terms.',
+    '2) Islamic theological depth: explain Raḥmah rooted in Ar-Raḥmān (Qur’an 21:107 and opened Hadith such as Bukhari 6013 / Muslim 2319a / Tirmidhi 1924) — compassion toward creation as worship linked to the Creator of all worlds.',
+    '3) Clear contrast & synthesis: note ethical convergence in daily conduct while preserving the ontological boundary between non-theistic Dhamma and Islamic Tawḥīd.',
+    'Produce (1) executiveVerdict — structured comparative dossier with headings, linguistic contrast (mettā vs raḥmah), and inline [evidenceId] citations.',
     '(2) islamicSynthesis — principled, source-bound Islamic framing from opened Islamic records only.',
-    '(3) 6–8 broadcast turns with Brother Feroz (Host), tradition desks, and Comparative Editor.',
-    'Present each tradition accurately on its own terms first (e.g. Karaniya Metta Sutta / Snp 1.8 for Buddhism; Qur’an 21:107 and opened Hadith for Islam).',
-    'Include Brother Feroz’s genuine mid-episode source-check challenge and a crisp closing takeaway.',
+    '(3) 7–9 natural broadcast turns (never fewer than 6, never more than 9) using EXACT speaker labels when those traditions are present:',
+    'Brother Feroz (Host); Islamic Scholar Desk; Buddhism Desk; Christianity Desk; Hinduism Desk; Comparative Editor.',
+    'Include Brother Feroz’s mid-episode source-check / pushback challenge and a crisp closing takeaway.',
     'Every material claim/quote turn must list evidenceIds from the opened records.',
     langRule,
   ].join(' ');
@@ -631,6 +723,7 @@ async function tryLiveSynthesis(input: {
     evidencePacket(input.evidence),
     '',
     'Return JSON only: executiveVerdict, islamicSynthesis, turns[{speaker,text,evidenceIds}].',
+    'Prefer 7–9 conversational turns with real explanation — not raw database line dumps.',
   ].join('\n');
 
   let payload: LivePayload | null = null;
@@ -685,9 +778,7 @@ async function tryLiveSynthesis(input: {
 
   // Bind claim ids onto live lines by tradition desk speakers where possible.
   const lines: SpokenLineForCheck[] = liveLines.map(line => {
-    const tradition = (Object.keys(TRADITION_LABELS) as FaithTradition[]).find(t =>
-      line.speaker.toLowerCase().includes(TRADITION_LABELS[t].toLowerCase()),
-    );
+    const tradition = traditionFromSpeaker(line.speaker);
     const claim = tradition ? input.claims.find(c => c.tradition === tradition) : undefined;
     const central = input.claims.find(c => c.tradition === 'comparative');
     return {

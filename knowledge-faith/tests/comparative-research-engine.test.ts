@@ -265,6 +265,15 @@ describe('Theravāda–Islamic in Sinhala', () => {
     assert.equal(result.episode.scriptText.includes('narration reuse not permitted'), false);
     // Deterministic SI fallback must not dump the raw English research brief into spoken turns.
     assert.equal(result.episode.scriptText.includes(question), false);
+    assert.match(result.episode.scriptText, /Islamic Scholar Desk/);
+    assert.match(result.episode.scriptText, /Buddhism Desk/);
+    // Long English Metta dumps must not land in Sinhala spoken turns (short grounded phrase OK).
+    assert.equal(
+      /Those who are skilled in the meaning of scripture should practice as follows to realize the state of peace\. Let them be capable and upright, very upright/i.test(
+        result.episode.scriptText,
+      ),
+      false,
+    );
     assert.ok(result.episode.scriptText.includes('අස්සලාමු') || result.episode.scriptText.length > 20);
     assert.equal(result.language, 'si');
   });

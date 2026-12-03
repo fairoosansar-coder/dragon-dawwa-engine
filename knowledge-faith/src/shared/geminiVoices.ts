@@ -120,6 +120,49 @@ export function geminiVoiceNameForSpeaker(speaker: string): GeminiPrebuiltVoiceN
     return SEVEN_AGENT_GEMINI_VOICES.farhan;
   }
 
+  // Comparative Research cast — must resolve before the generic Host fallback,
+  // otherwise every "… desk" / "Comparative Editor" collapses to Puck (monotone).
+  if (
+    s.includes('comparative editor')
+    || s.includes('comparative synthes')
+    || (s.includes('editor') && s.includes('comparative'))
+  ) {
+    return SEVEN_AGENT_GEMINI_VOICES.layla; // Kore — contrasting analytical voice
+  }
+
+  if (
+    s.includes('islamic scholar')
+    || s.includes('islam desk')
+    || s === 'islam'
+    || (s.includes('islam') && s.includes('desk'))
+  ) {
+    return SEVEN_AGENT_GEMINI_VOICES.tariq; // Fenrir — deep scholarly male
+  }
+
+  if (
+    s.includes('buddhism desk')
+    || s.includes('buddhist')
+    || (s.includes('buddh') && s.includes('desk'))
+  ) {
+    return SEVEN_AGENT_GEMINI_VOICES.yusuf; // Charon — calm measured contrast
+  }
+
+  if (
+    s.includes('christianity desk')
+    || s.includes('christian desk')
+    || (s.includes('christian') && s.includes('desk'))
+  ) {
+    return SEVEN_AGENT_GEMINI_VOICES.imran; // Orus
+  }
+
+  if (
+    s.includes('hinduism desk')
+    || s.includes('hindu desk')
+    || (s.includes('hindu') && s.includes('desk'))
+  ) {
+    return SEVEN_AGENT_GEMINI_VOICES.amina; // Aoede
+  }
+
   if (
     s.includes('host') ||
     s.includes('feroz') ||
@@ -129,10 +172,36 @@ export function geminiVoiceNameForSpeaker(speaker: string): GeminiPrebuiltVoiceN
     s.includes('agent 6') ||
     s.includes('seeker guide')
   ) {
-    return SEVEN_AGENT_GEMINI_VOICES.host;
+    return SEVEN_AGENT_GEMINI_VOICES.host; // Puck — warm authoritative host
   }
 
   return SEVEN_AGENT_GEMINI_VOICES.host;
+}
+
+/** Hadith voice-bar profile id paired with a comparative speaker (archive + UI chips). */
+export function comparativeHadithVoiceProfileForSpeaker(
+  speaker: string,
+): 'tariq' | 'yusuf' | 'noor' {
+  const voice = geminiVoiceNameForSpeaker(speaker);
+  if (voice === 'Kore' || voice === 'Zephyr' || voice === 'Aoede') return 'noor';
+  if (voice === 'Charon' || voice === 'Orus') return 'yusuf';
+  return 'tariq';
+}
+
+/** Expected comparative cast for regression tests. */
+export function expectedComparativeVoiceCast(): ReadonlyArray<{
+  speaker: string;
+  voice: GeminiPrebuiltVoiceName;
+  profile: 'tariq' | 'yusuf' | 'noor';
+}> {
+  return [
+    { speaker: 'Brother Feroz (Host)', voice: 'Puck', profile: 'tariq' },
+    { speaker: 'Islamic Scholar Desk', voice: 'Fenrir', profile: 'tariq' },
+    { speaker: 'Buddhism Desk', voice: 'Charon', profile: 'yusuf' },
+    { speaker: 'Christianity Desk', voice: 'Orus', profile: 'yusuf' },
+    { speaker: 'Hinduism Desk', voice: 'Aoede', profile: 'noor' },
+    { speaker: 'Comparative Editor', voice: 'Kore', profile: 'noor' },
+  ];
 }
 
 /** Expected distinct cast for regression tests. */
