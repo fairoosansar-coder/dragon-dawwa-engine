@@ -177,7 +177,7 @@ describe('desk hygiene — empty turns + saved history dedupe', () => {
     assert.match(archive, /isSourcesOnlyOrUnavailable/);
     // Archive formats already-normalized percent points — do not re-normalize.
     assert.equal(archive.includes('normalizeConfidencePercent(item.confidenceScore)'), false);
-    assert.match(archive, /formatConfidencePercent\(item\.confidenceScore\)/);
+    assert.match(archive, /formatAgentConfidenceLabel\(item\.confidenceScore\)/);
     assert.equal(archive.includes('Hadith desk · device-saved reports'), false);
     assert.match(archive, /Device-saved workbench reports/);
     assert.match(archive, /uniqueLocalSaved/);
@@ -188,6 +188,12 @@ describe('desk hygiene — empty turns + saved history dedupe', () => {
     assert.match(board, /comparative-executive-dossier/);
     assert.match(board, /comparative-studio-roundtable/);
     assert.match(board, /Play Studio Roundtable/);
+    assert.match(board, /comparative-turn-voice/);
+    assert.match(board, /comparativeHadithVoiceProfileForSpeaker/);
+    // Raw concat must stay hidden — never a visible second transcript under the cards.
+    assert.match(board, /data-testid="comparative-board-script"/);
+    assert.match(board, /className="hidden"/);
+    assert.equal(/className="sr-only"[\s\S]{0,40}\{scriptText\}/.test(board), false);
     assert.match(board, /startIndex: startTurnIdx/);
     assert.match(board, /currentSourceIndex === index/);
     assert.equal(board.includes('lines: lines.slice(startIdx)'), false);

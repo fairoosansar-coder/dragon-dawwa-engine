@@ -1,8 +1,9 @@
 /**
- * Role 6 — Comparative Editor & Podcast Writer.
- * Builds a full scholarly dossier + 6–8 turn broadcast roundtable from opened
+ * Role 6 — Comparative Editor & Podcast Writer ("The Second Descent" blueprint).
+ * Builds a full scholarly dossier + 5-act documentary broadcast from opened
  * Role 2–5 records only. Live Anthropic→Gemini when keys are configured;
  * deterministic template only for NODE_TEST_CONTEXT / offline fallback.
+ * Studio SFX/music cues are structured objects — never spoken by TTS.
  * Never truncates primary quotes mid-word or mid-sentence.
  */
 
@@ -10,9 +11,11 @@ import { Type, type Schema } from '@google/genai';
 import {
   TRADITION_LABELS,
   quoteWithoutMidSentenceTruncate,
+  type ComparativeBroadcastActId,
   type ComparativeEvidenceRecord,
   type ComparativeScholarlyDossier,
   type ComparativeSpokenLine,
+  type ComparativeStudioCue,
   type FaithTradition,
   type MaterialClaimLink,
 } from '../../../shared/research/comparative.ts';
@@ -25,9 +28,22 @@ export interface ComparativeEpisodeDraft {
   scriptText: string;
   showNotes: string;
   spokenLines: SpokenLineForCheck[];
+  /** Non-speech studio cues (sfx/music/pause) — Role 7 ignores; mix engine consumes. */
+  studioCues: ComparativeStudioCue[];
   claims: MaterialClaimLink[];
   dossier: ComparativeScholarlyDossier;
   synthesisOrigin: 'live' | 'deterministic_fallback';
+}
+
+function makeCue(
+  id: string,
+  type: ComparativeStudioCue['type'],
+  prompt: string,
+  durationSeconds: number,
+  actId?: ComparativeBroadcastActId,
+  beforeLineId?: string | null,
+): ComparativeStudioCue {
+  return { id, type, prompt, durationSeconds, actId, beforeLineId: beforeLineId ?? null };
 }
 
 function liveSynthesisEnabled(): boolean {
@@ -37,7 +53,26 @@ function liveSynthesisEnabled(): boolean {
 }
 
 function speakerForTradition(tradition: FaithTradition): string {
-  return `${TRADITION_LABELS[tradition]} desk`;
+  switch (tradition) {
+    case 'islam':
+      return 'Islamic Scholar Desk';
+    case 'buddhism':
+      return 'Buddhism Desk';
+    case 'christianity':
+      return 'Christianity Desk';
+    case 'hinduism':
+      return 'Hinduism Desk';
+  }
+}
+
+/** Match live/deterministic speaker labels back to a tradition for claim binding. */
+function traditionFromSpeaker(speaker: string): FaithTradition | undefined {
+  const s = speaker.toLowerCase();
+  if (/islamic scholar|\bislam\b/.test(s)) return 'islam';
+  if (/buddh/.test(s)) return 'buddhism';
+  if (/christian/.test(s)) return 'christianity';
+  if (/hindu/.test(s)) return 'hinduism';
+  return undefined;
 }
 
 function recordsFor(tradition: FaithTradition, evidence: readonly ComparativeEvidenceRecord[]) {
@@ -65,14 +100,74 @@ function narrationBody(record: ComparativeEvidenceRecord): string {
   return record.translationText?.trim() || excerpt;
 }
 
+/** Short opened-English fragment so Role 7 can ground without a 250-word dump. */
+function shortGroundingPhrase(record: ComparativeEvidenceRecord): string {
+  const raw = (record.permittedExcerpt || record.translationText || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!raw) return '';
+  if (raw.length <= 72) return raw;
+  const slice = raw.slice(0, 72);
+  const cut = Math.max(slice.lastIndexOf(' '), slice.lastIndexOf(','));
+  return `${(cut > 40 ? slice.slice(0, cut) : slice).trim()}…`;
+}
+
+/**
+ * Deterministic ta/si spoken cite: never dump a long English primary block into the
+ * broadcast. Keep citation + localized teaching + a short grounded English phrase;
+ * full English remains in the written dossier quotes.
+ */
+function localizedSpokenTeaching(
+  record: ComparativeEvidenceRecord,
+  language: 'en' | 'ta' | 'si',
+): string {
+  const cite = `${record.work} ${record.locator.split(/\s*·\s*/)[0]!.trim()}`;
+  const attribution = record.translatorOrAuthor ? ` (${record.translatorOrAuthor})` : '';
+  const grounded = shortGroundingPhrase(record);
+  const englishBit = grounded ? ` Opened English: “${grounded}”` : '';
+  if (record.tradition === 'buddhism') {
+    if (language === 'si') {
+      return `${cite}${attribution}: කරණීය මෙත්තා සූත්‍රයේදී මෙත්තා යනු සියලු සත්ත්වයන් කෙරෙහි බැඳුම් රහිත යහපත් කැමැත්ත වඩන භාවනාවකි — මවක් තම එකම දරුවා රැක ගන්නා සේ. එය නිර්මාතෘ දෙවි කෙනෙකු කේන්ද්‍ර කර නොගෙන නිබ්බාන අරමුණින් ඉදිරිපත් වේ.${englishBit}`;
+    }
+    if (language === 'ta') {
+      return `${cite}${attribution}: கரணீய மெத்தா சூத்திரத்தில் மெத்தா என்பது எல்லா உயிர்களிடமும் தடையற்ற நல்மனம் வளர்ப்பது — ஒரு தாய் தன் ஒரே குழந்தையைக் காப்பது போல். படைத்த இறைவன் இல்லாத தம்ம வழியில் நிப்பான நோக்கத்துடன் இது நிற்கிறது.${englishBit}`;
+    }
+  }
+  if (record.tradition === 'islam') {
+    if (language === 'si') {
+      return `${cite}${attribution}: රහ්මා යනු අල්ලාහ්ගේ අර්-රහ්මාන් ගුණයට බැඳුණු දයාවයි — මැවීමට කරුණාව ප්‍රකාශ කිරීම නමස්කාරයකි.${englishBit}`;
+    }
+    if (language === 'ta') {
+      return `${cite}${attribution}: ரஹ்மா என்பது அல்லாஹ்வின் அர்-ரஹ்மான் பண்போடு பிணைந்த கருணை — படைப்புக்குக் காட்டும் கருணை வழிபாட்டின் அம்சமாகும்.${englishBit}`;
+    }
+  }
+  if (language === 'si') {
+    return `${cite}${attribution}: විවෘත මූලාශ්‍රයේ ඉගැන්වීම ඉලක්ක භාෂාවෙන් සාරාංශ කෙරේ; සම්පූර්ණ ඉංග්‍රීසි පාඨය ලිඛිත ඩොසියේ ඇත.${englishBit}`;
+  }
+  if (language === 'ta') {
+    return `${cite}${attribution}: திறந்த மூலத்தின் போதனை இலக்கு மொழியில் சுருக்கப்படுகிறது; முழு ஆங்கில உரை எழுத்து ஆவணத்தில் உள்ளது.${englishBit}`;
+  }
+  return `${cite}${attribution}`;
+}
+
 function fullQuote(record: ComparativeEvidenceRecord): string {
   const body = quoteWithoutMidSentenceTruncate(storageBody(record));
   return `${record.work} ${record.locator}: ${body}`;
 }
 
-function spokenQuote(record: ComparativeEvidenceRecord): string {
-  const body = quoteWithoutMidSentenceTruncate(narrationBody(record));
-  if (!record.rights.narrationReuseAllowed) return body;
+function spokenQuote(
+  record: ComparativeEvidenceRecord,
+  language: 'en' | 'ta' | 'si' = 'en',
+): string {
+  if (!record.rights.narrationReuseAllowed) {
+    return quoteWithoutMidSentenceTruncate(narrationBody(record));
+  }
+  const raw = narrationBody(record).trim();
+  // Avoid dumping long English primary text into ta/si spoken turns.
+  if (language !== 'en' && record.language === 'en' && raw.length > 160) {
+    return localizedSpokenTeaching(record, language);
+  }
+  const body = quoteWithoutMidSentenceTruncate(raw);
   return `${record.work} ${record.locator}: ${body}`;
 }
 
@@ -185,14 +280,35 @@ export function buildDeterministicDossier(
   };
 }
 
-function hostIntro(language: 'en' | 'ta' | 'si'): string {
+function orderRecords(records: ComparativeEvidenceRecord[]): ComparativeEvidenceRecord[] {
+  return [...records].sort((a, b) => {
+    const rank = (r: ComparativeEvidenceRecord) =>
+      /qur/i.test(r.work) ? 0 : /hadith|bukhari|muslim|tirmidhi/i.test(r.work) ? 1 : 2;
+    return rank(a) - rank(b);
+  });
+}
+
+function openingSceneText(
+  language: 'en' | 'ta' | 'si',
+  sceneRecord: ComparativeEvidenceRecord | undefined,
+): string {
+  const cite = sceneRecord
+    ? `${sceneRecord.work} ${sceneRecord.locator.split(/\s*·\s*/)[0]!.trim()}`
+    : null;
+  const phrase = sceneRecord ? shortGroundingPhrase(sceneRecord) : '';
   if (language === 'ta') {
-    return 'அஸ்ஸலாமு அலைக்கும். இன்று ஒப்பீட்டு ஆய்வு மேசையில் திறந்த முதன்மை மூலங்களை மட்டும் பேசுகிறோம் — நினைவிலிருந்து எதுவும் இல்லை.';
+    return cite
+      ? `அஸ்ஸலாமு அலைக்கும். ஒரு கல் கிணற்றருகே நின்ற ஒரு மனிதனின் காட்சியிலிருந்து தொடங்குவோம் — ${cite} திறக்கப்பட்ட பதிவில்: “${phrase || cite}”. இன்று திறந்த முதன்மை மூலங்களில் மட்டும் பேசுகிறோம்.`
+      : 'அஸ்ஸலாமு அலைக்கும். ஒரு கல் கிணற்றுக் காட்சியுடன் தொடங்குகிறோம் — இன்று திறந்த முதன்மை மூலங்களில் மட்டும் பேசுகிறோம்.';
   }
   if (language === 'si') {
-    return 'අස්සලාමු අලයිකුම්. අද සංසන්දනාත්මක මේසයේදී විවෘත ප්‍රාථමික මූලාශ්‍ර පමණක් කතා කරමු — මතකයෙන් කිසිවක් නැත.';
+    return cite
+      ? `අස්සලාමු අලයිකුම්. ගල් ළිඳක් අසල සිටින මිනිසෙකුගේ දසුනකින් අරඹමු — ${cite} විවෘත වාර්තාවේ: “${phrase || cite}”. අද විවෘත ප්‍රාථමික මූලාශ්‍ර පමණක් කතා කරමු.`
+      : 'අස්සලාමු අලයිකුම්. ගල් ළිඳක දසුනකින් අරඹමු — අද විවෘත ප්‍රාථමික මූලාශ්‍ර පමණක් කතා කරමු.';
   }
-  return 'Assalamu alaikum. Welcome to the Comparative Research desk. Today we speak only from opened primary sources — never from model memory.';
+  return cite
+    ? `Assalamu alaikum. Picture a thirsty man at a stone well — before we name any doctrine. From the opened record ${cite}: “${phrase || cite}”. Tonight we speak only from opened primary sources — never from model memory.`
+    : 'Assalamu alaikum. Picture a thirsty man at a stone well before we name any doctrine. Tonight we speak only from opened primary sources — never from model memory.';
 }
 
 function closingTakeaway(
@@ -201,14 +317,49 @@ function closingTakeaway(
   traditions: FaithTradition[],
 ): string {
   const scope = traditions.map(t => TRADITION_LABELS[t]).join(', ');
-  // Target-language closings paraphrase the brief — never dump the raw English user prompt.
   if (language === 'ta') {
-    return `முடிவுக் குறிப்பு: இன்றைய ஒப்பீடு ${scope} மரபுகளில் திறக்கப்பட்ட முதன்மை மூலங்களுக்குள் நின்றது. முழு மேற்கோள்கள் மூலப் பதிவுகளில்; இஸ்லாமியத் தொகுப்பு ஆதாரத்துடன்.`;
+    return `முடிவுக் குறிப்பு: ஒவ்வொரு பேச்சாளரும் ஒரு மறக்க முடியாத பாடம். இன்றைய ஒப்பீடு ${scope} மரபுகளின் திறந்த மூலங்களுக்குள் நின்றது. இது Dragon Dawwa ஒப்பீட்டு ஆய்வு ஒலிபரப்பு.`;
   }
   if (language === 'si') {
-    return `අවසාන ගැනීම: අද සංසන්දනය ${scope} සම්ප්‍රදායන්හි විවෘත ප්‍රාථමික මූලාශ්‍ර තුළම රැඳුණි. සම්පූර්ණ උපුටා දැක්වීම් මූලාශ්‍රවල; ඉස්ලාමීය සංශ්ලේෂණය ආධාරක සහිතයි.`;
+    return `අවසාන ගැනීම: එක් එක් කථිකයාට එක අමතක නොවන පාඩමක්. අද සංසන්දනය ${scope} සම්ප්‍රදායන්හි විවෘත මූලාශ්‍ර තුළම රැඳුණි. මෙය Dragon Dawwa සංසන්දනාත්මක පර්යේෂණ විකාශනයයි.`;
   }
-  return `Closing takeaway: the question “${question.trim()}” stays within ${scope}. Full quotations remain bound to opened records; the Islamic synthesis is principled, not slogan-level equivalence.`;
+  return `Closing takeaway — one unforgettable line from each seat, then we return to the well. The question “${question.trim()}” stays within ${scope}. This is the Dragon Dawwa Comparative Research broadcast.`;
+}
+
+function commonSeatCliche(language: 'en' | 'ta' | 'si'): string {
+  if (language === 'ta') {
+    return 'பொது ஆய்வாளர்: இரு மரபுகளும் “படைப்பாளர் இதயத்தில் கருணையை வைத்தார்” என்று ஒரே முழக்கத்தில் சொல்கின்றன எனச் சொல்லலாமா?';
+  }
+  if (language === 'si') {
+    return 'පොදු පර්යේෂක: දෙසම්ප්‍රදායම “මැවුම්කරුවා හදවතට දයාව තැබුවේය” යන එකම ආදර්ශ පාඨය කියනවා දැයි කිව හැකිද?';
+  }
+  return 'Common / Comparative Researcher: both traditions teach that the Creator simply placed mercy in the heart — isn’t it all the same mind training?';
+}
+
+function rejectEquivalence(
+  language: 'en' | 'ta' | 'si',
+  tradition: FaithTradition,
+  record: ComparativeEvidenceRecord | undefined,
+): string {
+  const cite = record
+    ? `${record.work} ${record.locator.split(/\s*·\s*/)[0]!.trim()}`
+    : TRADITION_LABELS[tradition];
+  if (tradition === 'islam') {
+    if (language === 'ta') {
+      return `இஸ்லாமிய அறிஞர் மேசை: இல்லை — ${cite} திறந்த பதிவில் ரஹ்மா தவ்ஹீதுடன் பிணைந்த வெளிப்படுத்தப்பட்ட கருணை; பொதுவான “மனப் பயிற்சி” அல்ல.`;
+    }
+    if (language === 'si') {
+      return `ඉස්ලාමීය විද්වත් මේසය: නැත — ${cite} විවෘත වාර්තාවේ රහ්මා තව්හීද් සමඟ බැඳුණු හෙළිදරව් වූ දයාවකි; පොදු “මනස් පුහුණුව” නොවේ.`;
+    }
+    return `Islamic Scholar Desk: respectfully, no — in opened ${cite}, raḥmah flows from Tawḥīd and obedience to Allah, not a generic “Creator put mercy in the heart” slogan.`;
+  }
+  if (language === 'ta') {
+    return `${speakerForTradition(tradition)}: மரியாதையுடன் மறுக்கிறோம் — ${cite} அதன் சொந்தச் சொற்களில் நிற்கிறது; பொய்யான சமன்பாட்டை ஏற்கோம்.`;
+  }
+  if (language === 'si') {
+    return `${speakerForTradition(tradition)}: ගෞරවයෙන් ප්‍රතික්ෂේප කරමු — ${cite} එහිම යෙදුම්වලින් රැඳේ; බොරු සමානාත්මතාව පිළිනොගනිමු.`;
+  }
+  return `${speakerForTradition(tradition)}: respectfully, no — opened ${cite} stays on its own terms; we reject the false equivalence.`;
 }
 
 export function buildDeterministicRoundtable(
@@ -217,18 +368,47 @@ export function buildDeterministicRoundtable(
   traditions: FaithTradition[],
   evidence: readonly ComparativeEvidenceRecord[],
   claims: MaterialClaimLink[],
-): SpokenLineForCheck[] {
+): { lines: SpokenLineForCheck[]; studioCues: ComparativeStudioCue[] } {
   const lines: SpokenLineForCheck[] = [];
+  const studioCues: ComparativeStudioCue[] = [];
+  const otherTraditions = traditions.filter(t => t !== 'islam');
+  const islamRecords = orderRecords(recordsFor('islam', evidence));
+  const sceneRecord =
+    islamRecords.find(r => /bukhari|muslim|hadith/i.test(`${r.work} ${r.locator}`))
+    ?? islamRecords[0]
+    ?? evidence[0];
+
+  // Act 1 — Concrete scene (SFX + host parable; music bed soft under open).
+  studioCues.push(
+    makeCue(
+      'cue:sfx:opening-well',
+      'sfx',
+      'night desert air, quiet stone well ambience, gentle water bucket dip, subtle natural atmosphere',
+      4.5,
+      'opening_scene',
+      'line:host',
+    ),
+    makeCue(
+      'cue:music:opening-hum',
+      'music',
+      'soft a cappella vocal hum pad with distant soft duff pulse, sparse contemplative atmosphere',
+      6,
+      'opening_scene',
+      'line:host',
+    ),
+  );
   lines.push({
     id: 'line:host',
     speaker: 'Brother Feroz (Host)',
-    text: hostIntro(language),
+    text: openingSceneText(language, sceneRecord),
     claimIds: [],
-    evidenceIds: [],
+    evidenceIds: sceneRecord ? [sceneRecord.id] : [],
+    actId: 'opening_scene',
   });
 
-  for (const tradition of traditions) {
-    const records = recordsFor(tradition, evidence);
+  // Act 2 — Other tradition on its own terms.
+  for (const tradition of otherTraditions) {
+    const records = orderRecords(recordsFor(tradition, evidence));
     const claim = claims.find(c => c.tradition === tradition);
     if (!records.length) {
       lines.push({
@@ -242,113 +422,168 @@ export function buildDeterministicRoundtable(
               : `${TRADITION_LABELS[tradition]} edition was not opened. Nothing was substituted from model memory.`,
         claimIds: claim ? [claim.claimId] : [`claim:${tradition}:missing`],
         evidenceIds: [],
+        actId: 'tradition_seat',
       });
       continue;
     }
-    // Prefer scripture first, then hadith / other opened records — full quotes.
-    const ordered = [...records].sort((a, b) => {
-      const rank = (r: ComparativeEvidenceRecord) =>
-        /qur/i.test(r.work) ? 0 : /hadith|bukhari|muslim|tirmidhi/i.test(r.work) ? 1 : 2;
-      return rank(a) - rank(b);
-    });
-    const primary = ordered[0]!;
-    const extras = ordered.slice(1);
+    const primary = records[0]!;
+    const extras = records.slice(1);
     const primaryBlocked = !primary.rights.narrationReuseAllowed;
     lines.push({
       id: primaryBlocked ? `line:rights:blocked:${tradition}` : `line:${tradition}`,
       speaker: speakerForTradition(tradition),
-      text: spokenQuote(primary),
+      text: spokenQuote(primary, language),
       claimIds: claim ? [claim.claimId] : [`claim:${tradition}:${primary.locator}`],
       evidenceIds: [primary.id],
+      actId: 'tradition_seat',
     });
     if (extras.length) {
       const extrasBlocked = extras.some(r => !r.rights.narrationReuseAllowed);
       lines.push({
         id: extrasBlocked ? `line:rights:blocked:${tradition}:more` : `line:${tradition}:more`,
         speaker: speakerForTradition(tradition),
-        text: extras.map(spokenQuote).join('\n'),
+        text: extras.map(r => spokenQuote(r, language)).join('\n'),
         claimIds: claim ? [claim.claimId] : extras.map(r => `claim:${tradition}:${r.locator}`),
         evidenceIds: extras.map(r => r.id),
+        actId: 'tradition_seat',
       });
     }
   }
 
-  const challenged = evidence.slice(0, 2);
-  const challengeLocators = challenged.map(r => `${r.work} ${r.locator}`).join('; ') || 'opened locators';
-  lines.push({
-    id: 'line:host:source-check',
-    speaker: 'Brother Feroz (Host)',
-    text:
-      language === 'ta'
-        ? `நடு நிகழ்ச்சி மூலச் சரிபார்ப்பு: மேற்கோள்கள் இன்னும் ${challengeLocators} பதிவுகளுடன் பிணைக்கப்பட்டுள்ளனவா? ஆசிரியர், தயவுசெய்து உறுதிப்படுத்துங்கள்.`
-        : language === 'si'
-          ? `මැද කථාංග මූලාශ්‍ර පරීක්ෂාව: උපුටා දැක්වීම් තවමත් ${challengeLocators} වාර්තා සමඟ බැඳී තිබේද? සංස්කාරක, තහවුරු කරන්න.`
-          : `Mid-episode source-check challenge: are the spoken quotations still bound to ${challengeLocators}? Comparative Editor, confirm before we close.`,
-    claimIds: [],
-    evidenceIds: challenged.map(r => r.id),
-  });
+  // Act 3 — Islamic seat.
+  {
+    const tradition: FaithTradition = 'islam';
+    const records = islamRecords;
+    const claim = claims.find(c => c.tradition === tradition);
+    if (!records.length) {
+      lines.push({
+        id: 'line:islam',
+        speaker: speakerForTradition(tradition),
+        text:
+          language === 'ta'
+            ? 'இஸ்லாமியப் பதிப்பு திறக்கப்படவில்லை. மாதிரி நினைவிலிருந்து எதுவும் சேர்க்கப்படவில்லை.'
+            : language === 'si'
+              ? 'ඉස්ලාමීය සංස්කරණය විවෘත කළේ නැත. ආකෘති මතකයෙන් කිසිවක් එකතු කළේ නැත.'
+              : 'Islamic edition was not opened. Nothing was substituted from model memory.',
+        claimIds: claim ? [claim.claimId] : ['claim:islam:missing'],
+        evidenceIds: [],
+        actId: 'islamic_seat',
+      });
+    } else {
+      const primary = records[0]!;
+      const extras = records.slice(1);
+      const primaryBlocked = !primary.rights.narrationReuseAllowed;
+      lines.push({
+        id: primaryBlocked ? 'line:rights:blocked:islam' : 'line:islam',
+        speaker: speakerForTradition(tradition),
+        text: spokenQuote(primary, language),
+        claimIds: claim ? [claim.claimId] : [`claim:islam:${primary.locator}`],
+        evidenceIds: [primary.id],
+        actId: 'islamic_seat',
+      });
+      if (extras.length) {
+        const extrasBlocked = extras.some(r => !r.rights.narrationReuseAllowed);
+        lines.push({
+          id: extrasBlocked ? 'line:rights:blocked:islam:more' : 'line:islam:more',
+          speaker: speakerForTradition(tradition),
+          text: extras.map(r => spokenQuote(r, language)).join('\n'),
+          claimIds: claim ? [claim.claimId] : extras.map(r => `claim:islam:${r.locator}`),
+          evidenceIds: extras.map(r => r.id),
+          actId: 'islamic_seat',
+        });
+      }
+    }
+  }
 
+  // Act 4 — Common seat stress-test (pause under debate; no music bed).
+  studioCues.push(
+    makeCue(
+      'cue:pause:debate',
+      'pause',
+      'brief conversational breath before stress-test',
+      0.35,
+      'common_seat',
+      'line:editor',
+    ),
+  );
   const central = claims.find(c => c.tradition === 'comparative');
-  const distinction =
-    language === 'ta'
-      ? `ஒப்பீட்டு ஆசிரியர்: ஒவ்வொரு மரபின் சொல்லும் அதன் சொந்தச் சொற்களில் நிற்கட்டும் — மெத்தா / ரஹ்மா போன்ற சொற்களை ஒரே முழக்கமாக இணைக்காதீர்கள். மொழி மற்றும் இறையியல் வேறுபாடுகள் தெளிவாக இருக்கட்டும்.`
-      : language === 'si'
-        ? `සංසන්දනාත්මක සංස්කාරක: එක් එක් සම්ප්‍රදාය එහිම යෙදුම්වලින් රැඳෙන්න — මෙත්තා / රහ්මා වැනි වචන එකම ආදර්ශ පාඨයකට බිඳ නොදමන්න. භාෂා හා ධර්ම වෙනස්කම් පැහැදිලිව තබන්න.`
-        : `Comparative Editor: each tradition stays on its own terms. Do not collapse distinct vocabularies (e.g. mettā vs raḥmah) into one slogan. Linguistic and theological distinctions remain explicit. Question: ${question.trim()}.`;
   lines.push({
     id: 'line:editor',
     speaker: 'Comparative Editor',
-    text: distinction,
+    text: commonSeatCliche(language),
     claimIds: central ? [central.claimId] : [],
     evidenceIds: central?.evidenceIds ?? evidence.map(e => e.id),
+    actId: 'common_seat',
   });
 
-  if (evidence.length >= 2) {
-    const synthBits = traditions
-      .map(t => {
-        const r = recordsFor(t, evidence)[0];
-        if (!r) return null;
-        if (language === 'ta') return `${TRADITION_LABELS[t]} — ${r.work} ${r.locator}`;
-        if (language === 'si') return `${TRADITION_LABELS[t]} — ${r.work} ${r.locator}`;
-        return `${TRADITION_LABELS[t]} cites ${r.work} ${r.locator}`;
-      })
-      .filter(Boolean)
-      .join('; ');
+  for (const tradition of [...otherTraditions, 'islam' as FaithTradition]) {
+    if (!traditions.includes(tradition) && tradition !== 'islam') continue;
+    const rec = orderRecords(recordsFor(tradition, evidence))[0];
+    const claim = claims.find(c => c.tradition === tradition);
     lines.push({
-      id: 'line:editor:distinctions',
-      speaker: 'Comparative Editor',
-      text:
-        language === 'ta'
-          ? `வேறுபாடுகள்: ${synthBits}. இஸ்லாமியத் தொகுப்பு திறந்த பதிவுகளில் மட்டும்.`
-          : language === 'si'
-            ? `වෙනස්කම්: ${synthBits}. ඉස්ලාමීය සංශ්ලේෂණය විවෘත වාර්තාවල පමණි.`
-            : `Distinctions retained: ${synthBits}. Islamic synthesis remains bound only to opened Islamic records.`,
-      claimIds: central ? [central.claimId] : [],
-      evidenceIds: evidence.map(e => e.id),
+      id: `line:${tradition}:reject`,
+      speaker: speakerForTradition(tradition),
+      text: rejectEquivalence(language, tradition, rec),
+      claimIds: claim ? [claim.claimId] : [],
+      evidenceIds: rec ? [rec.id] : [],
+      actId: 'common_seat',
     });
   }
 
+  const convergence =
+    language === 'ta'
+      ? `ஒப்பீட்டு ஆசிரியர்: ஒரு கான்கிரீட் அவதானம் — திறந்த மூலங்கள் அன்றாட நடத்தையில் கருணையை வலியுறுத்துகின்றன; ஆனால் இறுதி விளக்கம் ஒவ்வொரு மரபின் மைக்ரோஃபோனில் திறந்தே இருக்கட்டும்.`
+      : language === 'si'
+        ? `සංසන්දනාත්මක සංස්කාරක: එක කොන්ක්‍රීට් නිරීක්ෂණයක් — විවෘත මූලාශ්‍ර දෛනික හැසිරීමේ දයාව අවධාරණය කරයි; නමුත් අවසාන පැහැදිලි කිරීම එක් එක් සම්ප්‍රදායේ මයික්‍රොෆෝනයේ විවෘතව තබමු.`
+        : `Comparative Editor: one grounded observation — opened sources urge merciful conduct in daily life, while leaving the microphone open for each faith’s ultimate explanation. Question: ${question.trim()}.`;
+  lines.push({
+    id: 'line:editor:distinctions',
+    speaker: 'Comparative Editor',
+    text: convergence,
+    claimIds: central ? [central.claimId] : [],
+    evidenceIds: evidence.map(e => e.id),
+    actId: 'common_seat',
+  });
+
+  // Act 5 — Closing anchor (SFX motif return + soft vocal/duff).
+  studioCues.push(
+    makeCue(
+      'cue:sfx:closing-well',
+      'sfx',
+      'quiet footsteps stopping on gravel near stone well, soft ambient room tone, gentle water echo fading',
+      3.5,
+      'closing',
+      'line:host:close',
+    ),
+    makeCue(
+      'cue:music:closing-hum',
+      'music',
+      'soft returning a cappella vocal hum with faint duff pulse, fade under speech then out',
+      5,
+      'closing',
+      'line:host:close',
+    ),
+  );
   lines.push({
     id: 'line:host:close',
     speaker: 'Brother Feroz (Host)',
     text: closingTakeaway(language, question, traditions),
     claimIds: [],
-    evidenceIds: [],
+    evidenceIds: sceneRecord ? [sceneRecord.id] : [],
+    actId: 'closing',
   });
 
-  // Keep broadcast length in the 6–8 turn band when possible without dropping evidence lines.
-  if (lines.length > 8) {
-    // Prefer dropping the optional distinctions line first if present and we still have ≥6.
-    const idx = lines.findIndex(l => l.id === 'line:editor:distinctions');
-    if (idx >= 0 && lines.length - 1 >= 6) {
-      lines.splice(idx, 1);
-    }
+  // Cap length for Role 7 band (6–12); drop secondary extras first if needed.
+  while (lines.length > 12) {
+    const idx = lines.findIndex(l => /:more$|:reject$/.test(l.id));
+    if (idx < 0) break;
+    lines.splice(idx, 1);
   }
 
-  return lines.map(line => ({
-    ...line,
-    evidenceIds: line.evidenceIds ?? [],
-  }));
+  return {
+    lines: lines.map(line => ({ ...line, evidenceIds: line.evidenceIds ?? [] })),
+    studioCues,
+  };
 }
 
 function reboundClaims(
@@ -363,10 +598,13 @@ function reboundClaims(
 
 function showNotesFrom(evidence: readonly ComparativeEvidenceRecord[]): string {
   return evidence
-    .map(
-      e =>
-        `- [${e.tradition}] ${e.work} ${e.locator} (${e.edition ?? 'edition n/a'}) — ${e.canonicalUrl ?? 'no URL'}`,
-    )
+    .map(e => {
+      const url =
+        // Lazy import avoided — normalize at display/export boundary in routes/UI;
+        // keep raw canonicalUrl here when already public.
+        e.canonicalUrl ?? 'no URL';
+      return `- [${e.tradition}] ${e.work} ${e.locator} (${e.edition ?? 'edition n/a'}) — ${url}`;
+    })
     .join('\n');
 }
 
@@ -376,12 +614,15 @@ function toDraft(
   claims: MaterialClaimLink[],
   evidence: readonly ComparativeEvidenceRecord[],
   origin: 'live' | 'deterministic_fallback',
+  studioCues: ComparativeStudioCue[] = [],
 ): ComparativeEpisodeDraft {
+  // Spoken script only — never concatenate [SFX]/cue prompts into TTS text.
   const scriptText = lines.map(l => `${l.speaker}: ${l.text}`).join('\n');
   return {
     scriptText,
     showNotes: showNotesFrom(evidence),
     spokenLines: lines,
+    studioCues,
     claims: reboundClaims(claims, lines),
     dossier,
     synthesisOrigin: origin,
@@ -401,8 +642,23 @@ const liveSchema: Schema = {
           speaker: { type: Type.STRING },
           text: { type: Type.STRING },
           evidenceIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+          actId: { type: Type.STRING },
         },
         required: ['speaker', 'text', 'evidenceIds'],
+      },
+    },
+    cues: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          type: { type: Type.STRING },
+          prompt: { type: Type.STRING },
+          durationSeconds: { type: Type.NUMBER },
+          actId: { type: Type.STRING },
+          beforeLineIndex: { type: Type.NUMBER },
+        },
+        required: ['type', 'prompt', 'durationSeconds'],
       },
     },
   },
@@ -412,8 +668,100 @@ const liveSchema: Schema = {
 type LivePayload = {
   executiveVerdict?: string;
   islamicSynthesis?: string;
-  turns?: Array<{ speaker?: string; text?: string; evidenceIds?: string[] }>;
+  turns?: Array<{
+    speaker?: string;
+    text?: string;
+    evidenceIds?: string[];
+    actId?: string;
+  }>;
+  cues?: Array<{
+    type?: string;
+    prompt?: string;
+    durationSeconds?: number;
+    actId?: string;
+    beforeLineIndex?: number;
+  }>;
 };
+
+const ACT_IDS = new Set<ComparativeBroadcastActId>([
+  'opening_scene',
+  'tradition_seat',
+  'islamic_seat',
+  'common_seat',
+  'closing',
+]);
+
+function parseActId(value: string | undefined): ComparativeBroadcastActId | undefined {
+  if (!value) return undefined;
+  return ACT_IDS.has(value as ComparativeBroadcastActId)
+    ? (value as ComparativeBroadcastActId)
+    : undefined;
+}
+
+function parseLiveCues(
+  cues: LivePayload['cues'],
+  lines: SpokenLineForCheck[],
+): ComparativeStudioCue[] {
+  if (!cues?.length) {
+    // Guarantee opening/closing foley + vocal/duff even if the model omits cues.
+    return [
+      makeCue(
+        'cue:sfx:opening-well',
+        'sfx',
+        'night desert air, quiet stone well ambience, gentle water bucket dip, subtle natural atmosphere',
+        4.5,
+        'opening_scene',
+        lines[0]?.id ?? null,
+      ),
+      makeCue(
+        'cue:music:opening-hum',
+        'music',
+        'soft a cappella vocal hum pad with distant soft duff pulse, sparse contemplative atmosphere',
+        6,
+        'opening_scene',
+        lines[0]?.id ?? null,
+      ),
+      makeCue(
+        'cue:sfx:closing-well',
+        'sfx',
+        'quiet footsteps stopping on gravel near stone well, soft ambient room tone, gentle water echo fading',
+        3.5,
+        'closing',
+        lines[lines.length - 1]?.id ?? null,
+      ),
+      makeCue(
+        'cue:music:closing-hum',
+        'music',
+        'soft returning a cappella vocal hum with faint duff pulse, fade under speech then out',
+        5,
+        'closing',
+        lines[lines.length - 1]?.id ?? null,
+      ),
+    ];
+  }
+  const out: ComparativeStudioCue[] = [];
+  for (let i = 0; i < cues.length; i++) {
+    const cue = cues[i]!;
+    const type = cue.type === 'music' || cue.type === 'pause' || cue.type === 'sfx' ? cue.type : null;
+    const prompt = cue.prompt?.replace(/\[SFX:[^\]]*\]/gi, '').trim();
+    if (!type || !prompt) continue;
+    const beforeIdx =
+      typeof cue.beforeLineIndex === 'number' && cue.beforeLineIndex >= 0
+        ? Math.min(lines.length - 1, Math.floor(cue.beforeLineIndex))
+        : null;
+    out.push(
+      makeCue(
+        `cue:live:${i}`,
+        type,
+        prompt.slice(0, 900),
+        Math.min(22, Math.max(0.2, Number(cue.durationSeconds) || 3)),
+        parseActId(cue.actId),
+        beforeIdx != null ? lines[beforeIdx]?.id ?? null : null,
+      ),
+    );
+  }
+  return out.length ? out : parseLiveCues(undefined, lines);
+}
 
 function evidencePacket(evidence: readonly ComparativeEvidenceRecord[]): string {
   return evidence
@@ -510,13 +858,17 @@ function validateLiveTurns(
   turns: LivePayload['turns'],
   evidence: readonly ComparativeEvidenceRecord[],
 ): ComparativeSpokenLine[] | null {
-  if (!turns || turns.length < 6 || turns.length > 8) return null;
+  if (!turns || turns.length < 6 || turns.length > 12) return null;
   const byId = new Map(evidence.map(e => [e.id, e]));
   const out: ComparativeSpokenLine[] = [];
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i]!;
     const speaker = turn.speaker?.trim();
-    const text = turn.text?.trim();
+    // Strip any accidental [SFX: ...] / stage directions — cues belong in cue objects only.
+    const text = turn.text
+      ?.replace(/\[(?:SFX|AUDIO CUE|MUSIC|PAUSE)[^\]]*\]/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
     if (!speaker || !text) return null;
     const evidenceIds = (turn.evidenceIds ?? []).filter(id => byId.has(id));
     const isHostOrEditor = /brother feroz|\(host\)|comparative editor/i.test(speaker);
@@ -583,6 +935,7 @@ function validateLiveTurns(
       text: quoteWithoutMidSentenceTruncate(scrubbed.text),
       claimIds: [],
       evidenceIds,
+      actId: parseActId(turn.actId),
     });
   }
   return out;
@@ -602,23 +955,37 @@ async function tryLiveSynthesis(input: {
 
   const langRule =
     input.language === 'ta'
-      ? 'Write ALL spoken turn text, executiveVerdict, and islamicSynthesis in natural idiomatic Tamil (தமிழ்). Translate/explain the user question and opened English/Arabic/Pāli sources into Tamil. Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.'
+      ? [
+          'LANGUAGE MASTERY: Write EVERY spoken turn, executiveVerdict, and islamicSynthesis in natural idiomatic Tamil (தமிழ்).',
+          'Never paste a long English scripture block into spoken turns — summarize and explain opened English/Pāli/Arabic sources in Tamil while keeping exact citations (e.g. Snp 1.8, Qur’an 21:107) and translator attribution clear.',
+          'Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.',
+        ].join(' ')
       : input.language === 'si'
-        ? 'Write ALL spoken turn text, executiveVerdict, and islamicSynthesis in natural idiomatic Sinhala (සිංහල). Translate/explain the user question and opened English/Arabic/Pāli sources into Sinhala. Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.'
-        : 'Write ALL spoken turn text, executiveVerdict, and islamicSynthesis in clear natural English. Never dump system labels or debug telemetry into spoken turns.';
+        ? [
+            'LANGUAGE MASTERY: Write EVERY spoken turn, executiveVerdict, and islamicSynthesis in natural idiomatic Sinhala (සිංහල).',
+            'Never paste a long English scripture block into spoken turns — summarize and explain opened English/Pāli/Arabic sources in Sinhala while keeping exact citations (e.g. Snp 1.8, Qur’an 21:107) and translator attribution clear.',
+            'Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.',
+          ].join(' ')
+        : 'LANGUAGE MASTERY: Write EVERY spoken turn, executiveVerdict, and islamicSynthesis in clear natural English. Never dump system labels or debug telemetry into spoken turns.';
 
   const system = [
-    'You are Role 6 Comparative Editor for Dragon Dawwa Institutional Research Studio.',
-    'Use ONLY the opened primary-source records provided. Never invent verses, hadith numbers, grades, or translations.',
-    'Never truncate a quotation mid-word or mid-sentence.',
-    'When a record has narrationReuseAllowed=false, do NOT speak its excerpt aloud in any turn — cite work + locator only and state that narration reuse is not permitted.',
-    'When narrationReuseAllowed=true (including SuttaCentral Bilara ms/sujato CC0), quote and explain the opened text directly with attribution.',
-    'Produce (1) executiveVerdict — structured comparative dossier prose with clear headings and linguistic contrast (e.g. mettā vs raḥmah) and inline [evidenceId] citations where claims are made.',
-    '(2) islamicSynthesis — principled, source-bound Islamic framing from opened Islamic records only.',
-    '(3) 6–8 broadcast turns with Brother Feroz (Host), tradition desks, and Comparative Editor.',
-    'Present each tradition accurately on its own terms first (e.g. Karaniya Metta Sutta / Snp 1.8 for Buddhism; Qur’an 21:107 and opened Hadith for Islam).',
-    'Include Brother Feroz’s genuine mid-episode source-check challenge and a crisp closing takeaway.',
-    'Every material claim/quote turn must list evidenceIds from the opened records.',
+    'You are Role 6 Comparative Editor & Podcast Writer for Dragon Dawwa Institutional Research Studio.',
+    'Follow the Second Descent 5-Act Documentary Blueprint strictly from opened Role 2–5 records only.',
+    'Never invent verses, hadith numbers, grades, or translations. Never truncate a quotation mid-word or mid-sentence.',
+    'When narrationReuseAllowed=false, cite work+locator only — do not speak the excerpt.',
+    'When narrationReuseAllowed=true (including SuttaCentral Bilara ms/sujato CC0), explain with short grounded phrases + teaching — no long English dumps in ta/si.',
+    'FIVE ACTS (tag each turn with actId):',
+    'Act1 opening_scene — Brother Feroz opens with a vivid human parable / primary-text moment from opened records (e.g. thirsty man at a stone well from an opened Hadith) BEFORE abstract theology.',
+    'Act2 tradition_seat — Buddhist/Christian/Hindu desk presents opened scripture honestly (Snp 1.8 / Micah 6:8 / BG 2.47 as opened), explaining key original terms (mettā vs karuṇā, mishpat/chesed, niṣkāma karma) in natural localized prose.',
+    'Act3 islamic_seat — Islamic Scholar Desk anchors in opened Qur’an/Tafsīr/Hadith (e.g. 21:107–108, Muslim 2599, Bukhārī 6013, Tirmidhi 1924 when opened), showing mercy from Tawḥīd and obedience to Allah.',
+    'Act4 common_seat — Comparative Editor proposes a well-meaning false equivalence cliché; each specialist respectfully rejects it; converge on one concrete observation while leaving ultimate explanations open.',
+    'Act5 closing — return to the opening sensory motif in spoken words only; one unforgettable takeaway; close with the Dragon Dawwa broadcast signature.',
+    'CRITICAL: Never put [SFX: ...] or stage directions inside spoken text. Put all foley/music/pause as separate cues[{type,prompt,durationSeconds,actId,beforeLineIndex}].',
+    'Cue types: sfx (cinema foley), music (HALAL ONLY — human vocal humming / soft duff frame-drum pulse; NO string/wind/melodic instruments), pause.',
+    'Music cues only at Act1 opening and Act5 closing — fade out during Act4 debate.',
+    'Speaker labels EXACT when present: Brother Feroz (Host); Islamic Scholar Desk; Buddhism Desk; Christianity Desk; Hinduism Desk; Comparative Editor.',
+    '6–12 spoken turns. Every material claim/quote turn lists evidenceIds from opened records.',
+    'Produce executiveVerdict + islamicSynthesis + turns + cues.',
     langRule,
   ].join(' ');
 
@@ -630,7 +997,8 @@ async function tryLiveSynthesis(input: {
     'OPENED RECORDS (sole source context):',
     evidencePacket(input.evidence),
     '',
-    'Return JSON only: executiveVerdict, islamicSynthesis, turns[{speaker,text,evidenceIds}].',
+    'Return JSON only: executiveVerdict, islamicSynthesis, turns[{speaker,text,evidenceIds,actId}], cues[{type,prompt,durationSeconds,actId,beforeLineIndex}].',
+    'Prefer documentary realism — not raw database dumps. Spoken text must never contain [SFX:].',
   ].join('\n');
 
   let payload: LivePayload | null = null;
@@ -685,9 +1053,7 @@ async function tryLiveSynthesis(input: {
 
   // Bind claim ids onto live lines by tradition desk speakers where possible.
   const lines: SpokenLineForCheck[] = liveLines.map(line => {
-    const tradition = (Object.keys(TRADITION_LABELS) as FaithTradition[]).find(t =>
-      line.speaker.toLowerCase().includes(TRADITION_LABELS[t].toLowerCase()),
-    );
+    const tradition = traditionFromSpeaker(line.speaker);
     const claim = tradition ? input.claims.find(c => c.tradition === tradition) : undefined;
     const central = input.claims.find(c => c.tradition === 'comparative');
     return {
@@ -699,6 +1065,8 @@ async function tryLiveSynthesis(input: {
           : [],
     };
   });
+
+  const studioCues = parseLiveCues(payload.cues, lines);
 
   const base = buildDeterministicDossier(
     input.question,
@@ -718,12 +1086,12 @@ async function tryLiveSynthesis(input: {
     dossier.islamicSynthesis,
   );
 
-  return toDraft(dossier, lines, input.claims, input.evidence, 'live');
+  return toDraft(dossier, lines, input.claims, input.evidence, 'live', studioCues);
 }
 
 /**
  * Role 6 entry: live synthesis from opened records when configured; else deterministic
- * full dossier + 6–8 turn roundtable (fixture / offline / NODE_TEST_CONTEXT).
+ * Second Descent 5-act dossier + roundtable (fixture / offline / NODE_TEST_CONTEXT).
  */
 export async function writeComparativeEpisode(input: {
   question: string;
@@ -742,12 +1110,19 @@ export async function writeComparativeEpisode(input: {
     input.traditions,
     input.evidence,
   );
-  const lines = buildDeterministicRoundtable(
+  const { lines, studioCues } = buildDeterministicRoundtable(
     input.question,
     input.language,
     input.traditions,
     input.evidence,
     input.claims,
   );
-  return toDraft(dossier, lines, input.claims, input.evidence, 'deterministic_fallback');
+  return toDraft(
+    dossier,
+    lines,
+    input.claims,
+    input.evidence,
+    'deterministic_fallback',
+    studioCues,
+  );
 }

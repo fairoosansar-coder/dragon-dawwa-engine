@@ -265,8 +265,20 @@ describe('Theravāda–Islamic in Sinhala', () => {
     assert.equal(result.episode.scriptText.includes('narration reuse not permitted'), false);
     // Deterministic SI fallback must not dump the raw English research brief into spoken turns.
     assert.equal(result.episode.scriptText.includes(question), false);
+    assert.match(result.episode.scriptText, /Islamic Scholar Desk/);
+    assert.match(result.episode.scriptText, /Buddhism Desk/);
+    // Long English Metta dumps must not land in Sinhala spoken turns (short grounded phrase OK).
+    assert.equal(
+      /Those who are skilled in the meaning of scripture should practice as follows to realize the state of peace\. Let them be capable and upright, very upright/i.test(
+        result.episode.scriptText,
+      ),
+      false,
+    );
     assert.ok(result.episode.scriptText.includes('අස්සලාමු') || result.episode.scriptText.length > 20);
     assert.equal(result.language, 'si');
+    // Second Descent cues stay off the spoken script.
+    assert.ok((result.episode.studioCues?.length ?? 0) >= 2);
+    assert.equal(/\[SFX:/i.test(result.episode.scriptText), false);
   });
 });
 
@@ -892,6 +904,11 @@ describe('Codex follow-up regressions', () => {
       assert.equal(result.meta.asyncStage, 'ready');
       assert.ok(result.episode.spokenLines.length >= 6);
       assert.ok(result.episode.dossier.executiveVerdict.length > 20);
+      assert.ok((result.episode.studioCues?.length ?? 0) >= 2);
+      assert.ok(result.episode.studioCues.some(c => c.type === 'sfx'));
+      assert.ok(result.episode.studioCues.some(c => c.type === 'music'));
+      assert.equal(/\[SFX:/i.test(result.episode.scriptText), false);
+      assert.match(result.episode.scriptText, /Dragon Dawwa/i);
       // Quotes must not be mid-sentence truncated with bare "..."
       for (const line of result.episode.spokenLines) {
         assert.equal(/\w\.\.\.$/.test(line.text) || /Let them not $/.test(line.text), false);
@@ -900,6 +917,10 @@ describe('Codex follow-up regressions', () => {
             assert.ok(result.evidence.some(e => e.id === id));
           }
         }
+      }
+      for (const item of result.evidence) {
+        if (!item.canonicalUrl) continue;
+        assert.equal(/localhost|railway\.internal|\/api\/research/i.test(item.canonicalUrl), false);
       }
     }
   });

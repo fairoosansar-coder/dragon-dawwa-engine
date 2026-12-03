@@ -493,7 +493,7 @@ export function buddhistFixtureRecords(query: PrimaryTextQuery): ComparativeEvid
       translatorOrAuthor: 'Bhikkhu Sujato (fixture attribution)',
       language: query.language,
       sourceClass: 'translation',
-      canonicalUrl: `https://suttacentral.net/${loc.uid}`,
+      canonicalUrl: `https://suttacentral.net/${loc.uid}/en/sujato`,
       retrievedAt: now,
       revisionOrDigest: digest(`${SUTTACENTRAL_PINNED_REVISION}|${translation}`),
       permittedExcerpt: translation,

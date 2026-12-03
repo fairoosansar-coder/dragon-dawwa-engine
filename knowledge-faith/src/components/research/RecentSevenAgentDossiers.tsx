@@ -15,7 +15,7 @@ import { useRemote } from '../../lib/api.ts';
 import { useApp } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import {
-  formatConfidencePercent,
+  formatAgentConfidenceLabel,
   isSourcesOnlyOrUnavailable,
   preferNewerDossier,
   sortDossiersNewestFirst,
@@ -228,12 +228,11 @@ export function RecentSevenAgentDossiers({
                 const isCurrent =
                   activeQuestion?.trim().toLowerCase() === item.question.trim().toLowerCase();
                 const itemLang: Lang = item.lang ?? lang;
-                // Scores are already percent-points after sevenAgentService normalize.
-                // Format only — a second normalizeConfidencePercent would turn 1.0% → 100.0%.
-                // sources_only / unavailable keep a null badge (no invented %).
+                // Legacy 0..1 floats (1.0 / 0.9) normalize once; already percent-point
+                // scores (>1) format as-is. sources_only / unavailable keep a null badge.
                 const confidenceLabel = isSourcesOnlyOrUnavailable(item)
                   ? null
-                  : formatConfidencePercent(item.confidenceScore);
+                  : formatAgentConfidenceLabel(item.confidenceScore);
 
                 return (
                   <article

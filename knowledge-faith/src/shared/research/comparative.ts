@@ -84,6 +84,34 @@ export interface ComparativeSpokenLine {
   claimIds: string[];
   /** Opened primary-record ids for every material claim/quote turn. */
   evidenceIds: string[];
+  /** Optional 5-act documentary beat for studio mix / UI. */
+  actId?: ComparativeBroadcastActId;
+}
+
+/** Studio cues travel beside spoken lines — never concatenated into TTS script text. */
+export interface ComparativeStudioBundle {
+  spokenLines: ComparativeSpokenLine[];
+  studioCues: ComparativeStudioCue[];
+}
+
+/** Second Descent 5-act documentary architecture for Comparative Studio. */
+export type ComparativeBroadcastActId =
+  | 'opening_scene'
+  | 'tradition_seat'
+  | 'islamic_seat'
+  | 'common_seat'
+  | 'closing';
+
+/** Non-speech studio cue — never fed to TTS as spoken text. */
+export interface ComparativeStudioCue {
+  id: string;
+  type: 'sfx' | 'music' | 'pause';
+  prompt: string;
+  durationSeconds: number;
+  /** Act this cue belongs to (opening/closing ambient, scene foley, etc.). */
+  actId?: ComparativeBroadcastActId;
+  /** Insert before this spoken line id when mixing (optional). */
+  beforeLineId?: string | null;
 }
 
 export interface SourceRightsMeta {
