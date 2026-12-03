@@ -9,8 +9,11 @@ import { UpstreamError } from './http.ts';
 
 const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
-/** Default Claude Sonnet for final 7-role synthesis (override with ANTHROPIC_SYNTHESIS_MODEL). */
-const DEFAULT_SYNTHESIS_MODEL = 'claude-sonnet-4-20250514';
+/**
+ * Default Claude Sonnet for final 7-role synthesis (override with ANTHROPIC_SYNTHESIS_MODEL).
+ * `claude-sonnet-4-20250514` was retired 2026-06-15 — keep a current Sonnet 4.5 id here.
+ */
+const DEFAULT_SYNTHESIS_MODEL = 'claude-sonnet-4-5-20250929';
 
 export function hasAnthropicApiKey(value: string | undefined): value is string {
   const key = value?.trim() ?? '';

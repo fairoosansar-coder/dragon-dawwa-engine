@@ -201,11 +201,12 @@ function closingTakeaway(
   traditions: FaithTradition[],
 ): string {
   const scope = traditions.map(t => TRADITION_LABELS[t]).join(', ');
+  // Target-language closings paraphrase the brief — never dump the raw English user prompt.
   if (language === 'ta') {
-    return `முடிவுக் குறிப்பு: கேள்வி “${question.trim()}” — ${scope}. முழு மேற்கோள்கள் மூலப் பதிவுகளில்; இஸ்லாமியத் தொகுப்பு ஆதாரத்துடன்.`;
+    return `முடிவுக் குறிப்பு: இன்றைய ஒப்பீடு ${scope} மரபுகளில் திறக்கப்பட்ட முதன்மை மூலங்களுக்குள் நின்றது. முழு மேற்கோள்கள் மூலப் பதிவுகளில்; இஸ்லாமியத் தொகுப்பு ஆதாரத்துடன்.`;
   }
   if (language === 'si') {
-    return `අවසාන ගැනීම: ප්‍රශ්නය “${question.trim()}” — ${scope}. සම්පූර්ණ උපුටා දැක්වීම් මූලාශ්‍රවල; ඉස්ලාමීය සංශ්ලේෂණය ආධාරක සහිතයි.`;
+    return `අවසාන ගැනීම: අද සංසන්දනය ${scope} සම්ප්‍රදායන්හි විවෘත ප්‍රාථමික මූලාශ්‍ර තුළම රැඳුණි. සම්පූර්ණ උපුටා දැක්වීම් මූලාශ්‍රවල; ඉස්ලාමීය සංශ්ලේෂණය ආධාරක සහිතයි.`;
   }
   return `Closing takeaway: the question “${question.trim()}” stays within ${scope}. Full quotations remain bound to opened records; the Islamic synthesis is principled, not slogan-level equivalence.`;
 }
@@ -290,10 +291,10 @@ export function buildDeterministicRoundtable(
   const central = claims.find(c => c.tradition === 'comparative');
   const distinction =
     language === 'ta'
-      ? `ஒப்பீட்டு ஆசிரியர்: ஒவ்வொரு மரபின் சொல்லும் அதன் சொந்தச் சொற்களில். மொழி/இறையியல் வேறுபாடுகளை மறைக்காதீர்கள். கேள்வி: ${question.trim()}.`
+      ? `ஒப்பீட்டு ஆசிரியர்: ஒவ்வொரு மரபின் சொல்லும் அதன் சொந்தச் சொற்களில் நிற்கட்டும் — மெத்தா / ரஹ்மா போன்ற சொற்களை ஒரே முழக்கமாக இணைக்காதீர்கள். மொழி மற்றும் இறையியல் வேறுபாடுகள் தெளிவாக இருக்கட்டும்.`
       : language === 'si'
-        ? `සංසන්දනාත්මක සංස්කාරක: එක් එක් සම්ප්‍රදාය එහිම යෙදුම්වලින්. භාෂා/ධර්ම වෙනස්කම් සඟවන්න එපා. ප්‍රශ්නය: ${question.trim()}.`
-        : `Comparative Editor: each tradition stays on its own terms. Do not collapse distinct vocabularies into one slogan. Linguistic and theological distinctions remain explicit. Question: ${question.trim()}.`;
+        ? `සංසන්දනාත්මක සංස්කාරක: එක් එක් සම්ප්‍රදාය එහිම යෙදුම්වලින් රැඳෙන්න — මෙත්තා / රහ්මා වැනි වචන එකම ආදර්ශ පාඨයකට බිඳ නොදමන්න. භාෂා හා ධර්ම වෙනස්කම් පැහැදිලිව තබන්න.`
+        : `Comparative Editor: each tradition stays on its own terms. Do not collapse distinct vocabularies (e.g. mettā vs raḥmah) into one slogan. Linguistic and theological distinctions remain explicit. Question: ${question.trim()}.`;
   lines.push({
     id: 'line:editor',
     speaker: 'Comparative Editor',
@@ -306,7 +307,10 @@ export function buildDeterministicRoundtable(
     const synthBits = traditions
       .map(t => {
         const r = recordsFor(t, evidence)[0];
-        return r ? `${TRADITION_LABELS[t]} cites ${r.work} ${r.locator}` : null;
+        if (!r) return null;
+        if (language === 'ta') return `${TRADITION_LABELS[t]} — ${r.work} ${r.locator}`;
+        if (language === 'si') return `${TRADITION_LABELS[t]} — ${r.work} ${r.locator}`;
+        return `${TRADITION_LABELS[t]} cites ${r.work} ${r.locator}`;
       })
       .filter(Boolean)
       .join('; ');
@@ -535,15 +539,25 @@ function validateLiveTurns(
       const combined = passages
         .map(p => `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''} ${p.locator} ${p.work}`)
         .join(' ');
-      const grounded =
+      const ln = text.toLowerCase();
+      const citesOpened = passages.some(p => {
+        const workTok = p.work.toLowerCase().split(/[\s/:]+/).find(t => t.length >= 3);
+        const locTok = p.locator.toLowerCase().split(/[·,\s/:]+/).find(t => t.length >= 2);
+        return Boolean(
+          (workTok && ln.includes(workTok))
+          || (locTok && ln.includes(locTok)),
+        );
+      });
+      const excerptGrounded =
         excerptSupports(text, combined)
         || passages.some(p => {
-          const loc = p.locator.toLowerCase();
           const frag = (p.permittedExcerpt || p.translationText || '').slice(0, 48).toLowerCase();
-          const ln = text.toLowerCase();
+          const loc = p.locator.toLowerCase();
           return Boolean(loc && ln.includes(loc.split(/\s+/)[0]!.toLowerCase()))
             && (frag.length < 12 || ln.includes(frag.slice(0, 24)));
         });
+      // Verbatim recitations must overlap opened text; paraphrase desk turns may cite work/locator.
+      const grounded = recitedExcerpt ? excerptGrounded : (excerptGrounded || citesOpened);
       if (!grounded && recitedExcerpt) return null;
       if (!grounded && !isHostOrEditor) return null;
     }
@@ -586,38 +600,55 @@ async function tryLiveSynthesis(input: {
   if (!anthropicConfigured() && !geminiConfigured()) return null;
   if (!input.evidence.length) return null;
 
+  const langRule =
+    input.language === 'ta'
+      ? 'Write ALL spoken turn text, executiveVerdict, and islamicSynthesis in natural idiomatic Tamil (தமிழ்). Translate/explain the user question and opened English/Arabic/Pāli sources into Tamil. Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.'
+      : input.language === 'si'
+        ? 'Write ALL spoken turn text, executiveVerdict, and islamicSynthesis in natural idiomatic Sinhala (සිංහල). Translate/explain the user question and opened English/Arabic/Pāli sources into Sinhala. Never paste the raw English user prompt, system labels, or debug telemetry into spoken turns.'
+        : 'Write ALL spoken turn text, executiveVerdict, and islamicSynthesis in clear natural English. Never dump system labels or debug telemetry into spoken turns.';
+
   const system = [
     'You are Role 6 Comparative Editor for Dragon Dawwa Institutional Research Studio.',
     'Use ONLY the opened primary-source records provided. Never invent verses, hadith numbers, grades, or translations.',
     'Never truncate a quotation mid-word or mid-sentence.',
     'When a record has narrationReuseAllowed=false, do NOT speak its excerpt aloud in any turn — cite work + locator only and state that narration reuse is not permitted.',
-    'Produce (1) executiveVerdict (2) islamicSynthesis (3) 6–8 broadcast turns with Brother Feroz Host, tradition desks, Comparative Editor.',
-    'Include a mid-episode source-check challenge and a closing takeaway.',
+    'When narrationReuseAllowed=true (including SuttaCentral Bilara ms/sujato CC0), quote and explain the opened text directly with attribution.',
+    'Produce (1) executiveVerdict — structured comparative dossier prose with clear headings and linguistic contrast (e.g. mettā vs raḥmah) and inline [evidenceId] citations where claims are made.',
+    '(2) islamicSynthesis — principled, source-bound Islamic framing from opened Islamic records only.',
+    '(3) 6–8 broadcast turns with Brother Feroz (Host), tradition desks, and Comparative Editor.',
+    'Present each tradition accurately on its own terms first (e.g. Karaniya Metta Sutta / Snp 1.8 for Buddhism; Qur’an 21:107 and opened Hadith for Islam).',
+    'Include Brother Feroz’s genuine mid-episode source-check challenge and a crisp closing takeaway.',
     'Every material claim/quote turn must list evidenceIds from the opened records.',
-    `Output language: ${input.language}.`,
+    langRule,
   ].join(' ');
 
   const user = [
-    `Question: ${input.question.trim()}`,
+    `Research brief (do not paste verbatim into non-English turns): ${input.question.trim()}`,
     `Traditions: ${input.traditions.join(', ')}`,
+    `Target language code: ${input.language}`,
     '',
-    'OPENED RECORDS:',
+    'OPENED RECORDS (sole source context):',
     evidencePacket(input.evidence),
     '',
-    'Return JSON: executiveVerdict, islamicSynthesis, turns[{speaker,text,evidenceIds}].',
+    'Return JSON only: executiveVerdict, islamicSynthesis, turns[{speaker,text,evidenceIds}].',
   ].join('\n');
 
   let payload: LivePayload | null = null;
+  let liveFailReason: string | null = null;
   try {
     if (anthropicConfigured()) {
       const result = await completeAnthropicJson<LivePayload>({
         system,
         user,
         signal: input.signal,
+        maxTokens: 8192,
       });
       payload = result.value;
+    } else {
+      liveFailReason = 'anthropic_unconfigured';
     }
-  } catch {
+  } catch (err) {
+    liveFailReason = `anthropic:${err instanceof Error ? err.message.slice(0, 160) : 'error'}`;
     payload = null;
   }
   if (!payload) {
@@ -630,15 +661,27 @@ async function tryLiveSynthesis(input: {
           input.signal,
         );
         payload = value;
+        liveFailReason = null;
+      } else if (!liveFailReason) {
+        liveFailReason = 'gemini_unconfigured';
       }
-    } catch {
+    } catch (err) {
+      liveFailReason = `gemini:${err instanceof Error ? err.message.slice(0, 160) : 'error'}`;
       payload = null;
     }
   }
-  if (!payload) return null;
+  if (!payload) {
+    if (liveFailReason) {
+      console.warn(`[comparative/role6] live synthesis unavailable (${liveFailReason}); using deterministic fallback`);
+    }
+    return null;
+  }
 
   const liveLines = validateLiveTurns(payload.turns, input.evidence);
-  if (!liveLines) return null;
+  if (!liveLines) {
+    console.warn('[comparative/role6] live turns failed grounding validation; using deterministic fallback');
+    return null;
+  }
 
   // Bind claim ids onto live lines by tradition desk speakers where possible.
   const lines: SpokenLineForCheck[] = liveLines.map(line => {

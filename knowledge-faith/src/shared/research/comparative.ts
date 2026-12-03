@@ -93,8 +93,11 @@ export interface SourceRightsMeta {
   checkedOn: string;
   attributionRequired: boolean;
   fullTextStorageAllowed: boolean;
+  /** True when spoken/TTS reuse of the opened excerpt is allowed (with attribution). */
   narrationReuseAllowed: boolean;
   canonicalUrl: string | null;
+  /** SPDX-style license id when known (e.g. CC0-1.0 for Bilara ms/sujato). */
+  license?: string | null;
 }
 
 export type SourceClass =

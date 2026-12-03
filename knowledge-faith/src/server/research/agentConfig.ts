@@ -39,7 +39,7 @@ LIVE DOSSIER OUTPUT SCHEMA (mandatory for every query — Gold Ring showcase dep
    06 Modern Science & Prophetic Foresight (1 Step Ahead) — empirical hikmah without replacing revelation.
    07 Executive Verdict & Practical Guidance — actionable seeker takeaway grounded in agents 01–06.
 5. 7-Agent Scholarly & Scientific Roundtable — natural dialogue grounded only in opened sources.
-Primary model: Claude Sonnet (claude-sonnet-4-20250514). Fallback: Gemini gemini-3.8-flash. Non-hadith retrieval: Parallel.ai. Hadith lookup: HadeethEnc. NEVER use xAI/Grok.
+Primary model: Claude Sonnet (claude-sonnet-4-5-20250929). Fallback: Gemini gemini-3.8-flash. Non-hadith retrieval: Parallel.ai. Hadith lookup: HadeethEnc. NEVER use xAI/Grok.
 When live synthesis is offline, status MUST be sources_only or unavailable with confidenceScore null — never invent a percentage.
 `.trim();
 
