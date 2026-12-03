@@ -162,6 +162,8 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
   const peripheralUnsupported: string[] = [];
   let centralOk = true;
   let abstain = false;
+  /** Selected tradition(s) never opened a primary edition — Role 7 must abstain clearly. */
+  let missingPrimaryEdition = false;
 
   for (const record of input.evidence) {
     if (!validateReference(record)) {
@@ -173,12 +175,15 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
     const passages = claim.evidenceIds.map(id => byId.get(id)).filter(Boolean) as ComparativeEvidenceRecord[];
     if (!passages.length) {
       failedClaims.push(claim.claimId);
-      if (claim.tradition === 'comparative') centralOk = false;
+      if (claim.tradition === 'comparative') {
+        centralOk = false;
+      } else if (claim.support === 'abstain' || claim.support === 'insufficient') {
+        // Empty evidence for a selected tradition = missing edition, not a peripheral speech glitch.
+        abstain = true;
+        missingPrimaryEdition = true;
+      }
       continue;
     }
-    const combined = passages
-      .map(p => `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''}`)
-      .join(' ');
     // Comparative claims are grounded concatenations of short per-tradition fragments.
     // Match the exact raw-then-normalize chunk from buildClaims — never normalize-then-slice
     // the full excerpt (punctuation/diacritics shift the prefix). No locator-only fallback.
@@ -198,6 +203,7 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
     if (!supported) {
       if (claim.support === 'abstain' || claim.support === 'insufficient') {
         abstain = true;
+        if (!claim.evidenceIds.length) missingPrimaryEdition = true;
         failedClaims.push(claim.claimId);
       } else if (claim.tradition === 'comparative') {
         centralOk = false;
@@ -263,13 +269,36 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
   let detail = 'Automated script check passed against opened source records.';
   let repairedSpeechText: string | null = null;
 
+  // Missing primary editions must abstain with a clear central message — never the peripheral-repair path.
+  if (missingPrimaryEdition) {
+    return {
+      binding: {
+        runId: input.runId,
+        reportRevision: input.reportRevision,
+        language: input.language,
+        scriptDigest: digest,
+        evidenceRevision: evidenceRev,
+        checkedAt,
+        outcome: 'abstain',
+        repairedOnce: Boolean(input.repairedOnce),
+        detail: 'Central comparison abstained: missing primary source edition for selected tradition',
+        failedClaims,
+      },
+      repairedSpeechText: null,
+      abstained: true,
+      centralComparisonSupported: false,
+    };
+  }
+
   // Prefer one automatic repair of peripheral unsupported claims before failing/abstaining.
   if (centralOk && peripheralUnsupported.length && !input.repairedOnce) {
     const drop = new Set(peripheralUnsupported);
+    // Drop lines tagged as spoken:* peripherals; also drop lines whose claimIds are all peripheral.
     // Keep framing lines with empty claimIds — [].every(...) is vacuously true and must not drop them.
-    const keptLines = input.spokenLines.filter(
-      line => line.claimIds.length === 0 || !line.claimIds.every(id => drop.has(id)),
-    );
+    const keptLines = input.spokenLines.filter(line => {
+      if (drop.has(`spoken:${line.id}`)) return false;
+      return line.claimIds.length === 0 || !line.claimIds.every(id => drop.has(id));
+    });
     const repaired = keptLines.map(l => `${l.speaker}: ${l.text}`).join('\n');
     const gapNote = `\n[Automated repair] Removed unsupported peripheral claims: ${peripheralUnsupported.join(', ')}.`;
     repairedSpeechText = `${repaired}${gapNote}`;
