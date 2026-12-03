@@ -425,10 +425,21 @@ function evidencePacket(evidence: readonly ComparativeEvidenceRecord[]): string 
 }
 
 /**
+ * Contiguous spoken-span length that counts as a recited excerpt.
+ * 48 chars avoids common short English phrase collisions while still catching
+ * mid-verse quotes via step-1 scanning.
+ */
+const RECITATION_OVERLAP_CHARS = 48;
+
+/**
  * True when any contiguous spoken span of `minLen` appears inside the source.
  * Scans every spoken offset (step 1) so mid-verse quotes cannot slip between sparse samples.
  */
-function excerptWindowsOverlap(spoken: string, source: string, minLen = 24): boolean {
+function excerptWindowsOverlap(
+  spoken: string,
+  source: string,
+  minLen = RECITATION_OVERLAP_CHARS,
+): boolean {
   const ln = spoken.toLowerCase().replace(/\s+/g, ' ').trim();
   const chunk = source.toLowerCase().replace(/\s+/g, ' ').trim();
   if (chunk.length < minLen || ln.length < minLen) return false;
@@ -440,7 +451,7 @@ function excerptWindowsOverlap(spoken: string, source: string, minLen = 24): boo
 
 /**
  * True when the turn appears to recite a primary excerpt (not a bare locator mention).
- * Uses opened-record overlap so short unquoted verses and mid-verse quotes still count.
+ * Uses opened-record overlap so mid-verse quotes still count; minLen avoids false triggers.
  */
 function inventsSpokenExcerpt(
   text: string,
@@ -450,7 +461,7 @@ function inventsSpokenExcerpt(
   if (/["“«][^"”»]{40,}["”»]/.test(text)) return true;
   for (const rec of evidence) {
     for (const body of [rec.permittedExcerpt, rec.translationText, rec.originalText]) {
-      if (body && excerptWindowsOverlap(text, body)) return true;
+      if (body && excerptWindowsOverlap(text, body, RECITATION_OVERLAP_CHARS)) return true;
     }
   }
   return false;
@@ -468,10 +479,10 @@ function applyNarrationPolicy(
     if (rec.rights.narrationReuseAllowed) continue;
     const bodies = [rec.permittedExcerpt, rec.translationText, rec.originalText]
       .map(s => s?.trim())
-      .filter((s): s is string => Boolean(s && s.length >= 24));
+      .filter((s): s is string => Boolean(s && s.length >= RECITATION_OVERLAP_CHARS));
     for (const chunk of bodies) {
-      // Same minLen as inventsSpokenExcerpt — flagged recitations must also be scrubbed for TTS.
-      if (excerptWindowsOverlap(text, chunk, 24)) {
+      // Same threshold as inventsSpokenExcerpt — flagged recitations are scrubbed for TTS.
+      if (excerptWindowsOverlap(text, chunk, RECITATION_OVERLAP_CHARS)) {
         return { text: spokenQuote(rec), blocked: true };
       }
     }
