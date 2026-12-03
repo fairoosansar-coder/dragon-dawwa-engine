@@ -252,16 +252,18 @@ export function buildDeterministicRoundtable(
     });
     const primary = ordered[0]!;
     const extras = ordered.slice(1);
+    const primaryBlocked = !primary.rights.narrationReuseAllowed;
     lines.push({
-      id: `line:${tradition}`,
+      id: primaryBlocked ? `line:rights:blocked:${tradition}` : `line:${tradition}`,
       speaker: speakerForTradition(tradition),
       text: spokenQuote(primary),
       claimIds: claim ? [claim.claimId] : [`claim:${tradition}:${primary.locator}`],
       evidenceIds: [primary.id],
     });
     if (extras.length) {
+      const extrasBlocked = extras.some(r => !r.rights.narrationReuseAllowed);
       lines.push({
-        id: `line:${tradition}:more`,
+        id: extrasBlocked ? `line:rights:blocked:${tradition}:more` : `line:${tradition}:more`,
         speaker: speakerForTradition(tradition),
         text: extras.map(spokenQuote).join('\n'),
         claimIds: claim ? [claim.claimId] : extras.map(r => `claim:${tradition}:${r.locator}`),
@@ -422,26 +424,36 @@ function evidencePacket(evidence: readonly ComparativeEvidenceRecord[]): string 
     .join('\n\n');
 }
 
-/** True when the turn appears to recite a primary excerpt (not a bare locator mention). */
-function inventsSpokenExcerpt(text: string): boolean {
-  return (
-    /[\u0600-\u06FF]{8,}/.test(text)
-    || /["“«][^"”»]{40,}["”»]/.test(text)
-    || (
-      /\b(?:bukhari|muslim|tirmidhi|snp|micah|gita|bhagavad|qur['’]?an)\b/i.test(text)
-      && text.length > 220
-    )
-  );
+/**
+ * True when the turn appears to recite a primary excerpt (not a bare locator mention).
+ * Uses opened-record overlap so short unquoted verses (e.g. Micah) still count.
+ */
+function inventsSpokenExcerpt(
+  text: string,
+  evidence: readonly ComparativeEvidenceRecord[] = [],
+): boolean {
+  if (/[\u0600-\u06FF]{8,}/.test(text)) return true;
+  if (/["“«][^"”»]{40,}["”»]/.test(text)) return true;
+  const ln = text.toLowerCase();
+  for (const rec of evidence) {
+    for (const body of [rec.permittedExcerpt, rec.translationText, rec.originalText]) {
+      const chunk = body?.trim();
+      if (!chunk || chunk.length < 24) continue;
+      const needle = chunk.slice(0, Math.min(40, chunk.length)).toLowerCase();
+      if (ln.includes(needle)) return true;
+    }
+  }
+  return false;
 }
 
 /**
  * When narrationReuseAllowed is false, never leave the excerpt in spoken/TTS text.
- * Replace with the same locator stub used by deterministic spokenQuote().
+ * Replace with a locator stub (Role 7 treats line:rights:blocked:* as framing).
  */
 function applyNarrationPolicy(
   text: string,
   evidence: readonly ComparativeEvidenceRecord[],
-): string {
+): { text: string; blocked: boolean } {
   for (const rec of evidence) {
     if (rec.rights.narrationReuseAllowed) continue;
     const needles = [rec.permittedExcerpt, rec.translationText, rec.originalText]
@@ -450,11 +462,11 @@ function applyNarrationPolicy(
     for (const chunk of needles) {
       const needle = chunk.slice(0, Math.min(64, chunk.length)).toLowerCase();
       if (needle.length >= 24 && text.toLowerCase().includes(needle)) {
-        return spokenQuote(rec);
+        return { text: spokenQuote(rec), blocked: true };
       }
     }
   }
-  return text;
+  return { text, blocked: false };
 }
 
 function validateLiveTurns(
@@ -479,12 +491,10 @@ function validateLiveTurns(
     const isSourceCheckPrompt =
       isHostOrEditor
       && /source-check|challenge|confirm before|மூலச் சரிபார்ப்|මූලාශ්‍ර පරීක්ෂා/i.test(text);
-    // Do NOT treat a bare colon as a quote — ordinary “source-check challenge: …” must stay framing.
-    const looksLikeQuote = inventsSpokenExcerpt(text)
-      || /\b\d{1,3}\s*[:：]\s*\d{1,3}\b/.test(text);
-    // Pure source-check prompts (even with locator names) skip grounding; turns that
-    // recite long excerpts still require evidence binding.
-    const skipGrounding = isEdgeFraming || (isSourceCheckPrompt && !inventsSpokenExcerpt(text));
+    const recitedExcerpt = inventsSpokenExcerpt(text, evidence);
+    // Pure source-check prompts (locator names only) skip grounding; recited
+    // excerpts — including short unquoted verses — still require evidence binding.
+    const skipGrounding = isEdgeFraming || (isSourceCheckPrompt && !recitedExcerpt);
 
     if (!skipGrounding) {
       if (!evidenceIds.length) return null;
@@ -501,20 +511,23 @@ function validateLiveTurns(
           return Boolean(loc && ln.includes(loc.split(/\s+/)[0]!.toLowerCase()))
             && (frag.length < 12 || ln.includes(frag.slice(0, 24)));
         });
-      if (!grounded && looksLikeQuote) return null;
+      if (!grounded && recitedExcerpt) return null;
       if (!grounded && !isHostOrEditor) return null;
     }
 
-    const lineId = isEdgeFraming
-      ? (i === 0 ? 'line:host' : 'line:host:close')
-      : isSourceCheckPrompt && !inventsSpokenExcerpt(text)
-        ? `line:host:source-check:${i}`
-        : `line:live:${i}`;
+    const scrubbed = applyNarrationPolicy(text, evidence);
+    const lineId = scrubbed.blocked
+      ? `line:rights:blocked:${i}`
+      : isEdgeFraming
+        ? (i === 0 ? 'line:host' : 'line:host:close')
+        : isSourceCheckPrompt && !recitedExcerpt
+          ? `line:host:source-check:${i}`
+          : `line:live:${i}`;
 
     out.push({
       id: lineId,
       speaker,
-      text: quoteWithoutMidSentenceTruncate(applyNarrationPolicy(text, evidence)),
+      text: quoteWithoutMidSentenceTruncate(scrubbed.text),
       claimIds: [],
       evidenceIds,
     });

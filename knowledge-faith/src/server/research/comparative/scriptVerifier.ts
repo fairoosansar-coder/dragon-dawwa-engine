@@ -118,6 +118,8 @@ function isFramingSpokenLine(line: SpokenLineForCheck): boolean {
   if (FRAMING_LINE_IDS.has(line.id)) return true;
   // Indexed live source-check prompts (no invented quotes) — still framing.
   if (/^line:host:source-check:\d+$/.test(line.id)) return true;
+  // Narration-rights stubs (excerpt withheld) — framing, not material claims.
+  if (/^line:rights:blocked(?::|$)/.test(line.id)) return true;
   // Live desk/editor material turns must always be grounded.
   if (/^line:live:\d+$/.test(line.id)) {
     return false;

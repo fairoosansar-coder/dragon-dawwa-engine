@@ -327,30 +327,15 @@ function ComparativeSevenRoleBoard({
     status: 'live_synthesis',
     reportOrigin: 'live_synthesis',
     createdAt: new Date().toISOString(),
-    agents: (dossier?.sections ?? []).map((section, index) => {
-      // Unique agentIds so archive reopen keys (`agent.agentId`) do not collide
-      // when multiple non-Islam desks are saved.
-      const ARCHIVE_AGENT_IDS = [
-        'quran_tafsir',
-        'hadith_sunnah',
-        'isnad_rijal',
-        'fiqh_consensus',
-        'linguistic_maqasid',
-        'modern_science',
-        'executive_synthesis',
-      ] as const;
-      const byTradition = {
-        islam: 'hadith_sunnah',
-        christianity: 'quran_tafsir',
-        hinduism: 'fiqh_consensus',
-        buddhism: 'linguistic_maqasid',
-      } as const;
-      const traditionKey = section.tradition as keyof typeof byTradition;
-      const agentId =
-        byTradition[traditionKey]
-        ?? ARCHIVE_AGENT_IDS[index % ARCHIVE_AGENT_IDS.length]!;
-      return {
-        agentId,
+    // Only Islam sections map onto Islamic specialist agentIds. Other traditions
+    // stay in scienceForesight.empiricalPillars + executiveSummary so reopen does
+    // not mislabel Christianity as quran_tafsir in hikmahProofPillars.
+    agents: (dossier?.sections ?? [])
+      .filter(section => section.tradition === 'islam')
+      .map((section, index) => ({
+        agentId: (index === 0 ? 'quran_tafsir' : 'hadith_sunnah') as
+          | 'quran_tafsir'
+          | 'hadith_sunnah',
         agentNumber: index + 1,
         personaName: section.title,
         title: section.title,
@@ -365,8 +350,7 @@ function ComparativeSevenRoleBoard({
         citations: section.evidenceIds,
         verdictBadge: section.tradition,
         confidenceScore: '—',
-      };
-    }),
+      })),
     retrievedPassages: evidence.map(item => ({
       id: item.id,
       locator: `${item.work} ${item.locator}`.trim(),
