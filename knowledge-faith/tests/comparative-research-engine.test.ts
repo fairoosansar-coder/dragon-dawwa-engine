@@ -17,6 +17,8 @@ import { parseGitaLocator } from '../src/server/research/sources/hindu.ts';
 import {
   parseSuttaLocator,
   toSuttaUid,
+  rightsForBilaraEdition,
+  BUDDHIST_SOURCE_RIGHTS,
   SUTTACENTRAL_PINNED_REVISION,
 } from '../src/server/research/sources/suttacentral.ts';
 import {
@@ -236,6 +238,14 @@ describe('Hindu–Islamic in English', () => {
 });
 
 describe('Theravāda–Islamic in Sinhala', () => {
+  it('marks Bilara ms/sujato as CC0 narration-permitted', () => {
+    assert.equal(BUDDHIST_SOURCE_RIGHTS.narrationReuseAllowed, true);
+    assert.equal(BUDDHIST_SOURCE_RIGHTS.license, 'CC0-1.0');
+    assert.equal(rightsForBilaraEdition('sujato').narrationReuseAllowed, true);
+    assert.equal(rightsForBilaraEdition('ms').narrationReuseAllowed, true);
+    assert.equal(rightsForBilaraEdition('restricted-edition').narrationReuseAllowed, false);
+  });
+
   it('prioritises Pāli Canon Metta sutta for Sri Lankan Theravāda compassion vs Islamic mercy', async () => {
     const question =
       'Sri Lankan Theravāda compassion in the Metta Sutta compared with Islamic mercy — answer in Sinhala';
@@ -250,6 +260,11 @@ describe('Theravāda–Islamic in Sinhala', () => {
     assert.ok(sutta);
     assert.match(sutta!.school ?? '', /Theravāda/i);
     assert.match(sutta!.edition ?? '', new RegExp(SUTTACENTRAL_PINNED_REVISION));
+    assert.equal(sutta!.rights.narrationReuseAllowed, true);
+    assert.equal(sutta!.rights.license, 'CC0-1.0');
+    assert.equal(result.episode.scriptText.includes('narration reuse not permitted'), false);
+    // Deterministic SI fallback must not dump the raw English research brief into spoken turns.
+    assert.equal(result.episode.scriptText.includes(question), false);
     assert.ok(result.episode.scriptText.includes('අස්සලාමු') || result.episode.scriptText.length > 20);
     assert.equal(result.language, 'si');
   });

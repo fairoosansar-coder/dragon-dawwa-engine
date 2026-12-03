@@ -17,7 +17,7 @@ const boardSource = readFileSync(
 
 describe('custom seven-agent synthesis path', () => {
   it('wires Claude Sonnet first with gemini-3.8-flash fallback and logs Anthropic→Gemini reason', () => {
-    assert.equal(anthropicSynthesisModel({}), 'claude-sonnet-4-20250514');
+    assert.equal(anthropicSynthesisModel({}), 'claude-sonnet-4-5-20250929');
     assert.equal(GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-3.8-flash');
     assert.match(sevenAgentSource, /completeAnthropicJson/);
     assert.match(sevenAgentSource, /GEMINI_SYNTHESIS_FALLBACK_MODEL/);
