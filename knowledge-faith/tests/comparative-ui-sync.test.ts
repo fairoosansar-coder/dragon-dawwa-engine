@@ -177,6 +177,7 @@ describe('desk hygiene — empty turns + saved history dedupe', () => {
     assert.match(archive, /isSourcesOnlyOrUnavailable/);
     // Archive formats already-normalized percent points — do not re-normalize.
     assert.equal(archive.includes('normalizeConfidencePercent(item.confidenceScore)'), false);
+    assert.equal(archive.includes('formatAgentConfidenceLabel(item.confidenceScore)'), false);
     assert.match(archive, /formatConfidencePercent\(item\.confidenceScore\)/);
     assert.equal(archive.includes('Hadith desk · device-saved reports'), false);
     assert.match(archive, /Device-saved workbench reports/);
@@ -184,12 +185,27 @@ describe('desk hygiene — empty turns + saved history dedupe', () => {
   });
 
   it('wires comparative studio player without duplicating the panel transcript', () => {
-    assert.match(board, /play-studio-roundtable/);
+    const stage = readFileSync(
+      path.join(root, 'src/components/research/ComparativeLiveStudioStage.tsx'),
+      'utf8',
+    );
     assert.match(board, /comparative-executive-dossier/);
     assert.match(board, /comparative-studio-roundtable/);
-    assert.match(board, /Play Studio Roundtable/);
+    assert.match(board, /ComparativeLiveStudioStage/);
+    assert.match(board, /comparativeStudioCues/);
+    assert.match(board, /comparativeHadithVoiceProfileForSpeaker/);
+    assert.match(stage, /play-studio-roundtable/);
+    assert.match(stage, /Play Studio Roundtable/);
+    assert.match(stage, /comparative-live-studio-stage/);
+    assert.match(stage, /studio-orb-stage/);
+    assert.match(stage, /studio-atmosphere-pill/);
+    assert.match(stage, /comparative-interactive-transcript/);
+    // Raw concat must stay hidden — never a visible second transcript under the cards.
+    assert.match(board, /data-testid="comparative-board-script"/);
+    assert.match(board, /className="hidden"/);
+    assert.equal(/className="sr-only"[\s\S]{0,40}\{scriptText\}/.test(board), false);
     assert.match(board, /startIndex: startTurnIdx/);
-    assert.match(board, /currentSourceIndex === index/);
+    assert.match(board, /currentSourceIndex/);
     assert.equal(board.includes('lines: lines.slice(startIdx)'), false);
     assert.equal(panel.includes('data-testid="comparative-script"'), false);
     assert.match(panel, /Transcript \+ dossier render once on the 7-role board/);

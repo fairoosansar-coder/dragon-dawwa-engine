@@ -228,9 +228,9 @@ export function RecentSevenAgentDossiers({
                 const isCurrent =
                   activeQuestion?.trim().toLowerCase() === item.question.trim().toLowerCase();
                 const itemLang: Lang = item.lang ?? lang;
-                // Scores are already percent-points after sevenAgentService normalize.
-                // Format only — a second normalizeConfidencePercent would turn 1.0% → 100.0%.
-                // sources_only / unavailable keep a null badge (no invented %).
+                // Dossier confidenceScore is already percent-points from
+                // normalizeGeneratedDossier — format as-is (never re-scale ≤1 → 100%).
+                // sources_only / unavailable keep a null badge.
                 const confidenceLabel = isSourcesOnlyOrUnavailable(item)
                   ? null
                   : formatConfidencePercent(item.confidenceScore);
