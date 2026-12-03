@@ -127,10 +127,26 @@ function shortGroundingPhrase(record: ComparativeEvidenceRecord): string {
   return `${(cut > 40 ? slice.slice(0, cut) : slice).trim()}…`;
 }
 
+function recordKey(record: ComparativeEvidenceRecord): string {
+  return `${record.work} ${record.locator} ${record.permittedExcerpt ?? ''}`.toLowerCase();
+}
+
+/** Only Snp 1.8 / Karaṇīya Mettā gets the mettā-specific teaching — never other suttas. */
+function isMettaSuttaRecord(record: ComparativeEvidenceRecord): boolean {
+  const key = recordKey(record);
+  return /snp\s*1\.?8|kara[nṇ][iī]ya\s*mett|mett[aā]\s*sutta/i.test(key);
+}
+
+/** Only raḥmah-anchored Qur'an/Hadith openings get the raḥmah-specific teaching. */
+function isRahmahRecord(record: ComparativeEvidenceRecord): boolean {
+  const key = recordKey(record);
+  return /21[::]\s*107|ar[- ]?ra[ḥh]m[aā]n|ra[ḥh]mah|mercy to the worlds/i.test(key);
+}
+
 /**
  * Deterministic ta/si spoken cite: never dump a long English primary block into the
- * broadcast. Keep citation + localized teaching + a short grounded English phrase;
- * full English remains in the written dossier quotes.
+ * broadcast. Keep citation + record-specific localized teaching + a short grounded
+ * English phrase; full English remains in the written dossier quotes.
  */
 function localizedSpokenTeaching(
   record: ComparativeEvidenceRecord,
@@ -140,7 +156,8 @@ function localizedSpokenTeaching(
   const attribution = record.translatorOrAuthor ? ` (${record.translatorOrAuthor})` : '';
   const grounded = shortGroundingPhrase(record);
   const englishBit = grounded ? ` Opened English: “${grounded}”` : '';
-  if (record.tradition === 'buddhism') {
+
+  if (record.tradition === 'buddhism' && isMettaSuttaRecord(record)) {
     if (language === 'si') {
       return `${cite}${attribution}: කරණීය මෙත්තා සූත්‍රයේදී මෙත්තා යනු සියලු සත්ත්වයන් කෙරෙහි බැඳුම් රහිත යහපත් කැමැත්ත වඩන භාවනාවකි — මවක් තම එකම දරුවා රැක ගන්නා සේ. එය නිර්මාතෘ දෙවි කෙනෙකු කේන්ද්‍ර කර නොගෙන නිබ්බාන අරමුණින් ඉදිරිපත් වේ.${englishBit}`;
     }
@@ -148,7 +165,8 @@ function localizedSpokenTeaching(
       return `${cite}${attribution}: கரணீய மெத்தா சூத்திரத்தில் மெத்தா என்பது எல்லா உயிர்களிடமும் தடையற்ற நல்மனம் வளர்ப்பது — ஒரு தாய் தன் ஒரே குழந்தையைக் காப்பது போல். படைத்த இறைவன் இல்லாத தம்ம வழியில் நிப்பான நோக்கத்துடன் இது நிற்கிறது.${englishBit}`;
     }
   }
-  if (record.tradition === 'islam') {
+
+  if (record.tradition === 'islam' && isRahmahRecord(record)) {
     if (language === 'si') {
       return `${cite}${attribution}: රහ්මා යනු අල්ලාහ්ගේ අර්-රහ්මාන් ගුණයට බැඳුණු දයාවයි — මැවීමට කරුණාව ප්‍රකාශ කිරීම නමස්කාරයකි.${englishBit}`;
     }
@@ -156,13 +174,19 @@ function localizedSpokenTeaching(
       return `${cite}${attribution}: ரஹ்மா என்பது அல்லாஹ்வின் அர்-ரஹ்மான் பண்போடு பிணைந்த கருணை — படைப்புக்குக் காட்டும் கருணை வழிபாட்டின் அம்சமாகும்.${englishBit}`;
     }
   }
+
+  // Record-specific fallback: cite + grounded phrase only — never invent Metta/Rahmah doctrine.
   if (language === 'si') {
-    return `${cite}${attribution}: විවෘත මූලාශ්‍රයේ ඉගැන්වීම ඉලක්ක භාෂාවෙන් සාරාංශ කෙරේ; සම්පූර්ණ ඉංග්‍රීසි පාඨය ලිඛිත ඩොසියේ ඇත.${englishBit}`;
+    return grounded
+      ? `${cite}${attribution}: විවෘත මූලාශ්‍රය මෙසේ ඉගැන්වයි — “${grounded}”. සම්පූර්ණ ඉංග්‍රීසි පාඨය ලිඛිත ඩොසියේ ඇත.`
+      : `${cite}${attribution}: විවෘත මූලාශ්‍රයේ ඉගැන්වීම ඉලක්ක භාෂාවෙන් සාරාංශ කෙරේ; සම්පූර්ණ ඉංග්‍රීසි පාඨය ලිඛිත ඩොසියේ ඇත.`;
   }
   if (language === 'ta') {
-    return `${cite}${attribution}: திறந்த மூலத்தின் போதனை இலக்கு மொழியில் சுருக்கப்படுகிறது; முழு ஆங்கில உரை எழுத்து ஆவணத்தில் உள்ளது.${englishBit}`;
+    return grounded
+      ? `${cite}${attribution}: திறந்த மூலம் இவ்வாறு போதிக்கிறது — “${grounded}”. முழு ஆங்கில உரை எழுத்து ஆவணத்தில் உள்ளது.`
+      : `${cite}${attribution}: திறந்த மூலத்தின் போதனை இலக்கு மொழியில் சுருக்கப்படுகிறது; முழு ஆங்கில உரை எழுத்து ஆவணத்தில் உள்ளது.`;
   }
-  return `${cite}${attribution}`;
+  return `${cite}${attribution}${englishBit}`;
 }
 
 function fullQuote(record: ComparativeEvidenceRecord): string {

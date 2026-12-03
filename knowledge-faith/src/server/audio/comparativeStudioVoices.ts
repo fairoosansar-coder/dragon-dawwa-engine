@@ -60,6 +60,31 @@ export function comparativeStudioCast(_lang: Lang = 'en'): Record<ComparativeStu
   return { ...CAST };
 }
 
+/**
+ * True only for Comparative Studio seat labels.
+ * Seven-agent personas (Layla, Tariq, Yusuf, …) must NOT match — they keep
+ * their own Gemini / Hadith voice path.
+ */
+export function isRecognizedComparativeStudioSpeaker(speaker: string): boolean {
+  const s = speaker.toLowerCase().trim();
+  if (!s) return false;
+  if (/comparative editor|common.?seat|common \/ comparative|common researcher/i.test(s)) {
+    return true;
+  }
+  if (/islamic scholar|\bislam\b.*desk|islam desk/i.test(s)) return true;
+  if (
+    /buddhism desk|buddhist|christianity desk|christian desk|hinduism desk|hindu desk|tradition desk|tradition researcher/i.test(
+      s,
+    )
+  ) {
+    return true;
+  }
+  // Host seat — only explicit comparative host labels, not generic "brother" alone
+  // (seven-agent labels never include "Brother Feroz (Host)").
+  if (/brother feroz|\(host\)|comparative host/i.test(s)) return true;
+  return false;
+}
+
 export function comparativeStudioRoleForSpeaker(speaker: string): ComparativeStudioRole {
   const s = speaker.toLowerCase();
   if (/comparative editor|common.?seat|common \/ comparative|common researcher/i.test(s)) {
@@ -71,10 +96,17 @@ export function comparativeStudioRoleForSpeaker(speaker: string): ComparativeStu
   return 'host';
 }
 
-export function comparativeStudioVoiceForSpeaker(speaker: string, lang: Lang = 'en'): ComparativeStudioVoice {
+/**
+ * Resolve Comparative Studio cast only for recognized comparative speakers.
+ * Returns null for seven-agent / Hadith-only labels so they keep Gemini personas.
+ */
+export function comparativeStudioVoiceForSpeaker(
+  speaker: string,
+  lang: Lang = 'en',
+): ComparativeStudioVoice | null {
+  if (!isRecognizedComparativeStudioSpeaker(speaker)) return null;
   const role = comparativeStudioRoleForSpeaker(speaker);
   const cast = comparativeStudioCast(lang)[role];
-  // Keep Gemini name aligned with speaker-label mapping when present.
   const gemini = geminiVoiceNameForSpeaker(speaker);
   return { ...cast, geminiVoice: gemini };
 }

@@ -1,11 +1,19 @@
 /**
  * Comparative Studio mastering: TTS lines + foley SFX + ducked vocal/duff bed via ffmpeg.
  * Loudness target ≈ −16 LUFS. Gaps 250–450ms between speakers.
+ * All speech is normalized to the same PCM format before concat so mixed-rate
+ * MP3/WAV clips do not collapse to the first line.
  */
 
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
@@ -30,6 +38,8 @@ export interface ComparativeMixReport {
   detail: string;
 }
 
+const SAMPLE_RATE = 44100;
+
 function runFfmpeg(args: string[]): Promise<{ code: number; stderr: string }> {
   return new Promise(resolve => {
     const child = spawn('ffmpeg', ['-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -39,6 +49,25 @@ function runFfmpeg(args: string[]): Promise<{ code: number; stderr: string }> {
     });
     child.on('close', code => resolve({ code: code ?? 1, stderr }));
     child.on('error', err => resolve({ code: 1, stderr: String(err) }));
+  });
+}
+
+function runFfprobeDurationSeconds(file: string): Promise<number> {
+  return new Promise(resolve => {
+    const child = spawn(
+      'ffprobe',
+      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file],
+      { stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    let out = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8');
+    });
+    child.on('close', () => {
+      const n = Number(out.trim());
+      resolve(Number.isFinite(n) && n > 0 ? n : 0);
+    });
+    child.on('error', () => resolve(0));
   });
 }
 
@@ -52,9 +81,28 @@ function writeB64(file: string, b64: string): void {
   writeFileSync(file, Buffer.from(b64, 'base64'));
 }
 
+function cleanupWork(work: string): void {
+  try {
+    rmSync(work, { recursive: true, force: true });
+  } catch {
+    /* ignore */
+  }
+}
+
+async function toPcmWav(inputFile: string, outputFile: string): Promise<boolean> {
+  const result = await runFfmpeg([
+    '-i', inputFile,
+    '-ac', '1',
+    '-ar', String(SAMPLE_RATE),
+    '-c:a', 'pcm_s16le',
+    outputFile,
+  ]);
+  return result.code === 0 && existsSync(outputFile);
+}
+
 /**
  * Mix speech clips with optional SFX/music cues.
- * Music/ambient is ducked (~−24 dB under speech) and only strong at opening/closing.
+ * Music/ambient is ducked (~−24 dB under speech) and emphasized at opening/closing.
  */
 export async function mixComparativeEpisode(input: {
   clips: MixSpeechClip[];
@@ -82,52 +130,49 @@ export async function mixComparativeEpisode(input: {
   mkdirSync(work, { recursive: true });
 
   try {
-    const speechFiles: string[] = [];
+    // Normalize every speech clip to identical PCM so concat cannot fail on rate/codec mismatch.
+    const speechWavs: string[] = [];
+    const lineOffsetsSec: number[] = [];
+    let cursorSec = 0;
     for (let i = 0; i < input.clips.length; i++) {
       const clip = input.clips[i]!;
       const ext = (clip.mimeType || '').includes('wav') ? 'wav' : 'mp3';
-      const file = path.join(work, `speech-${String(i).padStart(3, '0')}.${ext}`);
-      writeB64(file, clip.audioBase64);
-      speechFiles.push(file);
+      const raw = path.join(work, `speech-raw-${String(i).padStart(3, '0')}.${ext}`);
+      const wav = path.join(work, `speech-${String(i).padStart(3, '0')}.wav`);
+      writeB64(raw, clip.audioBase64);
+      const ok = await toPcmWav(raw, wav);
+      if (!ok) {
+        return {
+          ok: true,
+          engine: 'concat-fallback',
+          mimeType: clip.mimeType || 'audio/mpeg',
+          audioBase64: clip.audioBase64,
+          loudnessTargetLufs,
+          gapMs,
+          cuesUsed,
+          detail: `ffmpeg normalize failed for clip ${i}; returned first usable clip.`,
+        };
+      }
+      lineOffsetsSec.push(cursorSec);
+      const dur = await runFfprobeDurationSeconds(wav);
+      cursorSec += dur + (i < input.clips.length - 1 ? gapMs / 1000 : 0);
+      speechWavs.push(wav);
     }
 
-    // Generate cue beds (cached).
-    const cueFiles: string[] = [];
-    for (const cue of input.cues ?? []) {
-      if (cue.type === 'pause') continue;
-      const generated = await generateStudioSound({
-        kind: cue.type === 'music' ? 'music' : 'sfx',
-        prompt: cue.prompt,
-        durationSeconds: cue.durationSeconds,
-        signal: input.signal,
-      });
-      cuesUsed.push({
-        id: cue.id,
-        type: cue.type,
-        engine: generated.engine,
-        cached: generated.cached,
-      });
-      const ext = generated.mimeType.includes('wav') ? 'wav' : 'mp3';
-      const file = path.join(work, `cue-${cue.id}.${ext}`);
-      writeB64(file, generated.audioBase64);
-      cueFiles.push(file);
-    }
-
-    // Build concat list with anegen silence gaps via ffmpeg apad/adelay is complex;
-    // use concat demuxer with short generated silence wavs between clips.
     const silence = path.join(work, 'gap.wav');
     await runFfmpeg([
       '-f', 'lavfi',
-      '-i', `anullsrc=r=24000:cl=mono`,
+      '-i', `anullsrc=r=${SAMPLE_RATE}:cl=mono`,
       '-t', String(gapMs / 1000),
+      '-c:a', 'pcm_s16le',
       silence,
     ]);
 
     const listFile = path.join(work, 'concat.txt');
-    const listBody = speechFiles
+    const listBody = speechWavs
       .flatMap((f, idx) => {
         const rows = [`file '${f.replace(/'/g, "'\\''")}'`];
-        if (idx < speechFiles.length - 1 && existsSync(silence)) {
+        if (idx < speechWavs.length - 1 && existsSync(silence)) {
           rows.push(`file '${silence.replace(/'/g, "'\\''")}'`);
         }
         return rows;
@@ -144,7 +189,6 @@ export async function mixComparativeEpisode(input: {
       speechOut,
     ]);
     if (concat.code !== 0 || !existsSync(speechOut)) {
-      // Fallback: return first clip only.
       return {
         ok: true,
         engine: 'concat-fallback',
@@ -157,17 +201,75 @@ export async function mixComparativeEpisode(input: {
       };
     }
 
-    const mastered = path.join(work, 'master.mp3');
-    const filterParts = ['[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[speech]'];
-    const inputs = ['-i', speechOut];
-    let mapLabel = '[speech]';
+    const speechDuration = await runFfprobeDurationSeconds(speechOut);
+    const lineIdToOffset = new Map(
+      input.clips.map((clip, idx) => [clip.lineId, lineOffsetsSec[idx] ?? 0] as const),
+    );
 
-    if (cueFiles[0] && existsSync(cueFiles[0])) {
-      inputs.push('-i', cueFiles[0]);
-      // Duck ambient ~24 dB under speech, soft presence.
+    // Generate and place every non-pause cue (opening + closing + mid-scene).
+    type PlacedCue = { file: string; delayMs: number; type: 'sfx' | 'music'; volume: number };
+    const placed: PlacedCue[] = [];
+    for (const cue of input.cues ?? []) {
+      if (cue.type === 'pause') continue;
+      const generated = await generateStudioSound({
+        kind: cue.type === 'music' ? 'music' : 'sfx',
+        prompt: cue.prompt,
+        durationSeconds: cue.durationSeconds,
+        signal: input.signal,
+      });
+      cuesUsed.push({
+        id: cue.id,
+        type: cue.type,
+        engine: generated.engine,
+        cached: generated.cached,
+      });
+      const rawExt = generated.mimeType.includes('wav') ? 'wav' : 'mp3';
+      const raw = path.join(work, `cue-raw-${cue.id}.${rawExt}`);
+      const wav = path.join(work, `cue-${cue.id}.wav`);
+      writeB64(raw, generated.audioBase64);
+      if (!(await toPcmWav(raw, wav))) continue;
+
+      let delaySec = 0;
+      if (cue.beforeLineId && lineIdToOffset.has(cue.beforeLineId)) {
+        delaySec = lineIdToOffset.get(cue.beforeLineId)!;
+      } else if (cue.actId === 'closing') {
+        delaySec = Math.max(0, speechDuration - Math.min(cue.durationSeconds, 4));
+      } else if (cue.actId === 'common_seat') {
+        delaySec = speechDuration * 0.45;
+      } else {
+        delaySec = 0;
+      }
+
+      placed.push({
+        file: wav,
+        delayMs: Math.round(delaySec * 1000),
+        type: cue.type,
+        // Music bed ducked ≈ −24 dB; SFX a bit louder at transitions.
+        volume: cue.type === 'music' ? 0.06 : 0.18,
+      });
+    }
+
+    const mastered = path.join(work, 'master.mp3');
+    const inputs = ['-i', speechOut];
+    const filterParts = [`[0:a]loudnorm=I=${loudnessTargetLufs}:TP=-1.5:LRA=11[speech]`];
+    const mixLabels = ['[speech]'];
+
+    for (let i = 0; i < placed.length; i++) {
+      const cue = placed[i]!;
+      inputs.push('-i', cue.file);
+      const inputIdx = i + 1;
+      const label = `cue${i}`;
+      const fadeOutStart = Math.max(0.5, (cue.type === 'music' ? 8 : 3));
       filterParts.push(
-        `[1:a]volume=0.06,afade=t=in:st=0:d=1.5,afade=t=out:st=3:d=2[bed]`,
-        `[speech][bed]amix=inputs=2:duration=longest:dropout_transition=2[mix]`,
+        `[${inputIdx}:a]volume=${cue.volume},adelay=${cue.delayMs}|${cue.delayMs},afade=t=in:st=0:d=0.8,afade=t=out:st=${fadeOutStart}:d=1.5[${label}]`,
+      );
+      mixLabels.push(`[${label}]`);
+    }
+
+    let mapLabel = '[speech]';
+    if (mixLabels.length > 1) {
+      filterParts.push(
+        `${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=longest:dropout_transition=2[mix]`,
       );
       mapLabel = '[mix]';
     }
@@ -207,15 +309,7 @@ export async function mixComparativeEpisode(input: {
       detail: `Mixed ${input.clips.length} speech clip(s) with ${cuesUsed.length} cue(s); target ${loudnessTargetLufs} LUFS.`,
     };
   } finally {
-    // Best-effort cleanup of temp files (keep cache roots intact).
-    try {
-      for (const name of ['concat.txt', 'gap.wav', 'speech-concat.wav', 'master.mp3']) {
-        const f = path.join(work, name);
-        if (existsSync(f)) unlinkSync(f);
-      }
-    } catch {
-      /* ignore */
-    }
+    cleanupWork(work);
   }
 }
 

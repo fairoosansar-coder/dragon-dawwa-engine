@@ -385,14 +385,15 @@ export async function synthesizeHadithVoice(input: {
   const lang = normalizeHadithSpeechLang(input.lang);
   const speed = normalizeSpeed(input.speed);
   const speakerVoice = resolveSpeakerGeminiVoice(input.speaker, input.voiceName);
-  const comparativeCast =
-    input.speaker
-      ? comparativeStudioVoiceForSpeaker(
-          input.speaker,
-          lang === 'ta' || lang === 'si' ? lang : 'en',
-        )
-      : null;
-  const cacheIdentity = comparativeCast && speakerVoice
+  // Only Comparative Studio seats use the four-voice ElevenLabs cast.
+  // Seven-agent personas keep the Gemini speaker-aware path below.
+  const comparativeCast = input.speaker
+    ? comparativeStudioVoiceForSpeaker(
+        input.speaker,
+        lang === 'ta' || lang === 'si' ? lang : 'en',
+      )
+    : null;
+  const cacheIdentity = comparativeCast
     ? `cmp:${comparativeCast.role}:${comparativeCast.elevenLabsVoiceId}`
     : speakerVoice
       ? `speaker:${speakerVoice.speaker}:${speakerVoice.voice}`
@@ -427,9 +428,8 @@ export async function synthesizeHadithVoice(input: {
     return entry;
   }
 
-  // Comparative Studio cast: prefer distinct ElevenLabs Multilingual voices first
-  // so Host / Islamic / Tradition / Comparative never share a voiceId.
-  if (speakerVoice && comparativeCast) {
+  // Comparative Studio cast only — never remap seven-agent speakers to host.
+  if (comparativeCast) {
     const elevenCast = await synthesizeWithElevenLabs(
       cleaned,
       profile.id,
@@ -468,7 +468,7 @@ export async function synthesizeHadithVoice(input: {
       const generated = await synthesizeRoundtableVoice(
         cleaned,
         speakerVoice.speaker,
-        comparativeCast?.geminiVoice ?? speakerVoice.voice,
+        speakerVoice.voice,
         targetLang,
       );
       if (generated?.audioBase64) {

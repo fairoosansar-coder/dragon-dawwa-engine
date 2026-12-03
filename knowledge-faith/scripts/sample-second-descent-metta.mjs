@@ -45,13 +45,13 @@ const cast = (result.episode.spokenLines || []).map(line => {
     lineId: line.id,
     speaker: line.speaker,
     actId: line.actId ?? null,
-    role: voice.role,
-    elevenLabsVoiceId: voice.elevenLabsVoiceId,
-    geminiVoice: voice.geminiVoice,
+    role: voice?.role ?? null,
+    elevenLabsVoiceId: voice?.elevenLabsVoiceId ?? null,
+    geminiVoice: voice?.geminiVoice ?? null,
   };
 });
 
-const uniqueVoiceIds = [...new Set(cast.map(c => c.elevenLabsVoiceId))];
+const uniqueVoiceIds = [...new Set(cast.map(c => c.elevenLabsVoiceId).filter(Boolean))];
 
 // Probe SFX + halal music generation (cached).
 const openingSfxCue = (result.episode.studioCues || []).find(c => c.type === 'sfx');
