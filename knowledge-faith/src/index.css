@@ -101,6 +101,24 @@ body {
 .font-profile-si { font-family: 'Anek Sinhala', 'Noto Sans Sinhala', sans-serif; }
 .font-profile-en { font-family: 'Plus Jakarta Sans', sans-serif; }
 
+/* Research Desk surfaces — parchment canvas + emerald chrome (semantic tokens) */
+[data-research-answer],
+[data-testid='seven-agent-executive-banner'],
+[data-testid='comparative-research-panel'],
+[data-testid='comparative-role-matrix'],
+[data-testid='sources-only-opened-passages'] {
+  background-color: var(--color-parchment);
+  border-color: var(--color-gold);
+  color: var(--color-ink);
+}
+
+[data-testid='mode-islamic'][aria-pressed='true'],
+[data-testid='mode-comparative'][aria-pressed='true'] {
+  background-color: var(--color-pine);
+  border-color: var(--color-pine);
+  color: #F9E7B9;
+}
+
 .arabic {
   font-family: var(--font-arabic);
   direction: rtl;
