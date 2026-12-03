@@ -1,6 +1,8 @@
 import type { FormEvent } from 'react';
 import type { ResearchDeskName } from '../lib/route.ts';
 import { Button } from '../components/ui.tsx';
+import { useApp } from '../lib/store.tsx';
+import { profileFontClass } from '../lib/typography.ts';
 import type { ResearchMode } from '../shared/research/comparative.ts';
 import { readerQuestion } from './domainQuestion.ts';
 import { ResearchCapture } from './ResearchCapture.tsx';
@@ -31,6 +33,7 @@ export function DomainResearchForm({
   variant?: 'studio' | 'omni';
   researchMode?: ResearchMode;
 }) {
+  const { lang } = useApp();
   const asked = readerQuestion(question);
   const starters = variant === 'omni' ? [] : (RESEARCH_STARTERS[desk] ?? []);
 
@@ -44,7 +47,7 @@ export function DomainResearchForm({
       className="space-y-3"
     >
       {starters.length > 0 && (
-        <div className="font-profile-en rounded-2xl border border-gold/45 bg-parchment p-3.5 shadow-2xs" data-research-starters={desk}>
+        <div className={`${profileFontClass(lang)} rounded-2xl border border-gold/45 bg-parchment p-3.5 shadow-2xs`} data-research-starters={desk}>
           <span className="mb-2.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-pine">
             <span className="inline-block" aria-hidden>⚡</span>
             Starter questions
