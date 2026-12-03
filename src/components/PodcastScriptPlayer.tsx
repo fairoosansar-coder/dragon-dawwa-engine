@@ -312,6 +312,10 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         addressedTo = 'Sheikh Yusuf al-Azhari';
       }
 
+      const trimmedSpeech = speechText.trim();
+      // Skip empty speaker labels so they do not render a blank duplicate header.
+      if (!trimmedSpeech) continue;
+
       const pConfig = personasConfig[detectedSpeaker];
       result.push({
         id: i,
@@ -319,7 +323,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         speaker: detectedSpeaker,
         speakerName: pConfig.name,
         role: pConfig.role,
-        text: speechText,
+        text: trimmedSpeech,
         soundEffect: 'none',
         addressedTo
       });

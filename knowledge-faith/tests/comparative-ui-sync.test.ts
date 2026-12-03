@@ -88,13 +88,32 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(countdown, /comparativeProgressSlot/);
     assert.match(desk, /New comparative runs follow the language chip/);
     assert.match(desk, /lang,\n\s*traditions,/);
-    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.en, '01 · Planner');
+    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.en, '01 · Planner & Scope Auditor');
+    assert.equal(
+      COMPARATIVE_ROLE_STAGES[1]?.label.en,
+      '02 · Islamic Researcher (Qur’an, Hadith, Tafsir & Usul)',
+    );
+    assert.equal(
+      COMPARATIVE_ROLE_STAGES[2]?.label.en,
+      '03 · Christian Researcher (Bible & Denominational Doctrine)',
+    );
+    assert.equal(
+      COMPARATIVE_ROLE_STAGES[3]?.label.en,
+      '04 · Hindu Researcher (Primary Texts & Commentaries)',
+    );
+    assert.equal(
+      COMPARATIVE_ROLE_STAGES[4]?.label.en,
+      '05 · Buddhist Researcher (Pāli Canon & Theravāda Scholarship)',
+    );
+    assert.equal(COMPARATIVE_ROLE_STAGES[5]?.label.en, '06 · Comparative Editor & Podcast Writer');
     assert.equal(COMPARATIVE_ROLE_STAGES[6]?.label.en, '07 · Independent Automated Verifier');
-    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.ta, '01 · திட்டமிடுபவர்');
-    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.si, '01 · සැලසුම්කරු');
+    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.ta, '01 · திட்டமிடுபவர் & நோக்கத் தணிக்கையாளர்');
+    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.si, '01 · සැලසුම්කරු සහ විෂයපථ පරීක්ෂක');
     assert.match(board, /ComparativeSevenRoleBoard/);
     assert.match(board, /comparative-role-matrix/);
     assert.match(board, /board-not-needed/);
     assert.match(board, /IslamicSevenAgentResearchBoard/);
+    assert.match(board, /visibleRoundtableTurns/);
+    assert.match(board, /Boolean\(turn\.text\?\.trim\(\)\)/);
   });
 });

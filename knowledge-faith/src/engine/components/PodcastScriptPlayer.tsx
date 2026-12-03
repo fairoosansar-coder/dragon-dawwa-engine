@@ -424,6 +424,11 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         addressedTo = 'Shaykh Farhan al-Rashed';
       }
 
+      const trimmedSpeech = speechText.trim();
+      // Skip empty speaker labels (e.g. "DR. ZAINAB:" with no body) so they do not
+      // render a blank duplicate header above the next populated turn.
+      if (!trimmedSpeech) continue;
+
       const pConfig = personasConfig[detectedSpeaker];
       result.push({
         id: i,
@@ -431,7 +436,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         speaker: detectedSpeaker,
         speakerName: pConfig.name,
         role: pConfig.role,
-        text: speechText,
+        text: trimmedSpeech,
         soundEffect: 'none',
         addressedTo
       });

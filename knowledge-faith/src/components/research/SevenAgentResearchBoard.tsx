@@ -474,10 +474,15 @@ function IslamicSevenAgentResearchBoard({
     dossier.retrievedPassages,
   );
   const roundtableTurns = stampRoundtableChapters(dossier.roundtableTurns);
+  // Keep original TTS indices, but never render blank duplicate speaker headers
+  // for empty text chunks (seen above populated Tamil Zainab turns).
+  const visibleRoundtableTurns = roundtableTurns
+    .map((turn, index) => ({ turn, index }))
+    .filter(({ turn }) => Boolean(turn.text?.trim()));
   const roundtableChapters = (() => {
     const seen = new Set<string>();
     const chips: { title: string; index: number }[] = [];
-    roundtableTurns.forEach((turn, index) => {
+    visibleRoundtableTurns.forEach(({ turn, index }) => {
       const title = turn.chapter || 'Episode';
       if (seen.has(title)) return;
       seen.add(title);
@@ -1246,7 +1251,7 @@ function IslamicSevenAgentResearchBoard({
 
         {isRoundtableVisible && (
         <div className="mt-4 space-y-3" data-testid="roundtable-speaker-list">
-          {roundtableTurns.map((turn, idx) => {
+          {visibleRoundtableTurns.map(({ turn, index: idx }) => {
             const isTurnActive =
               lineTts.sessionId === roundtableSessionId &&
               lineTts.status !== 'idle' &&
