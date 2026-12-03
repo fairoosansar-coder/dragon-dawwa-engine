@@ -11,8 +11,17 @@ import {
   scriptDigest,
 } from '../src/shared/research/comparative.ts';
 import { buildSourceRegistry } from '../src/server/research/sources/registry.ts';
-import { ayahHint, createIslamAdapter } from '../src/server/research/sources/islam.ts';
-import { parseBibleLocator } from '../src/server/research/sources/bible.ts';
+import {
+  ayahHint,
+  createIslamAdapter,
+  parseExplicitHadithCitations,
+} from '../src/server/research/sources/islam.ts';
+import {
+  isPublicDomainBibleEdition,
+  parseBibleLocator,
+  rightsForBibleEdition,
+  WEB_BIBLE_ID,
+} from '../src/server/research/sources/bible.ts';
 import { parseGitaLocator } from '../src/server/research/sources/hindu.ts';
 import {
   parseSuttaLocator,
@@ -1122,5 +1131,40 @@ describe('Codex follow-up regressions', () => {
     assert.equal(review.reviews[0]?.reviewerName, 'Reviewer declined public attribution');
     assert.equal(review.reviews[0]?.reviewerId, 'redacted');
     assert.equal(review.reviews[0]?.organisation, '');
+  });
+});
+
+describe('Explicit Hadith citations + public-domain Bible rights', () => {
+  it('parses Bukhari ranges and Muslim singles before keyword search', () => {
+    const cites = parseExplicitHadithCitations(
+      'Good Samaritan vs neighborly duty — Sahih al-Bukhari 6014–6015 and Sahih Muslim 2569 with Qur’an 4:36',
+    );
+    assert.deepEqual(
+      cites.map(c => `${c.collection}:${c.number}`),
+      ['bukhari:6014', 'bukhari:6015', 'muslim:2569'],
+    );
+  });
+
+  it('marks WEB / KJV / ASV as narration-permitted public domain', () => {
+    assert.equal(isPublicDomainBibleEdition(WEB_BIBLE_ID), true);
+    assert.equal(isPublicDomainBibleEdition('World English Bible'), true);
+    assert.equal(isPublicDomainBibleEdition('KJV'), true);
+    assert.equal(isPublicDomainBibleEdition('ASV'), true);
+    assert.equal(isPublicDomainBibleEdition('NIV'), false);
+    const web = rightsForBibleEdition(WEB_BIBLE_ID);
+    assert.equal(web.narrationReuseAllowed, true);
+    assert.equal(web.fullTextStorageAllowed, true);
+    assert.equal(web.license, 'PublicDomain');
+    const niv = rightsForBibleEdition('NIV');
+    assert.equal(niv.narrationReuseAllowed, false);
+  });
+
+  it('parses Luke 10:25-37 as a full verse range', () => {
+    const loc = parseBibleLocator('Compare Luke 10:25-37 with Qur’an 4:36');
+    assert.ok(loc);
+    assert.equal(loc!.book, 'LUK');
+    assert.equal(loc!.chapter, 10);
+    assert.equal(loc!.verseStart, 25);
+    assert.equal(loc!.verseEnd, 37);
   });
 });

@@ -372,11 +372,8 @@ export function ComparativeLiveStudioStage({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[12px] font-extrabold text-pine">{turn.speaker}</span>
                 <span className="flex flex-wrap items-center gap-1.5">
-                  {turn.actId && (
-                    <span className="rounded-full border border-gold/30 bg-parchment px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-muted">
-                      {String(turn.actId).replace(/_/g, ' ')}
-                    </span>
-                  )}
+                  {/* Act banners live in the atmosphere pill — avoid duplicating
+                      "Islamic Scholar Desk" + "islamic seat" on every card. */}
                   {turn.evidenceIds && turn.evidenceIds.length > 0 && (
                     <span
                       role="link"
