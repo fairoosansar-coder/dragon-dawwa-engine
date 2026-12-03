@@ -120,7 +120,9 @@ function isFramingSpokenLine(line: SpokenLineForCheck): boolean {
   if (/^line:host:source-check:\d+$/.test(line.id)) return true;
   // Narration-rights stubs (excerpt withheld) — framing, not material claims.
   if (/^line:rights:blocked(?::|$)/.test(line.id)) return true;
-  // Live desk/editor material turns must always be grounded.
+  // Locator-only live host/editor notes (no recited excerpt).
+  if (/^line:(?:host|editor):live:\d+$/.test(line.id)) return true;
+  // Live desk material turns must always be grounded.
   if (/^line:live:\d+$/.test(line.id)) {
     return false;
   }

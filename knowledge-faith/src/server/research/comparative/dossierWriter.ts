@@ -516,13 +516,19 @@ function validateLiveTurns(
     }
 
     const scrubbed = applyNarrationPolicy(text, evidence);
+    const isEditorSpeaker = /comparative editor/i.test(speaker);
+    // Locator-only host/editor notes (distinctions, synthesis) must not become line:live:*
+    // — Role 7 treats those as material and locks playback when the excerpt is not recited.
+    const hostEditorFramingOnly = isHostOrEditor && !recitedExcerpt && !scrubbed.blocked;
     const lineId = scrubbed.blocked
       ? `line:rights:blocked:${i}`
       : isEdgeFraming
         ? (i === 0 ? 'line:host' : 'line:host:close')
         : isSourceCheckPrompt && !recitedExcerpt
           ? `line:host:source-check:${i}`
-          : `line:live:${i}`;
+          : hostEditorFramingOnly
+            ? (isEditorSpeaker ? `line:editor:live:${i}` : `line:host:live:${i}`)
+            : `line:live:${i}`;
 
     out.push({
       id: lineId,
