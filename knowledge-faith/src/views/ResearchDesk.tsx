@@ -460,6 +460,42 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     }
   }
 
+  function applyComparativeBody(body: Record<string, unknown>, fallbackQuestion: string) {
+    const episode = (body.episode ?? {}) as Record<string, unknown>;
+    const traditions = Array.isArray(body.traditions) ? (body.traditions as FaithTradition[]) : comparativeTraditions;
+    setComparativeResult({
+      runId: String(body.runId ?? ''),
+      question:
+        typeof body.question === 'string' && body.question.trim()
+          ? body.question.trim()
+          : fallbackQuestion,
+      traditions,
+      roles: Array.isArray(body.roles) ? (body.roles as ComparativePanelResult['roles']) : [],
+      pipelineStatuses: (body.pipelineStatuses as ComparativePanelResult['pipelineStatuses']) ?? {
+        research: 'idle',
+        scriptCheck: 'idle',
+        audio: 'idle',
+        humanReview: 'not_recorded',
+      },
+      asyncStage: body.asyncStage as ComparativePanelResult['asyncStage'],
+      personalPlaybackUnlocked: Boolean(body.personalPlaybackUnlocked),
+      scriptText: typeof episode.scriptText === 'string' ? episode.scriptText : '',
+      showNotes: typeof episode.showNotes === 'string' ? episode.showNotes : '',
+      spokenLines: Array.isArray(episode.spokenLines)
+        ? (episode.spokenLines as ComparativePanelResult['spokenLines'])
+        : [],
+      dossier: (episode.dossier as ComparativePanelResult['dossier']) ?? null,
+      evidence: Array.isArray(body.evidence)
+        ? (body.evidence as ComparativePanelResult['evidence'])
+        : [],
+      limitations: Array.isArray(body.limitations) ? (body.limitations as string[]) : [],
+      verificationNote: typeof body.verificationNote === 'string' ? body.verificationNote : '',
+    });
+    if (traditions.length) {
+      applySuggestedTraditions(traditions, 'sync');
+    }
+  }
+
   async function submitComparative(asked: string) {
     const trimmed = asked.trim();
     if (trimmed.length < 3) return;
@@ -488,30 +524,64 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           // New comparative runs follow the language chip (`lang`), not a stale URL ?lang= reopen override.
           lang,
           traditions,
+          async: true,
         }),
       });
       if (generation !== comparativeSubmitGenerationRef.current) return;
       const body = await res.json();
       if (generation !== comparativeSubmitGenerationRef.current) return;
-      if (!res.ok) throw new Error(body.error || 'Comparative research failed');
-      setComparativeResult({
-        runId: body.runId,
-        question: typeof body.question === 'string' && body.question.trim() ? body.question.trim() : trimmed,
-        traditions: body.traditions,
-        roles: body.roles,
-        pipelineStatuses: body.pipelineStatuses,
-        personalPlaybackUnlocked: body.personalPlaybackUnlocked,
-        scriptText: body.episode?.scriptText ?? '',
-        showNotes: body.episode?.showNotes ?? '',
-        evidence: body.evidence ?? [],
-        limitations: body.limitations ?? [],
-        verificationNote: body.verificationNote ?? '',
-      });
-      if (Array.isArray(body.traditions) && body.traditions.length) {
-        // Sync chips to the server scope; preserve any user edit lock (do not clear traditionsTouched).
-        applySuggestedTraditions(body.traditions as FaithTradition[], 'sync');
-      }
+      if (!res.ok && res.status !== 202) throw new Error(body.error || 'Comparative research failed');
+      const runId = String(body.runId ?? '');
+      if (!runId) throw new Error('Comparative research did not return a run id');
+      applyComparativeBody(
+        {
+          ...body,
+          roles: body.roles ?? [],
+          pipelineStatuses: body.pipelineStatuses ?? {
+            research: 'running',
+            scriptCheck: 'idle',
+            audio: 'idle',
+            humanReview: 'not_recorded',
+          },
+          asyncStage: body.asyncStage ?? 'planning',
+          episode: body.episode ?? {},
+          evidence: body.evidence ?? [],
+          limitations: body.limitations ?? [],
+        },
+        trimmed,
+      );
       setQuestion(trimmed);
+
+      // Poll progressive stages until ready / failed.
+      // Allow long live synthesis (≈10 min) and keep runId on the result so a late finish can be reopened.
+      const terminal = new Set(['ready', 'failed']);
+      let stage = String(body.asyncStage ?? 'planning');
+      let polls = 0;
+      const maxPolls = 600; // 600 × 1s ≈ 10 minutes
+      while (!terminal.has(stage) && polls < maxPolls) {
+        if (generation !== comparativeSubmitGenerationRef.current) return;
+        await new Promise(r => setTimeout(r, 1000));
+        if (generation !== comparativeSubmitGenerationRef.current) return;
+        const poll = await fetch(`/api/research/comparative/jobs/${encodeURIComponent(runId)}`, {
+          credentials: 'include',
+          signal: controller.signal,
+        });
+        if (generation !== comparativeSubmitGenerationRef.current) return;
+        const polled = await poll.json();
+        if (generation !== comparativeSubmitGenerationRef.current) return;
+        if (!poll.ok) throw new Error(polled.error || 'Comparative research poll failed');
+        applyComparativeBody(polled, trimmed);
+        stage = String(polled.asyncStage ?? stage);
+        polls += 1;
+        if (terminal.has(stage)) break;
+      }
+      if (!terminal.has(stage)) {
+        // Soft timeout: keep the runId/result so the desk can keep showing live stage or reopen later.
+        setComparativeError(
+          `Still running on the server (run ${runId}). Waiting for Role 7 — leave this page open or reopen this run id shortly.`,
+        );
+        return;
+      }
     } catch (err) {
       if (generation !== comparativeSubmitGenerationRef.current) return;
       if (controller.signal.aborted) return;
@@ -834,7 +904,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           onToggleRoundtable={sourcesOnlyBoard ? undefined : setRoundtableOpen}
         />
       )}
-      {comparativeResult && !isCountdownActive && researchMode === 'comparative' && (
+      {comparativeResult && researchMode === 'comparative' && (
         <SevenAgentResearchBoard
           dossier={null}
           lang={lang}
@@ -845,6 +915,23 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           }
           comparativeQuestion={comparativeResult.question}
           comparativeVerificationNote={comparativeResult.verificationNote}
+          comparativeAsyncStage={comparativeResult.asyncStage}
+          comparativeDossier={comparativeResult.dossier}
+          comparativeSpokenLines={comparativeResult.spokenLines}
+          comparativePlaybackUnlocked={comparativeResult.personalPlaybackUnlocked}
+          comparativeRunId={comparativeResult.runId}
+          comparativeEvidence={comparativeResult.evidence.map(item => ({
+            id: item.id,
+            tradition: item.tradition,
+            work: item.work,
+            locator: item.locator,
+            permittedExcerpt: item.permittedExcerpt,
+            originalText: item.originalText,
+            translationText: item.translationText,
+            canonicalUrl: item.canonicalUrl,
+            fullTextStorageAllowed: item.rights?.fullTextStorageAllowed,
+            narrationReuseAllowed: item.rights?.narrationReuseAllowed,
+          }))}
         />
       )}
       {remote.error && !savedReport && !sevenAgentDossier && !isCountdownActive && (

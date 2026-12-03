@@ -332,6 +332,10 @@ export class LineByLineTtsController {
     if (index < 0 || index >= this.state.lines.length) {
       return Promise.resolve(null);
     }
+    // Prefer already-resolved audio URLs across seeks (token bumps).
+    const cachedUrl = this.resolvedUrls.get(index);
+    if (cachedUrl) return Promise.resolve(cachedUrl);
+
     const existing = this.prefetchPromises.get(index);
     if (existing) return existing;
 
@@ -348,7 +352,14 @@ export class LineByLineTtsController {
     const promise = this.deps
       .fetchLineAudio(lineText, lang, voiceProfile, speed, speaker)
       .then(url => {
-        if (token !== this.runToken) return null;
+        if (token !== this.runToken) {
+          // Stale after seek/stop — drop the poisoned map entry so the next
+          // ensureLineFetch for this index can refetch instead of reusing null.
+          if (this.prefetchPromises.get(index) === promise) {
+            this.prefetchPromises.delete(index);
+          }
+          return null;
+        }
         if (url) {
           this.resolvedUrls.set(index, url);
           if (!this.state.prefetchedIndices.includes(index)) {
@@ -515,7 +526,19 @@ export class LineByLineTtsController {
 
   async jumpToLine(index: number): Promise<void> {
     if (!this.state.sessionId || index < 0 || index >= this.state.lines.length) return;
+    // Invalidate the active playback run and drop in-flight prefetch promises so
+    // a seek cannot reuse a promise that resolves to null after the token bump.
+    // Keep resolvedUrls so already-fetched lines still play from cache.
+    this.deps.stopCurrent();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
     const token = ++this.runToken;
+    this.prefetchPromises.clear();
     await this.playLineAtIndex(index, token);
   }
 

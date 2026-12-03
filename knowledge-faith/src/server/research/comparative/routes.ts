@@ -1,10 +1,13 @@
 /**
  * HTTP routes for opt-in Comparative Research (feature-flagged).
+ * POST may return 202 + runId for progressive stage polling via GET.
  */
 
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 import {
   comparativeResearchEnabled,
+  emptyComparativeMeta,
   suggestTraditionsFromQuestion,
   type FaithTradition,
   type IslamicDomainId,
@@ -15,7 +18,7 @@ import { getRequestSeeker } from '../../seekerAuth.ts';
 import { defaultResearchPorts } from '../ports.ts';
 import { buildSourceRegistry, registryPublicSummary } from '../sources/registry.ts';
 import { archiveComparativeRun, readComparativeRun } from './archive.ts';
-import { runComparativeResearch } from './orchestrator.ts';
+import { runComparativeResearch, type ComparativeRunResult } from './orchestrator.ts';
 
 function ownerFromRequest(req: Request): string | null {
   const seeker = getRequestSeeker(req);
@@ -24,6 +27,9 @@ function ownerFromRequest(req: Request): string | null {
 
 const TRADITIONS: FaithTradition[] = ['islam', 'christianity', 'hinduism', 'buddhism'];
 const DOMAINS: IslamicDomainId[] = ['hadith', 'quran', 'fiqh', 'seerah', 'knowledge'];
+
+/** In-flight async jobs so duplicate POSTs do not double-run. */
+const inflight = new Map<string, Promise<ComparativeRunResult>>();
 
 function text(value: unknown, max: number): string {
   return (typeof value === 'string' ? value.trim() : '').slice(0, max);
@@ -44,6 +50,47 @@ function parseLang(raw: unknown): 'en' | 'ta' | 'si' {
   const v = typeof raw === 'string' ? raw.trim().toLowerCase() : 'en';
   if (v === 'ta' || v === 'si') return v;
   return 'en';
+}
+
+function publicJobPayload(result: ComparativeRunResult) {
+  return {
+    contractVersion: '1.0.0',
+    researchMode: 'comparative' as const,
+    runId: result.runId,
+    question: result.question,
+    language: result.language,
+    traditions: result.meta.traditions,
+    islamicDomain: result.meta.islamicDomain,
+    asyncStage: result.meta.asyncStage,
+    roles: result.meta.roles,
+    comparativeRoleCounts: {
+      completed: result.meta.completedRoleCount,
+      applicable: result.meta.applicableRoleCount,
+    },
+    pipelineStatuses: {
+      research: result.meta.researchStatus,
+      scriptCheck: result.meta.scriptCheckStatus,
+      audio: result.meta.audioStatus,
+      humanReview: result.meta.humanReviewStatus,
+    },
+    scriptCheck: result.meta.scriptCheck,
+    personalPlaybackUnlocked: result.personalPlaybackUnlocked,
+    publicShareBlocked: result.meta.publicShareBlocked,
+    episode: {
+      scriptText: result.episode.scriptText,
+      showNotes: result.episode.showNotes,
+      spokenLines: result.episode.spokenLines,
+      dossier: result.episode.dossier,
+      synthesisOrigin: result.episode.synthesisOrigin,
+    },
+    evidence: result.evidence,
+    findings: result.findings,
+    audioRenderKey: result.audioRenderKey,
+    limitations: result.limitations,
+    /** Role counts must never be read as verification. */
+    verificationNote:
+      'Completed/applicable role counts do not imply verification. Only the Independent Automated Verifier (Role 7) script check does.',
+  };
 }
 
 export function comparativeResearchRouter(deps?: {
@@ -103,8 +150,11 @@ export function comparativeResearchRouter(deps?: {
             || process.env.DD_COMPARATIVE_FIXTURE_DEMO === '1'))
         || (deps?.fixtureModeDefault === true && process.env.NODE_TEST_CONTEXT === '1');
       const ports = fixtureMode ? undefined : defaultResearchPorts();
+      const preferAsync = req.body?.async === true || req.query.async === '1';
+      const runId = randomUUID();
 
-      const result = await runComparativeResearch({
+      const runOpts = {
+        runId,
         question,
         language,
         traditions,
@@ -114,44 +164,67 @@ export function comparativeResearchRouter(deps?: {
         ports,
         forceVerifierTimeout: req.body?.forceVerifierTimeout === true && process.env.NODE_TEST_CONTEXT === '1',
         forceVerifierOutage: req.body?.forceVerifierOutage === true && process.env.NODE_TEST_CONTEXT === '1',
-      });
-      archiveComparativeRun(result);
+      };
 
-      res.status(201).json({
-        contractVersion: '1.0.0',
-        researchMode: 'comparative',
-        runId: result.runId,
-        question: result.question,
-        language: result.language,
-        traditions: result.meta.traditions,
-        islamicDomain: result.meta.islamicDomain,
-        roles: result.meta.roles,
-        comparativeRoleCounts: {
-          completed: result.meta.completedRoleCount,
-          applicable: result.meta.applicableRoleCount,
-        },
-        pipelineStatuses: {
-          research: result.meta.researchStatus,
-          scriptCheck: result.meta.scriptCheckStatus,
-          audio: result.meta.audioStatus,
-          humanReview: result.meta.humanReviewStatus,
-        },
-        scriptCheck: result.meta.scriptCheck,
-        personalPlaybackUnlocked: result.personalPlaybackUnlocked,
-        publicShareBlocked: result.meta.publicShareBlocked,
-        episode: {
-          scriptText: result.episode.scriptText,
-          showNotes: result.episode.showNotes,
-          spokenLines: result.episode.spokenLines,
-        },
-        evidence: result.evidence,
-        findings: result.findings,
-        audioRenderKey: result.audioRenderKey,
-        limitations: result.limitations,
-        /** Role counts must never be read as verification. */
-        verificationNote:
-          'Completed/applicable role counts do not imply verification. Only the Independent Automated Verifier (Role 7) script check does.',
-      });
+      if (preferAsync) {
+        // Seed archive so the first poll sees planning immediately.
+        archiveComparativeRun({
+          runId,
+          question,
+          language,
+          meta: {
+            ...emptyComparativeMeta({
+              researchMode: 'comparative',
+              traditions,
+              islamicDomain,
+              ownerScope,
+            }),
+            asyncStage: 'planning',
+            researchStatus: 'running',
+          },
+          evidence: [],
+          findings: [],
+          episode: {
+            scriptText: '',
+            showNotes: '',
+            spokenLines: [],
+            claims: [],
+            dossier: { executiveVerdict: '', sections: [], islamicSynthesis: '', markdown: '' },
+            synthesisOrigin: 'deterministic_fallback',
+          },
+          personalPlaybackUnlocked: false,
+          audioRenderKey: null,
+          limitations: [],
+        });
+
+        const work = runComparativeResearch(runOpts).finally(() => {
+          inflight.delete(runId);
+        });
+        inflight.set(runId, work);
+        // Do not await — client polls GET for stage updates.
+        void work.catch(err => {
+          console.error('Comparative async job failed:', (err as Error)?.message ?? err);
+        });
+
+        res.status(202).json({
+          contractVersion: '1.0.0',
+          researchMode: 'comparative',
+          runId,
+          question,
+          language,
+          traditions,
+          asyncStage: 'planning',
+          personalPlaybackUnlocked: false,
+          verificationNote:
+            'Completed/applicable role counts do not imply verification. Only the Independent Automated Verifier (Role 7) script check does.',
+          poll: `/api/research/comparative/jobs/${runId}`,
+        });
+        return;
+      }
+
+      const result = await runComparativeResearch(runOpts);
+      archiveComparativeRun(result);
+      res.status(201).json(publicJobPayload(result));
     } catch (error) {
       next(error);
     }
@@ -170,17 +243,7 @@ export function comparativeResearchRouter(deps?: {
       if (!found.meta.ownerScope && !requester && process.env.ALLOW_UNAUTHENTICATED_RESEARCH_FOR_TESTS !== '1') {
         throw new UpstreamError('Authentication required to read comparative runs.', 401);
       }
-      res.json({
-        contractVersion: '1.0.0',
-        runId: found.runId,
-        meta: found.meta,
-        evidence: found.evidence,
-        findings: found.findings,
-        episode: found.episode,
-        personalPlaybackUnlocked: found.personalPlaybackUnlocked,
-        audioRenderKey: found.audioRenderKey,
-        limitations: found.limitations,
-      });
+      res.json(publicJobPayload(found));
     } catch (error) {
       next(error);
     }

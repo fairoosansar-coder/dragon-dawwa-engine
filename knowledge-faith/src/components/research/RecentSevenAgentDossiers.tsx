@@ -109,8 +109,28 @@ export function RecentSevenAgentDossiers({
     });
   }, [combined, jobHistory]);
 
+  // Suppress a device-saved report only when a completed, same-language archive
+  // dossier already carries usable analysis text — never hide on question-only match.
+  const uniqueLocalSaved = useMemo(() => {
+    return localSaved.filter(item => {
+      const key = normalizeResearchQuestion(item.question);
+      if (!key) return true;
+      const match = combined.find(d => {
+        if (normalizeResearchQuestion(d.question) !== key) return false;
+        if ((d.lang ?? lang) !== item.language) return false;
+        if (isSourcesOnlyOrUnavailable(d)) return false;
+        return Boolean(
+          d.executiveSummary?.trim()
+          || d.roundtableScriptText?.trim()
+          || (d.agents?.length ?? 0) > 0,
+        );
+      });
+      return !match;
+    });
+  }, [combined, localSaved, lang]);
+
   const archiveEmpty =
-    combined.length === 0 && uniqueJobHistory.length === 0 && localSaved.length === 0;
+    combined.length === 0 && uniqueJobHistory.length === 0 && uniqueLocalSaved.length === 0;
   if (archiveEmpty) return null;
 
   const title =
@@ -126,7 +146,7 @@ export function RecentSevenAgentDossiers({
         ? 'නියෝජිත 7 වාර්තා සහ පෙර පර්යේෂණ — එකම ලාච්චුවක'
         : '7-agent dossiers and prior research — one drawer below the workspace';
 
-  const totalCount = combined.length + uniqueJobHistory.length + localSaved.length;
+  const totalCount = combined.length + uniqueJobHistory.length + uniqueLocalSaved.length;
 
   const removeLocal = (id: string) => {
     const next = localSaved.filter(item => item.id !== id);
@@ -208,7 +228,12 @@ export function RecentSevenAgentDossiers({
                 const isCurrent =
                   activeQuestion?.trim().toLowerCase() === item.question.trim().toLowerCase();
                 const itemLang: Lang = item.lang ?? lang;
-                const confidenceLabel = formatConfidencePercent(item.confidenceScore);
+                // Scores are already percent-points after sevenAgentService normalize.
+                // Format only — a second normalizeConfidencePercent would turn 1.0% → 100.0%.
+                // sources_only / unavailable keep a null badge (no invented %).
+                const confidenceLabel = isSourcesOnlyOrUnavailable(item)
+                  ? null
+                  : formatConfidencePercent(item.confidenceScore);
 
                 return (
                   <article
@@ -342,17 +367,17 @@ export function RecentSevenAgentDossiers({
             </div>
           )}
 
-          {localSaved.length > 0 && (
+          {uniqueLocalSaved.length > 0 && (
             <div data-testid="saved-research-library">
               <p
                 style={{ color: isObsidian ? '#C8D6CE' : '#78716C' }}
                 className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider"
               >
                 <Clock className="h-3 w-3" aria-hidden />
-                Hadith desk · device-saved reports
+                Device-saved workbench reports
               </p>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                {localSaved.map(item => {
+                {uniqueLocalSaved.map(item => {
                   const selected =
                     activeQuestion?.trim() === item.question.trim() && item.language === lang;
                   return (
