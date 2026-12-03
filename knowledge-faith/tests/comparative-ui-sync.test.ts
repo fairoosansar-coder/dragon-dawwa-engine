@@ -42,7 +42,9 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(desk, /Keep the prior comparativeResult until a successful response replaces it/);
     assert.match(desk, /comparativeQuestion=\{comparativeResult\.question\}/);
     assert.match(desk, /comparativePendingQuestion/);
-    assert.match(desk, /applySuggestedTraditions\(body\.traditions as FaithTradition\[\], 'sync'\)/);
+    assert.match(desk, /applySuggestedTraditions\(traditions, 'sync'\)/);
+    assert.match(desk, /async: true/);
+    assert.match(desk, /\/api\/research\/comparative\/jobs\/\$\{encodeURIComponent\(runId\)\}/);
     assert.match(desk, /mode: 'auto' \| 'user' \| 'sync'/);
     assert.equal(/applySuggestedTraditions\(body\.traditions as FaithTradition\[\], true\)/.test(desk), false);
     // Opening an archived Islamic dossier restores Islamic mode so the board is not hidden.
@@ -108,7 +110,7 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(countdown, /applicableIndexes/);
     assert.match(countdown, /comparativeProgressSlot/);
     assert.match(desk, /New comparative runs follow the language chip/);
-    assert.match(desk, /lang,\n\s*traditions,/);
+    assert.match(desk, /lang,\n\s*traditions,\n\s*async: true,/);
     assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.en, '01 · Planner & Scope Auditor');
     assert.equal(
       COMPARATIVE_ROLE_STAGES[1]?.label.en,
@@ -173,7 +175,19 @@ describe('desk hygiene — empty turns + saved history dedupe', () => {
     assert.match(archive, /normalizeResearchQuestion/);
     assert.match(archive, /t\.priorDeskResearch/);
     assert.match(archive, /isSourcesOnlyOrUnavailable/);
-    assert.equal(archive.includes('normalizeConfidencePercent(item.confidenceScore)'), false);
+    assert.equal(archive.includes('normalizeConfidencePercent(item.confidenceScore)'), true);
+    assert.equal(archive.includes('Hadith desk · device-saved reports'), false);
+    assert.match(archive, /Device-saved workbench reports/);
+    assert.match(archive, /uniqueLocalSaved/);
+  });
+
+  it('wires comparative studio player without duplicating the panel transcript', () => {
+    assert.match(board, /play-studio-roundtable/);
+    assert.match(board, /comparative-executive-dossier/);
+    assert.match(board, /comparative-studio-roundtable/);
+    assert.match(board, /Play Studio Roundtable/);
+    assert.equal(panel.includes('data-testid="comparative-script"'), false);
+    assert.match(panel, /Transcript \+ dossier render once on the 7-role board/);
   });
 
   it('locks active Research Mode pills to deep pine + gold leaf in CSS', () => {

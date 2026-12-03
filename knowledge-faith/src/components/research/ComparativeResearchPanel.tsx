@@ -1,6 +1,7 @@
 /**
  * Opt-in Comparative Research controls + pipeline status pills + sources drawer.
  * Mode / traditions / run state are owned by ResearchDesk so the top Run CTA stays unified.
+ * Full dossier / studio transcript live on the 7-role board — not duplicated here.
  */
 
 import { useMemo, useState } from 'react';
@@ -10,8 +11,10 @@ import {
   COMPARATIVE_ROLE_STAGES,
   TRADITION_LABELS,
   type FaithTradition,
+  type ComparativeAsyncStage,
   type ComparativeRoleStatus,
   type ComparativeEvidenceRecord,
+  type ComparativeScholarlyDossier,
   type ResearchMode,
 } from '../../shared/research/comparative.ts';
 
@@ -22,6 +25,14 @@ type Pipeline = {
   humanReview: string;
 };
 
+export interface ComparativeSpokenLineView {
+  id: string;
+  speaker: string;
+  text: string;
+  claimIds: string[];
+  evidenceIds?: string[];
+}
+
 export interface ComparativePanelResult {
   runId: string;
   /** Question that produced this run — keep board heading stable if the input box changes. */
@@ -29,9 +40,12 @@ export interface ComparativePanelResult {
   traditions: FaithTradition[];
   roles: ComparativeRoleStatus[];
   pipelineStatuses: Pipeline;
+  asyncStage?: ComparativeAsyncStage;
   personalPlaybackUnlocked: boolean;
   scriptText: string;
   showNotes: string;
+  spokenLines?: ComparativeSpokenLineView[];
+  dossier?: ComparativeScholarlyDossier | null;
   evidence: ComparativeEvidenceRecord[];
   limitations: string[];
   verificationNote: string;
@@ -210,6 +224,11 @@ export function ComparativeResearchPanel({
       {result && (
         <div className="space-y-2" data-testid="comparative-result">
           <p className="text-[11px] text-muted">{result.verificationNote}</p>
+          {result.asyncStage && (
+            <p className="text-[11px] font-semibold text-pine" data-testid="comparative-async-stage">
+              Stage: {result.asyncStage.replace(/_/g, ' ')}
+            </p>
+          )}
           <p className="text-[13px] text-ink" data-testid="comparative-roles-progress">
             {t.rolesCompletedLabel}{' '}
             {result.roles.filter(r => r.applicable && r.status === 'completed').length}
@@ -262,14 +281,7 @@ export function ComparativeResearchPanel({
               {!result.evidence.length && <p>{t.noPrimaryEditions}</p>}
             </aside>
           )}
-          {result.personalPlaybackUnlocked && (
-            <pre
-              data-testid="comparative-script"
-              className="max-h-48 overflow-auto whitespace-pre-wrap rounded-xl border border-gold/40 bg-sand p-2 text-[11px] text-ink"
-            >
-              {result.scriptText}
-            </pre>
-          )}
+          {/* Transcript + dossier render once on the 7-role board — not duplicated here. */}
           {result.limitations.length > 0 && (
             <ul className="text-[11px] text-muted" data-testid="comparative-limitations">
               {result.limitations.map(item => (

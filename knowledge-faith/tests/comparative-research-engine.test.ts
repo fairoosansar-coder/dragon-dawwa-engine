@@ -865,7 +865,7 @@ describe('Codex follow-up regressions', () => {
     assert.notEqual(result.binding.outcome, 'pass');
   });
 
-  it('keeps audioStatus idle until media is rendered even when playback is unlocked', async () => {
+  it('marks audioStatus done when Role-7 unlock leaves studio-ready spoken lines', async () => {
     const result = await runComparativeResearch({
       question: 'Micah 6:8 and Qur’an 21:107 on justice and mercy',
       language: 'en',
@@ -873,8 +873,36 @@ describe('Codex follow-up regressions', () => {
       fixtureMode: true,
     });
     if (result.personalPlaybackUnlocked) {
-      assert.equal(result.meta.audioStatus, 'idle');
+      assert.equal(result.meta.audioStatus, 'done');
+      assert.equal(result.meta.asyncStage, 'ready');
+      assert.ok(result.episode.spokenLines.length >= 6);
+      assert.ok(result.episode.dossier.executiveVerdict.length > 20);
+      // Quotes must not be mid-sentence truncated with bare "..."
+      for (const line of result.episode.spokenLines) {
+        assert.equal(/\w\.\.\.$/.test(line.text) || /Let them not $/.test(line.text), false);
+        if (line.evidenceIds?.length) {
+          for (const id of line.evidenceIds) {
+            assert.ok(result.evidence.some(e => e.id === id));
+          }
+        }
+      }
     }
+  });
+
+  it('opens thematic Hadith fixtures with Qur’an 21:107 when Hadith is requested', async () => {
+    const result = await runComparativeResearch({
+      question: 'Compare Snp 1.8 Metta with Qur’an 21:107 and Hadith on mercy',
+      language: 'en',
+      traditions: ['islam', 'buddhism'],
+      fixtureMode: true,
+    });
+    const hadith = result.evidence.filter(e => /bukhari|muslim|tirmidhi|hadith/i.test(e.work + e.id));
+    assert.ok(hadith.length >= 1, 'expected thematic Hadith fixtures for mercy / 21:107');
+    assert.ok(
+      hadith.some(h => /6013|2319|1924/.test(h.locator) || /6013|2319|1924/.test(h.id)),
+      'expected Bukhari 6013 / Muslim 2319 / Tirmidhi 1924 style locators',
+    );
+    assert.equal(result.meta.asyncStage === 'ready' || result.meta.asyncStage === 'failed', true);
   });
 
   it('redacts reviewer identity when attributionConsent is false', () => {

@@ -17,6 +17,7 @@ import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import {
   formatConfidencePercent,
   isSourcesOnlyOrUnavailable,
+  normalizeConfidencePercent,
   preferNewerDossier,
   sortDossiersNewestFirst,
   type SevenAgentResearchDossier,
@@ -109,8 +110,18 @@ export function RecentSevenAgentDossiers({
     });
   }, [combined, jobHistory]);
 
+  const uniqueLocalSaved = useMemo(() => {
+    const archiveQuestions = new Set(
+      combined.map(d => normalizeResearchQuestion(d.question)).filter(Boolean),
+    );
+    return localSaved.filter(item => {
+      const key = normalizeResearchQuestion(item.question);
+      return !key || !archiveQuestions.has(key);
+    });
+  }, [combined, localSaved]);
+
   const archiveEmpty =
-    combined.length === 0 && uniqueJobHistory.length === 0 && localSaved.length === 0;
+    combined.length === 0 && uniqueJobHistory.length === 0 && uniqueLocalSaved.length === 0;
   if (archiveEmpty) return null;
 
   const title =
@@ -126,7 +137,7 @@ export function RecentSevenAgentDossiers({
         ? 'නියෝජිත 7 වාර්තා සහ පෙර පර්යේෂණ — එකම ලාච්චුවක'
         : '7-agent dossiers and prior research — one drawer below the workspace';
 
-  const totalCount = combined.length + uniqueJobHistory.length + localSaved.length;
+  const totalCount = combined.length + uniqueJobHistory.length + uniqueLocalSaved.length;
 
   const removeLocal = (id: string) => {
     const next = localSaved.filter(item => item.id !== id);
@@ -208,7 +219,11 @@ export function RecentSevenAgentDossiers({
                 const isCurrent =
                   activeQuestion?.trim().toLowerCase() === item.question.trim().toLowerCase();
                 const itemLang: Lang = item.lang ?? lang;
-                const confidenceLabel = formatConfidencePercent(item.confidenceScore);
+                // Archive may still hold raw fractions (0.9 / 1.0) — normalize once before format.
+                // sources_only / unavailable keep a null badge (no invented %).
+                const confidenceLabel = isSourcesOnlyOrUnavailable(item)
+                  ? null
+                  : formatConfidencePercent(normalizeConfidencePercent(item.confidenceScore));
 
                 return (
                   <article
@@ -342,17 +357,17 @@ export function RecentSevenAgentDossiers({
             </div>
           )}
 
-          {localSaved.length > 0 && (
+          {uniqueLocalSaved.length > 0 && (
             <div data-testid="saved-research-library">
               <p
                 style={{ color: isObsidian ? '#C8D6CE' : '#78716C' }}
                 className="mb-2 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider"
               >
                 <Clock className="h-3 w-3" aria-hidden />
-                Hadith desk · device-saved reports
+                Device-saved workbench reports
               </p>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                {localSaved.map(item => {
+                {uniqueLocalSaved.map(item => {
                   const selected =
                     activeQuestion?.trim() === item.question.trim() && item.language === lang;
                   return (

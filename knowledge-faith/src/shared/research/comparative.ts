@@ -32,6 +32,23 @@ export type ScriptCheckOutcome = 'pass' | 'fail' | 'abstain' | 'timeout' | 'stal
 
 export type PipelineStageStatus = 'idle' | 'running' | 'done' | 'failed' | 'not_recorded';
 
+/** Progressive comparative job stages persisted for UI polling. */
+export type ComparativeAsyncStage =
+  | 'planning'
+  | 'retrieving_sources'
+  | 'synthesizing_dossier'
+  | 'verifying_script'
+  | 'ready'
+  | 'failed';
+
+export const COMPARATIVE_ASYNC_STAGES: readonly ComparativeAsyncStage[] = [
+  'planning',
+  'retrieving_sources',
+  'synthesizing_dossier',
+  'verifying_script',
+  'ready',
+] as const;
+
 export interface ComparativeRoleStatus {
   id: ComparativeRoleId;
   label: string;
@@ -39,6 +56,34 @@ export interface ComparativeRoleStatus {
   applicable: boolean;
   detail: string;
   completedAt: string | null;
+}
+
+/** Tradition-by-tradition scholarly dossier block (Role 6). */
+export interface ComparativeDossierSection {
+  tradition: FaithTradition | 'comparative';
+  title: string;
+  fullQuotes: string[];
+  linguisticNotes: string;
+  theologicalDistinctions: string;
+  evidenceIds: string[];
+}
+
+/** Executive Comparative Verdict & Structured Dossier. */
+export interface ComparativeScholarlyDossier {
+  executiveVerdict: string;
+  sections: ComparativeDossierSection[];
+  islamicSynthesis: string;
+  markdown: string;
+}
+
+/** Spoken roundtable turn with grounding ids for Role 7 + studio TTS. */
+export interface ComparativeSpokenLine {
+  id: string;
+  speaker: string;
+  text: string;
+  claimIds: string[];
+  /** Opened primary-record ids for every material claim/quote turn. */
+  evidenceIds: string[];
 }
 
 export interface SourceRightsMeta {
@@ -112,6 +157,8 @@ export interface ComparativeJobMeta {
   roles: ComparativeRoleStatus[];
   completedRoleCount: number;
   applicableRoleCount: number;
+  /** Live progressive stage for board polling (planning → … → ready). */
+  asyncStage: ComparativeAsyncStage;
   researchStatus: PipelineStageStatus;
   scriptCheckStatus: PipelineStageStatus;
   scriptCheck: ScriptCheckBinding | null;
@@ -356,6 +403,7 @@ export function emptyComparativeMeta(input: {
     roles: [],
     completedRoleCount: 0,
     applicableRoleCount: 0,
+    asyncStage: 'planning',
     researchStatus: 'idle',
     scriptCheckStatus: 'idle',
     scriptCheck: null,
@@ -365,4 +413,31 @@ export function emptyComparativeMeta(input: {
     publicShareBlocked: true,
     ownerScope: input.ownerScope ?? null,
   };
+}
+
+/**
+ * Never cut a primary-source quote mid-word or mid-sentence for dossiers / roundtable speech.
+ * Prefer the full excerpt; if a soft cap is required, end on sentence or whitespace boundaries only.
+ */
+export function quoteWithoutMidSentenceTruncate(text: string, softMax = 0): string {
+  const cleaned = (text ?? '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  if (!softMax || cleaned.length <= softMax) return cleaned;
+  const window = cleaned.slice(0, softMax + 1);
+  const sentenceEnd = Math.max(
+    window.lastIndexOf('. '),
+    window.lastIndexOf('! '),
+    window.lastIndexOf('? '),
+    window.lastIndexOf('۔'),
+    window.lastIndexOf('؟'),
+  );
+  if (sentenceEnd >= Math.floor(softMax * 0.4)) {
+    return cleaned.slice(0, sentenceEnd + 1).trim();
+  }
+  const breakAt = Math.max(window.lastIndexOf(' '), window.lastIndexOf('\u00a0'));
+  if (breakAt >= Math.floor(softMax * 0.5)) {
+    return cleaned.slice(0, breakAt).trim();
+  }
+  // Soft max would cut mid-word — keep the full quote instead of corrupting scripture.
+  return cleaned;
 }
