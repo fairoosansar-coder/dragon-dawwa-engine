@@ -10,7 +10,11 @@ export function ContentText({ text, className }: { text: string; className?: str
           key={`${segment.lang}-${index}`}
           lang={segment.lang}
           dir={segment.dir}
-          className={segment.lang === 'ar' ? undefined : profileFontClass(segment.lang)}
+          // Only force TA/SI faces; Latin inherits the parent wrapper's active-lang
+          // profile font so English runs do not override Tamil/Sinhala chrome.
+          className={
+            segment.lang === 'ta' || segment.lang === 'si' ? profileFontClass(segment.lang) : undefined
+          }
         >
           {segment.text}
         </span>
