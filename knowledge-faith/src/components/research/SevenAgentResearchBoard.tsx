@@ -242,7 +242,7 @@ function ComparativeSevenRoleBoard({
             )}
           </div>
           <span className="rounded-full border border-pine/40 bg-pine px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#F9E7B9]">
-            7 roles
+            {t.sevenRolesBadge}
           </span>
         </div>
         {verificationNote && (
@@ -465,6 +465,8 @@ function IslamicSevenAgentResearchBoard({
   const listenLabel = t.listen;
   const sourcesOnly = isSourcesOnlyOrUnavailable(dossier);
   const proofPillars = sourcesOnly ? [] : hikmahProofPillars(dossier.agents, lang);
+  // Dossier confidence is already percent-points from normalizeGeneratedDossier;
+  // sources_only / unavailable keep a null badge (no invented %).
   const confidenceLabel =
     sourcesOnly || dossier.confidenceScore == null
       ? null

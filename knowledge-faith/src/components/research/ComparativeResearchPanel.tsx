@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../../lib/store.tsx';
 import { profileFontClass } from '../../lib/typography.ts';
 import {
+  COMPARATIVE_ROLE_STAGES,
   TRADITION_LABELS,
   type FaithTradition,
   type ComparativeRoleStatus,
@@ -116,13 +117,24 @@ export function ComparativeResearchPanel({
       data-research-mode={mode}
       className={`${profileFontClass(lang)} mt-3 space-y-3 rounded-2xl border border-gold/45 bg-parchment p-3 text-[13px] text-ink`}
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" data-testid="research-mode-toggle">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-pine/70">{t.researchModeLabel}</span>
         <button
           type="button"
           data-testid="mode-islamic"
+          data-mode-chrome={mode === 'islamic' ? 'active' : 'idle'}
           aria-pressed={mode === 'islamic'}
-          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${mode === 'islamic' ? 'border-pine bg-pine text-[#F9E7B9]' : 'border-gold/40 bg-sand text-ink hover:border-pine/50'}`}
+          // Explicit deep-pine + gold-leaf hex (not mint/white) — matches #149 contrast polish.
+          style={
+            mode === 'islamic'
+              ? { backgroundColor: '#073C30', color: '#F9E7B9', borderColor: '#073C30' }
+              : undefined
+          }
+          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${
+            mode === 'islamic'
+              ? 'border-[#073C30] bg-[#073C30] text-[#F9E7B9]'
+              : 'border-gold/40 bg-sand text-ink hover:border-pine/50'
+          }`}
           onClick={() => onModeChange('islamic')}
         >
           {t.islamicResearch}
@@ -130,8 +142,18 @@ export function ComparativeResearchPanel({
         <button
           type="button"
           data-testid="mode-comparative"
+          data-mode-chrome={mode === 'comparative' ? 'active' : 'idle'}
           aria-pressed={mode === 'comparative'}
-          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${mode === 'comparative' ? 'border-pine bg-pine text-[#F9E7B9]' : 'border-gold/40 bg-sand text-ink hover:border-pine/50'}`}
+          style={
+            mode === 'comparative'
+              ? { backgroundColor: '#073C30', color: '#F9E7B9', borderColor: '#073C30' }
+              : undefined
+          }
+          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${
+            mode === 'comparative'
+              ? 'border-[#073C30] bg-[#073C30] text-[#F9E7B9]'
+              : 'border-gold/40 bg-sand text-ink hover:border-pine/50'
+          }`}
           onClick={() => onModeChange('comparative')}
         >
           {t.comparativeResearch}
@@ -159,7 +181,7 @@ export function ComparativeResearchPanel({
             disabled={busy}
             onClick={() => void suggest()}
           >
-            Suggest from question
+            {t.suggestFromQuestion}
           </button>
         </div>
       )}
@@ -188,26 +210,24 @@ export function ComparativeResearchPanel({
       {result && (
         <div className="space-y-2" data-testid="comparative-result">
           <p className="text-[11px] text-muted">{result.verificationNote}</p>
-          <p className="text-[13px] text-ink">
-            Roles completed{' '}
-            {
-              result.roles.filter(
-                r =>
-                  r.applicable &&
-                  (r.status === 'completed' || r.status === 'failed' || r.status === 'not_needed'),
-              ).length
-            }
+          <p className="text-[13px] text-ink" data-testid="comparative-roles-progress">
+            {t.rolesCompletedLabel}{' '}
+            {result.roles.filter(r => r.applicable && r.status === 'completed').length}
             {' / '}
-            applicable {result.roles.filter(r => r.applicable).length}
+            {t.applicableLabel} {result.roles.filter(r => r.applicable).length}
             {' · '}
-            Playback {result.personalPlaybackUnlocked ? 'unlocked' : 'locked'}
+            {result.personalPlaybackUnlocked ? t.playbackUnlocked : t.playbackLocked}
           </p>
           <ul className="grid gap-1 text-[11px] text-muted sm:grid-cols-2">
-            {result.roles.map(role => (
-              <li key={role.id} data-role={role.id} data-role-status={role.status}>
-                {role.label}: {role.status === 'not_needed' ? t.notNeeded : role.status}
-              </li>
-            ))}
+            {result.roles.map(role => {
+              const stage = COMPARATIVE_ROLE_STAGES.find(item => item.id === role.id);
+              const label = stage?.label[lang] ?? stage?.label.en ?? role.label;
+              return (
+                <li key={role.id} data-role={role.id} data-role-status={role.status}>
+                  {label}: {role.status === 'not_needed' ? t.notNeeded : role.status}
+                </li>
+              );
+            })}
           </ul>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] text-muted">{t.aiPlayerNotice}</span>
@@ -239,7 +259,7 @@ export function ComparativeResearchPanel({
                   )}
                 </div>
               ))}
-              {!result.evidence.length && <p>No primary editions opened.</p>}
+              {!result.evidence.length && <p>{t.noPrimaryEditions}</p>}
             </aside>
           )}
           {result.personalPlaybackUnlocked && (

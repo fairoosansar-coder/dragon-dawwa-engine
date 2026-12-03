@@ -34,6 +34,11 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(desk, /suggestComparativeMode/);
     // Comparative Run must not kick Islamic seven-agents or lock chips / wipe prior result.
     assert.match(desk, /researchMode === 'comparative'\s*\?\s*null/);
+    // Stale Islamic ?job= polls must also stay off in Comparative mode.
+    assert.match(
+      desk,
+      /researchMode === 'comparative' \? null : jobId \? `\/api\/research\/jobs\/\$\{jobId\}` : null/,
+    );
     assert.match(desk, /Keep the prior comparativeResult until a successful response replaces it/);
     assert.match(desk, /comparativeQuestion=\{comparativeResult\.question\}/);
     assert.match(desk, /comparativePendingQuestion/);
@@ -73,6 +78,22 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
       'Compare Micah 6:8 in the Bible with Qur’an 21:107 on mercy',
     );
     assert.deepEqual(suggested, ['islam', 'christianity']);
+    assert.deepEqual(
+      suggestTraditionsFromQuestion('What does the Dhammapada say about kindness versus the Qur’an?'),
+      ['islam', 'buddhism'],
+    );
+    assert.deepEqual(
+      suggestTraditionsFromQuestion('தம்மபதம் மற்றும் குர்ஆன் என்ன சொல்கின்றன?'),
+      ['islam', 'buddhism'],
+    );
+    assert.deepEqual(
+      suggestTraditionsFromQuestion('ධම්මපද සහ කුර්ආන් කුමක් කියයිද?'),
+      ['islam', 'buddhism'],
+    );
+    assert.deepEqual(
+      suggestTraditionsFromQuestion('How do the Gita and Vedas speak of duty compared with Islam?'),
+      ['islam', 'hinduism'],
+    );
   });
 
   it('renders comparative roles 01–07 with Not needed badges for deselected traditions', () => {
@@ -115,5 +136,51 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(board, /IslamicSevenAgentResearchBoard/);
     assert.match(board, /visibleRoundtableTurns/);
     assert.match(board, /Boolean\(turn\.text\?\.trim\(\)\)/);
+    assert.equal(board.includes('normalizeConfidencePercent(dossier.confidenceScore)'), false);
+    assert.match(panel, /COMPARATIVE_ROLE_STAGES/);
+    assert.match(panel, /t\.rolesCompletedLabel/);
+    assert.match(panel, /r\.applicable && r\.status === 'completed'/);
+    // Active mode pills: deep pine #073C30 + gold leaf #F9E7B9 (never mint + white).
+    assert.match(panel, /backgroundColor: '#073C30'/);
+    assert.match(panel, /color: '#F9E7B9'/);
+    assert.match(panel, /bg-\[#073C30\]/);
+    assert.match(panel, /text-\[#F9E7B9\]/);
+    assert.match(panel, /data-mode-chrome/);
+    assert.match(panel, /border-gold\/40 bg-sand text-ink/);
+  });
+});
+
+describe('desk hygiene — empty turns + saved history dedupe', () => {
+  const archive = readFileSync(
+    path.join(root, 'src/components/research/RecentSevenAgentDossiers.tsx'),
+    'utf8',
+  );
+  const podcast = readFileSync(
+    path.join(root, 'src/engine/components/PodcastScriptPlayer.tsx'),
+    'utf8',
+  );
+
+  it('skips blank roundtable/podcast speaker headers without shifting audio indices', () => {
+    assert.match(board, /visibleRoundtableTurns/);
+    assert.match(board, /filter\(\(\{ turn \}\) => Boolean\(turn\.text\?\.trim\(\)\)\)/);
+    assert.match(podcast, /Hide empty speaker-label turns/);
+    assert.match(podcast, /if \(!item\.text\.trim\(\)\)/);
+    assert.match(podcast, /Keep empty speaker-label turns in the array/);
+  });
+
+  it('dedupes Saved Research prior-desk links against dossier questions', () => {
+    assert.match(archive, /uniqueJobHistory/);
+    assert.match(archive, /normalizeResearchQuestion/);
+    assert.match(archive, /t\.priorDeskResearch/);
+    assert.match(archive, /isSourcesOnlyOrUnavailable/);
+    assert.equal(archive.includes('normalizeConfidencePercent(item.confidenceScore)'), false);
+  });
+
+  it('locks active Research Mode pills to deep pine + gold leaf in CSS', () => {
+    const css = readFileSync(path.join(root, 'src/index.css'), 'utf8');
+    assert.match(css, /#073C30 !important/);
+    assert.match(css, /#F9E7B9 !important/);
+    assert.match(css, /data-mode-chrome='active'/);
+    assert.match(css, /never mint \+ white/);
   });
 });
