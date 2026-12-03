@@ -123,11 +123,11 @@ export interface ComparativeJobMeta {
 }
 
 export const COMPARATIVE_ROLE_LABELS: Record<ComparativeRoleId, string> = {
-  planner: 'Planner',
-  islamic_researcher: 'Islamic Researcher',
-  christian_researcher: 'Christian Researcher',
-  hindu_researcher: 'Hindu Researcher',
-  buddhist_researcher: 'Buddhist Researcher',
+  planner: 'Planner & Scope Auditor',
+  islamic_researcher: 'Islamic Researcher (Qur\'an, Hadith, Tafsir & Usul)',
+  christian_researcher: 'Christian Researcher (Bible & Denominational Doctrine)',
+  hindu_researcher: 'Hindu Researcher (Primary Texts & Commentaries)',
+  buddhist_researcher: 'Buddhist Researcher (Pāli Canon & Theravāda Scholarship)',
   comparative_editor: 'Comparative Editor & Podcast Writer',
   independent_verifier: 'Independent Automated Verifier',
 };
@@ -155,9 +155,9 @@ export const COMPARATIVE_ROLE_STAGES: ReadonlyArray<{
     number: 1,
     tradition: null,
     label: {
-      en: '01 · Planner',
-      ta: '01 · திட்டமிடுபவர்',
-      si: '01 · සැලසුම්කරු',
+      en: '01 · Planner & Scope Auditor',
+      ta: '01 · திட்டமிடுபவர் & நோக்கத் தணிக்கையாளர்',
+      si: '01 · සැලසුම්කරු සහ විෂයපථ පරීක්ෂක',
     },
     role: {
       en: 'Scopes the question, premises & evidence needed',
@@ -170,14 +170,14 @@ export const COMPARATIVE_ROLE_STAGES: ReadonlyArray<{
     number: 2,
     tradition: 'islam',
     label: {
-      en: '02 · Islamic Researcher',
-      ta: '02 · இஸ்லாமிய ஆய்வாளர்',
-      si: '02 · ඉස්ලාමීය පර්යේෂක',
+      en: '02 · Islamic Researcher (Qur’an, Hadith, Tafsir & Usul)',
+      ta: '02 · இஸ்லாமிய ஆய்வாளர் (குர்ஆன், ஹதீஸ், தஃப்ஸீர் & உசூல்)',
+      si: '02 · ඉස්ලාමීය පර්යේෂක (කුර්ආන්, හදීස්, තෆ්සීර් සහ උසූල්)',
     },
     role: {
-      en: 'Qur’an, tafsir, hadith, fiqh & seerah retrieval',
-      ta: 'குர்ஆன், தஃப்ஸீர், ஹதீஸ், ஃபிக்ஹ் & சீரா',
-      si: 'කුර්ආන්, තෆ්සීර්, හදීස්, ෆික්හ් සහ සීරා',
+      en: 'Qur’an, Hadith, tafsir & usul retrieval',
+      ta: 'குர்ஆன், ஹதீஸ், தஃப்ஸீர் & உசூல்',
+      si: 'කුර්ආන්, හදීස්, තෆ්සීර් සහ උසූල්',
     },
   },
   {
@@ -185,14 +185,14 @@ export const COMPARATIVE_ROLE_STAGES: ReadonlyArray<{
     number: 3,
     tradition: 'christianity',
     label: {
-      en: '03 · Christian Researcher',
-      ta: '03 · கிறிஸ்தவ ஆய்வாளர்',
-      si: '03 · ක්‍රිස්තියානි පර්යේෂක',
+      en: '03 · Christian Researcher (Bible & Denominational Doctrine)',
+      ta: '03 · கிறிஸ்தவ ஆய்வாளர் (வேதாகமம் & மரபுக் கோட்பாடு)',
+      si: '03 · ක්‍රිස්තියානි පර්යේෂක (බයිබලය සහ නිකාය මතවාදය)',
     },
     role: {
-      en: 'Bible passages & denominational teaching',
-      ta: 'வேதாகம வசனங்கள் & மரபு போதனை',
-      si: 'බයිබල් පාඨ සහ නිකාය ඉගැන්වීම්',
+      en: 'Bible passages & denominational doctrine',
+      ta: 'வேதாகம வசனங்கள் & மரபுக் கோட்பாடு',
+      si: 'බයිබල් පාඨ සහ නිකාය මතවාදය',
     },
   },
   {
@@ -200,14 +200,14 @@ export const COMPARATIVE_ROLE_STAGES: ReadonlyArray<{
     number: 4,
     tradition: 'hinduism',
     label: {
-      en: '04 · Hindu Researcher',
-      ta: '04 · இந்து ஆய்வாளர்',
-      si: '04 · හින්දු පර්යේෂක',
+      en: '04 · Hindu Researcher (Primary Texts & Commentaries)',
+      ta: '04 · இந்து ஆய்வாளர் (மூல நூல்கள் & உரைகள்)',
+      si: '04 · හින්දු පර්යේෂක (මූලික පාඨ සහ විවරණ)',
     },
     role: {
-      en: 'Primary texts & named school commentaries',
-      ta: 'மூல நூல்கள் & பெயரிட்ட உரைகள்',
-      si: 'මූලික පාඨ සහ නම් කළ විවරණ',
+      en: 'Primary texts & commentaries',
+      ta: 'மூல நூல்கள் & உரைகள்',
+      si: 'මූලික පාඨ සහ විවරණ',
     },
   },
   {
@@ -215,14 +215,14 @@ export const COMPARATIVE_ROLE_STAGES: ReadonlyArray<{
     number: 5,
     tradition: 'buddhism',
     label: {
-      en: '05 · Buddhist Researcher',
-      ta: '05 · பௌத்த ஆய்வாளர்',
-      si: '05 · බෞද්ධ පර්යේෂක',
+      en: '05 · Buddhist Researcher (Pāli Canon & Theravāda Scholarship)',
+      ta: '05 · பௌத்த ஆய்வாளர் (பாளி நியமம் & தேரவாத ஆய்வு)',
+      si: '05 · බෞද්ධ පර්යේෂක (පාලි නියමය සහ ථේරවාද ශාස්ත්‍රය)',
     },
     role: {
-      en: 'Pāli / primary texts & attributed interpretations',
-      ta: 'பாளி / மூல நூல்கள் & பெயரிட்ட விளக்கங்கள்',
-      si: 'පාලි / මූලික පාඨ සහ ආරෝපිත අර්ථකථන',
+      en: 'Pāli Canon & Theravāda scholarship',
+      ta: 'பாளி நியமம் & தேரவாத ஆய்வு',
+      si: 'පාලි නියමය සහ ථේරවාද ශාස්ත්‍රය',
     },
   },
   {

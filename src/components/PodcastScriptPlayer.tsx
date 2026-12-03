@@ -313,13 +313,14 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       }
 
       const pConfig = personasConfig[detectedSpeaker];
+      // Keep empty speaker-label turns for audio-cache index stability; hide at render.
       result.push({
         id: i,
         type: 'speech',
         speaker: detectedSpeaker,
         speakerName: pConfig.name,
         role: pConfig.role,
-        text: speechText,
+        text: speechText.trim(),
         soundEffect: 'none',
         addressedTo
       });
@@ -1197,6 +1198,11 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
                   </div>
                 </div>
               );
+            }
+
+            // Hide empty speaker-label turns without shifting audio-cache indices.
+            if (!item.text.trim()) {
+              return <div id={`dialogue-item-${idx}`} key={idx} className="hidden" aria-hidden />;
             }
 
             // Render Dialogue Block
