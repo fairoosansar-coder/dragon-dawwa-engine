@@ -14,7 +14,11 @@ import { buildSourceRegistry } from '../src/server/research/sources/registry.ts'
 import { ayahHint, createIslamAdapter } from '../src/server/research/sources/islam.ts';
 import { parseBibleLocator } from '../src/server/research/sources/bible.ts';
 import { parseGitaLocator } from '../src/server/research/sources/hindu.ts';
-import { parseSuttaLocator, SUTTACENTRAL_PINNED_REVISION } from '../src/server/research/sources/suttacentral.ts';
+import {
+  parseSuttaLocator,
+  toSuttaUid,
+  SUTTACENTRAL_PINNED_REVISION,
+} from '../src/server/research/sources/suttacentral.ts';
 import {
   clearMemoryJobClaims,
   tryClaimJob,
@@ -685,6 +689,47 @@ describe('trilingual About disclosure', () => {
       assert.match(STRINGS[lang].aiPlayerNotice, /View sources|மூலங்களை|මූලාශ්‍ර/i);
       assert.match(STRINGS[lang].acjuEndorsementGuard, /ACJU/);
     }
+  });
+});
+
+describe('scripture locator normalisation & Role 7 abstention', () => {
+  it('normalises Pāli Canon locators to lowercase compact UIDs without stripping dots', () => {
+    for (const sample of ['Snp 1.8', 'SNP 1.8', 'Sutta Nipata 1.8', 'Karaniya Metta Sutta']) {
+      const loc = parseSuttaLocator(sample);
+      assert.ok(loc, sample);
+      assert.equal(loc!.uid, 'snp1.8', sample);
+      assert.equal(toSuttaUid(loc!.collection, loc!.discourse), 'snp1.8', sample);
+    }
+    assert.equal(parseSuttaLocator('Dhp 1')?.uid, 'dhp1');
+    assert.equal(parseSuttaLocator('MN 10')?.uid, 'mn10');
+    assert.equal(parseSuttaLocator('Dhammapada Chapter 99')?.knownMissing, true);
+    assert.equal(parseSuttaLocator('Snp 99.99')?.uid, 'snp99.99');
+    // Must not steal “an 21” from “Qur’an 21:107” when Metta / Snp is present.
+    const mixed = parseSuttaLocator(
+      'Compare Islamic mercy in Qur’an 21:107 with Buddhist compassion in Snp 1.8 Metta',
+    );
+    assert.ok(mixed);
+    assert.equal(mixed!.uid, 'snp1.8');
+    assert.equal(parseSuttaLocator('AN 3.65')?.uid, 'an3.65');
+  });
+
+  it('Role 7 abstains clearly when a selected tradition has no opened edition', async () => {
+    const result = await runComparativeResearch({
+      question: 'Compare Islamic mercy in Qur’an 21:107 with Dhammapada Chapter 99',
+      language: 'en',
+      traditions: ['islam', 'buddhism'],
+      fixtureMode: true,
+    });
+    assert.equal(result.personalPlaybackUnlocked, false);
+    assert.equal(result.meta.scriptCheck?.outcome, 'abstain');
+    assert.match(
+      result.meta.scriptCheck?.detail ?? '',
+      /Central comparison abstained: missing primary source edition for selected tradition/i,
+    );
+    assert.doesNotMatch(
+      result.meta.scriptCheck?.detail ?? '',
+      /Peripheral unsupported claims remained after one repair attempt/i,
+    );
   });
 });
 
