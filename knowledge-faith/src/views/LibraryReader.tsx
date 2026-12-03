@@ -27,6 +27,7 @@ import {
 } from '../shared/hadithVoices.ts';
 import type { LibraryDocument } from '../shared/libraryDocument.ts';
 import { LANGUAGE_NAMES, type Lang } from '../shared/sources.ts';
+import { PublicationFileFrame } from '../components/hub/PublicationFileFrame.tsx';
 import { Card, ErrorNote, Loading, Notice } from '../components/ui.tsx';
 
 const PLACE_KEY = 'kf-library-place';
@@ -541,10 +542,10 @@ export function LibraryReader({ itemId, backHref }: { itemId: number; backHref: 
                 {file.kind === 'pdf' ? 'Publication file' : 'Original recording'}
               </h2>
               {file.kind === 'pdf' ? (
-                <iframe
+                <PublicationFileFrame
                   title={data.title || 'Publication file'}
-                  src={file.viewUrl}
-                  className="h-[70vh] w-full rounded-2xl border border-pine/10 bg-white"
+                  viewUrl={file.viewUrl}
+                  sourceUrl={file.sourceUrl}
                 />
               ) : file.kind === 'audio' ? (
                 <AudioControl id={`library-${data.id}`} url={file.sourceUrl} />
