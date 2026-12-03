@@ -257,26 +257,33 @@ function ComparativeSevenRoleBoard({
     .map((turn, index) => ({ turn, index }))
     .filter(({ turn }) => Boolean(turn.text?.trim()));
 
-  const handlePlayStudio = (startTurnIdx = 0) => {
+  const handlePlayStudio = (
+    startTurnIdx = 0,
+    source: 'main' | 'transcript' = 'main',
+  ) => {
+    // Role 7 gate — never speak until personal playback is unlocked.
+    if (!personalPlaybackUnlocked) return;
     // Pass full turn list + startIndex so TTS expansion keeps source indices aligned.
     // currentSourceIndex maps speech chunks back to transcript turns for highlighting.
     const lines = visibleTurns.map(({ turn }) => turn.text);
     const speakers = visibleTurns.map(({ turn }) => turn.speaker);
     if (!lines.length || !lines.some(t => t.trim())) return;
-    if (
-      startTurnIdx === 0
-      && lineTts.sessionId === studioSessionId
-      && lineTts.status === 'playing'
-    ) {
+    // Main Play control: toggle pause/resume on the active session.
+    if (source === 'main' && lineTts.sessionId === studioSessionId && lineTts.status === 'playing') {
       lineTts.pause();
       return;
     }
-    if (
-      startTurnIdx === 0
-      && lineTts.sessionId === studioSessionId
-      && lineTts.status === 'paused'
-    ) {
+    if (source === 'main' && lineTts.sessionId === studioSessionId && lineTts.status === 'paused') {
       void lineTts.jumpToSource(Math.max(0, lineTts.currentSourceIndex));
+      return;
+    }
+    // Transcript turn clicks always seek/start at that source turn (even mid-playback).
+    if (
+      source === 'transcript'
+      && lineTts.sessionId === studioSessionId
+      && lineTts.status !== 'idle'
+    ) {
+      void lineTts.jumpToSource(startTurnIdx);
       return;
     }
     setAudioPlaybackRate(speed);
@@ -297,12 +304,33 @@ function ComparativeSevenRoleBoard({
     lang,
     verdictHeadline: dossier?.executiveVerdict?.slice(0, 180) || 'Comparative scholarly dossier',
     verdictClassification: 'Comparative scholarly dossier · verify before use',
-    executiveSummary: dossier?.islamicSynthesis || scriptText || '',
+    // Persist the full dossier markdown so archive reopen still has quotes/distinctions.
+    executiveSummary:
+      dossier?.markdown?.trim()
+      || [dossier?.executiveVerdict, dossier?.islamicSynthesis, scriptText].filter(Boolean).join('\n\n'),
     confidenceScore: null,
     status: 'live_synthesis',
     reportOrigin: 'live_synthesis',
     createdAt: new Date().toISOString(),
-    agents: [],
+    agents: (dossier?.sections ?? []).map((section, index) => ({
+      agentId: (section.tradition === 'islam' ? 'hadith_sunnah' : 'linguistic_maqasid') as
+        | 'hadith_sunnah'
+        | 'linguistic_maqasid',
+      agentNumber: index + 1,
+      personaName: section.title,
+      title: section.title,
+      roleBadge: 'Comparative desk',
+      summary: [
+        ...section.fullQuotes,
+        section.linguisticNotes,
+        section.theologicalDistinctions,
+      ].filter(Boolean).join('\n\n'),
+      keyPoints: section.fullQuotes.slice(0, 4),
+      arabicQuote: undefined,
+      citations: section.evidenceIds,
+      verdictBadge: section.tradition,
+      confidenceScore: '—',
+    })),
     retrievedPassages: [],
     roundtableTurns: visibleTurns.map(({ turn }) => ({
       speaker: turn.speaker,
@@ -315,8 +343,12 @@ function ComparativeSevenRoleBoard({
       badge: 'Comparative',
       headline: 'Comparative studio',
       summary: dossier?.executiveVerdict || '',
-      empiricalPillars: [],
-      methodologicalNote: 'Grounded in opened primary sources only.',
+      empiricalPillars: (dossier?.sections ?? []).map(section => ({
+        domain: section.title,
+        finding: section.theologicalDistinctions,
+        oneStepAheadNote: section.linguisticNotes,
+      })),
+      methodologicalNote: 'Grounded in opened primary sources only. Reopen uses archived dossier text.',
     },
   };
 
@@ -540,7 +572,7 @@ function ComparativeSevenRoleBoard({
             type="button"
             data-testid="play-studio-roundtable"
             disabled={!personalPlaybackUnlocked || visibleTurns.length === 0}
-            onClick={() => handlePlayStudio(0)}
+            onClick={() => handlePlayStudio(0, 'main')}
             className="inline-flex items-center gap-2 rounded-full bg-pine px-4 py-2 text-[13px] font-extrabold text-[#F9E7B9] disabled:opacity-50"
           >
             {lineTts.sessionId === studioSessionId && lineTts.status === 'playing' ? (
@@ -583,8 +615,9 @@ function ComparativeSevenRoleBoard({
                 data-speaker={turn.speaker}
                 data-active={active ? 'true' : 'false'}
                 data-tts-line-active={active ? 'true' : undefined}
-                onClick={() => handlePlayStudio(index)}
-                className={`block w-full rounded-2xl border px-3 py-2.5 text-left transition ${
+                disabled={!personalPlaybackUnlocked}
+                onClick={() => handlePlayStudio(index, 'transcript')}
+                className={`block w-full rounded-2xl border px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
                   active
                     ? 'border-pine bg-sand ring-1 ring-pine/40'
                     : 'border-gold/35 bg-sand/70 hover:border-pine/40'

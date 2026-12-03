@@ -1052,8 +1052,13 @@ describe('Codex follow-up regressions', () => {
     const hadith = result.evidence.filter(e => /bukhari|muslim|tirmidhi|hadith/i.test(e.work + e.id));
     assert.ok(hadith.length >= 1, 'expected thematic Hadith fixtures for mercy / 21:107');
     assert.ok(
-      hadith.some(h => /6013|2319|1924/.test(h.locator) || /6013|2319|1924/.test(h.id)),
-      'expected Bukhari 6013 / Muslim 2319 / Tirmidhi 1924 style locators',
+      hadith.some(
+        h =>
+          /6013|2319|1924|6030/.test(h.locator)
+          || /6013|2319|1924|6030/.test(h.id)
+          || /6013|2319|1924|6030/.test(h.context ?? ''),
+      ),
+      'expected Bukhari 6013 / Muslim 2319 (reader 6030) / Tirmidhi 1924 style locators',
     );
     assert.equal(result.meta.asyncStage === 'ready' || result.meta.asyncStage === 'failed', true);
   });

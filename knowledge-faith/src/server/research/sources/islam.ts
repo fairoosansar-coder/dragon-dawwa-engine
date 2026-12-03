@@ -9,10 +9,22 @@ import {
   quoteWithoutMidSentenceTruncate,
   type ComparativeEvidenceRecord,
 } from '../../../shared/research/comparative.ts';
+import { sunnahComHadithUrl } from '../../../shared/sunnahReference.ts';
 import { getHadith } from '../../hadith.ts';
 import type { ResearchPorts } from '../engine.ts';
 import type { AdapterFetchResult, PrimaryTextQuery, TraditionSourceAdapter } from './types.ts';
 import { missingEditionResult } from './types.ts';
+
+/**
+ * Named mercy narrations for “Hadith” + 21:107 / mercy themes.
+ * Numbers are hadith-api classic-reader keys; Sunnah.com cites come from the
+ * accepted crosswalk (Muslim reader 6030 ↔ Sunnah 2319 a — not reader 2319).
+ */
+const NAMED_MERCY_HADITH_TARGETS = [
+  { collection: 'bukhari', number: 6013, label: 'Sahih al-Bukhari' },
+  { collection: 'muslim', number: 6030, label: 'Sahih Muslim' },
+  { collection: 'tirmidhi', number: 1924, label: 'Jami` at-Tirmidhi' },
+] as const;
 
 const CHECKED_ON = '2026-12-02';
 
@@ -247,24 +259,34 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
         // Named mercy locators require an explicit Hadith ask — never inject on “mercy” / 21:107 alone.
         const explicitHadithAsk = wantsThematicHadith(query.question);
         if (explicitHadithAsk && mercyTheme(query.question)) {
-          // Prefer the named mercy locators (Bukhari 6013 / Muslim 2319 / Tirmidhi 1924).
-          for (const target of [
-            { collection: 'bukhari', number: 6013, label: 'Sahih al-Bukhari' },
-            { collection: 'muslim', number: 2319, label: 'Sahih Muslim' },
-            { collection: 'tirmidhi', number: 1924, label: 'Jami` at-Tirmidhi' },
-          ] as const) {
+          // Prefer named mercy locators via correct hadith-api reader keys + Sunnah crosswalk.
+          for (const target of NAMED_MERCY_HADITH_TARGETS) {
             try {
               const hit = await getHadith(target.collection, target.number, query.language);
               if (!hit?.text) continue;
               const excerpt = quoteWithoutMidSentenceTruncate(hit.text);
-              const url = `https://sunnah.com/${target.collection}/${target.number}`;
+              const readerNumber = hit.number ?? target.number;
+              const sunnahCollection = hit.sunnahCollection ?? target.collection;
+              const sunnahNumber = hit.sunnahNumber ?? null;
+              const url = sunnahNumber
+                ? sunnahComHadithUrl(sunnahCollection, sunnahNumber)
+                : `https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/eng-${target.collection}/${readerNumber}.min.json`;
+              const locator = sunnahNumber ?? String(readerNumber);
+              const numberingNote = sunnahNumber
+                ? hit.sunnahMatch === 'different'
+                  ? `hadith-api reader #${readerNumber}; accepted Sunnah.com cite ${sunnahCollection}:${sunnahNumber} (numbering differs from reader edition).`
+                  : `hadith-api reader #${readerNumber}; Sunnah.com ${sunnahCollection}:${sunnahNumber}.`
+                : `hadith-api reader #${readerNumber}. No accepted Sunnah.com cross-link for this key.`;
+              const gradeNote = hit.grades?.length
+                ? `Published grade: ${hit.grades.map(g => [g.name, g.grade].filter(Boolean).join(': ')).filter(Boolean).join('; ')}`
+                : 'Grade not supplied by source.';
               records.push({
-                id: `islam:hadith:${target.collection}:${target.number}`,
+                id: `islam:hadith:${target.collection}:${readerNumber}`,
                 tradition: 'islam',
                 school: null,
                 work: target.label,
-                locator: String(target.number),
-                edition: 'hadith-api / Sunnah reference',
+                locator,
+                edition: 'hadith-api (fawazahmed0) classic-reader edition',
                 translatorOrAuthor: null,
                 language: query.language,
                 sourceClass: 'translation',
@@ -272,9 +294,7 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
                 retrievedAt: now,
                 revisionOrDigest: digest(excerpt),
                 permittedExcerpt: excerpt,
-                context: hit.grades?.length
-                  ? `Published grade: ${hit.grades.map(g => [g.name, g.grade].filter(Boolean).join(': ')).filter(Boolean).join('; ')}`
-                  : 'Grade not supplied by source.',
+                context: `${numberingNote} ${gradeNote}`,
                 rights: { ...ISLAM_SOURCE_RIGHTS, canonicalUrl: url },
                 originalText: hit.arabic,
                 translationText: hit.text,
@@ -286,10 +306,14 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
         }
         if (explicitHadithAsk && ports.searchStudyHadith && records.filter(r => r.work !== 'Qur’an').length < 2) {
           // Broader classic-collection search when named locators were unavailable.
+          // Derive phrases from the question; only add mercy stems when the theme is mercy.
+          const studyPhrases = mercyTheme(query.question)
+            ? ['mercy', 'merciful', 'رحم', 'rahma', ...phrases.slice(0, 2)]
+            : phrases.slice(0, 4);
           const study = await ports.searchStudyHadith(
             query.language,
             query.question,
-            ['mercy', 'merciful', 'رحم', 'rahma', ...phrases.slice(0, 2)],
+            studyPhrases,
             ['bukhari', 'muslim', 'tirmidhi'],
             signal,
           );
@@ -304,7 +328,7 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
               school: null,
               work: hit.collectionName || 'Hadith',
               locator,
-              edition: 'hadith-api / Sunnah reference',
+              edition: 'hadith-api (fawazahmed0) classic-reader edition',
               translatorOrAuthor: null,
               language: query.language,
               sourceClass: 'translation',
@@ -312,7 +336,9 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
               retrievedAt: now,
               revisionOrDigest: digest(excerpt),
               permittedExcerpt: excerpt,
-              context: hit.grade ? `Published grade: ${hit.grade}` : 'Grade not supplied by source.',
+              context: hit.grade
+                ? `hadith-api reader #${locator}. Published grade: ${hit.grade}`
+                : `hadith-api reader #${locator}. Grade not supplied by source.`,
               rights: { ...ISLAM_SOURCE_RIGHTS, canonicalUrl: hit.url },
               originalText: hit.arabic,
               translationText: hit.text,
@@ -320,7 +346,11 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
           }
         }
         if (phrases.length && ports.searchHadeeth && records.filter(r => r.work !== 'Qur’an').length < 2) {
-          const searchPhrase = explicitHadithAsk && mercyTheme(query.question) ? 'mercy' : phrases[0]!;
+          // Subject-derived HadeethEnc phrase; mercy keyword only for mercy-themed Hadith asks.
+          const searchPhrase =
+            explicitHadithAsk && mercyTheme(query.question)
+              ? 'mercy'
+              : phrases[0]!;
           const found = await ports.searchHadeeth(query.language, searchPhrase, 1, signal);
           for (const item of found.slice(0, 2)) {
             const loaded = await ports.loadHadeeth(query.language, item.id, signal);
