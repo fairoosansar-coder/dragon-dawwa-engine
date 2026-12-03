@@ -284,8 +284,8 @@ function pickTranslator(translations: SuttaPlexTranslation[] | undefined, prefer
 
 /**
  * Resolve a compact uid through suttaplex / legacy suttas APIs.
- * Uses top-level `range_uid` from `/api/suttas/<uid>` when the leaf is a range
- * (an1.1 → an1.1-10, dhp1 → dhp1-20).
+ * Always consults `/api/suttas/<uid>` for `range_uid` (an1.1 → an1.1-10, dhp1 → dhp1-20),
+ * even when suttaplex already returns a compact leaf id.
  */
 export async function resolveSuttaUid(
   loc: SuttaLocator,
@@ -303,40 +303,39 @@ export async function resolveSuttaUid(
     acronym?: string | null;
   } | null;
 
-  let uid = String(plex?.uid ?? '').trim() || null;
   let translator = pickTranslator(plex?.translations);
+  const plexUid = String(plex?.uid ?? plex?.range_uid ?? '').trim() || null;
 
-  if (!uid) {
-    // Legacy / ranged lookup: /api/suttas/<uid> exposes range_uid when the compact uid is not a leaf.
-    const suttaBody = (await fetchJson(
-      `https://suttacentral.net/api/suttas/${encodeURIComponent(loc.uid)}?lang=en&siteLanguage=en`,
-      signal,
-    )) as {
-      range_uid?: string | null;
-      suttaplex?: { uid?: string | null; range_uid?: string | null; translations?: SuttaPlexTranslation[] };
-      candidate_authors?: Array<{ author_uid?: string; lang?: string }>;
-    } | null;
-    const ranged =
-      String(suttaBody?.range_uid ?? suttaBody?.suttaplex?.range_uid ?? suttaBody?.suttaplex?.uid ?? '').trim()
-      || null;
-    if (!ranged) return null;
-    uid = ranged;
-    if (!translator) {
-      translator = pickTranslator(suttaBody?.suttaplex?.translations);
-      if (!translator && Array.isArray(suttaBody?.candidate_authors)) {
-        const enAuthor = suttaBody!.candidate_authors!.find(a => String(a.lang ?? '').toLowerCase() === 'en');
-        translator = enAuthor?.author_uid ?? null;
-      }
+  // Prefer range_uid from /api/suttas even when plex returns a compact leaf (dhp1 / an1.1).
+  const suttaBody = (await fetchJson(
+    `https://suttacentral.net/api/suttas/${encodeURIComponent(loc.uid)}?lang=en&siteLanguage=en`,
+    signal,
+  )) as {
+    range_uid?: string | null;
+    suttaplex?: { uid?: string | null; range_uid?: string | null; translations?: SuttaPlexTranslation[] };
+    candidate_authors?: Array<{ author_uid?: string; lang?: string }>;
+  } | null;
+
+  const ranged =
+    String(suttaBody?.range_uid ?? suttaBody?.suttaplex?.range_uid ?? '').trim() || null;
+  const uid = ranged || plexUid || String(suttaBody?.suttaplex?.uid ?? '').trim() || null;
+  if (!uid) return null;
+
+  if (!translator) {
+    translator = pickTranslator(suttaBody?.suttaplex?.translations);
+    if (!translator && Array.isArray(suttaBody?.candidate_authors)) {
+      const enAuthor = suttaBody!.candidate_authors!.find(a => String(a.lang ?? '').toLowerCase() === 'en');
+      translator = enAuthor?.author_uid ?? null;
     }
-    // Refresh plex metadata for the ranged uid (translator discovery).
+  }
+
+  if (ranged && ranged !== plexUid) {
     const rangedPlexBody = await fetchJson(`https://suttacentral.net/api/suttaplex/${encodeURIComponent(uid)}`, signal);
     const rangedItem = Array.isArray(rangedPlexBody) ? rangedPlexBody[0] : rangedPlexBody;
     const rangedPlex = (rangedItem && typeof rangedItem === 'object' ? rangedItem : null) as {
       translations?: SuttaPlexTranslation[];
     } | null;
     translator = pickTranslator(rangedPlex?.translations) ?? translator;
-  } else if (plex?.range_uid) {
-    uid = String(plex.range_uid).trim() || uid;
   }
 
   return { uid, translator: translator ?? 'sujato' };
@@ -374,8 +373,18 @@ async function fetchLegacySutta(uid: string, signal?: AbortSignal): Promise<Open
     root_text?: { text?: string } | string | null;
     bilara_root_text?: Record<string, string> | null;
     bilara_translated_text?: Record<string, string> | null;
+    range_uid?: string | null;
+    suttaplex?: { uid?: string | null; range_uid?: string | null };
   } | null;
   if (!body) return null;
+
+  // If this compact uid is only a pointer into a ranged leaf, open the range instead.
+  const ranged = String(body.range_uid ?? body.suttaplex?.range_uid ?? '').trim();
+  if (ranged && ranged !== uid) {
+    const bilara = await fetchBilaraSutta(ranged, 'sujato', signal);
+    if (bilara) return bilara;
+    return fetchLegacySutta(ranged, signal);
+  }
 
   if (body.bilara_translated_text && typeof body.bilara_translated_text === 'object') {
     const root = joinSegments(body.bilara_root_text ?? undefined);
