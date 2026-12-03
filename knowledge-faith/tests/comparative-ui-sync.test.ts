@@ -61,6 +61,10 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(countdown, /COMPARATIVE_ROLE_STAGES/);
     assert.match(countdown, /countdown-not-needed/);
     assert.match(countdown, /data-research-mode=\{researchMode\}/);
+    assert.match(countdown, /applicableIndexes/);
+    assert.match(countdown, /comparativeProgressSlot/);
+    assert.match(desk, /New comparative runs follow the language chip/);
+    assert.match(desk, /lang,\n\s*traditions,/);
     assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.en, '01 · Planner');
     assert.equal(COMPARATIVE_ROLE_STAGES[6]?.label.en, '07 · Independent Automated Verifier');
     assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.ta, '01 · திட்டமிடுபவர்');

@@ -216,8 +216,30 @@ export function SevenAgentCountdownCard({
   traditions?: readonly FaithTradition[];
 }) {
   const comparative = researchMode === 'comparative';
-  const { remainingSeconds, elapsedSeconds, activeStageIndex, activeStageNumber, percent } =
-    useResearchCountdown(true, totalSeconds);
+  const countdown = useResearchCountdown(true, totalSeconds);
+  const { remainingSeconds, elapsedSeconds, percent } = countdown;
+
+  // Comparative progress skips Not needed roles but keeps original 01–07 display numbers.
+  const applicableIndexes = comparative
+    ? COMPARATIVE_ROLE_STAGES.map((stage, idx) =>
+        comparativeRoleApplicable(stage.id, traditions) ? idx : -1,
+      ).filter(idx => idx >= 0)
+    : [];
+  const applicableCount = Math.max(1, applicableIndexes.length);
+  const comparativeProgressSlot = comparative
+    ? Math.min(
+        applicableCount - 1,
+        Math.floor(
+          ((totalSeconds - remainingSeconds) / Math.max(1, totalSeconds)) * applicableCount,
+        ),
+      )
+    : 0;
+  const activeStageIndex = comparative
+    ? (applicableIndexes[comparativeProgressSlot] ?? applicableIndexes[0] ?? 0)
+    : countdown.activeStageIndex;
+  const activeStageNumber = comparative
+    ? (COMPARATIVE_ROLE_STAGES[activeStageIndex]?.number ?? activeStageIndex + 1)
+    : countdown.activeStageNumber;
 
   const headline = comparative
     ? lang === 'ta'
@@ -374,7 +396,9 @@ export function SevenAgentCountdownCard({
               const Icon = COMPARATIVE_ICONS[idx] ?? Layers;
               const accentHex = COMPARATIVE_ACCENTS[idx] ?? '#0F5132';
               const applicable = comparativeRoleApplicable(stage.id, traditions);
-              const isCompleted = applicable && idx < activeStageIndex;
+              const applicablePos = applicableIndexes.indexOf(idx);
+              const isCompleted =
+                applicable && applicablePos >= 0 && applicablePos < comparativeProgressSlot;
               const isCurrent = applicable && idx === activeStageIndex;
               const status = !applicable
                 ? 'not_needed'

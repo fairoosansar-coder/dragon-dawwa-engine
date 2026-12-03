@@ -449,7 +449,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         credentials: 'include',
         body: JSON.stringify({
           question: trimmed,
-          lang: researchLang,
+          // New comparative runs follow the language chip (`lang`), not a stale URL ?lang= reopen override.
+          lang,
           traditions,
         }),
       });
