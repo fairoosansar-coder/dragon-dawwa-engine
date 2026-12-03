@@ -13,17 +13,47 @@ const CHECKED_ON = '2026-12-02';
 /** Pinned Bilara / SC revision label for reproducible checks. */
 export const SUTTACENTRAL_PINNED_REVISION = 'sc-bilara-2024.10';
 
+/**
+ * Default Bilara rights for Public Domain editions:
+ * - Pāli root (`ms`) and Bhante Sujato English (`sujato`) are dedicated CC0 1.0 Universal.
+ * Full quotation, paraphrase, and audio narration reuse are permitted with attribution.
+ * Restricted non-CC0 editions must call {@link rightsForBilaraEdition} instead.
+ */
 export const BUDDHIST_SOURCE_RIGHTS = {
-  source: 'SuttaCentral Bilara data',
+  source: 'SuttaCentral Bilara data (ms Pāli root / sujato English)',
   conditions:
-    'Pin a revision. Preserve collection, discourse, segment IDs, original language, and translator. Check edition-specific permissions. Identify Theravāda or another tradition explicitly. Never generalise one monk’s interpretation to all Buddhists.',
+    'CC0 1.0 Universal (Public Domain). Pin a revision when possible. Preserve collection, discourse, segment IDs, original language, translator, and attribution. Identify Theravāda or another tradition explicitly. Never generalise one monk’s interpretation to all Buddhists.',
   generatedWork: false,
   checkedOn: CHECKED_ON,
   attributionRequired: true,
   fullTextStorageAllowed: true,
-  narrationReuseAllowed: false,
+  narrationReuseAllowed: true,
+  license: 'CC0-1.0',
   canonicalUrl: 'https://suttacentral.net/',
 } as const;
+
+/** Restricted Bilara / SC editions that are not CC0 — cite locator only; do not narrate. */
+export const BUDDHIST_SOURCE_RIGHTS_RESTRICTED = {
+  source: 'SuttaCentral Bilara data (restricted edition)',
+  conditions:
+    'Edition-specific permissions apply. Preserve collection, discourse, segment IDs, original language, and translator. Do not narrate or store beyond the permitted excerpt without an explicit licence. Identify Theravāda or another tradition explicitly.',
+  generatedWork: false,
+  checkedOn: CHECKED_ON,
+  attributionRequired: true,
+  fullTextStorageAllowed: false,
+  narrationReuseAllowed: false,
+  license: null,
+  canonicalUrl: 'https://suttacentral.net/',
+} as const;
+
+/** Resolve Bilara edition rights: `ms` + `sujato` are CC0; other translators stay restricted. */
+export function rightsForBilaraEdition(translatorOrAuthor: string | null | undefined) {
+  const slug = (translatorOrAuthor ?? '').trim().toLowerCase();
+  if (!slug || slug === 'sujato' || slug === 'ms' || /\bsujato\b/.test(slug)) {
+    return { ...BUDDHIST_SOURCE_RIGHTS };
+  }
+  return { ...BUDDHIST_SOURCE_RIGHTS_RESTRICTED };
+}
 
 /** Dhammapada chapter count in the Pāli Canon (Yamakavagga … Brāhmaṇavagga). */
 const DHP_CHAPTER_COUNT = 26;
@@ -468,7 +498,7 @@ export function buddhistFixtureRecords(query: PrimaryTextQuery): ComparativeEvid
       revisionOrDigest: digest(`${SUTTACENTRAL_PINNED_REVISION}|${translation}`),
       permittedExcerpt: translation,
       context: `Pāli: ${pali}. Pinned revision ${SUTTACENTRAL_PINNED_REVISION}. Local Sri Lankan scholarship is labelled separately when cited.`,
-      rights: { ...BUDDHIST_SOURCE_RIGHTS },
+      rights: rightsForBilaraEdition('sujato'),
       originalText: pali,
       translationText: translation,
     },
@@ -540,7 +570,10 @@ export function createSuttaCentralAdapter(): TraditionSourceAdapter {
           context: opened.pali
             ? `Pāli excerpt: ${opened.pali.slice(0, 280)}. Segments: ${opened.segmentIds.slice(0, 8).join(', ')}${opened.segmentIds.length > 8 ? '…' : ''}. Live retrieval — not pinned to ${SUTTACENTRAL_PINNED_REVISION}.`
             : `Pāli root text not returned for this uid. Live retrieval — not pinned to ${SUTTACENTRAL_PINNED_REVISION}.`,
-          rights: { ...BUDDHIST_SOURCE_RIGHTS, canonicalUrl: opened.url },
+          rights: {
+            ...rightsForBilaraEdition(opened.translator),
+            canonicalUrl: opened.url,
+          },
           originalText: opened.pali,
           translationText: opened.translation,
         };

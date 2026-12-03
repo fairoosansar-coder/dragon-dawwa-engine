@@ -7,7 +7,9 @@ export {
   buddhistFixtureRecords,
   parseSuttaLocator,
   toSuttaUid,
+  rightsForBilaraEdition,
   BUDDHIST_SOURCE_RIGHTS,
+  BUDDHIST_SOURCE_RIGHTS_RESTRICTED,
   SUTTACENTRAL_PINNED_REVISION,
 } from './suttacentral.ts';
 export type {
