@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ContentText } from '../components/ContentText.tsx';
 import { LivingWavePlayer } from '../components/audio/LivingWavePlayer.tsx';
 import type { RoundtableLine } from '../shared/research/roundtable.ts';
+import { useApp } from '../lib/store.tsx';
 
 function stampSeconds(at?: string): number {
   if (!at) return 0;
@@ -22,18 +23,23 @@ export function PodcastPlayer({
   lines,
   audioBase64,
   mimeType,
+  sources,
 }: {
   episodeId: string;
   lines: RoundtableLine[];
   audioBase64?: string;
   mimeType?: string;
+  /** Optional linked sources shown in the View sources drawer. */
+  sources?: { id: string; title: string; locator?: string; url?: string | null; excerpt?: string }[];
 }) {
+  const { t } = useApp();
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
   const [rate, setRate] = useState(1);
   const [active, setActive] = useState(0);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const src = audioBase64 ? `data:${mimeType || 'audio/wav'};base64,${audioBase64}` : undefined;
   const planned = Math.max(1, ...lines.map(line => stampSeconds(line.at)));
   const scale = duration > 0 ? duration / planned : 1;
@@ -161,6 +167,33 @@ export function PodcastPlayer({
           }}
         />
         {!src && <p className="mt-2 text-xs text-ink/60">Generate audio to play this episode. The transcript is ready.</p>}
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-[#064936]" data-testid="ai-player-notice">
+          <span>{t.aiPlayerNotice}</span>
+          <button
+            type="button"
+            data-testid="podcast-view-sources"
+            className="rounded-full border border-[#C9A14E]/55 bg-[#F4ECD8] px-2.5 py-0.5 font-semibold"
+            onClick={() => setSourcesOpen(open => !open)}
+          >
+            {t.viewSources}
+          </button>
+        </div>
+        {sourcesOpen && (
+          <aside data-testid="podcast-sources-drawer" className="mt-2 max-h-40 overflow-auto rounded-xl border border-[#C9A14E]/40 bg-white/70 p-2 text-[11px] text-[#064936]">
+            {(sources ?? []).length === 0 && <p>Linked sources appear here when the episode carries citations.</p>}
+            {(sources ?? []).map(source => (
+              <div key={source.id} className="border-b border-[#C9A14E]/25 py-1 last:border-0">
+                <div className="font-semibold">{source.title}{source.locator ? ` · ${source.locator}` : ''}</div>
+                {source.excerpt && <p>{source.excerpt}</p>}
+                {source.url && (
+                  <a className="underline" href={source.url} target="_blank" rel="noreferrer">
+                    {source.url}
+                  </a>
+                )}
+              </div>
+            ))}
+          </aside>
+        )}
         <audio
           ref={audioRef}
           data-episode={episodeId}

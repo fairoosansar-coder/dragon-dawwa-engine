@@ -32,6 +32,20 @@ export function AboutView() {
           {t.sourcesNote}
         </p>
 
+        <p
+          data-testid="ai-research-disclosure"
+          className="mt-2 rounded-xl border border-emerald-700/20 bg-emerald-50/60 px-3 py-2 text-xs leading-relaxed text-stone-800"
+        >
+          {t.aiResearchDisclosure}
+        </p>
+
+        <p
+          data-testid="acju-endorsement-guard"
+          className="mt-2 rounded-xl border border-stone-300/70 bg-stone-50 px-3 py-2 text-xs leading-relaxed text-stone-700"
+        >
+          {t.acjuEndorsementGuard}
+        </p>
+
         <p className="mt-2 rounded-xl border border-amber-300/60 bg-amber-50/70 px-3 py-2 text-xs leading-relaxed text-amber-950">
           {t.uiNote}
         </p>

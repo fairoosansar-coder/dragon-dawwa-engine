@@ -22,6 +22,13 @@ export type ResearchScope = 'knowledge' | 'quran' | 'hadith' | 'books';
 
 export type ResearchTeamId = 'quran' | 'hadith' | 'books';
 
+/** Opt-in Multi-Faith mode. Legacy jobs omit this and are treated as islamic. */
+export type ResearchMode = 'islamic' | 'comparative';
+
+export type FaithTradition = 'islam' | 'christianity' | 'hinduism' | 'buddhism';
+
+export type IslamicDomainField = 'hadith' | 'quran' | 'fiqh' | 'seerah' | 'knowledge';
+
 export type AgentRunStatus = 'ran' | 'not_run' | 'unavailable';
 
 export type ResearchNoticeId = 'forward-hadith' | 'forward-quran' | 'forward-books' | 'forward-knowledge';
@@ -176,6 +183,26 @@ export interface ResearchJobView {
     /** 1 is the first result. A later Parallel result increments this and does not replace audio that is playing. */
     revision?: number;
   };
+  /**
+   * Additive Multi-Faith Comparative Research fields (PR comparative engine).
+   * Omitted on legacy Islamic-only jobs. Feature-flagged via DD_COMPARATIVE_RESEARCH.
+   */
+  researchMode?: ResearchMode;
+  traditions?: FaithTradition[];
+  islamicDomain?: IslamicDomainField | null;
+  /** Completed vs applicable role tallies — never imply verification by themselves. */
+  comparativeRoleCounts?: { completed: number; applicable: number };
+  /** Distinct pipeline statuses: research / automated script check / audio / human review. */
+  pipelineStatuses?: {
+    research: 'idle' | 'running' | 'done' | 'failed';
+    scriptCheck: 'idle' | 'running' | 'done' | 'failed';
+    audio: 'idle' | 'running' | 'done' | 'failed';
+    humanReview: 'idle' | 'running' | 'done' | 'failed' | 'not_recorded';
+  };
+  /** True only after independent automated script check passes — human review must not gate this. */
+  personalPlaybackUnlocked?: boolean;
+  /** Opaque comparative run payload reference (server archive id). */
+  comparativeRunId?: string | null;
 }
 
 export interface ClaimEvidence {

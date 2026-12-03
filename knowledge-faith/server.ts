@@ -113,6 +113,8 @@ import { studioRouter } from './src/server/studio/routes.ts';
 import { openPassageRouter } from './src/server/openPassage/routes.ts';
 import { HumanReviewStore } from './src/server/research/humanReviewStore.ts';
 import { humanReviewRouter } from './src/server/research/humanReviewRoutes.ts';
+import { comparativeResearchRouter } from './src/server/research/comparative/routes.ts';
+import { comparativeResearchEnabled } from './src/shared/research/comparative.ts';
 import { applyPersistDir, persistRoot } from './src/server/persist.ts';
 import { collectionSummary } from './src/server/hadeethenc/collection.ts';
 import { listSavedEpisodes, readSavedEpisode, saveEpisodeAudio } from './src/server/research/savedWork.ts';
@@ -202,6 +204,7 @@ function releaseInfo(): { sha: string; builtAt: string } {
 
 app.get('/api/health', (_req, res) => {
   res.json({
+    comparativeResearch: comparativeResearchEnabled(),
     status: 'ok',
     app: 'DRAGON DAWWA',
     ai: geminiConfigured(),
@@ -221,6 +224,7 @@ app.get('/api/config', (_req, res) => {
   res.json({
     ai: geminiConfigured(),
     anthropic: anthropicConfigured(),
+    comparativeResearch: comparativeResearchEnabled(),
     reciters: RECITERS,
     voices: VOICES,
     prayerMethods: PRAYER_METHODS,
@@ -1492,6 +1496,12 @@ app.use(
 
 const reviewStore = new HumanReviewStore(path.join(dataDir, 'human-reviews.json'));
 app.use(humanReviewRouter({ accounts: editorAccounts, reviews: reviewStore }));
+app.use(
+  comparativeResearchRouter({
+    requireAuth: requireSeekerAuth,
+    fixtureModeDefault: process.env.NODE_TEST_CONTEXT === '1',
+  }),
+);
 if (process.env.REVIEW_DEMO === '1') {
   app.post('/api/review-demo/seed', (req, res) => {
     const id = typeof req.body?.id === 'string' && /^[A-Za-z0-9-]{8,80}$/.test(req.body.id) ? req.body.id : randomUUID();

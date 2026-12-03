@@ -1,0 +1,190 @@
+/**
+ * HTTP routes for opt-in Comparative Research (feature-flagged).
+ */
+
+import express from 'express';
+import {
+  comparativeResearchEnabled,
+  suggestTraditionsFromQuestion,
+  type FaithTradition,
+  type IslamicDomainId,
+} from '../../../shared/research/comparative.ts';
+import type { Request } from 'express';
+import { UpstreamError } from '../../http.ts';
+import { getRequestSeeker } from '../../seekerAuth.ts';
+import { defaultResearchPorts } from '../ports.ts';
+import { buildSourceRegistry, registryPublicSummary } from '../sources/registry.ts';
+import { archiveComparativeRun, readComparativeRun } from './archive.ts';
+import { runComparativeResearch } from './orchestrator.ts';
+
+function ownerFromRequest(req: Request): string | null {
+  const seeker = getRequestSeeker(req);
+  return seeker?.id ?? null;
+}
+
+const TRADITIONS: FaithTradition[] = ['islam', 'christianity', 'hinduism', 'buddhism'];
+const DOMAINS: IslamicDomainId[] = ['hadith', 'quran', 'fiqh', 'seerah', 'knowledge'];
+
+function text(value: unknown, max: number): string {
+  return (typeof value === 'string' ? value.trim() : '').slice(0, max);
+}
+
+function parseTraditions(raw: unknown): FaithTradition[] {
+  if (!Array.isArray(raw)) return [];
+  const out: FaithTradition[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && TRADITIONS.includes(item as FaithTradition)) {
+      out.push(item as FaithTradition);
+    }
+  }
+  return [...new Set(out)];
+}
+
+function parseLang(raw: unknown): 'en' | 'ta' | 'si' {
+  const v = typeof raw === 'string' ? raw.trim().toLowerCase() : 'en';
+  if (v === 'ta' || v === 'si') return v;
+  return 'en';
+}
+
+export function comparativeResearchRouter(deps?: {
+  requireAuth?: express.RequestHandler;
+  fixtureModeDefault?: boolean;
+}): express.Router {
+  const router = express.Router();
+  const auth = deps?.requireAuth ?? ((_req, _res, next) => next());
+
+  router.get('/api/research/comparative/status', (_req, res) => {
+    res.json({
+      enabled: comparativeResearchEnabled(),
+      flag: 'DD_COMPARATIVE_RESEARCH',
+      traditions: TRADITIONS,
+      note: 'Islamic-only behaviour is unchanged when the flag is off or researchMode is islamic.',
+    });
+  });
+
+  router.get('/api/research/comparative/sources', (_req, res) => {
+    if (!comparativeResearchEnabled()) throw new UpstreamError('Comparative Research is disabled.', 404);
+    const registry = buildSourceRegistry();
+    res.json({ sources: registryPublicSummary(registry) });
+  });
+
+  router.post('/api/research/comparative/suggest', auth, (req, res, next) => {
+    try {
+      if (!comparativeResearchEnabled()) throw new UpstreamError('Comparative Research is disabled.', 404);
+      const question = text(req.body?.question, 4000);
+      if (!question) throw new UpstreamError('question is required', 400);
+      res.json({
+        suggestions: suggestTraditionsFromQuestion(question),
+        retainedQuestion: question,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post('/api/research/comparative/jobs', auth, async (req, res, next) => {
+    try {
+      if (!comparativeResearchEnabled()) throw new UpstreamError('Comparative Research is disabled.', 404);
+      const question = text(req.body?.question, 4000);
+      if (!question) throw new UpstreamError('question is required', 400);
+      const language = parseLang(req.body?.lang ?? req.body?.language);
+      let traditions = parseTraditions(req.body?.traditions);
+      if (!traditions.length) traditions = suggestTraditionsFromQuestion(question);
+      if (!traditions.includes('islam')) traditions = ['islam', ...traditions];
+      const domainRaw = typeof req.body?.islamicDomain === 'string' ? req.body.islamicDomain : null;
+      const islamicDomain = domainRaw && DOMAINS.includes(domainRaw as IslamicDomainId) ? (domainRaw as IslamicDomainId) : null;
+      // Owner always comes from the authenticated seeker — never from a client-supplied body field.
+      const ownerScope = ownerFromRequest(req);
+      // Fixture mode only when explicitly requested in test/demo contexts — not by default for end users.
+      const fixtureMode =
+        (req.body?.fixtureMode === true
+          && (deps?.fixtureModeDefault === true
+            || process.env.NODE_TEST_CONTEXT === '1'
+            || process.env.DD_COMPARATIVE_FIXTURE_DEMO === '1'))
+        || (deps?.fixtureModeDefault === true && process.env.NODE_TEST_CONTEXT === '1');
+      const ports = fixtureMode ? undefined : defaultResearchPorts();
+
+      const result = await runComparativeResearch({
+        question,
+        language,
+        traditions,
+        islamicDomain,
+        ownerScope,
+        fixtureMode,
+        ports,
+        forceVerifierTimeout: req.body?.forceVerifierTimeout === true && process.env.NODE_TEST_CONTEXT === '1',
+        forceVerifierOutage: req.body?.forceVerifierOutage === true && process.env.NODE_TEST_CONTEXT === '1',
+      });
+      archiveComparativeRun(result);
+
+      res.status(201).json({
+        contractVersion: '1.0.0',
+        researchMode: 'comparative',
+        runId: result.runId,
+        question: result.question,
+        language: result.language,
+        traditions: result.meta.traditions,
+        islamicDomain: result.meta.islamicDomain,
+        roles: result.meta.roles,
+        comparativeRoleCounts: {
+          completed: result.meta.completedRoleCount,
+          applicable: result.meta.applicableRoleCount,
+        },
+        pipelineStatuses: {
+          research: result.meta.researchStatus,
+          scriptCheck: result.meta.scriptCheckStatus,
+          audio: result.meta.audioStatus,
+          humanReview: result.meta.humanReviewStatus,
+        },
+        scriptCheck: result.meta.scriptCheck,
+        personalPlaybackUnlocked: result.personalPlaybackUnlocked,
+        publicShareBlocked: result.meta.publicShareBlocked,
+        episode: {
+          scriptText: result.episode.scriptText,
+          showNotes: result.episode.showNotes,
+          spokenLines: result.episode.spokenLines,
+        },
+        evidence: result.evidence,
+        findings: result.findings,
+        audioRenderKey: result.audioRenderKey,
+        limitations: result.limitations,
+        /** Role counts must never be read as verification. */
+        verificationNote:
+          'Completed/applicable role counts do not imply verification. Only the Independent Automated Verifier (Role 7) script check does.',
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get('/api/research/comparative/jobs/:id', auth, (req, res, next) => {
+    try {
+      if (!comparativeResearchEnabled()) throw new UpstreamError('Comparative Research is disabled.', 404);
+      const found = readComparativeRun(String(req.params.id));
+      if (!found) throw new UpstreamError('Comparative run not found.', 404);
+      const requester = ownerFromRequest(req);
+      // Personal comparative runs are owner-scoped; publicShareBlocked never means world-readable.
+      if (found.meta.ownerScope && found.meta.ownerScope !== requester) {
+        throw new UpstreamError('This comparative run belongs to another account.', 403);
+      }
+      if (!found.meta.ownerScope && !requester && process.env.ALLOW_UNAUTHENTICATED_RESEARCH_FOR_TESTS !== '1') {
+        throw new UpstreamError('Authentication required to read comparative runs.', 401);
+      }
+      res.json({
+        contractVersion: '1.0.0',
+        runId: found.runId,
+        meta: found.meta,
+        evidence: found.evidence,
+        findings: found.findings,
+        episode: found.episode,
+        personalPlaybackUnlocked: found.personalPlaybackUnlocked,
+        audioRenderKey: found.audioRenderKey,
+        limitations: found.limitations,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  return router;
+}

@@ -2,6 +2,10 @@
  * Final multi-persona / host reconciliation write-up.
  * Prefers Claude Sonnet (opened-sources-only prompts); falls back to Gemini;
  * returns null when neither provider can complete so callers keep their local script.
+ *
+ * Comparative Research Role 6 may produce a parallel editor script; Role 7
+ * (`runIndependentScriptCheck`) must verify the exact final speech text independently
+ * before personal playback unlocks. This module must not self-certify comparative scripts.
  */
 
 import type { Schema } from '@google/genai';
