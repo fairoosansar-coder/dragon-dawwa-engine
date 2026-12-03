@@ -22,6 +22,9 @@ import { geminiConfigured, narrate } from './gemini.ts';
 import { persistRoot } from './persist.ts';
 import { createR2Client } from './r2Audio.ts';
 import { pcmToWav } from './wav.ts';
+import {
+  comparativeStudioVoiceForSpeaker,
+} from './audio/comparativeStudioVoices.ts';
 
 const memoryTtsCache = new Map<string, HadithTtsResponse>();
 
@@ -175,18 +178,33 @@ async function synthesizeWithElevenLabs(
   speed: HadithPlaybackSpeed,
   requestedModel?: string,
   apiKey?: string,
+  /** Override profile UUID — used for distinct Comparative Studio cast. */
+  voiceIdOverride?: string,
 ): Promise<{ audioBase64: string; mimeType: string; modelUsed: string; engine: 'elevenlabs-v4' | 'elevenlabs' } | null> {
   const resolvedKey = resolveElevenLabsApiKey(apiKey);
   if (!elevenlabsConfigured(resolvedKey)) return null;
   const profile = resolveHadithVoiceProfile(voiceProfileId);
-  const models = requestedModel
-    ? [requestedModel, ...ELEVENLABS_HADITH_MODELS.filter(m => m !== requestedModel)]
-    : [...ELEVENLABS_HADITH_MODELS];
+  const voiceId = (voiceIdOverride || profile.elevenlabsVoiceId).trim();
+  // Prefer Multilingual v2 / Flash for comparative multi-voice when override is set.
+  const comparativeModels = [
+    'eleven_multilingual_v2',
+    'eleven_flash_v2_5',
+    'eleven_turbo_v2_5',
+    'eleven_v4',
+    'eleven_v3',
+  ];
+  const models = voiceIdOverride
+    ? (requestedModel
+        ? [requestedModel, ...comparativeModels.filter(m => m !== requestedModel)]
+        : comparativeModels)
+    : requestedModel
+      ? [requestedModel, ...ELEVENLABS_HADITH_MODELS.filter(m => m !== requestedModel)]
+      : [...ELEVENLABS_HADITH_MODELS];
 
   for (const modelId of models) {
     try {
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
-        profile.elevenlabsVoiceId,
+        voiceId,
       )}?output_format=mp3_44100_128`;
       const response = await fetch(url, {
         method: 'POST',
@@ -367,9 +385,21 @@ export async function synthesizeHadithVoice(input: {
   const lang = normalizeHadithSpeechLang(input.lang);
   const speed = normalizeSpeed(input.speed);
   const speakerVoice = resolveSpeakerGeminiVoice(input.speaker, input.voiceName);
-  const cacheIdentity = speakerVoice
-    ? `speaker:${speakerVoice.speaker}:${speakerVoice.voice}`
-    : profile.id;
+  // Only Comparative Studio seats use the four-voice ElevenLabs cast.
+  // Seven-agent personas keep the Gemini speaker-aware path below.
+  const comparativeCast = input.speaker
+    ? comparativeStudioVoiceForSpeaker(
+        input.speaker,
+        lang === 'ta' || lang === 'si' ? lang : 'en',
+      )
+    : null;
+  // Include speaker + Gemini fallback voice so tradition desks that share an
+  // ElevenLabs ID (Buddhism/Christianity/Hinduism) never replay each other's cache.
+  const cacheIdentity = comparativeCast
+    ? `cmp:${comparativeCast.role}:${comparativeCast.elevenLabsVoiceId}:${input.speaker ?? ''}:${comparativeCast.geminiVoice}`
+    : speakerVoice
+      ? `speaker:${speakerVoice.speaker}:${speakerVoice.voice}`
+      : profile.id;
   const hash = computeCacheHash(cacheIdentity, lang, speed, cleaned);
 
   const memHit = memoryTtsCache.get(hash);
@@ -400,7 +430,40 @@ export async function synthesizeHadithVoice(input: {
     return entry;
   }
 
-  // Speaker-aware path: always use Gemini persona voice so each agent is distinct.
+  // Comparative Studio cast only — never remap seven-agent speakers to host.
+  if (comparativeCast) {
+    const elevenCast = await synthesizeWithElevenLabs(
+      cleaned,
+      profile.id,
+      lang,
+      speed,
+      input.modelId || 'eleven_multilingual_v2',
+      undefined,
+      comparativeCast.elevenLabsVoiceId,
+    );
+    if (elevenCast) {
+      const entry: HadithTtsResponse = {
+        audioBase64: elevenCast.audioBase64,
+        mimeType: elevenCast.mimeType,
+        voiceProfile: profile.id,
+        voiceLabel: `${comparativeCast.label} · ${comparativeCast.role}`,
+        modelUsed: elevenCast.modelUsed,
+        engine: elevenCast.engine,
+        lang,
+        cached: false,
+      };
+      if (memoryTtsCache.size >= 150) {
+        const oldest = memoryTtsCache.keys().next().value;
+        if (oldest) memoryTtsCache.delete(oldest);
+      }
+      memoryTtsCache.set(hash, entry);
+      writeDiskCache(hash, entry);
+      void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
+      return entry;
+    }
+  }
+
+  // Speaker-aware Gemini fallback (distinct prebuilt voices when ElevenLabs unavailable).
   if (speakerVoice) {
     const targetLang: Lang = lang === 'ta' ? 'ta' : lang === 'si' ? 'si' : 'en';
     try {

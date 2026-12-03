@@ -15,8 +15,10 @@ import {
   type ComparativeRoleStatus,
   type ComparativeEvidenceRecord,
   type ComparativeScholarlyDossier,
+  type ComparativeStudioCue,
   type ResearchMode,
 } from '../../shared/research/comparative.ts';
+import { normalizeComparativeCanonicalUrl } from '../../shared/research/canonicalUrls.ts';
 
 type Pipeline = {
   research: string;
@@ -31,6 +33,7 @@ export interface ComparativeSpokenLineView {
   text: string;
   claimIds: string[];
   evidenceIds?: string[];
+  actId?: string;
 }
 
 export interface ComparativePanelResult {
@@ -45,6 +48,7 @@ export interface ComparativePanelResult {
   scriptText: string;
   showNotes: string;
   spokenLines?: ComparativeSpokenLineView[];
+  studioCues?: ComparativeStudioCue[];
   dossier?: ComparativeScholarlyDossier | null;
   evidence: ComparativeEvidenceRecord[];
   limitations: string[];
@@ -271,11 +275,18 @@ export function ComparativeResearchPanel({
                   </div>
                   <div className="text-stone-600">{item.edition}</div>
                   <p>{item.permittedExcerpt}</p>
-                  {item.canonicalUrl && (
-                    <a className="text-emerald-800 underline" href={item.canonicalUrl} target="_blank" rel="noreferrer">
-                      {item.canonicalUrl}
-                    </a>
-                  )}
+                  {(() => {
+                    const href = normalizeComparativeCanonicalUrl(item.canonicalUrl, {
+                      work: item.work,
+                      locator: item.locator,
+                      tradition: item.tradition,
+                    });
+                    return href ? (
+                      <a className="text-emerald-800 underline" href={href} target="_blank" rel="noreferrer">
+                        {href}
+                      </a>
+                    ) : null;
+                  })()}
                 </div>
               ))}
               {!result.evidence.length && <p>{t.noPrimaryEditions}</p>}

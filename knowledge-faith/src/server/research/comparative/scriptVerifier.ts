@@ -23,6 +23,8 @@ export interface SpokenLineForCheck {
   claimIds: string[];
   /** Opened primary-record ids for material claim/quote turns. */
   evidenceIds?: string[];
+  /** Optional Second Descent act id (ignored by Role 7 grounding). */
+  actId?: string;
 }
 
 export interface VerifierInput {

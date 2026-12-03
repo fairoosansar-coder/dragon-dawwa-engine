@@ -221,6 +221,18 @@ export function resetAudioForTests() {
   setStatus(media ? 'idle' : 'unavailable');
 }
 
+/**
+ * Shared HTMLAudioElement used by line-by-line TTS / recitation.
+ * Do NOT attach MediaElementSource / AnalyserNode here — that permanently
+ * reroutes the element and silences cross-origin Quran/Hadith CDN playback.
+ * Live Studio Stage orbs use a CSS/JS cadence pulse instead.
+ */
+export function getSharedAudioElement(): HTMLAudioElement | null {
+  const audio = element();
+  if (!audio || typeof HTMLAudioElement === 'undefined') return null;
+  return audio instanceof HTMLAudioElement ? audio : null;
+}
+
 export function useAudioState(): { id: string | null; playing: boolean; status: AudioStatus; currentTime: number; duration: number } {
   const snapshot = useSyncExternalStore(
     cb => {

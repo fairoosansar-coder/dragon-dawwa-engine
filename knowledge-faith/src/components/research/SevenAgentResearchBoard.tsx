@@ -31,12 +31,19 @@ import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import { publishFaithWallPost } from '../../lib/verseShare.ts';
 import { AudioLoadingSpinner, loadingAudioLabel } from '../AudioLoadingSpinner.tsx';
 import {
+  comparativeHadithVoiceProfileForSpeaker,
+} from '../../shared/geminiVoices.ts';
+import {
   HADITH_PLAYBACK_SPEEDS,
   HADITH_VOICE_PROFILES,
   resolveHadithVoiceProfile,
   type HadithPlaybackSpeed,
   type HadithVoiceProfileId,
 } from '../../shared/hadithVoices.ts';
+import {
+  ComparativeLiveStudioStage,
+} from './ComparativeLiveStudioStage.tsx';
+import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
 import {
   formatAgentConfidenceLabel,
   formatConfidencePercent,
@@ -180,6 +187,7 @@ function ComparativeSevenRoleBoard({
   asyncStage,
   dossier,
   spokenLines,
+  studioCues = [],
   personalPlaybackUnlocked,
   runId,
   evidence = [],
@@ -215,7 +223,9 @@ function ComparativeSevenRoleBoard({
     text: string;
     claimIds: string[];
     evidenceIds?: string[];
+    actId?: string;
   }> | null;
+  studioCues?: ComparativeStudioCue[];
   personalPlaybackUnlocked?: boolean;
   runId?: string | null;
   evidence?: Array<{
@@ -364,9 +374,10 @@ function ComparativeSevenRoleBoard({
     roundtableTurns: visibleTurns.map(({ turn }) => ({
       speaker: turn.speaker,
       role: turn.speaker,
-      voiceProfile: 'yusuf' as const,
+      voiceProfile: comparativeHadithVoiceProfileForSpeaker(turn.speaker),
       text: turn.text,
     })),
+    // Keep archive script for reopen/TTS — not rendered as a second visible transcript block.
     roundtableScriptText: scriptText || visibleTurns.map(({ turn }) => `${turn.speaker}: ${turn.text}`).join('\n'),
     scienceForesight: {
       badge: 'Comparative',
@@ -605,20 +616,6 @@ function ComparativeSevenRoleBoard({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            data-testid="play-studio-roundtable"
-            disabled={!personalPlaybackUnlocked || visibleTurns.length === 0}
-            onClick={() => handlePlayStudio(0, 'main')}
-            className="inline-flex items-center gap-2 rounded-full bg-pine px-4 py-2 text-[13px] font-extrabold text-[#F9E7B9] disabled:opacity-50"
-          >
-            {lineTts.sessionId === studioSessionId && lineTts.status === 'playing' ? (
-              <Pause className="h-4 w-4" aria-hidden />
-            ) : (
-              <Play className="h-4 w-4" aria-hidden />
-            )}
-            Play Studio Roundtable
-          </button>
-          <button
-            type="button"
             data-testid="save-comparative-archive"
             onClick={() => toggleDossier(archivePayload)}
             className="inline-flex items-center gap-1.5 rounded-full border border-gold/50 bg-sand px-3 py-1.5 text-[12px] font-bold text-pine"
@@ -633,59 +630,33 @@ function ComparativeSevenRoleBoard({
           <span className="text-[11px] text-muted">{t.aiPlayerNotice}</span>
         </div>
 
-        <div
-          data-testid="comparative-interactive-transcript"
-          className="space-y-2"
-        >
-          {visibleTurns.map(({ turn, index }) => {
-            const active =
-              lineTts.sessionId === studioSessionId
-              && lineTts.status !== 'idle'
-              && lineTts.currentSourceIndex === index;
-            return (
-              <button
-                key={turn.id}
-                type="button"
-                data-testid={`comparative-turn-${turn.id}`}
-                data-speaker={turn.speaker}
-                data-active={active ? 'true' : 'false'}
-                data-tts-line-active={active ? 'true' : undefined}
-                disabled={!personalPlaybackUnlocked}
-                onClick={() => handlePlayStudio(index, 'transcript')}
-                className={`block w-full rounded-2xl border px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                  active
-                    ? 'border-pine bg-sand ring-1 ring-pine/40'
-                    : 'border-gold/35 bg-sand/70 hover:border-pine/40'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-extrabold text-pine">{turn.speaker}</span>
-                  {turn.evidenceIds && turn.evidenceIds.length > 0 && (
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                      {turn.evidenceIds.length} source{turn.evidenceIds.length === 1 ? '' : 's'}
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 text-[13px] leading-relaxed text-ink">{turn.text}</p>
-              </button>
-            );
-          })}
-          {!visibleTurns.length && (
-            <p className="text-[13px] text-muted">Roundtable transcript unlocks after Role 7 verification.</p>
-          )}
-        </div>
+        <ComparativeLiveStudioStage
+          lang={lang}
+          turns={visibleTurns.map(({ turn }) => turn)}
+          evidence={evidence}
+          studioCues={studioCues}
+          activeTurnIndex={
+            lineTts.sessionId === studioSessionId && lineTts.status !== 'idle'
+              ? Math.max(0, lineTts.currentSourceIndex)
+              : -1
+          }
+          playing={lineTts.sessionId === studioSessionId && lineTts.status === 'playing'}
+          unlocked={Boolean(personalPlaybackUnlocked)}
+          onPlayToggle={() => handlePlayStudio(0, 'main')}
+          onSeekTurn={index => handlePlayStudio(index, 'transcript')}
+        />
 
-        {/* Single script dump for tests / copy — not duplicated above the board. */}
+        {/* Script retained only as a non-visible test hook — never re-render the raw concat under the cards. */}
         {scriptText && personalPlaybackUnlocked && (
-          <pre
+          <div
             data-testid="comparative-board-script"
-            className="sr-only"
-          >
-            {scriptText}
-          </pre>
+            data-script-chars={String(scriptText.length)}
+            className="hidden"
+            aria-hidden="true"
+          />
         )}
         <p className="text-[11px] text-muted">
-          Archive entries: {(saved.dossiers ?? []).length} · language chip drives en/ta/si studio voices.
+          Archive entries: {(saved.dossiers ?? []).length} · museum live stage · multi-voice cast · language chip sets en/ta/si.
         </p>
       </section>
     </div>
@@ -708,6 +679,7 @@ export function SevenAgentResearchBoard({
   comparativeAsyncStage,
   comparativeDossier,
   comparativeSpokenLines,
+  comparativeStudioCues,
   comparativePlaybackUnlocked,
   comparativeRunId,
   comparativeEvidence,
@@ -747,7 +719,9 @@ export function SevenAgentResearchBoard({
     text: string;
     claimIds: string[];
     evidenceIds?: string[];
+    actId?: string;
   }> | null;
+  comparativeStudioCues?: ComparativeStudioCue[] | null;
   comparativePlaybackUnlocked?: boolean;
   comparativeRunId?: string | null;
   comparativeEvidence?: Array<{
@@ -775,6 +749,7 @@ export function SevenAgentResearchBoard({
         asyncStage={comparativeAsyncStage}
         dossier={comparativeDossier}
         spokenLines={comparativeSpokenLines}
+        studioCues={comparativeStudioCues ?? []}
         personalPlaybackUnlocked={comparativePlaybackUnlocked}
         runId={comparativeRunId}
         evidence={comparativeEvidence ?? []}

@@ -206,6 +206,7 @@ function emptyEpisode(): ComparativeEpisodeDraft {
     scriptText: '',
     showNotes: '',
     spokenLines: [] as SpokenLineForCheck[],
+    studioCues: [],
     claims: [],
     dossier: {
       executiveVerdict: '',
@@ -511,10 +512,11 @@ export async function runComparativeResearch(req: ComparativeRunRequest): Promis
           language: req.language,
           scriptDigest: finalSpeechDigest,
           ownerScope,
-          voiceConfig: 'script-constrained-v1',
+          voiceConfig: 'second-descent-multivoice-v1',
         })
       : null;
     // Studio player can render Role-7-verified lines via line-by-line TTS when unlocked.
+    // Structured studioCues (sfx/music) travel with the episode for the mix engine.
     const audioStatus = unlockOk && episode.spokenLines.length > 0 ? 'done' : 'idle';
 
     const finalSnap = publish({
