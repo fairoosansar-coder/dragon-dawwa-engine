@@ -140,16 +140,19 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     return '';
   }, [pendingQuestion, instantDossier?.question, remote.data?.job.question, askedParam]);
 
+  // Comparative mode must never kick the Islamic seven-agent pipeline.
   const sevenAgentRemote = useRemote<SevenAgentResearchDossier>(
-    reportIdParam
-      ? `/api/research/seven-agents/${encodeURIComponent(reportIdParam)}?lang=${researchLang}${
-          jobParam ? `&job=${encodeURIComponent(jobParam)}` : ''
-        }`
-      : activeResearchQuery
-        ? `/api/research/seven-agents?q=${encodeURIComponent(activeResearchQuery)}&lang=${researchLang}${
+    researchMode === 'comparative'
+      ? null
+      : reportIdParam
+        ? `/api/research/seven-agents/${encodeURIComponent(reportIdParam)}?lang=${researchLang}${
             jobParam ? `&job=${encodeURIComponent(jobParam)}` : ''
           }`
-        : null,
+        : activeResearchQuery
+          ? `/api/research/seven-agents?q=${encodeURIComponent(activeResearchQuery)}&lang=${researchLang}${
+              jobParam ? `&job=${encodeURIComponent(jobParam)}` : ''
+            }`
+          : null,
   );
   const dossierMatchesActiveQuestion = (dossier: SevenAgentResearchDossier | null | undefined) => {
     if (!dossier || dossier.lang !== researchLang) return false;
@@ -433,11 +436,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     if (trimmed.length < 3) return;
     setError(null);
     setComparativeError(null);
-    setComparativeResult(null);
+    // Keep the prior comparativeResult until a successful response replaces it.
     setInstantDossier(null);
-    setPendingQuestion(trimmed);
     setResearchInFlight(true);
-    setAskPending(true);
     setComparativeBusy(true);
     try {
       let traditions = comparativeTraditions.length ? comparativeTraditions : suggestTraditionsFromQuestion(trimmed);
@@ -456,6 +457,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       if (!res.ok) throw new Error(body.error || 'Comparative research failed');
       setComparativeResult({
         runId: body.runId,
+        question: typeof body.question === 'string' && body.question.trim() ? body.question.trim() : trimmed,
         traditions: body.traditions,
         roles: body.roles,
         pipelineStatuses: body.pipelineStatuses,
@@ -467,14 +469,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         verificationNote: body.verificationNote ?? '',
       });
       if (Array.isArray(body.traditions) && body.traditions.length) {
-        applySuggestedTraditions(body.traditions as FaithTradition[], true);
+        // Sync chips to the server scope without locking auto-suggest (user edits still mark touched).
+        applySuggestedTraditions(body.traditions as FaithTradition[]);
       }
       setQuestion(trimmed);
     } catch (err) {
       setComparativeError(err instanceof Error ? err.message : 'Comparative research failed');
     } finally {
-      setAskPending(false);
-      setPendingQuestion(null);
       setComparativeBusy(false);
       setResearchInFlight(false);
     }
@@ -783,7 +784,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           comparativeScript={
             comparativeResult.personalPlaybackUnlocked ? comparativeResult.scriptText : null
           }
-          comparativeQuestion={question}
+          comparativeQuestion={comparativeResult.question}
           comparativeVerificationNote={comparativeResult.verificationNote}
         />
       )}

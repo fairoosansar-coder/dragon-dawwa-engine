@@ -22,6 +22,8 @@ type Pipeline = {
 
 export interface ComparativePanelResult {
   runId: string;
+  /** Question that produced this run — keep board heading stable if the input box changes. */
+  question: string;
   traditions: FaithTradition[];
   roles: ComparativeRoleStatus[];
   pipelineStatuses: Pipeline;

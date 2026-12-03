@@ -32,6 +32,11 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(desk, /\/api\/research\/comparative\/jobs/);
     assert.match(desk, /switch-to-comparative-pill/);
     assert.match(desk, /suggestComparativeMode/);
+    // Comparative Run must not kick Islamic seven-agents or lock chips / wipe prior result.
+    assert.match(desk, /researchMode === 'comparative'\s*\?\s*null/);
+    assert.match(desk, /Keep the prior comparativeResult until a successful response replaces it/);
+    assert.match(desk, /comparativeQuestion=\{comparativeResult\.question\}/);
+    assert.equal(/applySuggestedTraditions\(body\.traditions as FaithTradition\[\], true\)/.test(desk), false);
     assert.match(capture, /data-research-mode=\{researchMode\}/);
     assert.match(capture, /t\.runComparativeResearch/);
     assert.match(capture, /Run 7-Agent Research/);
