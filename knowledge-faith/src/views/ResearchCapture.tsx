@@ -5,6 +5,7 @@ import { dictationCode, languageChip, languageLabel } from '../engine/utils/cont
 import { useApp } from '../lib/store.tsx';
 import { AudioLoadingSpinner } from '../components/AudioLoadingSpinner.tsx';
 import { useResearchCountdown } from '../components/research/SevenAgentCountdownCard.tsx';
+import type { ResearchMode } from '../shared/research/comparative.ts';
 import { DictationSession } from './dictationSession.ts';
 import { beginDictationTap, MICROPHONE_DENIED_MESSAGE, requestMicrophoneFromTap, type SpeechEngine } from './microphoneTap.ts';
 
@@ -20,14 +21,17 @@ export function ResearchCapture({
   onChange,
   disabled,
   variant = 'studio',
+  researchMode = 'islamic',
 }: {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
   variant?: 'studio' | 'omni';
+  researchMode?: ResearchMode;
 }) {
-  const { lang, setLang } = useApp();
+  const { lang, setLang, t } = useApp();
   const { remainingSeconds } = useResearchCountdown(Boolean(disabled), 12);
+  const comparative = researchMode === 'comparative';
   const [mode, setMode] = useState<CaptureMode | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
   const attachRef = useRef<HTMLDivElement>(null);
@@ -478,6 +482,7 @@ export function ResearchCapture({
           <button
             type="submit"
             data-testid="run-research-btn"
+            data-research-mode={researchMode}
             disabled={disabled || !ready}
             style={{ backgroundColor: '#0A3D2E', color: '#FFFFFF' }}
             className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-emerald-600/30 bg-[#0A3D2E] px-4 py-2 text-xs font-semibold tracking-wide text-[#FFFFFF] shadow-md transition-all hover:bg-[#0E4D3B] disabled:cursor-not-allowed disabled:opacity-80"
@@ -486,20 +491,28 @@ export function ResearchCapture({
               <>
                 <AudioLoadingSpinner size={14} className="text-[#D4AF37]" />
                 <span style={{ color: '#FFFFFF' }}>
-                  {lang === 'ta'
-                    ? `7-முகவர் ஆய்வு · ${remainingSeconds}s…`
-                    : lang === 'si'
-                      ? `නියෝජිත 7 පර්යේෂණ · ${remainingSeconds}s…`
-                      : `7-Agent Research · ${remainingSeconds}s…`}
+                  {comparative
+                    ? lang === 'ta'
+                      ? `ஒப்பீட்டு ஆய்வு · ${remainingSeconds}s…`
+                      : lang === 'si'
+                        ? `සංසන්දනාත්මක පර්යේෂණ · ${remainingSeconds}s…`
+                        : `Comparative Research · ${remainingSeconds}s…`
+                    : lang === 'ta'
+                      ? `7-முகவர் ஆய்வு · ${remainingSeconds}s…`
+                      : lang === 'si'
+                        ? `නියෝජිත 7 පර්යේෂණ · ${remainingSeconds}s…`
+                        : `7-Agent Research · ${remainingSeconds}s…`}
                 </span>
               </>
             ) : (
               <span style={{ color: '#FFFFFF' }}>
-                {lang === 'ta'
-                  ? '7-முகவர் ஆய்வு இயக்கு'
-                  : lang === 'si'
-                    ? 'නියෝජිත 7 පර්යේෂණ ක්‍රියාත්මක කරන්න'
-                    : 'Run 7-Agent Research'}
+                {comparative
+                  ? t.runComparativeResearch
+                  : lang === 'ta'
+                    ? '7-முகவர் ஆய்வு இயக்கு'
+                    : lang === 'si'
+                      ? 'නියෝජිත 7 පර්යේෂණ ක්‍රියාත්මක කරන්න'
+                      : 'Run 7-Agent Research'}
               </span>
             )}
           </button>

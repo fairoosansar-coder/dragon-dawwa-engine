@@ -132,6 +132,141 @@ export const COMPARATIVE_ROLE_LABELS: Record<ComparativeRoleId, string> = {
   independent_verifier: 'Independent Automated Verifier',
 };
 
+export const COMPARATIVE_ROLE_ORDER: readonly ComparativeRoleId[] = [
+  'planner',
+  'islamic_researcher',
+  'christian_researcher',
+  'hindu_researcher',
+  'buddhist_researcher',
+  'comparative_editor',
+  'independent_verifier',
+] as const;
+
+/** Trilingual countdown / matrix chrome for comparative roles 01–07. */
+export const COMPARATIVE_ROLE_STAGES: ReadonlyArray<{
+  id: ComparativeRoleId;
+  number: number;
+  label: Record<'en' | 'ta' | 'si', string>;
+  role: Record<'en' | 'ta' | 'si', string>;
+  tradition: FaithTradition | null;
+}> = [
+  {
+    id: 'planner',
+    number: 1,
+    tradition: null,
+    label: {
+      en: '01 · Planner',
+      ta: '01 · திட்டமிடுபவர்',
+      si: '01 · සැලසුම්කරු',
+    },
+    role: {
+      en: 'Scopes the question, premises & evidence needed',
+      ta: 'கேள்வி, முன்வைப்புகள் & தேவையான ஆதாரங்கள்',
+      si: 'ප්‍රශ්නය, පදනම් සහ අවශ්‍ය සාක්ෂි නිර්ණය',
+    },
+  },
+  {
+    id: 'islamic_researcher',
+    number: 2,
+    tradition: 'islam',
+    label: {
+      en: '02 · Islamic Researcher',
+      ta: '02 · இஸ்லாமிய ஆய்வாளர்',
+      si: '02 · ඉස්ලාමීය පර්යේෂක',
+    },
+    role: {
+      en: 'Qur’an, tafsir, hadith, fiqh & seerah retrieval',
+      ta: 'குர்ஆன், தஃப்ஸீர், ஹதீஸ், ஃபிக்ஹ் & சீரா',
+      si: 'කුර්ආන්, තෆ්සීර්, හදීස්, ෆික්හ් සහ සීරා',
+    },
+  },
+  {
+    id: 'christian_researcher',
+    number: 3,
+    tradition: 'christianity',
+    label: {
+      en: '03 · Christian Researcher',
+      ta: '03 · கிறிஸ்தவ ஆய்வாளர்',
+      si: '03 · ක්‍රිස්තියානි පර්යේෂක',
+    },
+    role: {
+      en: 'Bible passages & denominational teaching',
+      ta: 'வேதாகம வசனங்கள் & மரபு போதனை',
+      si: 'බයිබල් පාඨ සහ නිකාය ඉගැන්වීම්',
+    },
+  },
+  {
+    id: 'hindu_researcher',
+    number: 4,
+    tradition: 'hinduism',
+    label: {
+      en: '04 · Hindu Researcher',
+      ta: '04 · இந்து ஆய்வாளர்',
+      si: '04 · හින්දු පර්යේෂක',
+    },
+    role: {
+      en: 'Primary texts & named school commentaries',
+      ta: 'மூல நூல்கள் & பெயரிட்ட உரைகள்',
+      si: 'මූලික පාඨ සහ නම් කළ විවරණ',
+    },
+  },
+  {
+    id: 'buddhist_researcher',
+    number: 5,
+    tradition: 'buddhism',
+    label: {
+      en: '05 · Buddhist Researcher',
+      ta: '05 · பௌத்த ஆய்வாளர்',
+      si: '05 · බෞද්ධ පර්යේෂක',
+    },
+    role: {
+      en: 'Pāli / primary texts & attributed interpretations',
+      ta: 'பாளி / மூல நூல்கள் & பெயரிட்ட விளக்கங்கள்',
+      si: 'පාලි / මූලික පාඨ සහ ආරෝපිත අර්ථකථන',
+    },
+  },
+  {
+    id: 'comparative_editor',
+    number: 6,
+    tradition: null,
+    label: {
+      en: '06 · Comparative Editor & Podcast Writer',
+      ta: '06 · ஒப்பீட்டு தொகுப்பாளர் & பாட்காஸ்ட் எழுத்தாளர்',
+      si: '06 · සංසන්දනාත්මක සංස්කාරක සහ පොඩ්කාස්ට් ලේඛක',
+    },
+    role: {
+      en: 'Sourced answer, spoken dialogue & show notes',
+      ta: 'ஆதாரப் பதில், உரையாடல் & நிகழ்ச்சி குறிப்புகள்',
+      si: 'මූලාශ්‍රගත පිළිතුර, සංවාදය සහ සටහන්',
+    },
+  },
+  {
+    id: 'independent_verifier',
+    number: 7,
+    tradition: null,
+    label: {
+      en: '07 · Independent Automated Verifier',
+      ta: '07 · சுயாதீன தானியங்கி சரிபார்ப்பாளர்',
+      si: '07 · ස්වාධීන ස්වයංක්‍රීය සත්‍යාපකය',
+    },
+    role: {
+      en: 'Script-bound check against opened source records',
+      ta: 'திறந்த மூலப் பதிவுகளுடன் எழுத்துரு சரிபார்ப்பு',
+      si: 'විවෘත මූලාශ්‍ර වාර්තා සමඟ අත්පිටපත් පරීක්ෂාව',
+    },
+  },
+];
+
+/** Tradition-linked researcher roles are not needed when that tradition is deselected. */
+export function comparativeRoleApplicable(
+  roleId: ComparativeRoleId,
+  traditions: readonly FaithTradition[],
+): boolean {
+  const stage = COMPARATIVE_ROLE_STAGES.find(item => item.id === roleId);
+  if (!stage?.tradition) return true;
+  return traditions.includes(stage.tradition);
+}
+
 export const TRADITION_LABELS: Record<FaithTradition, string> = {
   islam: 'Islam',
   christianity: 'Christianity',

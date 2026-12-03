@@ -11,6 +11,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { AudioLoadingSpinner } from '../AudioLoadingSpinner.tsx';
+import {
+  COMPARATIVE_ROLE_STAGES,
+  comparativeRoleApplicable,
+  type FaithTradition,
+  type ResearchMode,
+} from '../../shared/research/comparative.ts';
 import type { Lang } from '../../shared/sources.ts';
 
 const AGENT_STAGES: ReadonlyArray<{
@@ -127,6 +133,26 @@ const AGENT_STAGES: ReadonlyArray<{
   },
 ];
 
+const COMPARATIVE_ICONS = [
+  Layers,
+  BookOpen,
+  ScrollText,
+  Scale,
+  ShieldCheck,
+  FlaskConical,
+  Award,
+] as const;
+
+const COMPARATIVE_ACCENTS = [
+  '#0F5132',
+  '#B45309',
+  '#1E3A8A',
+  '#92400E',
+  '#6B21A8',
+  '#0F766E',
+  '#073C30',
+] as const;
+
 export function useResearchCountdown(active: boolean, totalSeconds = 12) {
   const [remainingSeconds, setRemainingSeconds] = useState(totalSeconds);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -170,27 +196,48 @@ export function useResearchCountdown(active: boolean, totalSeconds = 12) {
   };
 }
 
+function notNeededLabel(lang: Lang): string {
+  if (lang === 'ta') return 'தேவையில்லை';
+  if (lang === 'si') return 'අවශ්‍ය නැත';
+  return 'Not needed';
+}
+
 export function SevenAgentCountdownCard({
   question,
   lang,
   totalSeconds = 12,
+  researchMode = 'islamic',
+  traditions = ['islam'],
 }: {
   question?: string;
   lang: Lang;
   totalSeconds?: number;
+  researchMode?: ResearchMode;
+  traditions?: readonly FaithTradition[];
 }) {
+  const comparative = researchMode === 'comparative';
   const { remainingSeconds, elapsedSeconds, activeStageIndex, activeStageNumber, percent } =
     useResearchCountdown(true, totalSeconds);
 
-  const headline =
-    lang === 'ta'
+  const headline = comparative
+    ? lang === 'ta'
+      ? `7 ஒப்பீட்டுப் பாத்திரங்கள் மூலங்களையும் சரிபார்ப்பையும் இயக்குகின்றன…`
+      : lang === 'si'
+        ? `සංසන්දනාත්මක භූමිකා 7 මූලාශ්‍ර සහ සත්‍යාපනය ක්‍රියාත්මක කරමින් සිටී…`
+        : `7 Comparative roles are opening sources & verifying the script…`
+    : lang === 'ta'
       ? `7 சிறப்பு முகவர்கள் ஆதாரங்களையும் நவீன அறிவியலையும் ஆய்வு செய்கின்றனர்…`
       : lang === 'si'
         ? `විශේෂඥ නියෝජිතයින් 7 දෙනා මූලාශ්‍ර සහ නවීන විද්‍යාව විශ්ලේෂණය කරමින් සිටී…`
         : `7 Specialist Agents are analyzing primary sources & modern science…`;
 
-  const subline =
-    lang === 'ta'
+  const subline = comparative
+    ? lang === 'ta'
+      ? `மதிப்பிடப்பட்ட மீதமுள்ள நேரம்: ${remainingSeconds} விநாடிகள் · பாத்திரம் ${activeStageNumber} / 7`
+      : lang === 'si'
+        ? `ඇස්තමේන්තුගත ඉතිරි කාලය: තත්පර ${remainingSeconds} · භූමිකාව ${activeStageNumber} / 7`
+        : `Estimated time remaining: ${remainingSeconds}s · Role ${activeStageNumber} of 7 active (${elapsedSeconds}s elapsed)`
+    : lang === 'ta'
       ? `மதிப்பிடப்பட்ட மீதமுள்ள நேரம்: ${remainingSeconds} விநாடிகள் · முகவர் ${activeStageNumber} / 7 இயங்குகிறது`
       : lang === 'si'
         ? `ඇස්තමේන්තුගත ඉතිරි කාලය: තත්පර ${remainingSeconds} · නියෝජිත ${activeStageNumber} / 7 ක්‍රියාත්මකයි`
@@ -198,10 +245,17 @@ export function SevenAgentCountdownCard({
 
   const circumference = 2 * Math.PI * 42;
   const strokeDashoffset = circumference - (percent / 100) * circumference;
+  const badgeText = comparative
+    ? `7-Role Comparative Countdown · Stage ${activeStageNumber} of 7`
+    : `7-Agent Live Countdown · Stage ${activeStageNumber} of 7`;
+  const activePill = comparative
+    ? `Role ${activeStageNumber} / 7 Active`
+    : `Agent ${activeStageNumber} / 7 Active`;
 
   return (
     <section
       data-testid="seven-agent-countdown-card"
+      data-research-mode={researchMode}
       aria-live="polite"
       style={{
         background: 'linear-gradient(135deg, #FFFDF9 0%, #FAF6EC 60%, #F3EFE2 100%)',
@@ -266,7 +320,7 @@ export function SevenAgentCountdownCard({
               className="inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider"
             >
               <Sparkles className="h-3 w-3 text-[#B45309]" aria-hidden />
-              <span>7-Agent Live Countdown · Stage {activeStageNumber} of 7</span>
+              <span>{badgeText}</span>
             </span>
 
             <h3
@@ -306,88 +360,193 @@ export function SevenAgentCountdownCard({
           className="flex shrink-0 items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-extrabold shadow-2xs"
         >
           <AudioLoadingSpinner size={16} className="text-[#0F5132]" />
-          <span>
-            Agent {activeStageNumber} / 7 Active
-          </span>
+          <span>{activePill}</span>
         </div>
       </div>
 
-      {/* 7-Agent Live Stage Grid */}
+      {/* 7-role / 7-agent Live Stage Grid */}
       <div
         data-testid="countdown-stages-grid"
         className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4"
       >
-        {AGENT_STAGES.map((stage, idx) => {
-          const Icon = stage.icon;
-          const isCompleted = idx < activeStageIndex;
-          const isCurrent = idx === activeStageIndex;
+        {comparative
+          ? COMPARATIVE_ROLE_STAGES.map((stage, idx) => {
+              const Icon = COMPARATIVE_ICONS[idx] ?? Layers;
+              const accentHex = COMPARATIVE_ACCENTS[idx] ?? '#0F5132';
+              const applicable = comparativeRoleApplicable(stage.id, traditions);
+              const isCompleted = applicable && idx < activeStageIndex;
+              const isCurrent = applicable && idx === activeStageIndex;
+              const status = !applicable
+                ? 'not_needed'
+                : isCompleted
+                  ? 'completed'
+                  : isCurrent
+                    ? 'active'
+                    : 'pending';
 
-          return (
-            <div
-              key={stage.number}
-              data-testid={`countdown-stage-${stage.number}`}
-              data-stage-status={isCompleted ? 'completed' : isCurrent ? 'active' : 'pending'}
-              style={{
-                backgroundColor: isCurrent
-                  ? '#FFFBEB'
-                  : isCompleted
-                    ? '#ECFDF5'
-                    : '#FFFFFF',
-                borderColor: isCurrent
-                  ? '#F59E0B'
-                  : isCompleted
-                    ? '#10B981'
-                    : '#E7E0D0',
-                borderLeftWidth: '4px',
-                borderLeftColor: isCurrent
-                  ? '#D97706'
-                  : isCompleted
-                    ? '#059669'
-                    : stage.accentHex,
-              }}
-              className="flex items-start justify-between gap-2.5 rounded-2xl border p-3 shadow-2xs transition-all"
-            >
-              <div className="flex min-w-0 items-start gap-2.5">
-                <span
+              return (
+                <div
+                  key={stage.id}
+                  data-testid={`countdown-stage-${stage.number}`}
+                  data-role={stage.id}
+                  data-stage-status={status}
                   style={{
-                    backgroundColor: isCompleted
-                      ? '#059669'
+                    backgroundColor: !applicable
+                      ? '#F5F5F4'
+                      : isCurrent
+                        ? '#FFFBEB'
+                        : isCompleted
+                          ? '#ECFDF5'
+                          : '#FFFFFF',
+                    borderColor: !applicable
+                      ? '#D6D3D1'
+                      : isCurrent
+                        ? '#F59E0B'
+                        : isCompleted
+                          ? '#10B981'
+                          : '#E7E0D0',
+                    borderLeftWidth: '4px',
+                    borderLeftColor: !applicable
+                      ? '#A8A29E'
                       : isCurrent
                         ? '#D97706'
-                        : '#F5EFE2',
-                    color: isCompleted || isCurrent ? '#FFFFFF' : '#44403C',
+                        : isCompleted
+                          ? '#059669'
+                          : accentHex,
+                    opacity: applicable ? 1 : 0.72,
                   }}
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-bold"
+                  className="flex items-start justify-between gap-2.5 rounded-2xl border p-3 shadow-2xs transition-all"
                 >
-                  {isCompleted ? (
-                    <Check className="h-3.5 w-3.5" aria-hidden />
-                  ) : isCurrent ? (
-                    <AudioLoadingSpinner size={14} />
-                  ) : (
-                    <Icon className="h-3.5 w-3.5" aria-hidden />
-                  )}
-                </span>
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span
+                      style={{
+                        backgroundColor: !applicable
+                          ? '#E7E5E4'
+                          : isCompleted
+                            ? '#059669'
+                            : isCurrent
+                              ? '#D97706'
+                              : '#F5EFE2',
+                        color: !applicable
+                          ? '#57534E'
+                          : isCompleted || isCurrent
+                            ? '#FFFFFF'
+                            : '#44403C',
+                      }}
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-bold"
+                    >
+                      {!applicable ? (
+                        <span className="text-[10px] font-extrabold">—</span>
+                      ) : isCompleted ? (
+                        <Check className="h-3.5 w-3.5" aria-hidden />
+                      ) : isCurrent ? (
+                        <AudioLoadingSpinner size={14} />
+                      ) : (
+                        <Icon className="h-3.5 w-3.5" aria-hidden />
+                      )}
+                    </span>
 
-                <div className="min-w-0">
-                  <p
-                    lang={lang}
-                    style={{ color: '#1C1917' }}
-                    className="truncate text-xs font-extrabold"
-                  >
-                    {stage.label[lang] ?? stage.label.en}
-                  </p>
-                  <p
-                    lang={lang}
-                    style={{ color: '#57534E' }}
-                    className="line-clamp-1 text-[11px]"
-                  >
-                    {stage.role[lang] ?? stage.role.en}
-                  </p>
+                    <div className="min-w-0">
+                      <p
+                        lang={lang}
+                        style={{ color: '#1C1917' }}
+                        className="truncate text-xs font-extrabold"
+                      >
+                        {stage.label[lang] ?? stage.label.en}
+                      </p>
+                      <p
+                        lang={lang}
+                        style={{ color: '#57534E' }}
+                        className="line-clamp-1 text-[11px]"
+                      >
+                        {applicable
+                          ? (stage.role[lang] ?? stage.role.en)
+                          : notNeededLabel(lang)}
+                      </p>
+                    </div>
+                  </div>
+                  {!applicable && (
+                    <span
+                      data-testid={`countdown-not-needed-${stage.id}`}
+                      className="shrink-0 rounded-full border border-stone-300 bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-stone-600"
+                    >
+                      {notNeededLabel(lang)}
+                    </span>
+                  )}
                 </div>
-              </div>
-            </div>
-          );
-        })}
+              );
+            })
+          : AGENT_STAGES.map((stage, idx) => {
+              const Icon = stage.icon;
+              const isCompleted = idx < activeStageIndex;
+              const isCurrent = idx === activeStageIndex;
+
+              return (
+                <div
+                  key={stage.number}
+                  data-testid={`countdown-stage-${stage.number}`}
+                  data-stage-status={isCompleted ? 'completed' : isCurrent ? 'active' : 'pending'}
+                  style={{
+                    backgroundColor: isCurrent
+                      ? '#FFFBEB'
+                      : isCompleted
+                        ? '#ECFDF5'
+                        : '#FFFFFF',
+                    borderColor: isCurrent
+                      ? '#F59E0B'
+                      : isCompleted
+                        ? '#10B981'
+                        : '#E7E0D0',
+                    borderLeftWidth: '4px',
+                    borderLeftColor: isCurrent
+                      ? '#D97706'
+                      : isCompleted
+                        ? '#059669'
+                        : stage.accentHex,
+                  }}
+                  className="flex items-start justify-between gap-2.5 rounded-2xl border p-3 shadow-2xs transition-all"
+                >
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span
+                      style={{
+                        backgroundColor: isCompleted
+                          ? '#059669'
+                          : isCurrent
+                            ? '#D97706'
+                            : '#F5EFE2',
+                        color: isCompleted || isCurrent ? '#FFFFFF' : '#44403C',
+                      }}
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-bold"
+                    >
+                      {isCompleted ? (
+                        <Check className="h-3.5 w-3.5" aria-hidden />
+                      ) : isCurrent ? (
+                        <AudioLoadingSpinner size={14} />
+                      ) : (
+                        <Icon className="h-3.5 w-3.5" aria-hidden />
+                      )}
+                    </span>
+
+                    <div className="min-w-0">
+                      <p
+                        lang={lang}
+                        style={{ color: '#1C1917' }}
+                        className="truncate text-xs font-extrabold"
+                      >
+                        {stage.label[lang] ?? stage.label.en}
+                      </p>
+                      <p
+                        lang={lang}
+                        style={{ color: '#57534E' }}
+                        className="line-clamp-1 text-[11px]"
+                      >
+                        {stage.role[lang] ?? stage.role.en}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
       </div>
     </section>
   );
