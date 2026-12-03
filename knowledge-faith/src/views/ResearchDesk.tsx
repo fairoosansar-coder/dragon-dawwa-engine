@@ -105,6 +105,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const [comparativeTraditions, setComparativeTraditions] = useState<FaithTradition[]>(['islam']);
   const [traditionsTouched, setTraditionsTouched] = useState(false);
   const [comparativeBusy, setComparativeBusy] = useState(false);
+  /** In-flight comparative question for countdown chrome — never feeds Islamic seven-agents. */
+  const [comparativePendingQuestion, setComparativePendingQuestion] = useState<string | null>(null);
   const [comparativeError, setComparativeError] = useState<string | null>(null);
   const [comparativeResult, setComparativeResult] = useState<ComparativePanelResult | null>(null);
   const remote = useRemote<ResearchJobResponse>(jobId ? `/api/research/jobs/${jobId}` : null);
@@ -399,11 +401,15 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     });
   }
 
-  function applySuggestedTraditions(next: FaithTradition[], markTouched = false) {
+  function applySuggestedTraditions(
+    next: FaithTradition[],
+    mode: 'auto' | 'user' | 'sync' = 'auto',
+  ) {
     const normalized = next.includes('islam') ? next : (['islam', ...next] as FaithTradition[]);
     setComparativeTraditions(normalized);
-    if (markTouched) setTraditionsTouched(true);
-    else setTraditionsTouched(false);
+    // 'sync' preserves an existing user edit lock; 'user' locks; 'auto' unlocks for question-driven suggest.
+    if (mode === 'user') setTraditionsTouched(true);
+    else if (mode === 'auto') setTraditionsTouched(false);
   }
 
   function switchToComparativeFromSuggestion() {
@@ -438,6 +444,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setComparativeError(null);
     // Keep the prior comparativeResult until a successful response replaces it.
     setInstantDossier(null);
+    setComparativePendingQuestion(trimmed);
     setResearchInFlight(true);
     setComparativeBusy(true);
     try {
@@ -470,13 +477,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         verificationNote: body.verificationNote ?? '',
       });
       if (Array.isArray(body.traditions) && body.traditions.length) {
-        // Sync chips to the server scope without locking auto-suggest (user edits still mark touched).
-        applySuggestedTraditions(body.traditions as FaithTradition[]);
+        // Sync chips to the server scope; preserve any user edit lock (do not clear traditionsTouched).
+        applySuggestedTraditions(body.traditions as FaithTradition[], 'sync');
       }
       setQuestion(trimmed);
     } catch (err) {
       setComparativeError(err instanceof Error ? err.message : 'Comparative research failed');
     } finally {
+      setComparativePendingQuestion(null);
       setComparativeBusy(false);
       setResearchInFlight(false);
     }
@@ -724,7 +732,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                 if (!traditionsTouched) applySuggestedTraditions(suggestTraditionsFromQuestion(question));
               }
             }}
-            onTraditionsChange={next => applySuggestedTraditions(next, true)}
+            onTraditionsChange={next => applySuggestedTraditions(next, 'user')}
             onQuestionRetain={retained => setQuestion(retained)}
             onSuggest={() => void suggestComparativeFromApi()}
           />
@@ -760,8 +768,16 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
 
       {isCountdownActive && (
         <SevenAgentCountdownCard
-          key={`${researchMode}:${activeResearchQuery || question || 'in-flight'}`}
-          question={activeResearchQuery || question}
+          key={`${researchMode}:${
+            researchMode === 'comparative'
+              ? comparativePendingQuestion || question || 'in-flight'
+              : activeResearchQuery || question || 'in-flight'
+          }`}
+          question={
+            researchMode === 'comparative'
+              ? comparativePendingQuestion || question
+              : activeResearchQuery || question
+          }
           lang={lang}
           researchMode={researchMode}
           traditions={comparativeTraditions}

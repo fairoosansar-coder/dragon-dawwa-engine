@@ -36,6 +36,9 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(desk, /researchMode === 'comparative'\s*\?\s*null/);
     assert.match(desk, /Keep the prior comparativeResult until a successful response replaces it/);
     assert.match(desk, /comparativeQuestion=\{comparativeResult\.question\}/);
+    assert.match(desk, /comparativePendingQuestion/);
+    assert.match(desk, /applySuggestedTraditions\(body\.traditions as FaithTradition\[\], 'sync'\)/);
+    assert.match(desk, /mode: 'auto' \| 'user' \| 'sync'/);
     assert.equal(/applySuggestedTraditions\(body\.traditions as FaithTradition\[\], true\)/.test(desk), false);
     assert.match(capture, /data-research-mode=\{researchMode\}/);
     assert.match(capture, /t\.runComparativeResearch/);

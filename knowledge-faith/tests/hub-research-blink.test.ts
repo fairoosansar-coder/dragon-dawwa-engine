@@ -80,10 +80,9 @@ describe('DD-148 Hub research UI blink / flicker', () => {
   });
 
   it('keys the countdown card to the question, not the timer/stage', () => {
-    assert.match(
-      deskSource,
-      /<SevenAgentCountdownCard[\s\S]*?key=\{`\$\{researchMode\}:\$\{activeResearchQuery \|\| question \|\| 'in-flight'\}`\}/,
-    );
+    assert.match(deskSource, /<SevenAgentCountdownCard/);
+    assert.match(deskSource, /comparativePendingQuestion \|\| question/);
+    assert.match(deskSource, /activeResearchQuery \|\| question/);
     assert.equal(/key=\{[^}]*remainingSeconds/.test(deskSource), false);
     assert.equal(/key=\{[^}]*activeStage/.test(deskSource), false);
   });
