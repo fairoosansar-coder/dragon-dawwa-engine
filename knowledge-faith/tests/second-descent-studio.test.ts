@@ -64,6 +64,9 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     assert.match(mix, /for \(const cue of input\.cues/);
     assert.equal(mix.includes('cueFiles[0]'), false);
     assert.match(mix, /refusing partial/);
+    assert.match(mix, /normalize=0/);
+    assert.match(mix, /afade=t=in.*adelay/);
+    assert.match(mix, /refusing stacked-cue episode/);
   });
 
   it('grounds the well opening only when the opened record supports it', () => {

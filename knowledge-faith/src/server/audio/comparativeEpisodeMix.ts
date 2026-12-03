@@ -156,6 +156,18 @@ export async function mixComparativeEpisode(input: {
       }
       lineOffsetsSec.push(cursorSec);
       const dur = await runFfprobeDurationSeconds(wav);
+      if (!(dur > 0)) {
+        return {
+          ok: false,
+          engine: 'unavailable',
+          mimeType: 'audio/mpeg',
+          audioBase64: null,
+          loudnessTargetLufs,
+          gapMs,
+          cuesUsed,
+          detail: `ffprobe duration failed for clip ${i}; refusing stacked-cue episode.`,
+        };
+      }
       cursorSec += dur + (i < input.clips.length - 1 ? gapMs / 1000 : 0);
       speechWavs.push(wav);
     }
@@ -215,12 +227,37 @@ export async function mixComparativeEpisode(input: {
     }
 
     const speechDuration = await runFfprobeDurationSeconds(speechOut);
+    if (!(speechDuration > 0)) {
+      return {
+        ok: false,
+        engine: 'unavailable',
+        mimeType: 'audio/mpeg',
+        audioBase64: null,
+        loudnessTargetLufs,
+        gapMs,
+        cuesUsed,
+        detail: 'ffprobe duration failed for speech concat; refusing stacked-cue episode.',
+      };
+    }
     const lineIdToOffset = new Map(
       input.clips.map((clip, idx) => [clip.lineId, lineOffsetsSec[idx] ?? 0] as const),
     );
+    // Also map base ids (strip #n) so chunked TTS clips still anchor cues.
+    for (const [lineId, offset] of [...lineIdToOffset.entries()]) {
+      const base = lineId.replace(/#\d+$/, '');
+      if (base !== lineId && !lineIdToOffset.has(base)) {
+        lineIdToOffset.set(base, offset);
+      }
+    }
 
     // Generate and place every non-pause cue (opening + closing + mid-scene).
-    type PlacedCue = { file: string; delayMs: number; type: 'sfx' | 'music'; volume: number };
+    type PlacedCue = {
+      file: string;
+      delayMs: number;
+      type: 'sfx' | 'music';
+      volume: number;
+      durationSec: number;
+    };
     const placed: PlacedCue[] = [];
     for (const cue of input.cues ?? []) {
       if (cue.type === 'pause') continue;
@@ -241,12 +278,13 @@ export async function mixComparativeEpisode(input: {
       const wav = path.join(work, `cue-${cue.id}.wav`);
       writeB64(raw, generated.audioBase64);
       if (!(await toPcmWav(raw, wav))) continue;
+      const cueDur = (await runFfprobeDurationSeconds(wav)) || cue.durationSeconds || 3;
 
       let delaySec = 0;
       if (cue.beforeLineId && lineIdToOffset.has(cue.beforeLineId)) {
         delaySec = lineIdToOffset.get(cue.beforeLineId)!;
       } else if (cue.actId === 'closing') {
-        delaySec = Math.max(0, speechDuration - Math.min(cue.durationSeconds, 4));
+        delaySec = Math.max(0, speechDuration - Math.min(cueDur, 4));
       } else if (cue.actId === 'common_seat') {
         delaySec = speechDuration * 0.45;
       } else {
@@ -259,6 +297,7 @@ export async function mixComparativeEpisode(input: {
         type: cue.type,
         // Music bed ducked ≈ −24 dB; SFX a bit louder at transitions.
         volume: cue.type === 'music' ? 0.06 : 0.18,
+        durationSec: cueDur,
       });
     }
 
@@ -272,17 +311,21 @@ export async function mixComparativeEpisode(input: {
       inputs.push('-i', cue.file);
       const inputIdx = i + 1;
       const label = `cue${i}`;
-      const fadeOutStart = Math.max(0.5, (cue.type === 'music' ? 8 : 3));
+      // Fade the dry cue first, then adelay — so fades apply to audible audio, not silence.
+      const fadeIn = Math.min(0.8, Math.max(0.2, cue.durationSec * 0.15));
+      const fadeOut = Math.min(1.5, Math.max(0.4, cue.durationSec * 0.25));
+      const fadeOutStart = Math.max(fadeIn + 0.1, cue.durationSec - fadeOut);
       filterParts.push(
-        `[${inputIdx}:a]volume=${cue.volume},adelay=${cue.delayMs}|${cue.delayMs},afade=t=in:st=0:d=0.8,afade=t=out:st=${fadeOutStart}:d=1.5[${label}]`,
+        `[${inputIdx}:a]volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs}[${label}]`,
       );
       mixLabels.push(`[${label}]`);
     }
 
     let mapLabel = '[speech]';
     if (mixLabels.length > 1) {
+      // normalize=0 keeps speech at loudnorm target; ducked cues stay quiet beds.
       filterParts.push(
-        `${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=longest:dropout_transition=2[mix]`,
+        `${mixLabels.join('')}amix=inputs=${mixLabels.length}:duration=longest:dropout_transition=2:normalize=0[mix]`,
       );
       mapLabel = '[mix]';
     }

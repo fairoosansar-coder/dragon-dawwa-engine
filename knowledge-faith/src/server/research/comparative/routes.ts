@@ -315,7 +315,9 @@ export function comparativeResearchRouter(deps?: {
             modelId: 'eleven_multilingual_v2',
           });
           clips.push({
-            lineId: chunks.length === 1 ? line.id : `${line.id}#${i + 1}`,
+            // Keep the base line id on the first chunk so studio cues with
+            // beforeLineId still resolve; later chunks use #n suffixes.
+            lineId: i === 0 ? line.id : `${line.id}#${i + 1}`,
             speaker: line.speaker,
             audioBase64: voice.audioBase64,
             mimeType: voice.mimeType,

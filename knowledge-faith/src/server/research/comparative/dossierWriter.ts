@@ -133,14 +133,20 @@ function recordKey(record: ComparativeEvidenceRecord): string {
 
 /** Only Snp 1.8 / Karaṇīya Mettā gets the mettā-specific teaching — never other suttas. */
 function isMettaSuttaRecord(record: ComparativeEvidenceRecord): boolean {
-  const key = recordKey(record);
-  return /snp\s*1\.?8|kara[nṇ][iī]ya\s*mett|mett[aā]\s*sutta/i.test(key);
+  const loc = `${record.work} ${record.locator}`.toLowerCase();
+  // Anchor Snp 1.8 precisely (reject snp1.80 / snp18 / snp118).
+  if (/(?:^|[^a-z0-9])snp\s*1\.8(?:[^0-9]|$)/i.test(loc)) return true;
+  if (/kara[nṇ][iī]ya\s*mett/i.test(loc)) return true;
+  // Title must be the Karaṇīya / loving-kindness Metta Sutta, not any "metta" mention.
+  return /(?:kara[nṇ][iī]ya|loving[- ]kindness)\s+mett[aā]\s*sutta/i.test(loc);
 }
 
-/** Only raḥmah-anchored Qur'an/Hadith openings get the raḥmah-specific teaching. */
+/** Only Qur'an 21:107 (mercy to the worlds) gets the raḥmah-specific teaching. */
 function isRahmahRecord(record: ComparativeEvidenceRecord): boolean {
-  const key = recordKey(record);
-  return /21[::]\s*107|ar[- ]?ra[ḥh]m[aā]n|ra[ḥh]mah|mercy to the worlds/i.test(key);
+  const loc = `${record.work} ${record.locator}`.toLowerCase();
+  // Require the 21:107 locator — not any "rahmah" / "Ar-Rahman" word hit in the excerpt.
+  return /(?:^|[^0-9])21\s*[:：]\s*107(?:\s*[-–]\s*108)?(?:[^0-9]|$)/.test(loc)
+    || /mercy to the worlds/i.test(loc);
 }
 
 /**
@@ -327,11 +333,20 @@ function orderRecords(records: ComparativeEvidenceRecord[]): ComparativeEvidence
   });
 }
 
-/** True when the opened record itself narrates a well / thirst / watering scene. */
+/** True when the opened record itself narrates a thirsty-traveler / well / dog-watering scene. */
 function recordSupportsWellScene(record: ComparativeEvidenceRecord | undefined): boolean {
   if (!record) return false;
   const blob = `${record.work} ${record.locator} ${record.permittedExcerpt ?? ''} ${record.translationText ?? ''}`.toLowerCase();
-  return /well|thirst|water(?:ed|ing)?|dog|bucket|fountain|cistern|கிணறு|தாகம்|ළිඳ|පිපාස/i.test(blob);
+  // Avoid false hits: "as well", "dwell", "created from water", lone "dog".
+  const thirstyWell =
+    /\bthirst(?:y|ing)?\b/.test(blob)
+    && (/\b(?:stone\s+)?well\b/.test(blob) || /\bbucket\b/.test(blob) || /\bcistern\b/.test(blob));
+  const wateredDog =
+    /\bdog\b/.test(blob) && /\b(?:water(?:ed|ing)|drink|thirst)\b/.test(blob);
+  const localized =
+    /கிணறு/.test(blob) && /தாகம்/.test(blob)
+    || /ළිඳ/.test(blob) && /පිපාස/.test(blob);
+  return thirstyWell || wateredDog || localized;
 }
 
 function openingSceneText(
