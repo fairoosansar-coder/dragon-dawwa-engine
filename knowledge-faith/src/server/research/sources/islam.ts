@@ -9,6 +9,10 @@ import {
   quoteWithoutMidSentenceTruncate,
   type ComparativeEvidenceRecord,
 } from '../../../shared/research/comparative.ts';
+import {
+  canonicalQuranUrl,
+  normalizeComparativeCanonicalUrl,
+} from '../../../shared/research/canonicalUrls.ts';
 import { sunnahComHadithUrl } from '../../../shared/sunnahReference.ts';
 import { getHadith } from '../../hadith.ts';
 import type { ResearchPorts } from '../engine.ts';
@@ -149,12 +153,15 @@ export function islamFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenc
       translatorOrAuthor: 'Fixture published translation',
       language: query.language,
       sourceClass: 'scripture',
-      canonicalUrl: `https://quranenc.com/en/browse/english_saheeh/${resolved.surah}/${resolved.ayah}`,
+      canonicalUrl: canonicalQuranUrl(resolved.surah, resolved.ayah),
       retrievedAt: now,
       revisionOrDigest: digest(text),
       permittedExcerpt: translation,
       context: 'Fixture Islamic scripture record for Qur’an 21:107 only. Not a live QuranEnc call.',
-      rights: { ...ISLAM_SOURCE_RIGHTS },
+      rights: {
+        ...ISLAM_SOURCE_RIGHTS,
+        canonicalUrl: canonicalQuranUrl(resolved.surah, resolved.ayah),
+      },
       originalText: arabic,
       translationText: translation,
     },
@@ -244,12 +251,25 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
               translatorOrAuthor: verse.translator,
               language: query.language,
               sourceClass: 'scripture',
-              canonicalUrl: verse.url,
+              canonicalUrl:
+                normalizeComparativeCanonicalUrl(verse.url, {
+                  work: 'Qur’an',
+                  locator: `${verse.surah}:${verse.ayah}`,
+                  tradition: 'islam',
+                }) ?? canonicalQuranUrl(verse.surah, verse.ayah),
               retrievedAt: now,
               revisionOrDigest: verse.version ?? digest(text),
               permittedExcerpt: verse.translation || verse.arabic,
               context: null,
-              rights: { ...ISLAM_SOURCE_RIGHTS, canonicalUrl: verse.url },
+              rights: {
+                ...ISLAM_SOURCE_RIGHTS,
+                canonicalUrl:
+                  normalizeComparativeCanonicalUrl(verse.url, {
+                    work: 'Qur’an',
+                    locator: `${verse.surah}:${verse.ayah}`,
+                    tradition: 'islam',
+                  }) ?? canonicalQuranUrl(verse.surah, verse.ayah),
+              },
               originalText: verse.arabic,
               translationText: verse.translation,
             });

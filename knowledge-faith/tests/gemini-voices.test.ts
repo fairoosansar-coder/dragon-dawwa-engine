@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { getGeminiVoiceForSpeaker } from '../src/engine/server/geminiTtsService.ts';
 import {
+  comparativeHadithVoiceProfileForSpeaker,
+  expectedComparativeVoiceCast,
   expectedSevenAgentVoiceCast,
   geminiVoiceNameForSpeaker,
   SEVEN_AGENT_GEMINI_VOICES,
 } from '../src/shared/geminiVoices.ts';
+import { assertDistinctComparativeVoiceIds } from '../src/server/audio/comparativeStudioVoices.ts';
 import {
   MODERN_WORLD_BENCHMARKS,
   stripInternalResearchGuardrails,
@@ -36,6 +39,26 @@ describe('seven-agent Gemini voice mapping', () => {
     assert.equal(geminiVoiceNameForSpeaker('SHEIKH YUSUF'), 'Charon');
     assert.equal(geminiVoiceNameForSpeaker('DR. TARIQ'), 'Fenrir');
     assert.equal(getGeminiVoiceForSpeaker('Yusuf al-Azhari').voiceName, 'Charon');
+  });
+
+  it('assigns distinct Gemini voices to Comparative roundtable speakers', () => {
+    const cast = expectedComparativeVoiceCast();
+    const voices = cast.map(item => item.voice);
+    assert.equal(new Set(voices).size, cast.length);
+    for (const { speaker, voice, profile } of cast) {
+      assert.equal(geminiVoiceNameForSpeaker(speaker), voice);
+      assert.equal(comparativeHadithVoiceProfileForSpeaker(speaker), profile);
+      assert.equal(getGeminiVoiceForSpeaker(speaker).voiceName, voice);
+    }
+    // Legacy "Islam desk" label must not collapse to Host/Puck.
+    assert.equal(geminiVoiceNameForSpeaker('Islam desk'), 'Fenrir');
+    assert.equal(geminiVoiceNameForSpeaker('Buddhism desk'), 'Charon');
+  });
+
+  it('keeps ElevenLabs Comparative Studio voiceIds unique across roles', () => {
+    const ids = assertDistinctComparativeVoiceIds();
+    assert.equal(ids.length, 4);
+    assert.equal(new Set(ids).size, 4);
   });
 });
 

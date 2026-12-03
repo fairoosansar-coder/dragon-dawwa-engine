@@ -17,6 +17,9 @@ import { UpstreamError } from '../../http.ts';
 import { getRequestSeeker } from '../../seekerAuth.ts';
 import { defaultResearchPorts } from '../ports.ts';
 import { buildSourceRegistry, registryPublicSummary } from '../sources/registry.ts';
+import { mixComparativeEpisode } from '../../audio/comparativeEpisodeMix.ts';
+import { synthesizeHadithVoice } from '../../elevenlabsTts.ts';
+import { comparativeHadithVoiceProfileForSpeaker } from '../../../shared/geminiVoices.ts';
 import { archiveComparativeRun, readComparativeRun } from './archive.ts';
 import { runComparativeResearch, type ComparativeRunResult } from './orchestrator.ts';
 
@@ -80,6 +83,7 @@ function publicJobPayload(result: ComparativeRunResult) {
       scriptText: result.episode.scriptText,
       showNotes: result.episode.showNotes,
       spokenLines: result.episode.spokenLines,
+      studioCues: result.episode.studioCues ?? [],
       dossier: result.episode.dossier,
       synthesisOrigin: result.episode.synthesisOrigin,
     },
@@ -188,6 +192,7 @@ export function comparativeResearchRouter(deps?: {
             scriptText: '',
             showNotes: '',
             spokenLines: [],
+            studioCues: [],
             claims: [],
             dossier: { executiveVerdict: '', sections: [], islamicSynthesis: '', markdown: '' },
             synthesisOrigin: 'deterministic_fallback',
@@ -244,6 +249,61 @@ export function comparativeResearchRouter(deps?: {
         throw new UpstreamError('Authentication required to read comparative runs.', 401);
       }
       res.json(publicJobPayload(found));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * Studio mix: synthesize distinct multi-voice TTS clips + overlay cached SFX / vocal-duff bed.
+   * Requires Role-7 unlock. Returns mastered MP3/WAV + mix report (never reads [SFX:] aloud).
+   */
+  router.post('/api/research/comparative/jobs/:id/studio-mix', auth, async (req, res, next) => {
+    try {
+      if (!comparativeResearchEnabled()) throw new UpstreamError('Comparative Research is disabled.', 404);
+      const found = readComparativeRun(String(req.params.id));
+      if (!found) throw new UpstreamError('Comparative run not found.', 404);
+      const requester = ownerFromRequest(req);
+      if (found.meta.ownerScope && found.meta.ownerScope !== requester) {
+        throw new UpstreamError('This comparative run belongs to another account.', 403);
+      }
+      if (!found.personalPlaybackUnlocked) {
+        throw new UpstreamError('Studio mix locked until Role 7 script check passes.', 403);
+      }
+      const lines = found.episode.spokenLines ?? [];
+      if (!lines.length) throw new UpstreamError('No spoken lines to mix.', 400);
+
+      const clips = [];
+      for (const line of lines) {
+        const profile = comparativeHadithVoiceProfileForSpeaker(line.speaker);
+        const voice = await synthesizeHadithVoice({
+          text: line.text,
+          lang: found.language,
+          voiceProfile: profile,
+          speaker: line.speaker,
+          modelId: 'eleven_multilingual_v2',
+        });
+        clips.push({
+          lineId: line.id,
+          speaker: line.speaker,
+          audioBase64: voice.audioBase64,
+          mimeType: voice.mimeType,
+        });
+      }
+
+      const mix = await mixComparativeEpisode({
+        clips,
+        cues: found.episode.studioCues ?? [],
+      });
+      res.json({
+        runId: found.runId,
+        personalPlaybackUnlocked: true,
+        voiceCast: clips.map(c => ({
+          lineId: c.lineId,
+          speaker: c.speaker,
+        })),
+        mix,
+      });
     } catch (error) {
       next(error);
     }

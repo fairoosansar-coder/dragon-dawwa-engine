@@ -31,6 +31,10 @@ import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import { publishFaithWallPost } from '../../lib/verseShare.ts';
 import { AudioLoadingSpinner, loadingAudioLabel } from '../AudioLoadingSpinner.tsx';
 import {
+  comparativeHadithVoiceProfileForSpeaker,
+  geminiVoiceNameForSpeaker,
+} from '../../shared/geminiVoices.ts';
+import {
   HADITH_PLAYBACK_SPEEDS,
   HADITH_VOICE_PROFILES,
   resolveHadithVoiceProfile,
@@ -364,9 +368,10 @@ function ComparativeSevenRoleBoard({
     roundtableTurns: visibleTurns.map(({ turn }) => ({
       speaker: turn.speaker,
       role: turn.speaker,
-      voiceProfile: 'yusuf' as const,
+      voiceProfile: comparativeHadithVoiceProfileForSpeaker(turn.speaker),
       text: turn.text,
     })),
+    // Keep archive script for reopen/TTS — not rendered as a second visible transcript block.
     roundtableScriptText: scriptText || visibleTurns.map(({ turn }) => `${turn.speaker}: ${turn.text}`).join('\n'),
     scienceForesight: {
       badge: 'Comparative',
@@ -660,11 +665,20 @@ function ComparativeSevenRoleBoard({
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-extrabold text-pine">{turn.speaker}</span>
-                  {turn.evidenceIds && turn.evidenceIds.length > 0 && (
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                      {turn.evidenceIds.length} source{turn.evidenceIds.length === 1 ? '' : 's'}
+                  <span className="flex items-center gap-2">
+                    <span
+                      data-testid="comparative-turn-voice"
+                      data-voice={geminiVoiceNameForSpeaker(turn.speaker)}
+                      className="rounded-full border border-gold/35 bg-parchment px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted"
+                    >
+                      {geminiVoiceNameForSpeaker(turn.speaker)}
                     </span>
-                  )}
+                    {turn.evidenceIds && turn.evidenceIds.length > 0 && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                        {turn.evidenceIds.length} source{turn.evidenceIds.length === 1 ? '' : 's'}
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <p className="mt-1 text-[13px] leading-relaxed text-ink">{turn.text}</p>
               </button>
@@ -675,17 +689,17 @@ function ComparativeSevenRoleBoard({
           )}
         </div>
 
-        {/* Single script dump for tests / copy — not duplicated above the board. */}
+        {/* Script retained only as a non-visible test hook — never re-render the raw concat under the cards. */}
         {scriptText && personalPlaybackUnlocked && (
-          <pre
+          <div
             data-testid="comparative-board-script"
-            className="sr-only"
-          >
-            {scriptText}
-          </pre>
+            data-script-chars={String(scriptText.length)}
+            className="hidden"
+            aria-hidden="true"
+          />
         )}
         <p className="text-[11px] text-muted">
-          Archive entries: {(saved.dossiers ?? []).length} · language chip drives en/ta/si studio voices.
+          Archive entries: {(saved.dossiers ?? []).length} · multi-voice cast (Host / desks / Editor) · language chip sets en/ta/si.
         </p>
       </section>
     </div>
