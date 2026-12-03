@@ -45,11 +45,14 @@ export function PublicationFileFrame({
           return;
         }
         const payload = await response.json().catch(() => null);
-        const message = mediaErrorMessage(payload, MEDIA_TOO_LARGE);
+        // Non-JSON upstream/HTML failures must not fall back to the size message.
+        const message = mediaErrorMessage(payload, 'The file could not be read.');
+        const oversized =
+          response.status === 413 || response.status === 422 || message === MEDIA_TOO_LARGE;
         setState({
           status: 'rejected',
           message,
-          oversized: response.status === 413 || response.status === 422 || message === MEDIA_TOO_LARGE,
+          oversized,
         });
       } catch {
         if (!cancelled) {
