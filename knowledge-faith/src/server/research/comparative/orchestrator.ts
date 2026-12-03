@@ -454,6 +454,8 @@ export async function runComparativeResearch(req: ComparativeRunRequest): Promis
       episode = {
         ...episode,
         scriptText: verification.repairedSpeechText,
+        // Keep studio transcript/TTS aligned with the Role-7-verified speech.
+        spokenLines: verification.repairedSpokenLines ?? episode.spokenLines,
       };
     }
 

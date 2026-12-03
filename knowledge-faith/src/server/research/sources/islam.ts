@@ -244,8 +244,9 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
           }
         }
         const phrases = query.question.split(/\s+/).filter(w => w.length > 3).slice(0, 4);
-        const thematicHadith = wantsThematicHadith(query.question) || mercyTheme(query.question);
-        if (thematicHadith && mercyTheme(query.question)) {
+        // Named mercy locators require an explicit Hadith ask — never inject on “mercy” / 21:107 alone.
+        const explicitHadithAsk = wantsThematicHadith(query.question);
+        if (explicitHadithAsk && mercyTheme(query.question)) {
           // Prefer the named mercy locators (Bukhari 6013 / Muslim 2319 / Tirmidhi 1924).
           for (const target of [
             { collection: 'bukhari', number: 6013, label: 'Sahih al-Bukhari' },
@@ -283,7 +284,7 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
             }
           }
         }
-        if (thematicHadith && ports.searchStudyHadith && records.filter(r => r.work !== 'Qur’an').length < 2) {
+        if (explicitHadithAsk && ports.searchStudyHadith && records.filter(r => r.work !== 'Qur’an').length < 2) {
           // Broader classic-collection search when named locators were unavailable.
           const study = await ports.searchStudyHadith(
             query.language,
@@ -319,7 +320,7 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
           }
         }
         if (phrases.length && ports.searchHadeeth && records.filter(r => r.work !== 'Qur’an').length < 2) {
-          const searchPhrase = thematicHadith ? 'mercy' : phrases[0]!;
+          const searchPhrase = explicitHadithAsk && mercyTheme(query.question) ? 'mercy' : phrases[0]!;
           const found = await ports.searchHadeeth(query.language, searchPhrase, 1, signal);
           for (const item of found.slice(0, 2)) {
             const loaded = await ports.loadHadeeth(query.language, item.id, signal);

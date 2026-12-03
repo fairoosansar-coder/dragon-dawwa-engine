@@ -19,7 +19,7 @@ import {
 import { anthropicConfigured, completeAnthropicJson } from '../../anthropic.ts';
 import { geminiConfigured, generateJsonWithModels } from '../../gemini.ts';
 import { GEMINI_SYNTHESIS_FALLBACK_MODEL } from '../finalSynthesis.ts';
-import type { SpokenLineForCheck } from './scriptVerifier.ts';
+import { excerptSupports, type SpokenLineForCheck } from './scriptVerifier.ts';
 
 export interface ComparativeEpisodeDraft {
   scriptText: string;
@@ -400,7 +400,7 @@ function validateLiveTurns(
   evidence: readonly ComparativeEvidenceRecord[],
 ): ComparativeSpokenLine[] | null {
   if (!turns || turns.length < 6 || turns.length > 8) return null;
-  const byId = new Set(evidence.map(e => e.id));
+  const byId = new Map(evidence.map(e => [e.id, e]));
   const out: ComparativeSpokenLine[] = [];
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i]!;
@@ -408,18 +408,48 @@ function validateLiveTurns(
     const text = turn.text?.trim();
     if (!speaker || !text) return null;
     const evidenceIds = (turn.evidenceIds ?? []).filter(id => byId.has(id));
-    const isFraming =
-      /brother feroz|host|comparative editor/i.test(speaker)
-      && (i === 0 || i === turns.length - 1 || /source-check|challenge|takeaway|closing/i.test(text));
-    // Material quote turns must carry evidenceIds.
-    if (!isFraming && /:/.test(text) && !evidenceIds.length) return null;
-    // Reject invented quotes: if text embeds a long fragment, it must appear in an opened record.
-    for (const id of evidenceIds) {
-      const record = evidence.find(e => e.id === id);
-      if (!record) return null;
+    const isHostOrEditor = /brother feroz|\(host\)|comparative editor/i.test(speaker);
+    // Only first/last greeting/close may skip quote grounding — never mid-body material claims.
+    const isEdgeFraming =
+      isHostOrEditor
+      && (i === 0 || i === turns.length - 1)
+      && /assalamu|welcome|closing takeaway|முடிவுக் குறிப்பு|අවසාන ගැනීම/i.test(text);
+    const isSourceCheckPrompt =
+      isHostOrEditor
+      && /source-check|challenge|confirm before|மூலச் சரிபார்ப்|මූලාශ්‍ර පරීක්ෂා/i.test(text);
+    const looksLikeQuote =
+      /:/.test(text)
+      || /\b\d{1,3}\s*[:：]\s*\d{1,3}\b/.test(text)
+      || /\b(?:bukhari|muslim|tirmidhi|snp|micah|gita)\b/i.test(text)
+      || /[\u0600-\u06FF]{8,}/.test(text);
+
+    if (!isEdgeFraming && !isSourceCheckPrompt) {
+      if (!evidenceIds.length) return null;
+      const passages = evidenceIds.map(id => byId.get(id)!);
+      const combined = passages
+        .map(p => `${p.permittedExcerpt} ${p.translationText ?? ''} ${p.originalText ?? ''} ${p.locator} ${p.work}`)
+        .join(' ');
+      const grounded =
+        excerptSupports(text, combined)
+        || passages.some(p => {
+          const loc = p.locator.toLowerCase();
+          const frag = (p.permittedExcerpt || p.translationText || '').slice(0, 48).toLowerCase();
+          const ln = text.toLowerCase();
+          return Boolean(loc && ln.includes(loc.split(/\s+/)[0]!.toLowerCase()))
+            && (frag.length < 12 || ln.includes(frag.slice(0, 24)));
+        });
+      if (!grounded && looksLikeQuote) return null;
+      if (!grounded && !isHostOrEditor) return null;
     }
+
+    const lineId = isEdgeFraming
+      ? (i === 0 ? 'line:host' : 'line:host:close')
+      : isSourceCheckPrompt
+        ? 'line:host:source-check'
+        : `line:live:${i}`;
+
     out.push({
-      id: `line:live:${i}`,
+      id: lineId,
       speaker,
       text: quoteWithoutMidSentenceTruncate(text),
       claimIds: [],

@@ -257,23 +257,34 @@ function ComparativeSevenRoleBoard({
     .map((turn, index) => ({ turn, index }))
     .filter(({ turn }) => Boolean(turn.text?.trim()));
 
-  const handlePlayStudio = (startIdx = 0) => {
+  const handlePlayStudio = (startTurnIdx = 0) => {
+    // Pass full turn list + startIndex so TTS expansion keeps source indices aligned.
+    // currentSourceIndex maps speech chunks back to transcript turns for highlighting.
     const lines = visibleTurns.map(({ turn }) => turn.text);
     const speakers = visibleTurns.map(({ turn }) => turn.speaker);
-    if (!lines.length) return;
-    if (lineTts.sessionId === studioSessionId && lineTts.status === 'playing') {
+    if (!lines.length || !lines.some(t => t.trim())) return;
+    if (
+      startTurnIdx === 0
+      && lineTts.sessionId === studioSessionId
+      && lineTts.status === 'playing'
+    ) {
       lineTts.pause();
       return;
     }
-    if (lineTts.sessionId === studioSessionId && lineTts.status === 'paused') {
-      void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
+    if (
+      startTurnIdx === 0
+      && lineTts.sessionId === studioSessionId
+      && lineTts.status === 'paused'
+    ) {
+      void lineTts.jumpToSource(Math.max(0, lineTts.currentSourceIndex));
       return;
     }
     setAudioPlaybackRate(speed);
     void lineTts.start({
       sessionId: studioSessionId,
-      lines: lines.slice(startIdx),
-      lineSpeakers: speakers.slice(startIdx),
+      lines,
+      lineSpeakers: speakers,
+      startIndex: startTurnIdx,
       lang,
       voiceProfile: profile.id,
       speed,
@@ -561,7 +572,9 @@ function ComparativeSevenRoleBoard({
         >
           {visibleTurns.map(({ turn, index }) => {
             const active =
-              lineTts.sessionId === studioSessionId && lineTts.currentIndex === index;
+              lineTts.sessionId === studioSessionId
+              && lineTts.status !== 'idle'
+              && lineTts.currentSourceIndex === index;
             return (
               <button
                 key={turn.id}
@@ -569,6 +582,7 @@ function ComparativeSevenRoleBoard({
                 data-testid={`comparative-turn-${turn.id}`}
                 data-speaker={turn.speaker}
                 data-active={active ? 'true' : 'false'}
+                data-tts-line-active={active ? 'true' : undefined}
                 onClick={() => handlePlayStudio(index)}
                 className={`block w-full rounded-2xl border px-3 py-2.5 text-left transition ${
                   active

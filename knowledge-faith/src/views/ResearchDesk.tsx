@@ -553,12 +553,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       setQuestion(trimmed);
 
       // Poll progressive stages until ready / failed.
+      // Allow long live synthesis (≈10 min) and keep runId on the result so a late finish can be reopened.
       const terminal = new Set(['ready', 'failed']);
       let stage = String(body.asyncStage ?? 'planning');
       let polls = 0;
-      while (!terminal.has(stage) && polls < 120) {
+      const maxPolls = 600; // 600 × 1s ≈ 10 minutes
+      while (!terminal.has(stage) && polls < maxPolls) {
         if (generation !== comparativeSubmitGenerationRef.current) return;
-        await new Promise(r => setTimeout(r, 500));
+        await new Promise(r => setTimeout(r, 1000));
         if (generation !== comparativeSubmitGenerationRef.current) return;
         const poll = await fetch(`/api/research/comparative/jobs/${encodeURIComponent(runId)}`, {
           credentials: 'include',
@@ -574,7 +576,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         if (terminal.has(stage)) break;
       }
       if (!terminal.has(stage)) {
-        throw new Error('Comparative research timed out while waiting for Role 7 verification.');
+        // Soft timeout: keep the runId/result so the desk can keep showing live stage or reopen later.
+        setComparativeError(
+          `Still running on the server (run ${runId}). Waiting for Role 7 — leave this page open or reopen this run id shortly.`,
+        );
+        return;
       }
     } catch (err) {
       if (generation !== comparativeSubmitGenerationRef.current) return;

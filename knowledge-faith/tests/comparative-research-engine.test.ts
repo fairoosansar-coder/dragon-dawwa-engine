@@ -889,6 +889,159 @@ describe('Codex follow-up regressions', () => {
     }
   });
 
+  it('keeps repaired spokenLines aligned with repaired scriptText for studio playback', () => {
+    const evidence = [
+      {
+        id: 'islam:quran:21:107:fixture',
+        tradition: 'islam' as const,
+        school: null,
+        work: 'Qur’an',
+        locator: '21:107',
+        edition: 'fixture',
+        translatorOrAuthor: null,
+        language: 'en',
+        sourceClass: 'scripture' as const,
+        canonicalUrl: null,
+        retrievedAt: new Date().toISOString(),
+        revisionOrDigest: 'x',
+        permittedExcerpt: 'And We have not sent you, [O Muhammad], except as a mercy to the worlds.',
+        context: null,
+        rights: {
+          source: 'fixture',
+          conditions: 'fixture',
+          generatedWork: false,
+          checkedOn: '2026-12-03',
+          attributionRequired: true,
+          fullTextStorageAllowed: true,
+          narrationReuseAllowed: true,
+          canonicalUrl: null,
+        },
+        originalText: 'وَمَا أَرْسَلْنَاكَ',
+        translationText: 'And We have not sent you, [O Muhammad], except as a mercy to the worlds.',
+      },
+    ];
+    const claims = [
+      {
+        claimId: 'claim:islam:21:107',
+        claimText: evidence[0]!.permittedExcerpt,
+        tradition: 'islam' as const,
+        evidenceIds: [evidence[0]!.id],
+        spokenLineIds: ['line:islam'],
+        support: 'supported' as const,
+        note: '',
+      },
+      {
+        claimId: 'claim:bad',
+        claimText: 'Unicorns prove every religion false.',
+        tradition: 'islam' as const,
+        evidenceIds: [evidence[0]!.id],
+        spokenLineIds: ['line:bad'],
+        support: 'supported' as const,
+        note: '',
+      },
+    ];
+    const spokenLines = [
+      {
+        id: 'line:host',
+        speaker: 'Brother Feroz (Host)',
+        text: 'Assalamu alaikum. Today we compare only from opened primary sources.',
+        claimIds: [],
+        evidenceIds: [],
+      },
+      {
+        id: 'line:islam',
+        speaker: 'Islam desk',
+        text: `Qur’an 21:107: ${evidence[0]!.permittedExcerpt}`,
+        claimIds: ['claim:islam:21:107'],
+        evidenceIds: [evidence[0]!.id],
+      },
+      {
+        id: 'line:bad',
+        speaker: 'Guest',
+        text: '21:107. Unicorns prove every religion false.',
+        claimIds: ['claim:bad'],
+        evidenceIds: [evidence[0]!.id],
+      },
+    ];
+    const result = runIndependentScriptCheck({
+      runId: 'repair-align',
+      reportRevision: 'rev-1',
+      language: 'en',
+      finalSpeechText: spokenLines.map(l => `${l.speaker}: ${l.text}`).join('\n'),
+      evidence,
+      claims,
+      spokenLines,
+    });
+    assert.ok(result.repairedSpeechText);
+    assert.ok(result.repairedSpokenLines);
+    assert.equal(result.repairedSpokenLines!.some(l => l.id === 'line:bad'), false);
+    assert.ok(result.repairedSpokenLines!.some(l => l.id === 'line:islam'));
+    assert.match(result.repairedSpeechText!, /mercy to the worlds/);
+    assert.equal(/Unicorns prove/.test(result.repairedSpeechText!), false);
+  });
+
+  it('does not skip Role 7 grounding when a live line merely says principled', () => {
+    const evidence = [
+      {
+        id: 'islam:quran:21:107:fixture',
+        tradition: 'islam' as const,
+        school: null,
+        work: 'Qur’an',
+        locator: '21:107',
+        edition: 'fixture',
+        translatorOrAuthor: null,
+        language: 'en',
+        sourceClass: 'scripture' as const,
+        canonicalUrl: null,
+        retrievedAt: new Date().toISOString(),
+        revisionOrDigest: 'x',
+        permittedExcerpt: 'And We have not sent you except as a mercy to the worlds.',
+        context: null,
+        rights: {
+          source: 'fixture',
+          conditions: 'fixture',
+          generatedWork: false,
+          checkedOn: '2026-12-03',
+          attributionRequired: true,
+          fullTextStorageAllowed: true,
+          narrationReuseAllowed: true,
+          canonicalUrl: null,
+        },
+        originalText: null,
+        translationText: 'And We have not sent you except as a mercy to the worlds.',
+      },
+    ];
+    const result = runIndependentScriptCheck({
+      runId: 'principled-trap',
+      reportRevision: 'rev-1',
+      language: 'en',
+      finalSpeechText: 'Islam desk: A principled reading invents Micah 99:99 as Islamic scripture.',
+      evidence,
+      claims: [
+        {
+          claimId: 'claim:fake',
+          claimText: 'Micah 99:99 is Islamic scripture',
+          tradition: 'islam',
+          evidenceIds: [evidence[0]!.id],
+          spokenLineIds: ['line:live:1'],
+          support: 'supported',
+          note: '',
+        },
+      ],
+      spokenLines: [
+        {
+          id: 'line:live:1',
+          speaker: 'Islam desk',
+          text: 'A principled reading invents Micah 99:99 as Islamic scripture.',
+          claimIds: ['claim:fake'],
+          evidenceIds: [evidence[0]!.id],
+        },
+      ],
+      repairedOnce: true,
+    });
+    assert.notEqual(result.binding.outcome, 'pass');
+  });
+
   it('opens thematic Hadith fixtures with Qur’an 21:107 when Hadith is requested', async () => {
     const result = await runComparativeResearch({
       question: 'Compare Snp 1.8 Metta with Qur’an 21:107 and Hadith on mercy',

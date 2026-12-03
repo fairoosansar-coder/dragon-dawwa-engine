@@ -186,8 +186,12 @@ describe('desk hygiene — empty turns + saved history dedupe', () => {
     assert.match(board, /comparative-executive-dossier/);
     assert.match(board, /comparative-studio-roundtable/);
     assert.match(board, /Play Studio Roundtable/);
+    assert.match(board, /startIndex: startTurnIdx/);
+    assert.match(board, /currentSourceIndex === index/);
+    assert.equal(board.includes('lines: lines.slice(startIdx)'), false);
     assert.equal(panel.includes('data-testid="comparative-script"'), false);
     assert.match(panel, /Transcript \+ dossier render once on the 7-role board/);
+    assert.match(desk, /maxPolls = 600/);
   });
 
   it('locks active Research Mode pills to deep pine + gold leaf in CSS', () => {

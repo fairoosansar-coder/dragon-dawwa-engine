@@ -46,6 +46,8 @@ export interface VerifierInput {
 export interface VerifierResult {
   binding: ScriptCheckBinding;
   repairedSpeechText: string | null;
+  /** When a repair drops unsupported lines, the kept spoken lines for studio playback. */
+  repairedSpokenLines: SpokenLineForCheck[] | null;
   abstained: boolean;
   centralComparisonSupported: boolean;
 }
@@ -95,22 +97,30 @@ export function excerptSupports(claim: string, excerpt: string): boolean {
 }
 
 function isBoilerplateSpeech(text: string): boolean {
-  // EN + TA + SI host/editor framing (do not treat greetings as unsupported central claims).
-  return /comparative research desk|opened sources only|opened primary sources|script check|automated repair|personal playback|view sources|ai research|endorsement|assalamu alaikum|each tradition is presented|full citations stay|islamic perspective is stated|mid-episode source-check|closing takeaway|source-check challenge|do not collapse distinct|distinctions retained|principled|^\s*question:|அஸ்ஸலாமு அலைக்கும்|திறந்த மூலங்களை|ஒப்பீட்டு ஆய்வில்|கேள்வி:|அஸ்ஸலாமு|முடிவுக் குறிப்பு|நடு நிகழ்ச்சி|අස්සලාමු අලයිකුම්|විවෘත කළ මූලාශ්‍ර|සංසන්දනාත්මක|ප්‍රශ්නය:|අවසාන ගැනීම|මැද කථාංග/i.test(
+  // EN + TA + SI host/editor framing only — keep phrases narrow so material claims
+  // that merely mention “principled” / “takeaway” still get grounded.
+  return /comparative research desk|opened sources only|opened primary sources|script check|automated repair|personal playback|view sources|ai research|endorsement|assalamu alaikum|each tradition is presented|full citations stay|islamic perspective is stated|^\s*question:|அஸ்ஸலாமு அலைக்கும்|திறந்த மூலங்களை|ஒப்பீட்டு ஆய்வில்|கேள்வி:|அஸ்ஸலாமு|අස්සලාමු අලයිකුම්|විවෘත කළ මූලාශ්‍ර|සංසන්දනාත්මක|ප්‍රශ්නය:/i.test(
     text,
   );
 }
 
+/** Known host/editor framing line ids — never skip grounding for arbitrary live ids. */
+const FRAMING_LINE_IDS = new Set([
+  'line:host',
+  'line:host:close',
+  'line:host:source-check',
+  'line:editor',
+  'line:editor:distinctions',
+]);
+
 /** Host/editor framing lines are never material assertions, in any language. */
 function isFramingSpokenLine(line: SpokenLineForCheck): boolean {
-  return (
-    line.id === 'line:host'
-    || line.id === 'line:host:close'
-    || line.id === 'line:host:source-check'
-    || line.id === 'line:editor'
-    || line.id === 'line:editor:distinctions'
-    || isBoilerplateSpeech(line.text)
-  );
+  if (FRAMING_LINE_IDS.has(line.id)) return true;
+  // Live host/editor framing: only the first/last turn-style greetings, not any "principled" substring.
+  if (/^line:live:\d+$/.test(line.id)) {
+    return false;
+  }
+  return isBoilerplateSpeech(line.text);
 }
 
 function validateReference(record: ComparativeEvidenceRecord): boolean {
@@ -141,6 +151,7 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
         failedClaims: ['verifier_outage'],
       },
       repairedSpeechText: null,
+      repairedSpokenLines: null,
       abstained: false,
       centralComparisonSupported: false,
     };
@@ -161,6 +172,7 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
         failedClaims: ['verifier_timeout'],
       },
       repairedSpeechText: null,
+      repairedSpokenLines: null,
       abstained: false,
       centralComparisonSupported: false,
     };
@@ -296,6 +308,7 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
         failedClaims,
       },
       repairedSpeechText: null,
+      repairedSpokenLines: null,
       abstained: true,
       centralComparisonSupported: false,
     };
@@ -324,6 +337,7 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
     return {
       ...rechecked,
       repairedSpeechText: rechecked.repairedSpeechText ?? repairedSpeechText,
+      repairedSpokenLines: rechecked.repairedSpokenLines ?? keptLines,
     };
   }
 
@@ -357,6 +371,7 @@ export function runIndependentScriptCheck(input: VerifierInput): VerifierResult 
       failedClaims,
     },
     repairedSpeechText,
+    repairedSpokenLines: null,
     abstained: outcome === 'abstain',
     centralComparisonSupported: centralOk,
   };
