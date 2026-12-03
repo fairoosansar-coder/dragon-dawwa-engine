@@ -38,10 +38,10 @@ export interface ComparativePanelResult {
 const ALL: FaithTradition[] = ['islam', 'christianity', 'hinduism', 'buddhism'];
 
 function pillClass(status: string): string {
-  if (status === 'done') return 'border-emerald-600/40 bg-emerald-50 text-emerald-900';
+  if (status === 'done') return 'border-pine/35 bg-sand text-pine';
   if (status === 'failed') return 'border-rose-400/50 bg-rose-50 text-rose-900';
-  if (status === 'running') return 'border-amber-400/50 bg-amber-50 text-amber-950';
-  return 'border-stone-300 bg-stone-50 text-stone-600';
+  if (status === 'running') return 'border-gold/55 bg-[#F9E7B9]/55 text-ink';
+  return 'border-gold/30 bg-parchment text-muted';
 }
 
 export function ComparativeResearchPanel({
@@ -113,14 +113,15 @@ export function ComparativeResearchPanel({
     <section
       data-testid="comparative-research-panel"
       data-research-mode={mode}
-      className="mt-3 space-y-3 rounded-2xl border border-stone-200/80 bg-white/70 p-3 text-sm"
+      className="font-profile-en mt-3 space-y-3 rounded-2xl border border-gold/45 bg-parchment p-3 text-[13px] text-ink"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-stone-500">{t.researchModeLabel}</span>
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-pine/70">{t.researchModeLabel}</span>
         <button
           type="button"
           data-testid="mode-islamic"
-          className={`rounded-full border px-3 py-1 text-xs font-semibold ${mode === 'islamic' ? 'border-emerald-700 bg-emerald-800 text-[#F9E7B9]' : 'border-stone-300 text-stone-700'}`}
+          aria-pressed={mode === 'islamic'}
+          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${mode === 'islamic' ? 'border-pine bg-pine text-[#F9E7B9]' : 'border-gold/40 bg-sand text-ink hover:border-pine/50'}`}
           onClick={() => onModeChange('islamic')}
         >
           {t.islamicResearch}
@@ -128,7 +129,8 @@ export function ComparativeResearchPanel({
         <button
           type="button"
           data-testid="mode-comparative"
-          className={`rounded-full border px-3 py-1 text-xs font-semibold ${mode === 'comparative' ? 'border-emerald-700 bg-emerald-800 text-[#F9E7B9]' : 'border-stone-300 text-stone-700'}`}
+          aria-pressed={mode === 'comparative'}
+          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${mode === 'comparative' ? 'border-pine bg-pine text-[#F9E7B9]' : 'border-gold/40 bg-sand text-ink hover:border-pine/50'}`}
           onClick={() => onModeChange('comparative')}
         >
           {t.comparativeResearch}
@@ -144,7 +146,7 @@ export function ComparativeResearchPanel({
               data-tradition={id}
               disabled={id === 'islam' || busy}
               aria-pressed={traditions.includes(id)}
-              className={`rounded-full border px-2.5 py-1 text-xs ${traditions.includes(id) ? 'border-emerald-600 bg-emerald-50 text-emerald-900' : 'border-stone-300 text-stone-600'}`}
+              className={`rounded-full border px-2.5 py-1 text-[13px] ${traditions.includes(id) ? 'border-pine/50 bg-sand font-semibold text-pine' : 'border-gold/30 bg-parchment text-muted'}`}
               onClick={() => toggleTradition(id)}
             >
               {TRADITION_LABELS[id]}
@@ -152,7 +154,7 @@ export function ComparativeResearchPanel({
           ))}
           <button
             type="button"
-            className="text-xs font-semibold text-emerald-800 underline disabled:opacity-50"
+            className="text-[13px] font-semibold text-pine underline disabled:opacity-50"
             disabled={busy}
             onClick={() => void suggest()}
           >
@@ -184,8 +186,8 @@ export function ComparativeResearchPanel({
 
       {result && (
         <div className="space-y-2" data-testid="comparative-result">
-          <p className="text-[11px] text-stone-600">{result.verificationNote}</p>
-          <p className="text-xs text-stone-700">
+          <p className="text-[11px] text-muted">{result.verificationNote}</p>
+          <p className="text-[13px] text-ink">
             Roles completed{' '}
             {
               result.roles.filter(
@@ -199,7 +201,7 @@ export function ComparativeResearchPanel({
             {' · '}
             Playback {result.personalPlaybackUnlocked ? 'unlocked' : 'locked'}
           </p>
-          <ul className="grid gap-1 text-[11px] text-stone-600 sm:grid-cols-2">
+          <ul className="grid gap-1 text-[11px] text-muted sm:grid-cols-2">
             {result.roles.map(role => (
               <li key={role.id} data-role={role.id} data-role-status={role.status}>
                 {role.label}: {role.status === 'not_needed' ? t.notNeeded : role.status}
@@ -207,11 +209,11 @@ export function ComparativeResearchPanel({
             ))}
           </ul>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] text-amber-900">{t.aiPlayerNotice}</span>
+            <span className="text-[11px] text-muted">{t.aiPlayerNotice}</span>
             <button
               type="button"
               data-testid="view-sources"
-              className="rounded-full border border-stone-300 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900"
+              className="rounded-full border border-gold/45 bg-sand px-2.5 py-0.5 text-[11px] font-semibold text-pine"
               onClick={() => setSourcesOpen(open => !open)}
             >
               {t.viewSources}
@@ -220,7 +222,7 @@ export function ComparativeResearchPanel({
           {sourcesOpen && (
             <aside
               data-testid="sources-drawer"
-              className="max-h-56 overflow-auto rounded-xl border border-stone-200 bg-[#FAF6EC] p-2 text-[11px] leading-relaxed text-stone-800"
+              className="max-h-56 overflow-auto rounded-xl border border-gold/40 bg-sand p-2 text-[11px] leading-relaxed text-ink"
             >
               {result.evidence.map(item => (
                 <div key={item.id} className="border-b border-stone-200/70 py-1.5 last:border-0">
@@ -242,13 +244,13 @@ export function ComparativeResearchPanel({
           {result.personalPlaybackUnlocked && (
             <pre
               data-testid="comparative-script"
-              className="max-h-48 overflow-auto whitespace-pre-wrap rounded-xl border border-emerald-200/60 bg-emerald-50/40 p-2 text-[11px] text-stone-800"
+              className="max-h-48 overflow-auto whitespace-pre-wrap rounded-xl border border-gold/40 bg-sand p-2 text-[11px] text-ink"
             >
               {result.scriptText}
             </pre>
           )}
           {result.limitations.length > 0 && (
-            <ul className="text-[11px] text-amber-900" data-testid="comparative-limitations">
+            <ul className="text-[11px] text-muted" data-testid="comparative-limitations">
               {result.limitations.map(item => (
                 <li key={item}>{item}</li>
               ))}
