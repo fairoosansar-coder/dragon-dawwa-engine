@@ -177,6 +177,12 @@ function ComparativeSevenRoleBoard({
   scriptText,
   question,
   verificationNote,
+  asyncStage,
+  dossier,
+  spokenLines,
+  personalPlaybackUnlocked,
+  runId,
+  evidence = [],
 }: {
   lang: Lang;
   roles: ComparativeRoleStatus[];
@@ -189,69 +195,273 @@ function ComparativeSevenRoleBoard({
   scriptText?: string | null;
   question?: string;
   verificationNote?: string | null;
+  asyncStage?: string | null;
+  dossier?: {
+    executiveVerdict: string;
+    sections: Array<{
+      tradition: string;
+      title: string;
+      fullQuotes: string[];
+      linguisticNotes: string;
+      theologicalDistinctions: string;
+      evidenceIds: string[];
+    }>;
+    islamicSynthesis: string;
+    markdown: string;
+  } | null;
+  spokenLines?: Array<{
+    id: string;
+    speaker: string;
+    text: string;
+    claimIds: string[];
+    evidenceIds?: string[];
+  }> | null;
+  personalPlaybackUnlocked?: boolean;
+  runId?: string | null;
+  evidence?: Array<{
+    id: string;
+    tradition: string;
+    work: string;
+    locator: string;
+    permittedExcerpt: string;
+    originalText?: string | null;
+    translationText?: string | null;
+    canonicalUrl?: string | null;
+    fullTextStorageAllowed?: boolean;
+    narrationReuseAllowed?: boolean;
+  }>;
 }) {
-  const { t } = useApp();
+  const { t, saved, toggleDossier, isDossierSaved } = useApp();
   const roleById = new Map(roles.map(role => [role.id, role]));
+  const [voiceProfile, setVoiceProfile] = useStored<HadithVoiceProfileId>(
+    'comparative-studio-voice',
+    'tariq',
+  );
+  const [speed, setSpeed] = useStored<HadithPlaybackSpeed>('comparative-studio-speed', 1);
+  const sessionPrefix = `comparative:${runId ?? 'draft'}:`;
+  const studioSessionId = `${sessionPrefix}roundtable`;
+  const lineTts = useLineByLineTts(sessionPrefix);
+  const profile = resolveHadithVoiceProfile(voiceProfile);
+
+  const turns = (spokenLines?.length
+    ? spokenLines
+    : (scriptText ?? '')
+        .split('\n')
+        .map((row, index) => {
+          const m = row.match(/^([^:]+):\s*(.*)$/);
+          if (!m) return null;
+          return {
+            id: `line:parsed:${index}`,
+            speaker: m[1]!.trim(),
+            text: m[2]!.trim(),
+            claimIds: [] as string[],
+            evidenceIds: [] as string[],
+          };
+        })
+        .filter(Boolean)) as Array<{
+    id: string;
+    speaker: string;
+    text: string;
+    claimIds: string[];
+    evidenceIds?: string[];
+  }>;
+
+  const visibleTurns = turns
+    .map((turn, index) => ({ turn, index }))
+    .filter(({ turn }) => Boolean(turn.text?.trim()));
+
+  const handlePlayStudio = (
+    startTurnIdx = 0,
+    source: 'main' | 'transcript' = 'main',
+  ) => {
+    // Role 7 gate — never speak until personal playback is unlocked.
+    if (!personalPlaybackUnlocked) return;
+    // Pass full turn list + startIndex so TTS expansion keeps source indices aligned.
+    // currentSourceIndex maps speech chunks back to transcript turns for highlighting.
+    const lines = visibleTurns.map(({ turn }) => turn.text);
+    const speakers = visibleTurns.map(({ turn }) => turn.speaker);
+    if (!lines.length || !lines.some(t => t.trim())) return;
+    // Main Play control: toggle pause/resume on the active session.
+    if (source === 'main' && lineTts.sessionId === studioSessionId && lineTts.status === 'playing') {
+      lineTts.pause();
+      return;
+    }
+    if (source === 'main' && lineTts.sessionId === studioSessionId && lineTts.status === 'paused') {
+      void lineTts.jumpToSource(Math.max(0, lineTts.currentSourceIndex));
+      return;
+    }
+    // Transcript turn clicks always seek/start at that source turn (even mid-playback).
+    if (
+      source === 'transcript'
+      && lineTts.sessionId === studioSessionId
+      && lineTts.status !== 'idle'
+    ) {
+      void lineTts.jumpToSource(startTurnIdx);
+      return;
+    }
+    setAudioPlaybackRate(speed);
+    void lineTts.start({
+      sessionId: studioSessionId,
+      lines,
+      lineSpeakers: speakers,
+      startIndex: startTurnIdx,
+      lang,
+      voiceProfile: profile.id,
+      speed,
+    });
+  };
+
+  const archivePayload: SevenAgentResearchDossier = {
+    id: runId || `comparative-${Date.now()}`,
+    question: question || 'Comparative research',
+    lang,
+    verdictHeadline: dossier?.executiveVerdict?.slice(0, 180) || 'Comparative scholarly dossier',
+    verdictClassification: personalPlaybackUnlocked
+      ? 'Comparative scholarly dossier · Role 7 verified · verify before use'
+      : 'Comparative scholarly dossier · Role 7 locked · verify before use',
+    // Persist the full dossier markdown so archive reopen still has quotes/distinctions.
+    executiveSummary:
+      dossier?.markdown?.trim()
+      || [dossier?.executiveVerdict, dossier?.islamicSynthesis, scriptText].filter(Boolean).join('\n\n'),
+    confidenceScore: null,
+    status: 'live_synthesis',
+    reportOrigin: 'live_synthesis',
+    createdAt: new Date().toISOString(),
+    // Only Islam sections map onto Islamic specialist agentIds. Other traditions
+    // stay in scienceForesight.empiricalPillars + executiveSummary so reopen does
+    // not mislabel Christianity as quran_tafsir in hikmahProofPillars.
+    agents: (dossier?.sections ?? [])
+      .filter(section => section.tradition === 'islam')
+      .map((section, index) => ({
+        agentId: (index === 0 ? 'quran_tafsir' : 'hadith_sunnah') as
+          | 'quran_tafsir'
+          | 'hadith_sunnah',
+        agentNumber: index + 1,
+        personaName: section.title,
+        title: section.title,
+        roleBadge: 'Comparative desk',
+        summary: [
+          ...section.fullQuotes,
+          section.linguisticNotes,
+          section.theologicalDistinctions,
+        ].filter(Boolean).join('\n\n'),
+        keyPoints: section.fullQuotes.slice(0, 4),
+        arabicQuote: undefined,
+        citations: section.evidenceIds,
+        verdictBadge: section.tradition,
+        confidenceScore: '—',
+      })),
+    retrievedPassages: evidence.map(item => ({
+      id: item.id,
+      locator: `${item.work} ${item.locator}`.trim(),
+      text: item.permittedExcerpt,
+      // Never persist original/full text when the source forbids full-text storage.
+      arabic: item.fullTextStorageAllowed === false ? null : (item.originalText ?? null),
+      provider: item.tradition,
+      collection: item.work,
+      canonicalUrl: item.canonicalUrl ?? null,
+    })),
+    roundtableTurns: visibleTurns.map(({ turn }) => ({
+      speaker: turn.speaker,
+      role: turn.speaker,
+      voiceProfile: 'yusuf' as const,
+      text: turn.text,
+    })),
+    roundtableScriptText: scriptText || visibleTurns.map(({ turn }) => `${turn.speaker}: ${turn.text}`).join('\n'),
+    scienceForesight: {
+      badge: 'Comparative',
+      headline: 'Comparative studio',
+      summary: [
+        dossier?.executiveVerdict || '',
+        verificationNote ? `Role 7: ${verificationNote}` : null,
+        asyncStage ? `Stage: ${asyncStage}` : null,
+        runId ? `runId: ${runId}` : null,
+      ].filter(Boolean).join(' · '),
+      empiricalPillars: (dossier?.sections ?? []).map(section => ({
+        domain: section.title,
+        finding: section.theologicalDistinctions,
+        oneStepAheadNote: section.linguisticNotes,
+      })),
+      methodologicalNote:
+        'Grounded in opened primary sources only. Comparative board reopen uses archived dossier + passages + Role 7 note.',
+    },
+  };
+
+  const savedAlready = isDossierSaved(archivePayload.id) || isDossierSaved(archivePayload.question);
 
   return (
     <div
       data-testid="seven-agent-research-board"
       data-research-mode="comparative"
+      data-async-stage={asyncStage ?? undefined}
       className={`${profileFontClass(lang)} space-y-6`}
     >
-      {pipelineStatuses && (
-        <div className="flex flex-wrap gap-1.5" data-testid="board-pipeline-status-pills">
-          {(
-            [
-              { id: 'research', label: t.statusResearch, status: pipelineStatuses.research },
-              { id: 'script', label: t.statusScriptCheck, status: pipelineStatuses.scriptCheck },
-              { id: 'audio', label: t.statusAudio, status: pipelineStatuses.audio },
-              {
-                id: 'human',
-                label:
-                  pipelineStatuses.humanReview === 'not_recorded'
-                    ? t.humanReviewNotRecorded
-                    : t.statusHumanReview,
-                status: pipelineStatuses.humanReview,
-              },
-            ] as const
-          ).map(pill => (
-            <span
-              key={pill.id}
-              data-status-pill={pill.id}
-              data-status={pill.status}
-              className="rounded-full border border-stone-300 bg-stone-50 px-2.5 py-0.5 text-[11px] font-medium text-stone-700"
-            >
-              {pill.label}
-            </span>
-          ))}
-        </div>
-      )}
-
+      {/* (1) Live 7-Role Status & Verification Bar */}
       <section
-        data-testid="comparative-role-matrix"
-        className="space-y-4 rounded-3xl border border-gold/55 bg-parchment p-5 text-ink shadow-sm sm:p-7"
+        data-testid="comparative-live-status-bar"
+        className="space-y-3 rounded-3xl border border-gold/55 bg-parchment p-5 text-ink shadow-sm sm:p-6"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className={`${wallFontClass(lang)} text-xl font-bold text-pine`}>
-              {t.comparativeResearch}
+              Live 7-Role Status & Verification
             </h2>
             {question && (
               <p className="mt-1 text-[13px] italic text-muted sm:text-[14px]">“{question}”</p>
             )}
           </div>
-          <span className="rounded-full border border-pine/40 bg-pine px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#F9E7B9]">
-            {t.sevenRolesBadge}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {asyncStage && (
+              <span
+                data-testid="board-async-stage"
+                className="rounded-full border border-pine/40 bg-sand px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-pine"
+              >
+                {asyncStage.replace(/_/g, ' ')}
+              </span>
+            )}
+            <span className="rounded-full border border-pine/40 bg-pine px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#F9E7B9]">
+              {t.sevenRolesBadge}
+            </span>
+          </div>
         </div>
+        {pipelineStatuses && (
+          <div className="flex flex-wrap gap-1.5" data-testid="board-pipeline-status-pills">
+            {(
+              [
+                { id: 'research', label: t.statusResearch, status: pipelineStatuses.research },
+                { id: 'script', label: t.statusScriptCheck, status: pipelineStatuses.scriptCheck },
+                { id: 'audio', label: t.statusAudio, status: pipelineStatuses.audio },
+                {
+                  id: 'human',
+                  label:
+                    pipelineStatuses.humanReview === 'not_recorded'
+                      ? t.humanReviewNotRecorded
+                      : t.statusHumanReview,
+                  status: pipelineStatuses.humanReview,
+                },
+              ] as const
+            ).map(pill => (
+              <span
+                key={pill.id}
+                data-status-pill={pill.id}
+                data-status={pill.status}
+                className="rounded-full border border-stone-300 bg-stone-50 px-2.5 py-0.5 text-[11px] font-medium text-stone-700"
+              >
+                {pill.label}
+              </span>
+            ))}
+          </div>
+        )}
         {verificationNote && (
           <p className="text-[13px] text-muted" data-testid="comparative-board-verification-note">
             {verificationNote}
           </p>
         )}
+        <p className="text-[11px] text-muted" data-testid="comparative-ai-notice">
+          {t.aiPlayerNotice}
+        </p>
         <div
-          data-testid="comparative-roles-grid"
+          data-testid="comparative-role-matrix"
           className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
         >
           {COMPARATIVE_ROLE_STAGES.map(stage => {
@@ -271,7 +481,9 @@ function ComparativeSevenRoleBoard({
                       ? 'border-pine/35 bg-sand'
                       : status === 'failed'
                         ? 'border-rose-200 bg-rose-50/50'
-                        : 'border-gold/40 bg-sand'
+                        : status === 'running'
+                          ? 'border-gold/55 bg-[#F9E7B9]/40'
+                          : 'border-gold/40 bg-sand'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -303,14 +515,178 @@ function ComparativeSevenRoleBoard({
             );
           })}
         </div>
-        {scriptText && (
+      </section>
+
+      {/* (2) Executive Comparative Dossier */}
+      {dossier && (dossier.executiveVerdict || dossier.sections?.length) && (
+        <section
+          data-testid="comparative-executive-dossier"
+          className="space-y-4 rounded-3xl border border-gold/55 bg-parchment p-5 text-ink shadow-sm sm:p-7"
+        >
+          <h2 className={`${wallFontClass(lang)} text-xl font-bold text-pine`}>
+            Executive Comparative Dossier
+          </h2>
+          <p className="text-[14px] leading-relaxed" data-testid="comparative-executive-verdict">
+            {dossier.executiveVerdict}
+          </p>
+          <div className="space-y-4">
+            {dossier.sections.map(section => (
+              <article
+                key={`${section.tradition}-${section.title}`}
+                data-testid={`dossier-section-${section.tradition}`}
+                className="rounded-2xl border border-gold/35 bg-sand p-4"
+              >
+                <h3 className="text-[14px] font-extrabold text-pine">{section.title}</h3>
+                {section.fullQuotes.map(quote => (
+                  <blockquote
+                    key={quote.slice(0, 48)}
+                    className="mt-2 border-l-2 border-pine/40 pl-3 text-[13px] leading-relaxed text-ink"
+                  >
+                    {quote}
+                  </blockquote>
+                ))}
+                <p className="mt-2 text-[12px] text-muted">
+                  <span className="font-semibold text-pine">Linguistic notes:</span> {section.linguisticNotes}
+                </p>
+                <p className="mt-1 text-[12px] text-muted">
+                  <span className="font-semibold text-pine">Theological distinctions:</span>{' '}
+                  {section.theologicalDistinctions}
+                </p>
+              </article>
+            ))}
+          </div>
+          {dossier.islamicSynthesis && (
+            <div className="rounded-2xl border border-pine/30 bg-sand p-4" data-testid="comparative-islamic-synthesis">
+              <h3 className="text-[14px] font-extrabold text-pine">Principled Islamic synthesis</h3>
+              <p className="mt-2 text-[13px] leading-relaxed">{dossier.islamicSynthesis}</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* (3) Studio Roundtable Player & Interactive Transcript */}
+      <section
+        id="comparative-studio-roundtable"
+        data-testid="comparative-studio-roundtable"
+        className="space-y-4 rounded-3xl border border-gold/55 bg-parchment p-5 text-ink shadow-sm sm:p-7"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className={`${wallFontClass(lang)} text-xl font-bold text-pine`}>
+            Studio Roundtable Player & Interactive Transcript
+          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Voice profile"
+              className="rounded-full border border-gold/40 bg-sand px-2 py-1 text-[11px]"
+              value={profile.id}
+              onChange={e => setVoiceProfile(e.target.value as HadithVoiceProfileId)}
+            >
+              {HADITH_VOICE_PROFILES.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Playback speed"
+              className="rounded-full border border-gold/40 bg-sand px-2 py-1 text-[11px]"
+              value={speed}
+              onChange={e => setSpeed(Number(e.target.value) as HadithPlaybackSpeed)}
+            >
+              {HADITH_PLAYBACK_SPEEDS.map(item => (
+                <option key={item} value={item}>
+                  {item}×
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="play-studio-roundtable"
+            disabled={!personalPlaybackUnlocked || visibleTurns.length === 0}
+            onClick={() => handlePlayStudio(0, 'main')}
+            className="inline-flex items-center gap-2 rounded-full bg-pine px-4 py-2 text-[13px] font-extrabold text-[#F9E7B9] disabled:opacity-50"
+          >
+            {lineTts.sessionId === studioSessionId && lineTts.status === 'playing' ? (
+              <Pause className="h-4 w-4" aria-hidden />
+            ) : (
+              <Play className="h-4 w-4" aria-hidden />
+            )}
+            Play Studio Roundtable
+          </button>
+          <button
+            type="button"
+            data-testid="save-comparative-archive"
+            onClick={() => toggleDossier(archivePayload)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-gold/50 bg-sand px-3 py-1.5 text-[12px] font-bold text-pine"
+          >
+            {savedAlready ? (
+              <BookmarkCheck className="h-3.5 w-3.5" aria-hidden />
+            ) : (
+              <Bookmark className="h-3.5 w-3.5" aria-hidden />
+            )}
+            {savedAlready ? 'Saved to Archive' : 'Save to Archive'}
+          </button>
+          <span className="text-[11px] text-muted">{t.aiPlayerNotice}</span>
+        </div>
+
+        <div
+          data-testid="comparative-interactive-transcript"
+          className="space-y-2"
+        >
+          {visibleTurns.map(({ turn, index }) => {
+            const active =
+              lineTts.sessionId === studioSessionId
+              && lineTts.status !== 'idle'
+              && lineTts.currentSourceIndex === index;
+            return (
+              <button
+                key={turn.id}
+                type="button"
+                data-testid={`comparative-turn-${turn.id}`}
+                data-speaker={turn.speaker}
+                data-active={active ? 'true' : 'false'}
+                data-tts-line-active={active ? 'true' : undefined}
+                disabled={!personalPlaybackUnlocked}
+                onClick={() => handlePlayStudio(index, 'transcript')}
+                className={`block w-full rounded-2xl border px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  active
+                    ? 'border-pine bg-sand ring-1 ring-pine/40'
+                    : 'border-gold/35 bg-sand/70 hover:border-pine/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-extrabold text-pine">{turn.speaker}</span>
+                  {turn.evidenceIds && turn.evidenceIds.length > 0 && (
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                      {turn.evidenceIds.length} source{turn.evidenceIds.length === 1 ? '' : 's'}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-[13px] leading-relaxed text-ink">{turn.text}</p>
+              </button>
+            );
+          })}
+          {!visibleTurns.length && (
+            <p className="text-[13px] text-muted">Roundtable transcript unlocks after Role 7 verification.</p>
+          )}
+        </div>
+
+        {/* Single script dump for tests / copy — not duplicated above the board. */}
+        {scriptText && personalPlaybackUnlocked && (
           <pre
             data-testid="comparative-board-script"
-            className="max-h-64 overflow-auto whitespace-pre-wrap rounded-2xl border border-gold/40 bg-sand p-3 text-[12px] leading-relaxed text-ink"
+            className="sr-only"
           >
             {scriptText}
           </pre>
         )}
+        <p className="text-[11px] text-muted">
+          Archive entries: {(saved.dossiers ?? []).length} · language chip drives en/ta/si studio voices.
+        </p>
       </section>
     </div>
   );
@@ -329,6 +705,12 @@ export function SevenAgentResearchBoard({
   comparativeScript,
   comparativeQuestion,
   comparativeVerificationNote,
+  comparativeAsyncStage,
+  comparativeDossier,
+  comparativeSpokenLines,
+  comparativePlaybackUnlocked,
+  comparativeRunId,
+  comparativeEvidence,
 }: {
   dossier: SevenAgentResearchDossier | null;
   lang: Lang;
@@ -345,6 +727,41 @@ export function SevenAgentResearchBoard({
   comparativeScript?: string | null;
   comparativeQuestion?: string;
   comparativeVerificationNote?: string | null;
+  comparativeAsyncStage?: string | null;
+  comparativeDossier?: {
+    executiveVerdict: string;
+    sections: Array<{
+      tradition: string;
+      title: string;
+      fullQuotes: string[];
+      linguisticNotes: string;
+      theologicalDistinctions: string;
+      evidenceIds: string[];
+    }>;
+    islamicSynthesis: string;
+    markdown: string;
+  } | null;
+  comparativeSpokenLines?: Array<{
+    id: string;
+    speaker: string;
+    text: string;
+    claimIds: string[];
+    evidenceIds?: string[];
+  }> | null;
+  comparativePlaybackUnlocked?: boolean;
+  comparativeRunId?: string | null;
+  comparativeEvidence?: Array<{
+    id: string;
+    tradition: string;
+    work: string;
+    locator: string;
+    permittedExcerpt: string;
+    originalText?: string | null;
+    translationText?: string | null;
+    canonicalUrl?: string | null;
+    fullTextStorageAllowed?: boolean;
+    narrationReuseAllowed?: boolean;
+  }> | null;
 }) {
   if (!dossier && comparativeRoles?.length) {
     return (
@@ -355,6 +772,12 @@ export function SevenAgentResearchBoard({
         scriptText={comparativeScript}
         question={comparativeQuestion}
         verificationNote={comparativeVerificationNote}
+        asyncStage={comparativeAsyncStage}
+        dossier={comparativeDossier}
+        spokenLines={comparativeSpokenLines}
+        personalPlaybackUnlocked={comparativePlaybackUnlocked}
+        runId={comparativeRunId}
+        evidence={comparativeEvidence ?? []}
       />
     );
   }
@@ -1557,7 +1980,7 @@ function IslamicSevenAgentResearchBoard({
 
             return (
               <article
-                key={agent.agentId}
+                key={`${agent.agentId}-${agent.agentNumber}`}
                 data-testid={`specialist-agent-card-${agent.agentNumber}`}
                 style={{
                   backgroundColor: isSpotlight ? '#FFFDF9' : '#FFFFFF',

@@ -865,7 +865,7 @@ describe('Codex follow-up regressions', () => {
     assert.notEqual(result.binding.outcome, 'pass');
   });
 
-  it('keeps audioStatus idle until media is rendered even when playback is unlocked', async () => {
+  it('marks audioStatus done when Role-7 unlock leaves studio-ready spoken lines', async () => {
     const result = await runComparativeResearch({
       question: 'Micah 6:8 and Qur’an 21:107 on justice and mercy',
       language: 'en',
@@ -873,8 +873,194 @@ describe('Codex follow-up regressions', () => {
       fixtureMode: true,
     });
     if (result.personalPlaybackUnlocked) {
-      assert.equal(result.meta.audioStatus, 'idle');
+      assert.equal(result.meta.audioStatus, 'done');
+      assert.equal(result.meta.asyncStage, 'ready');
+      assert.ok(result.episode.spokenLines.length >= 6);
+      assert.ok(result.episode.dossier.executiveVerdict.length > 20);
+      // Quotes must not be mid-sentence truncated with bare "..."
+      for (const line of result.episode.spokenLines) {
+        assert.equal(/\w\.\.\.$/.test(line.text) || /Let them not $/.test(line.text), false);
+        if (line.evidenceIds?.length) {
+          for (const id of line.evidenceIds) {
+            assert.ok(result.evidence.some(e => e.id === id));
+          }
+        }
+      }
     }
+  });
+
+  it('keeps repaired spokenLines aligned with repaired scriptText for studio playback', () => {
+    const evidence = [
+      {
+        id: 'islam:quran:21:107:fixture',
+        tradition: 'islam' as const,
+        school: null,
+        work: 'Qur’an',
+        locator: '21:107',
+        edition: 'fixture',
+        translatorOrAuthor: null,
+        language: 'en',
+        sourceClass: 'scripture' as const,
+        canonicalUrl: null,
+        retrievedAt: new Date().toISOString(),
+        revisionOrDigest: 'x',
+        permittedExcerpt: 'And We have not sent you, [O Muhammad], except as a mercy to the worlds.',
+        context: null,
+        rights: {
+          source: 'fixture',
+          conditions: 'fixture',
+          generatedWork: false,
+          checkedOn: '2026-12-03',
+          attributionRequired: true,
+          fullTextStorageAllowed: true,
+          narrationReuseAllowed: true,
+          canonicalUrl: null,
+        },
+        originalText: 'وَمَا أَرْسَلْنَاكَ',
+        translationText: 'And We have not sent you, [O Muhammad], except as a mercy to the worlds.',
+      },
+    ];
+    const claims = [
+      {
+        claimId: 'claim:islam:21:107',
+        claimText: evidence[0]!.permittedExcerpt,
+        tradition: 'islam' as const,
+        evidenceIds: [evidence[0]!.id],
+        spokenLineIds: ['line:islam'],
+        support: 'supported' as const,
+        note: '',
+      },
+      {
+        claimId: 'claim:bad',
+        claimText: 'Unicorns prove every religion false.',
+        tradition: 'islam' as const,
+        evidenceIds: [evidence[0]!.id],
+        spokenLineIds: ['line:bad'],
+        support: 'supported' as const,
+        note: '',
+      },
+    ];
+    const spokenLines = [
+      {
+        id: 'line:host',
+        speaker: 'Brother Feroz (Host)',
+        text: 'Assalamu alaikum. Today we compare only from opened primary sources.',
+        claimIds: [],
+        evidenceIds: [],
+      },
+      {
+        id: 'line:islam',
+        speaker: 'Islam desk',
+        text: `Qur’an 21:107: ${evidence[0]!.permittedExcerpt}`,
+        claimIds: ['claim:islam:21:107'],
+        evidenceIds: [evidence[0]!.id],
+      },
+      {
+        id: 'line:bad',
+        speaker: 'Guest',
+        text: '21:107. Unicorns prove every religion false.',
+        claimIds: ['claim:bad'],
+        evidenceIds: [evidence[0]!.id],
+      },
+    ];
+    const result = runIndependentScriptCheck({
+      runId: 'repair-align',
+      reportRevision: 'rev-1',
+      language: 'en',
+      finalSpeechText: spokenLines.map(l => `${l.speaker}: ${l.text}`).join('\n'),
+      evidence,
+      claims,
+      spokenLines,
+    });
+    assert.ok(result.repairedSpeechText);
+    assert.ok(result.repairedSpokenLines);
+    assert.equal(result.repairedSpokenLines!.some(l => l.id === 'line:bad'), false);
+    assert.ok(result.repairedSpokenLines!.some(l => l.id === 'line:islam'));
+    assert.match(result.repairedSpeechText!, /mercy to the worlds/);
+    assert.equal(/Unicorns prove/.test(result.repairedSpeechText!), false);
+  });
+
+  it('does not skip Role 7 grounding when a live line merely says principled', () => {
+    const evidence = [
+      {
+        id: 'islam:quran:21:107:fixture',
+        tradition: 'islam' as const,
+        school: null,
+        work: 'Qur’an',
+        locator: '21:107',
+        edition: 'fixture',
+        translatorOrAuthor: null,
+        language: 'en',
+        sourceClass: 'scripture' as const,
+        canonicalUrl: null,
+        retrievedAt: new Date().toISOString(),
+        revisionOrDigest: 'x',
+        permittedExcerpt: 'And We have not sent you except as a mercy to the worlds.',
+        context: null,
+        rights: {
+          source: 'fixture',
+          conditions: 'fixture',
+          generatedWork: false,
+          checkedOn: '2026-12-03',
+          attributionRequired: true,
+          fullTextStorageAllowed: true,
+          narrationReuseAllowed: true,
+          canonicalUrl: null,
+        },
+        originalText: null,
+        translationText: 'And We have not sent you except as a mercy to the worlds.',
+      },
+    ];
+    const result = runIndependentScriptCheck({
+      runId: 'principled-trap',
+      reportRevision: 'rev-1',
+      language: 'en',
+      finalSpeechText: 'Islam desk: A principled reading invents Micah 99:99 as Islamic scripture.',
+      evidence,
+      claims: [
+        {
+          claimId: 'claim:fake',
+          claimText: 'Micah 99:99 is Islamic scripture',
+          tradition: 'islam',
+          evidenceIds: [evidence[0]!.id],
+          spokenLineIds: ['line:live:1'],
+          support: 'supported',
+          note: '',
+        },
+      ],
+      spokenLines: [
+        {
+          id: 'line:live:1',
+          speaker: 'Islam desk',
+          text: 'A principled reading invents Micah 99:99 as Islamic scripture.',
+          claimIds: ['claim:fake'],
+          evidenceIds: [evidence[0]!.id],
+        },
+      ],
+      repairedOnce: true,
+    });
+    assert.notEqual(result.binding.outcome, 'pass');
+  });
+
+  it('opens thematic Hadith fixtures with Qur’an 21:107 when Hadith is requested', async () => {
+    const result = await runComparativeResearch({
+      question: 'Compare Snp 1.8 Metta with Qur’an 21:107 and Hadith on mercy',
+      language: 'en',
+      traditions: ['islam', 'buddhism'],
+      fixtureMode: true,
+    });
+    const hadith = result.evidence.filter(e => /bukhari|muslim|tirmidhi|hadith/i.test(e.work + e.id));
+    assert.ok(hadith.length >= 1, 'expected thematic Hadith fixtures for mercy / 21:107');
+    assert.ok(
+      hadith.some(
+        h =>
+          /6013|2319|1924|6030/.test(h.locator)
+          || /6013|2319|1924|6030/.test(h.id)
+          || /6013|2319|1924|6030/.test(h.context ?? ''),
+      ),
+      'expected Bukhari 6013 / Muslim 2319 (reader 6030) / Tirmidhi 1924 style locators',
+    );
+    assert.equal(result.meta.asyncStage === 'ready' || result.meta.asyncStage === 'failed', true);
   });
 
   it('redacts reviewer identity when attributionConsent is false', () => {

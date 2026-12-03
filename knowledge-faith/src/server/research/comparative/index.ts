@@ -1,5 +1,11 @@
 export { runComparativeResearch, type ComparativeRunRequest, type ComparativeRunResult } from './orchestrator.ts';
 export {
+  writeComparativeEpisode,
+  buildDeterministicDossier,
+  buildDeterministicRoundtable,
+  type ComparativeEpisodeDraft,
+} from './dossierWriter.ts';
+export {
   tryClaimJob,
   releaseJobClaim,
   readJobClaim,
