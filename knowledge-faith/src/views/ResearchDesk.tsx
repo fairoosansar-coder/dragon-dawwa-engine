@@ -428,6 +428,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     comparativeAbortRef.current = null;
     setComparativePendingQuestion(null);
     setComparativeBusy(false);
+    // Mode leave bumps generation so submitComparative's finally skips clearing this lock;
+    // clear it here so Islamic countdown chrome does not stick after a cancelled comparative run.
+    setResearchInFlight(false);
   }
 
   function clearComparativeChrome() {

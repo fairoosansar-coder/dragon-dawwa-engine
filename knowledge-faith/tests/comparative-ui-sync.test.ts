@@ -48,6 +48,9 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.match(desk, /Generation token: dossier select/);
     assert.match(desk, /signal: controller\.signal/);
     assert.match(desk, /if \(generation !== comparativeSubmitGenerationRef\.current\) return/);
+    // Mode leave must clear researchInFlight itself (finally skips after generation bump).
+    assert.match(desk, /function invalidateComparativeSubmit\(\) \{[\s\S]*?setResearchInFlight\(false\)/);
+    assert.match(desk, /if \(next !== 'comparative'\) invalidateComparativeSubmit\(\)/);
     assert.match(desk, /onSelectDossier=\{selected => \{[\s\S]*?clearComparativeChrome\(\)/);
     assert.match(capture, /data-research-mode=\{researchMode\}/);
     assert.match(capture, /t\.runComparativeResearch/);
