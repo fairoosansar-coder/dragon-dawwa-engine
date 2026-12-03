@@ -3,6 +3,7 @@ import { Camera, FileText, Image as ImageIcon, Loader2, Mic, MicOff, Paperclip }
 import { HadithMediaUploadModal } from '../engine/components/HadithMediaUploadModal.tsx';
 import { dictationCode, languageChip, languageLabel } from '../engine/utils/contentLanguage.ts';
 import { useApp } from '../lib/store.tsx';
+import { profileFontClass } from '../lib/typography.ts';
 import { AudioLoadingSpinner } from '../components/AudioLoadingSpinner.tsx';
 import { useResearchCountdown } from '../components/research/SevenAgentCountdownCard.tsx';
 import type { ResearchMode } from '../shared/research/comparative.ts';
@@ -300,7 +301,7 @@ export function ResearchCapture({
     <div
       data-omni-console={variant}
       style={{ backgroundColor: 'var(--color-parchment)', color: 'var(--color-ink)' }}
-      className="font-profile-en rounded-2xl border border-gold/50 bg-parchment p-3.5 text-ink shadow-sm sm:p-4"
+      className={`${profileFontClass(lang)} rounded-2xl border border-gold/50 bg-parchment p-3.5 text-ink shadow-sm sm:p-4`}
     >
       {/* Collapsible Isnad Accordion */}
       <div className="mb-2">
