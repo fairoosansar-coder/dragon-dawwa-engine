@@ -983,6 +983,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             void dossierWorkbench.run(selected.question, '', selected.lang);
             return;
           }
+          // Archived Islamic dossiers must leave Comparative chrome so the board can render.
+          setResearchMode('islamic');
+          setComparativeResult(null);
+          setComparativeError(null);
+          setComparativePendingQuestion(null);
+          setComparativeBusy(false);
           setAskPending(false);
           setPendingQuestion(null);
           setResearchInFlight(false);
@@ -1001,6 +1007,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             dossierWorkbench.setStep('roundtable');
             return;
           }
+          setResearchMode('islamic');
+          setComparativeResult(null);
+          setComparativeError(null);
+          setComparativePendingQuestion(null);
+          setComparativeBusy(false);
           setAskPending(false);
           setPendingQuestion(null);
           setResearchInFlight(false);
