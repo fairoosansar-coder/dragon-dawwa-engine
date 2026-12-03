@@ -718,6 +718,11 @@ describe('scripture locator normalisation & Role 7 abstention', () => {
     // Explicit citations outrank Metta / Satipaṭṭhāna aliases.
     assert.equal(parseSuttaLocator('MN 21 on metta')?.uid, 'mn21');
     assert.equal(parseSuttaLocator('DN 22 Mahasatipatthana Sutta')?.uid, 'dn22');
+    assert.equal(parseSuttaLocator('Compare metta in AN 3.65 with Qur’an 21:107')?.uid, 'an3.65');
+    assert.equal(parseSuttaLocator('Dhammapada Chapter 99 about metta')?.knownMissing, true);
+    // Valid Dhammapada chapters map to canonical verse-range UIDs.
+    assert.equal(parseSuttaLocator('Dhammapada Chapter 1')?.uid, 'dhp1-20');
+    assert.equal(parseSuttaLocator('Dhammapada Chapter 7')?.uid, 'dhp90-99');
   });
 
   it('Role 7 abstains clearly when a selected tradition has no opened edition', async () => {

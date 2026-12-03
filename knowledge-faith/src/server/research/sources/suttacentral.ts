@@ -28,6 +28,36 @@ export const BUDDHIST_SOURCE_RIGHTS = {
 /** Dhammapada chapter count in the Pāli Canon (Yamakavagga … Brāhmaṇavagga). */
 const DHP_CHAPTER_COUNT = 26;
 
+/** Canonical SC Bilara verse-range UIDs for Dhammapada chapters 1–26. */
+const DHP_CHAPTER_RANGE_UIDS: Record<number, string> = {
+  1: 'dhp1-20',
+  2: 'dhp21-32',
+  3: 'dhp33-43',
+  4: 'dhp44-59',
+  5: 'dhp60-75',
+  6: 'dhp76-89',
+  7: 'dhp90-99',
+  8: 'dhp100-115',
+  9: 'dhp116-128',
+  10: 'dhp129-145',
+  11: 'dhp146-156',
+  12: 'dhp157-166',
+  13: 'dhp167-178',
+  14: 'dhp179-196',
+  15: 'dhp197-208',
+  16: 'dhp209-220',
+  17: 'dhp221-234',
+  18: 'dhp235-255',
+  19: 'dhp256-272',
+  20: 'dhp273-289',
+  21: 'dhp290-305',
+  22: 'dhp306-319',
+  23: 'dhp320-333',
+  24: 'dhp334-359',
+  25: 'dhp360-382',
+  26: 'dhp383-423',
+};
+
 function digest(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 24);
 }
@@ -144,15 +174,17 @@ export function parseSuttaLocator(text: string): SuttaLocator | null {
   const explicit: Array<{ loc: SuttaLocator; score: number }> = [];
 
   // Explicit Dhammapada chapter (must not be treated as a verse number — Chapter 99 is missing).
+  // Valid chapters map to canonical verse-range UIDs (Chapter 1 → dhp1-20).
   const dhpChapter = normalised.match(/\bdhammapada\s+chapter\s+(\d{1,3})\b/i);
   if (dhpChapter) {
     const chapter = Number(dhpChapter[1]);
-    const knownMissing = !Number.isInteger(chapter) || chapter < 1 || chapter > DHP_CHAPTER_COUNT;
+    const rangeUid = Number.isInteger(chapter) ? DHP_CHAPTER_RANGE_UIDS[chapter] : undefined;
+    const knownMissing = !rangeUid;
     const loc: SuttaLocator = {
       collection: 'Dhp',
       discourse: `Chapter ${chapter}`,
       raw: `Dhammapada Chapter ${chapter}`,
-      uid: `dhp-chapter-${chapter}`,
+      uid: rangeUid ?? `dhp-chapter-${chapter}`,
       knownMissing,
     };
     explicit.push({ loc, score: scoreLocator(loc) });
