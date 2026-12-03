@@ -101,24 +101,18 @@ function resolveCollectionLabel(raw: string): string | null {
   return NIKAYA_ALIASES[key] ?? null;
 }
 
-function isFalseNikayaHit(fullText: string, matchIndex: number, rawCollection: string): boolean {
+function isFalseNikayaHit(fullText: string, matchIndex: number): boolean {
   // Reject “an 21” stolen from “Qur’an 21:107” / “quran 2:255” (apostrophe or letter before abbrev).
+  // Lowercase standalone codes like “mn 10” / “an 3.65” remain valid.
   if (matchIndex > 0) {
     const prev = fullText[matchIndex - 1]!;
     if (/[A-Za-z'’ʼ]/.test(prev)) return true;
   }
-  const folded = foldPaliAscii(rawCollection);
-  // Two-letter nikāya codes must be written as codes (AN/MN/…), not lowercase prose fragments.
-  if (/^(an|dn|mn|sn|ud|kp)$/i.test(folded) && rawCollection !== rawCollection.toUpperCase()) {
-    // Allow title-case Mn/Dn etc., but not lowercase “an”.
-    if (rawCollection === rawCollection.toLowerCase()) return true;
-  }
   return false;
 }
 
-function scoreLocator(loc: SuttaLocator, fromAlias = false): number {
+function scoreLocator(loc: SuttaLocator): number {
   let score = 0;
-  if (fromAlias) score += 50;
   if (loc.discourse.includes('.')) score += 20;
   if (/^(Snp|MN|DN|SN|Dhp|Thag|Thig|Iti|Ud|Kp)$/i.test(loc.collection)) score += 10;
   if (loc.collection === 'AN' && !loc.discourse.includes('.')) score -= 5;
@@ -126,30 +120,28 @@ function scoreLocator(loc: SuttaLocator, fromAlias = false): number {
   return score;
 }
 
+function mettaAliasLocator(): SuttaLocator {
+  return {
+    collection: 'Snp',
+    discourse: '1.8',
+    raw: 'Snp 1.8 (Karaṇīya Metta Sutta)',
+    uid: 'snp1.8',
+  };
+}
+
+function satipatthanaAliasLocator(): SuttaLocator {
+  return {
+    collection: 'MN',
+    discourse: '10',
+    raw: 'MN 10 (Satipaṭṭhāna Sutta)',
+    uid: 'mn10',
+  };
+}
+
 /** Recognise common Pāli Canon locators: MN 10, DN 22, SN 56.11, AN 3.65, Metta Sutta, Karaniya. */
 export function parseSuttaLocator(text: string): SuttaLocator | null {
   const normalised = text.replace(/\s+/g, ' ').trim();
-  const candidates: Array<{ loc: SuttaLocator; score: number }> = [];
-
-  // Named discourses first — comparative prompts often mix Qur’an ayahs with Metta / Satipaṭṭhāna.
-  if (/mett[aā]|karaniya|karaṇīya/i.test(normalised)) {
-    const loc: SuttaLocator = {
-      collection: 'Snp',
-      discourse: '1.8',
-      raw: 'Snp 1.8 (Karaṇīya Metta Sutta)',
-      uid: 'snp1.8',
-    };
-    candidates.push({ loc, score: scoreLocator(loc, true) });
-  }
-  if (/satipa[tṭ]+h[aā]na/i.test(normalised)) {
-    const loc: SuttaLocator = {
-      collection: 'MN',
-      discourse: '10',
-      raw: 'MN 10 (Satipaṭṭhāna Sutta)',
-      uid: 'mn10',
-    };
-    candidates.push({ loc, score: scoreLocator(loc, true) });
-  }
+  const explicit: Array<{ loc: SuttaLocator; score: number }> = [];
 
   // Explicit Dhammapada chapter (must not be treated as a verse number — Chapter 99 is missing).
   const dhpChapter = normalised.match(/\bdhammapada\s+chapter\s+(\d{1,3})\b/i);
@@ -163,7 +155,7 @@ export function parseSuttaLocator(text: string): SuttaLocator | null {
       uid: `dhp-chapter-${chapter}`,
       knownMissing,
     };
-    candidates.push({ loc, score: scoreLocator(loc) });
+    explicit.push({ loc, score: scoreLocator(loc) });
   }
 
   // Full-name / acronym nikāya locators (keep dotted refs intact). Scan all hits and score.
@@ -171,7 +163,7 @@ export function parseSuttaLocator(text: string): SuttaLocator | null {
     /\b(sutta\s*nip[aā]ta|suttanipata|dhammapada|d[iī]gha(?:nik[aā]ya)?|majjhima(?:nik[aā]ya)?|sa[mṃ]yutta(?:nik[aā]ya)?|a[nṅ]guttara(?:nik[aā]ya)?|khuddakap[aā][tṭ]ha|itivuttaka|ud[aā]na|therag[aā]th[aā]|ther[iī]g[aā]th[aā]|DN|MN|SN|AN|Kp|Iti|Ud|Snp|Thag|Thig|Dhp)\s*([0-9]+(?:\.[0-9]+)?)\b/gi;
   let nikaya: RegExpExecArray | null;
   while ((nikaya = nikayaRe.exec(normalised)) !== null) {
-    if (isFalseNikayaHit(normalised, nikaya.index, nikaya[1]!)) continue;
+    if (isFalseNikayaHit(normalised, nikaya.index)) continue;
     const resolvedCollection = resolveCollectionLabel(nikaya[1]!);
     if (!resolvedCollection) continue;
     const discourse = nikaya[2]!;
@@ -181,12 +173,19 @@ export function parseSuttaLocator(text: string): SuttaLocator | null {
       raw: `${resolvedCollection} ${discourse}`,
       uid: toSuttaUid(resolvedCollection, discourse),
     };
-    candidates.push({ loc, score: scoreLocator(loc) });
+    explicit.push({ loc, score: scoreLocator(loc) });
   }
 
-  if (!candidates.length) return null;
-  candidates.sort((a, b) => b.score - a.score);
-  return candidates[0]!.loc;
+  // Explicit citations always win over named-discourse inference (e.g. “MN 21 on metta” → mn21).
+  if (explicit.length) {
+    explicit.sort((a, b) => b.score - a.score);
+    return explicit[0]!.loc;
+  }
+
+  // Named-discourse aliases only when no explicit locator is available.
+  if (/mett[aā]|karaniya|karaṇīya/i.test(normalised)) return mettaAliasLocator();
+  if (/satipa[tṭ]+h[aā]na/i.test(normalised)) return satipatthanaAliasLocator();
+  return null;
 }
 
 function prefersTheravada(query: PrimaryTextQuery): boolean {

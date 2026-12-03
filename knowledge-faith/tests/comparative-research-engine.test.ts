@@ -711,6 +711,13 @@ describe('scripture locator normalisation & Role 7 abstention', () => {
     assert.ok(mixed);
     assert.equal(mixed!.uid, 'snp1.8');
     assert.equal(parseSuttaLocator('AN 3.65')?.uid, 'an3.65');
+    // Lowercase explicit codes remain valid.
+    assert.equal(parseSuttaLocator('mn 10')?.uid, 'mn10');
+    assert.equal(parseSuttaLocator('sn56.11')?.uid, 'sn56.11');
+    assert.equal(parseSuttaLocator('an 3.65')?.uid, 'an3.65');
+    // Explicit citations outrank Metta / Satipaṭṭhāna aliases.
+    assert.equal(parseSuttaLocator('MN 21 on metta')?.uid, 'mn21');
+    assert.equal(parseSuttaLocator('DN 22 Mahasatipatthana Sutta')?.uid, 'dn22');
   });
 
   it('Role 7 abstains clearly when a selected tradition has no opened edition', async () => {

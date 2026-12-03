@@ -150,14 +150,16 @@ async function discoverApiBibleId(apiKey: string, signal?: AbortSignal): Promise
   };
   const list = body.data ?? [];
   if (!list.length) return null;
+  // Only English editions — otherwise return null so bible-api.com WEB fallback runs.
+  // Never pick a Spanish/etc. edition and later label the record language as "en".
   const english = list.filter(b => {
     const lang = String(b.language?.id ?? b.language?.name ?? '').toLowerCase();
     return lang === 'eng' || lang.startsWith('en');
   });
-  const pool = english.length ? english : list;
-  const preferred = pool.find(b => /web|world english/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
-    ?? pool.find(b => /kjv|asv|bsb|nasb|csb|niv/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
-    ?? pool[0];
+  if (!english.length) return null;
+  const preferred = english.find(b => /web|world english/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
+    ?? english.find(b => /kjv|asv|bsb|nasb|csb|niv/i.test(`${b.abbr ?? ''} ${b.name ?? ''}`))
+    ?? english[0];
   return preferred?.id ?? null;
 }
 
