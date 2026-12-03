@@ -920,6 +920,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           comparativeSpokenLines={comparativeResult.spokenLines}
           comparativePlaybackUnlocked={comparativeResult.personalPlaybackUnlocked}
           comparativeRunId={comparativeResult.runId}
+          comparativeEvidence={comparativeResult.evidence}
         />
       )}
       {remote.error && !savedReport && !sevenAgentDossier && !isCountdownActive && (

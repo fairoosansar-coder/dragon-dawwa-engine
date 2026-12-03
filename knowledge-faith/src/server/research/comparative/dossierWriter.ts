@@ -44,12 +44,35 @@ function recordsFor(tradition: FaithTradition, evidence: readonly ComparativeEvi
   return evidence.filter(e => e.tradition === tradition);
 }
 
+/** Prefer permittedExcerpt; only reuse fuller translation/original when rights allow storage. */
+function storageBody(record: ComparativeEvidenceRecord): string {
+  const excerpt = record.permittedExcerpt.trim();
+  if (!record.rights.fullTextStorageAllowed) return excerpt;
+  const parts = [record.originalText?.trim(), record.translationText?.trim() || excerpt].filter(Boolean) as string[];
+  return parts.join('\n') || excerpt;
+}
+
+/**
+ * Spoken/TTS body — never narrate when narrationReuseAllowed is false.
+ * When narration is allowed but full-text storage is not, stay on permittedExcerpt.
+ */
+function narrationBody(record: ComparativeEvidenceRecord): string {
+  if (!record.rights.narrationReuseAllowed) {
+    return `${record.work} ${record.locator} (opened; narration reuse not permitted for this source — view written sources).`;
+  }
+  const excerpt = record.permittedExcerpt.trim();
+  if (!record.rights.fullTextStorageAllowed) return excerpt;
+  return record.translationText?.trim() || excerpt;
+}
+
 function fullQuote(record: ComparativeEvidenceRecord): string {
-  const parts = [
-    record.originalText?.trim(),
-    record.translationText?.trim() || record.permittedExcerpt.trim(),
-  ].filter(Boolean) as string[];
-  const body = quoteWithoutMidSentenceTruncate(parts.join('\n'));
+  const body = quoteWithoutMidSentenceTruncate(storageBody(record));
+  return `${record.work} ${record.locator}: ${body}`;
+}
+
+function spokenQuote(record: ComparativeEvidenceRecord): string {
+  const body = quoteWithoutMidSentenceTruncate(narrationBody(record));
+  if (!record.rights.narrationReuseAllowed) return body;
   return `${record.work} ${record.locator}: ${body}`;
 }
 
@@ -232,7 +255,7 @@ export function buildDeterministicRoundtable(
     lines.push({
       id: `line:${tradition}`,
       speaker: speakerForTradition(tradition),
-      text: fullQuote(primary),
+      text: spokenQuote(primary),
       claimIds: claim ? [claim.claimId] : [`claim:${tradition}:${primary.locator}`],
       evidenceIds: [primary.id],
     });
@@ -240,7 +263,7 @@ export function buildDeterministicRoundtable(
       lines.push({
         id: `line:${tradition}:more`,
         speaker: speakerForTradition(tradition),
-        text: extras.map(fullQuote).join('\n'),
+        text: extras.map(spokenQuote).join('\n'),
         claimIds: claim ? [claim.claimId] : extras.map(r => `claim:${tradition}:${r.locator}`),
         evidenceIds: extras.map(r => r.id),
       });
@@ -388,10 +411,14 @@ type LivePayload = {
 
 function evidencePacket(evidence: readonly ComparativeEvidenceRecord[]): string {
   return evidence
-    .map(
-      e =>
-        `[id=${e.id}] [${e.tradition}] ${e.work} ${e.locator}\nArabic/original: ${e.originalText ?? '(none)'}\nTranslation/excerpt: ${quoteWithoutMidSentenceTruncate(e.translationText || e.permittedExcerpt)}`,
-    )
+    .map(e => {
+      const mayStoreFull = e.rights.fullTextStorageAllowed;
+      const original = mayStoreFull ? (e.originalText ?? '(none)') : '(full original withheld — storage rights)';
+      const excerpt = quoteWithoutMidSentenceTruncate(
+        mayStoreFull ? (e.translationText || e.permittedExcerpt) : e.permittedExcerpt,
+      );
+      return `[id=${e.id}] [${e.tradition}] ${e.work} ${e.locator}\nnarrationReuseAllowed=${e.rights.narrationReuseAllowed} fullTextStorageAllowed=${mayStoreFull}\nArabic/original: ${original}\nTranslation/excerpt: ${excerpt}`;
+    })
     .join('\n\n');
 }
 
@@ -422,8 +449,11 @@ function validateLiveTurns(
       || /\b\d{1,3}\s*[:：]\s*\d{1,3}\b/.test(text)
       || /\b(?:bukhari|muslim|tirmidhi|snp|micah|gita)\b/i.test(text)
       || /[\u0600-\u06FF]{8,}/.test(text);
+    // Source-check prompts without invented quotes may skip grounding; any citation-like
+    // source-check must still bind to opened records (unique live id — never collide).
+    const skipGrounding = isEdgeFraming || (isSourceCheckPrompt && !looksLikeQuote);
 
-    if (!isEdgeFraming && !isSourceCheckPrompt) {
+    if (!skipGrounding) {
       if (!evidenceIds.length) return null;
       const passages = evidenceIds.map(id => byId.get(id)!);
       const combined = passages
@@ -444,8 +474,8 @@ function validateLiveTurns(
 
     const lineId = isEdgeFraming
       ? (i === 0 ? 'line:host' : 'line:host:close')
-      : isSourceCheckPrompt
-        ? 'line:host:source-check'
+      : isSourceCheckPrompt && !looksLikeQuote
+        ? `line:host:source-check:${i}`
         : `line:live:${i}`;
 
     out.push({

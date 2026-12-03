@@ -182,6 +182,7 @@ function ComparativeSevenRoleBoard({
   spokenLines,
   personalPlaybackUnlocked,
   runId,
+  evidence = [],
 }: {
   lang: Lang;
   roles: ComparativeRoleStatus[];
@@ -217,6 +218,16 @@ function ComparativeSevenRoleBoard({
   }> | null;
   personalPlaybackUnlocked?: boolean;
   runId?: string | null;
+  evidence?: Array<{
+    id: string;
+    tradition: string;
+    work: string;
+    locator: string;
+    permittedExcerpt: string;
+    originalText?: string | null;
+    translationText?: string | null;
+    canonicalUrl?: string | null;
+  }>;
 }) {
   const { t, saved, toggleDossier, isDossierSaved } = useApp();
   const roleById = new Map(roles.map(role => [role.id, role]));
@@ -303,7 +314,9 @@ function ComparativeSevenRoleBoard({
     question: question || 'Comparative research',
     lang,
     verdictHeadline: dossier?.executiveVerdict?.slice(0, 180) || 'Comparative scholarly dossier',
-    verdictClassification: 'Comparative scholarly dossier · verify before use',
+    verdictClassification: personalPlaybackUnlocked
+      ? 'Comparative scholarly dossier · Role 7 verified · verify before use'
+      : 'Comparative scholarly dossier · Role 7 locked · verify before use',
     // Persist the full dossier markdown so archive reopen still has quotes/distinctions.
     executiveSummary:
       dossier?.markdown?.trim()
@@ -331,7 +344,15 @@ function ComparativeSevenRoleBoard({
       verdictBadge: section.tradition,
       confidenceScore: '—',
     })),
-    retrievedPassages: [],
+    retrievedPassages: evidence.map(item => ({
+      id: item.id,
+      locator: `${item.work} ${item.locator}`.trim(),
+      text: item.permittedExcerpt,
+      arabic: item.originalText ?? null,
+      provider: item.tradition,
+      collection: item.work,
+      canonicalUrl: item.canonicalUrl ?? null,
+    })),
     roundtableTurns: visibleTurns.map(({ turn }) => ({
       speaker: turn.speaker,
       role: turn.speaker,
@@ -342,13 +363,19 @@ function ComparativeSevenRoleBoard({
     scienceForesight: {
       badge: 'Comparative',
       headline: 'Comparative studio',
-      summary: dossier?.executiveVerdict || '',
+      summary: [
+        dossier?.executiveVerdict || '',
+        verificationNote ? `Role 7: ${verificationNote}` : null,
+        asyncStage ? `Stage: ${asyncStage}` : null,
+        runId ? `runId: ${runId}` : null,
+      ].filter(Boolean).join(' · '),
       empiricalPillars: (dossier?.sections ?? []).map(section => ({
         domain: section.title,
         finding: section.theologicalDistinctions,
         oneStepAheadNote: section.linguisticNotes,
       })),
-      methodologicalNote: 'Grounded in opened primary sources only. Reopen uses archived dossier text.',
+      methodologicalNote:
+        'Grounded in opened primary sources only. Comparative board reopen uses archived dossier + passages + Role 7 note.',
     },
   };
 
@@ -675,6 +702,7 @@ export function SevenAgentResearchBoard({
   comparativeSpokenLines,
   comparativePlaybackUnlocked,
   comparativeRunId,
+  comparativeEvidence,
 }: {
   dossier: SevenAgentResearchDossier | null;
   lang: Lang;
@@ -714,6 +742,16 @@ export function SevenAgentResearchBoard({
   }> | null;
   comparativePlaybackUnlocked?: boolean;
   comparativeRunId?: string | null;
+  comparativeEvidence?: Array<{
+    id: string;
+    tradition: string;
+    work: string;
+    locator: string;
+    permittedExcerpt: string;
+    originalText?: string | null;
+    translationText?: string | null;
+    canonicalUrl?: string | null;
+  }> | null;
 }) {
   if (!dossier && comparativeRoles?.length) {
     return (
@@ -729,6 +767,7 @@ export function SevenAgentResearchBoard({
         spokenLines={comparativeSpokenLines}
         personalPlaybackUnlocked={comparativePlaybackUnlocked}
         runId={comparativeRunId}
+        evidence={comparativeEvidence ?? []}
       />
     );
   }

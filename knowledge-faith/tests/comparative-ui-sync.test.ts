@@ -175,7 +175,9 @@ describe('desk hygiene — empty turns + saved history dedupe', () => {
     assert.match(archive, /normalizeResearchQuestion/);
     assert.match(archive, /t\.priorDeskResearch/);
     assert.match(archive, /isSourcesOnlyOrUnavailable/);
-    assert.equal(archive.includes('normalizeConfidencePercent(item.confidenceScore)'), true);
+    // Archive formats already-normalized percent points — do not re-normalize.
+    assert.equal(archive.includes('normalizeConfidencePercent(item.confidenceScore)'), false);
+    assert.match(archive, /formatConfidencePercent\(item\.confidenceScore\)/);
     assert.equal(archive.includes('Hadith desk · device-saved reports'), false);
     assert.match(archive, /Device-saved workbench reports/);
     assert.match(archive, /uniqueLocalSaved/);

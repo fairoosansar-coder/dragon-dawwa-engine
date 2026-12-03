@@ -17,7 +17,6 @@ import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import {
   formatConfidencePercent,
   isSourcesOnlyOrUnavailable,
-  normalizeConfidencePercent,
   preferNewerDossier,
   sortDossiersNewestFirst,
   type SevenAgentResearchDossier,
@@ -110,15 +109,25 @@ export function RecentSevenAgentDossiers({
     });
   }, [combined, jobHistory]);
 
+  // Suppress a device-saved report only when a completed, same-language archive
+  // dossier already carries usable analysis text — never hide on question-only match.
   const uniqueLocalSaved = useMemo(() => {
-    const archiveQuestions = new Set(
-      combined.map(d => normalizeResearchQuestion(d.question)).filter(Boolean),
-    );
     return localSaved.filter(item => {
       const key = normalizeResearchQuestion(item.question);
-      return !key || !archiveQuestions.has(key);
+      if (!key) return true;
+      const match = combined.find(d => {
+        if (normalizeResearchQuestion(d.question) !== key) return false;
+        if ((d.lang ?? lang) !== item.language) return false;
+        if (isSourcesOnlyOrUnavailable(d)) return false;
+        return Boolean(
+          d.executiveSummary?.trim()
+          || d.roundtableScriptText?.trim()
+          || (d.agents?.length ?? 0) > 0,
+        );
+      });
+      return !match;
     });
-  }, [combined, localSaved]);
+  }, [combined, localSaved, lang]);
 
   const archiveEmpty =
     combined.length === 0 && uniqueJobHistory.length === 0 && uniqueLocalSaved.length === 0;
@@ -219,11 +228,12 @@ export function RecentSevenAgentDossiers({
                 const isCurrent =
                   activeQuestion?.trim().toLowerCase() === item.question.trim().toLowerCase();
                 const itemLang: Lang = item.lang ?? lang;
-                // Archive may still hold raw fractions (0.9 / 1.0) — normalize once before format.
+                // Scores are already percent-points after sevenAgentService normalize.
+                // Format only — a second normalizeConfidencePercent would turn 1.0% → 100.0%.
                 // sources_only / unavailable keep a null badge (no invented %).
                 const confidenceLabel = isSourcesOnlyOrUnavailable(item)
                   ? null
-                  : formatConfidencePercent(normalizeConfidencePercent(item.confidenceScore));
+                  : formatConfidencePercent(item.confidenceScore);
 
                 return (
                   <article
