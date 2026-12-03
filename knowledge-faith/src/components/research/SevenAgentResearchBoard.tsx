@@ -325,25 +325,46 @@ function ComparativeSevenRoleBoard({
     status: 'live_synthesis',
     reportOrigin: 'live_synthesis',
     createdAt: new Date().toISOString(),
-    agents: (dossier?.sections ?? []).map((section, index) => ({
-      agentId: (section.tradition === 'islam' ? 'hadith_sunnah' : 'linguistic_maqasid') as
-        | 'hadith_sunnah'
-        | 'linguistic_maqasid',
-      agentNumber: index + 1,
-      personaName: section.title,
-      title: section.title,
-      roleBadge: 'Comparative desk',
-      summary: [
-        ...section.fullQuotes,
-        section.linguisticNotes,
-        section.theologicalDistinctions,
-      ].filter(Boolean).join('\n\n'),
-      keyPoints: section.fullQuotes.slice(0, 4),
-      arabicQuote: undefined,
-      citations: section.evidenceIds,
-      verdictBadge: section.tradition,
-      confidenceScore: '—',
-    })),
+    agents: (dossier?.sections ?? []).map((section, index) => {
+      // Unique agentIds so archive reopen keys (`agent.agentId`) do not collide
+      // when multiple non-Islam desks are saved.
+      const ARCHIVE_AGENT_IDS = [
+        'quran_tafsir',
+        'hadith_sunnah',
+        'isnad_rijal',
+        'fiqh_consensus',
+        'linguistic_maqasid',
+        'modern_science',
+        'executive_synthesis',
+      ] as const;
+      const byTradition = {
+        islam: 'hadith_sunnah',
+        christianity: 'quran_tafsir',
+        hinduism: 'fiqh_consensus',
+        buddhism: 'linguistic_maqasid',
+      } as const;
+      const traditionKey = section.tradition as keyof typeof byTradition;
+      const agentId =
+        byTradition[traditionKey]
+        ?? ARCHIVE_AGENT_IDS[index % ARCHIVE_AGENT_IDS.length]!;
+      return {
+        agentId,
+        agentNumber: index + 1,
+        personaName: section.title,
+        title: section.title,
+        roleBadge: 'Comparative desk',
+        summary: [
+          ...section.fullQuotes,
+          section.linguisticNotes,
+          section.theologicalDistinctions,
+        ].filter(Boolean).join('\n\n'),
+        keyPoints: section.fullQuotes.slice(0, 4),
+        arabicQuote: undefined,
+        citations: section.evidenceIds,
+        verdictBadge: section.tradition,
+        confidenceScore: '—',
+      };
+    }),
     retrievedPassages: evidence.map(item => ({
       id: item.id,
       locator: `${item.work} ${item.locator}`.trim(),
@@ -1970,7 +1991,7 @@ function IslamicSevenAgentResearchBoard({
 
             return (
               <article
-                key={agent.agentId}
+                key={`${agent.agentId}-${agent.agentNumber}`}
                 data-testid={`specialist-agent-card-${agent.agentNumber}`}
                 style={{
                   backgroundColor: isSpotlight ? '#FFFDF9' : '#FFFFFF',
