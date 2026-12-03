@@ -424,9 +424,24 @@ function evidencePacket(evidence: readonly ComparativeEvidenceRecord[]): string 
     .join('\n\n');
 }
 
+/** Sliding windows so mid-verse / mid-excerpt recitations are detected, not only openings. */
+function excerptWindowsOverlap(spoken: string, source: string, windowSize = 40): boolean {
+  const ln = spoken.toLowerCase().replace(/\s+/g, ' ');
+  const chunk = source.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (chunk.length < 24) return false;
+  const window = Math.min(windowSize, chunk.length);
+  const step = Math.max(8, Math.floor(window / 2));
+  for (let i = 0; i + window <= chunk.length; i += step) {
+    const needle = chunk.slice(i, i + window);
+    if (needle.length >= 24 && ln.includes(needle)) return true;
+  }
+  const tail = chunk.slice(-window);
+  return tail.length >= 24 && ln.includes(tail);
+}
+
 /**
  * True when the turn appears to recite a primary excerpt (not a bare locator mention).
- * Uses opened-record overlap so short unquoted verses (e.g. Micah) still count.
+ * Uses opened-record overlap so short unquoted verses and mid-verse quotes still count.
  */
 function inventsSpokenExcerpt(
   text: string,
@@ -434,13 +449,9 @@ function inventsSpokenExcerpt(
 ): boolean {
   if (/[\u0600-\u06FF]{8,}/.test(text)) return true;
   if (/["“«][^"”»]{40,}["”»]/.test(text)) return true;
-  const ln = text.toLowerCase();
   for (const rec of evidence) {
     for (const body of [rec.permittedExcerpt, rec.translationText, rec.originalText]) {
-      const chunk = body?.trim();
-      if (!chunk || chunk.length < 24) continue;
-      const needle = chunk.slice(0, Math.min(40, chunk.length)).toLowerCase();
-      if (ln.includes(needle)) return true;
+      if (body && excerptWindowsOverlap(text, body)) return true;
     }
   }
   return false;
@@ -456,12 +467,11 @@ function applyNarrationPolicy(
 ): { text: string; blocked: boolean } {
   for (const rec of evidence) {
     if (rec.rights.narrationReuseAllowed) continue;
-    const needles = [rec.permittedExcerpt, rec.translationText, rec.originalText]
+    const bodies = [rec.permittedExcerpt, rec.translationText, rec.originalText]
       .map(s => s?.trim())
       .filter((s): s is string => Boolean(s && s.length >= 24));
-    for (const chunk of needles) {
-      const needle = chunk.slice(0, Math.min(64, chunk.length)).toLowerCase();
-      if (needle.length >= 24 && text.toLowerCase().includes(needle)) {
+    for (const chunk of bodies) {
+      if (excerptWindowsOverlap(text, chunk, 64)) {
         return { text: spokenQuote(rec), blocked: true };
       }
     }
