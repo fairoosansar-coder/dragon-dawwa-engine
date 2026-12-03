@@ -424,19 +424,18 @@ function evidencePacket(evidence: readonly ComparativeEvidenceRecord[]): string 
     .join('\n\n');
 }
 
-/** Sliding windows so mid-verse / mid-excerpt recitations are detected, not only openings. */
-function excerptWindowsOverlap(spoken: string, source: string, windowSize = 40): boolean {
-  const ln = spoken.toLowerCase().replace(/\s+/g, ' ');
+/**
+ * True when any contiguous spoken span of `minLen` appears inside the source.
+ * Scans every spoken offset (step 1) so mid-verse quotes cannot slip between sparse samples.
+ */
+function excerptWindowsOverlap(spoken: string, source: string, minLen = 24): boolean {
+  const ln = spoken.toLowerCase().replace(/\s+/g, ' ').trim();
   const chunk = source.toLowerCase().replace(/\s+/g, ' ').trim();
-  if (chunk.length < 24) return false;
-  const window = Math.min(windowSize, chunk.length);
-  const step = Math.max(8, Math.floor(window / 2));
-  for (let i = 0; i + window <= chunk.length; i += step) {
-    const needle = chunk.slice(i, i + window);
-    if (needle.length >= 24 && ln.includes(needle)) return true;
+  if (chunk.length < minLen || ln.length < minLen) return false;
+  for (let i = 0; i + minLen <= ln.length; i++) {
+    if (chunk.includes(ln.slice(i, i + minLen))) return true;
   }
-  const tail = chunk.slice(-window);
-  return tail.length >= 24 && ln.includes(tail);
+  return false;
 }
 
 /**
@@ -471,7 +470,8 @@ function applyNarrationPolicy(
       .map(s => s?.trim())
       .filter((s): s is string => Boolean(s && s.length >= 24));
     for (const chunk of bodies) {
-      if (excerptWindowsOverlap(text, chunk, 64)) {
+      // Same minLen as inventsSpokenExcerpt — flagged recitations must also be scrubbed for TTS.
+      if (excerptWindowsOverlap(text, chunk, 24)) {
         return { text: spokenQuote(rec), blocked: true };
       }
     }
