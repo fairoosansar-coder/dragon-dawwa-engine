@@ -49,6 +49,10 @@ import {
   type SevenAgentResearchDossier,
   type SpecialistAgentFinding,
 } from '../../shared/sevenAgentTypes.ts';
+import {
+  COMPARATIVE_ROLE_STAGES,
+  type ComparativeRoleStatus,
+} from '../../shared/research/comparative.ts';
 import { LANGUAGE_NAMES, type Lang } from '../../shared/sources.ts';
 
 function agentVisualSpec(agentId: SpecialistAgentFinding['agentId']) {
@@ -166,6 +170,152 @@ const PROOF_PILLAR_STYLES = [
   { stripe: '#115E59', badge: '#134E4A', text: '#CCFBF1' },
 ] as const;
 
+function ComparativeSevenRoleBoard({
+  lang,
+  roles,
+  pipelineStatuses,
+  scriptText,
+  question,
+  verificationNote,
+}: {
+  lang: Lang;
+  roles: ComparativeRoleStatus[];
+  pipelineStatuses?: {
+    research: string;
+    scriptCheck: string;
+    audio: string;
+    humanReview: string;
+  } | null;
+  scriptText?: string | null;
+  question?: string;
+  verificationNote?: string | null;
+}) {
+  const { t } = useApp();
+  const roleById = new Map(roles.map(role => [role.id, role]));
+
+  return (
+    <div
+      data-testid="seven-agent-research-board"
+      data-research-mode="comparative"
+      className={`${profileFontClass(lang)} space-y-6`}
+    >
+      {pipelineStatuses && (
+        <div className="flex flex-wrap gap-1.5" data-testid="board-pipeline-status-pills">
+          {(
+            [
+              { id: 'research', label: t.statusResearch, status: pipelineStatuses.research },
+              { id: 'script', label: t.statusScriptCheck, status: pipelineStatuses.scriptCheck },
+              { id: 'audio', label: t.statusAudio, status: pipelineStatuses.audio },
+              {
+                id: 'human',
+                label:
+                  pipelineStatuses.humanReview === 'not_recorded'
+                    ? t.humanReviewNotRecorded
+                    : t.statusHumanReview,
+                status: pipelineStatuses.humanReview,
+              },
+            ] as const
+          ).map(pill => (
+            <span
+              key={pill.id}
+              data-status-pill={pill.id}
+              data-status={pill.status}
+              className="rounded-full border border-stone-300 bg-stone-50 px-2.5 py-0.5 text-[11px] font-medium text-stone-700"
+            >
+              {pill.label}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <section
+        data-testid="comparative-role-matrix"
+        className="space-y-4 rounded-3xl border border-[#E2D5B5] bg-white p-5 shadow-sm sm:p-7"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xl font-bold text-[#073C30]">
+              {t.comparativeResearch}
+            </h2>
+            {question && (
+              <p className="mt-1 text-sm italic text-stone-600">“{question}”</p>
+            )}
+          </div>
+          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-emerald-900">
+            7 roles
+          </span>
+        </div>
+        {verificationNote && (
+          <p className="text-xs text-stone-600" data-testid="comparative-board-verification-note">
+            {verificationNote}
+          </p>
+        )}
+        <div
+          data-testid="comparative-roles-grid"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          {COMPARATIVE_ROLE_STAGES.map(stage => {
+            const live = roleById.get(stage.id);
+            const status = live?.status ?? (live?.applicable === false ? 'not_needed' : 'pending');
+            const notNeeded = status === 'not_needed' || live?.applicable === false;
+            return (
+              <article
+                key={stage.id}
+                data-role={stage.id}
+                data-role-status={status}
+                data-testid={`comparative-role-card-${stage.number}`}
+                className={`rounded-2xl border p-3 ${
+                  notNeeded
+                    ? 'border-stone-200 bg-stone-50/80 opacity-80'
+                    : status === 'completed'
+                      ? 'border-emerald-200 bg-emerald-50/50'
+                      : status === 'failed'
+                        ? 'border-rose-200 bg-rose-50/50'
+                        : 'border-[#E5DEC9] bg-[#FFFDF9]'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 lang={lang} className="truncate text-sm font-extrabold text-stone-900">
+                      {stage.label[lang] ?? stage.label.en}
+                    </h3>
+                    <p lang={lang} className="mt-0.5 line-clamp-2 text-[11px] text-stone-600">
+                      {stage.role[lang] ?? stage.role.en}
+                    </p>
+                  </div>
+                  {notNeeded ? (
+                    <span
+                      data-testid={`board-not-needed-${stage.id}`}
+                      className="shrink-0 rounded-full border border-stone-300 bg-stone-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-stone-600"
+                    >
+                      {t.notNeeded}
+                    </span>
+                  ) : (
+                    <span className="shrink-0 rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-stone-700">
+                      {status}
+                    </span>
+                  )}
+                </div>
+                {live?.detail && !notNeeded && (
+                  <p className="mt-2 text-[11px] leading-relaxed text-stone-600">{live.detail}</p>
+                )}
+              </article>
+            );
+          })}
+        </div>
+        {scriptText && (
+          <pre
+            data-testid="comparative-board-script"
+            className="max-h-64 overflow-auto whitespace-pre-wrap rounded-2xl border border-emerald-200/70 bg-emerald-50/40 p-3 text-[12px] leading-relaxed text-stone-800"
+          >
+            {scriptText}
+          </pre>
+        )}
+      </section>
+    </div>
+  );
+}
+
 export function SevenAgentResearchBoard({
   dossier,
   lang,
@@ -174,6 +324,60 @@ export function SevenAgentResearchBoard({
   /** When true (e.g. Saved Library already expanded), show full 7-agent detail without a second Expand gate. */
   initialDetailExpanded = false,
   /** Optional Multi-Faith pipeline pills (research / script check / audio / human review). */
+  pipelineStatuses,
+  comparativeRoles,
+  comparativeScript,
+  comparativeQuestion,
+  comparativeVerificationNote,
+}: {
+  dossier: SevenAgentResearchDossier | null;
+  lang: Lang;
+  roundtableOpen?: boolean;
+  onToggleRoundtable?: (open: boolean) => void;
+  initialDetailExpanded?: boolean;
+  pipelineStatuses?: {
+    research: string;
+    scriptCheck: string;
+    audio: string;
+    humanReview: string;
+  } | null;
+  comparativeRoles?: ComparativeRoleStatus[] | null;
+  comparativeScript?: string | null;
+  comparativeQuestion?: string;
+  comparativeVerificationNote?: string | null;
+}) {
+  if (!dossier && comparativeRoles?.length) {
+    return (
+      <ComparativeSevenRoleBoard
+        lang={lang}
+        roles={comparativeRoles}
+        pipelineStatuses={pipelineStatuses}
+        scriptText={comparativeScript}
+        question={comparativeQuestion}
+        verificationNote={comparativeVerificationNote}
+      />
+    );
+  }
+  if (!dossier) return null;
+
+  return (
+    <IslamicSevenAgentResearchBoard
+      dossier={dossier}
+      lang={lang}
+      roundtableOpen={roundtableOpen}
+      onToggleRoundtable={onToggleRoundtable}
+      initialDetailExpanded={initialDetailExpanded}
+      pipelineStatuses={pipelineStatuses}
+    />
+  );
+}
+
+function IslamicSevenAgentResearchBoard({
+  dossier,
+  lang,
+  roundtableOpen = false,
+  onToggleRoundtable,
+  initialDetailExpanded = false,
   pipelineStatuses,
 }: {
   dossier: SevenAgentResearchDossier;

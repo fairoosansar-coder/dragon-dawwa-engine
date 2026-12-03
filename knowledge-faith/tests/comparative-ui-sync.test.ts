@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  COMPARATIVE_ROLE_STAGES,
+  comparativeRoleApplicable,
+  suggestTraditionsFromQuestion,
+} from '../src/shared/research/comparative.ts';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const desk = readFileSync(path.join(root, 'src/views/ResearchDesk.tsx'), 'utf8');
+const countdown = readFileSync(
+  path.join(root, 'src/components/research/SevenAgentCountdownCard.tsx'),
+  'utf8',
+);
+const board = readFileSync(
+  path.join(root, 'src/components/research/SevenAgentResearchBoard.tsx'),
+  'utf8',
+);
+const capture = readFileSync(path.join(root, 'src/views/ResearchCapture.tsx'), 'utf8');
+const panel = readFileSync(
+  path.join(root, 'src/components/research/ComparativeResearchPanel.tsx'),
+  'utf8',
+);
+
+describe('comparative UI sync — top Run bar + 7-role countdown', () => {
+  it('routes the main Run CTA to comparative jobs while Comparative is active', () => {
+    assert.match(desk, /researchMode === 'comparative' && comparativeEnabled/);
+    assert.match(desk, /submitComparative/);
+    assert.match(desk, /\/api\/research\/comparative\/jobs/);
+    assert.match(desk, /switch-to-comparative-pill/);
+    assert.match(desk, /suggestComparativeMode/);
+    // Comparative Run must not kick Islamic seven-agents or lock chips / wipe prior result.
+    assert.match(desk, /researchMode === 'comparative'\s*\?\s*null/);
+    assert.match(desk, /Keep the prior comparativeResult until a successful response replaces it/);
+    assert.match(desk, /comparativeQuestion=\{comparativeResult\.question\}/);
+    assert.match(desk, /comparativePendingQuestion/);
+    assert.match(desk, /applySuggestedTraditions\(body\.traditions as FaithTradition\[\], 'sync'\)/);
+    assert.match(desk, /mode: 'auto' \| 'user' \| 'sync'/);
+    assert.equal(/applySuggestedTraditions\(body\.traditions as FaithTradition\[\], true\)/.test(desk), false);
+    // Opening an archived Islamic dossier restores Islamic mode so the board is not hidden.
+    assert.match(desk, /Archived Islamic dossiers must leave Comparative chrome/);
+    assert.match(desk, /onSelectDossier=\{selected => \{[\s\S]*?setResearchMode\('islamic'\)/);
+    assert.match(capture, /data-research-mode=\{researchMode\}/);
+    assert.match(capture, /t\.runComparativeResearch/);
+    assert.match(capture, /Run 7-Agent Research/);
+    assert.equal(panel.includes('run-comparative'), false);
+  });
+
+  it('auto-selects traditions from multi-faith questions in Comparative mode', () => {
+    assert.match(desk, /suggestTraditionsFromQuestion\(question\)/);
+    assert.match(desk, /researchMode !== 'comparative' \|\| traditionsTouched\) return/);
+    const suggested = suggestTraditionsFromQuestion(
+      'Compare Micah 6:8 in the Bible with Qur’an 21:107 on mercy',
+    );
+    assert.deepEqual(suggested, ['islam', 'christianity']);
+  });
+
+  it('renders comparative roles 01–07 with Not needed badges for deselected traditions', () => {
+    assert.equal(COMPARATIVE_ROLE_STAGES.length, 7);
+    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.id, 'planner');
+    assert.equal(COMPARATIVE_ROLE_STAGES[6]?.id, 'independent_verifier');
+    assert.equal(comparativeRoleApplicable('christian_researcher', ['islam']), false);
+    assert.equal(comparativeRoleApplicable('islamic_researcher', ['islam']), true);
+    assert.match(countdown, /COMPARATIVE_ROLE_STAGES/);
+    assert.match(countdown, /countdown-not-needed/);
+    assert.match(countdown, /data-research-mode=\{researchMode\}/);
+    assert.match(countdown, /applicableIndexes/);
+    assert.match(countdown, /comparativeProgressSlot/);
+    assert.match(desk, /New comparative runs follow the language chip/);
+    assert.match(desk, /lang,\n\s*traditions,/);
+    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.en, '01 · Planner');
+    assert.equal(COMPARATIVE_ROLE_STAGES[6]?.label.en, '07 · Independent Automated Verifier');
+    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.ta, '01 · திட்டமிடுபவர்');
+    assert.equal(COMPARATIVE_ROLE_STAGES[0]?.label.si, '01 · සැලසුම්කරු');
+    assert.match(board, /ComparativeSevenRoleBoard/);
+    assert.match(board, /comparative-role-matrix/);
+    assert.match(board, /board-not-needed/);
+    assert.match(board, /IslamicSevenAgentResearchBoard/);
+  });
+});

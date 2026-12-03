@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react';
 import type { ResearchDeskName } from '../lib/route.ts';
 import { Button } from '../components/ui.tsx';
+import type { ResearchMode } from '../shared/research/comparative.ts';
 import { readerQuestion } from './domainQuestion.ts';
 import { ResearchCapture } from './ResearchCapture.tsx';
 import { RESEARCH_STARTERS } from './researchStarters.ts';
@@ -17,6 +18,7 @@ export function DomainResearchForm({
   onSubmit,
   onStarter,
   variant = 'studio',
+  researchMode = 'islamic',
 }: {
   desk: Exclude<ResearchDeskName, 'hadith'>;
   question: string;
@@ -27,6 +29,7 @@ export function DomainResearchForm({
   onSubmit: (event: FormEvent, asked: string) => void;
   onStarter?: (question: string) => void;
   variant?: 'studio' | 'omni';
+  researchMode?: ResearchMode;
 }) {
   const asked = readerQuestion(question);
   const starters = variant === 'omni' ? [] : (RESEARCH_STARTERS[desk] ?? []);
@@ -67,7 +70,13 @@ export function DomainResearchForm({
         <label className="sr-only" htmlFor="research-question">
           {QUESTION_LABEL}
         </label>
-        <ResearchCapture value={question} onChange={onQuestion} disabled={running} variant={variant} />
+        <ResearchCapture
+          value={question}
+          onChange={onQuestion}
+          disabled={running}
+          variant={variant}
+          researchMode={researchMode}
+        />
       </div>
       {clarify && <p className={`text-xs font-medium ${variant === 'omni' ? 'text-stone-600' : 'text-[var(--text-body)]'}`}>{clarifyText}</p>}
       {desk === 'fiqh' && (
