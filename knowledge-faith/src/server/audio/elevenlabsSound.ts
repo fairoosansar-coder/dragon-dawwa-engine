@@ -1,7 +1,7 @@
 /**
  * ElevenLabs Sound Generation for Comparative Studio foley + halal vocal/duff beds.
  * Caches by prompt hash under persistRoot()/audio-cache/sfx|music.
- * Graceful null when key missing, endpoint unavailable, or unsubscribed.
+ * On failure: procedural audible ffmpeg-style WAV fallback (never silent atmosphere).
  */
 
 import { createHash } from 'node:crypto';
@@ -18,7 +18,8 @@ export interface SoundGenerationResult {
   cached: boolean;
   kind: SoundBedKind;
   prompt: string;
-  engine: 'elevenlabs-sound' | 'silence-fallback';
+  engine: 'elevenlabs-sound' | 'procedural-fallback';
+  httpStatus?: number | null;
 }
 
 function apiKey(): string {
@@ -68,10 +69,16 @@ export function enforceHalalVocalDuffPrompt(prompt: string): string {
   ].join(' ');
 }
 
-function silenceWavBase64(durationSeconds: number): string {
-  // Minimal silent WAV (mono 16-bit 24kHz) — used when generation is unavailable.
-  const sampleRate = 24000;
-  const samples = Math.max(1, Math.floor(sampleRate * Math.min(12, Math.max(0.2, durationSeconds))));
+/**
+ * Audible procedural fallback: warm room-tone noise + soft resonant chime.
+ * Never return digital silence for atmosphere cues.
+ */
+export function proceduralAtmosphereWavBase64(
+  durationSeconds: number,
+  kind: SoundBedKind = 'sfx',
+): string {
+  const sampleRate = 44100;
+  const samples = Math.max(1, Math.floor(sampleRate * Math.min(12, Math.max(0.3, durationSeconds))));
   const dataSize = samples * 2;
   const buffer = Buffer.alloc(44 + dataSize);
   buffer.write('RIFF', 0);
@@ -87,12 +94,36 @@ function silenceWavBase64(durationSeconds: number): string {
   buffer.writeUInt16LE(16, 34);
   buffer.write('data', 36);
   buffer.writeUInt32LE(dataSize, 40);
+
+  // Simple LCG for reproducible soft noise.
+  let seed = kind === 'music' ? 0xC0FFEE : 0xA5A5A5;
+  const next = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+
+  const chimeHz = kind === 'music' ? 196 : 523.25; // G3 bed / C5 chime
+  const pulseHz = 2.2; // soft duff-ish amplitude pulse for music beds
+  for (let i = 0; i < samples; i++) {
+    const t = i / sampleRate;
+    const env =
+      Math.min(1, t / 0.08)
+      * Math.min(1, (samples / sampleRate - t) / Math.max(0.15, durationSeconds * 0.25));
+    const noise = next() * (kind === 'music' ? 0.04 : 0.03);
+    const tone = Math.sin(2 * Math.PI * chimeHz * t) * (kind === 'music' ? 0.05 : 0.12)
+      * Math.exp(-t * (kind === 'music' ? 0.35 : 2.8));
+    const pulse = kind === 'music'
+      ? (0.5 + 0.5 * Math.sin(2 * Math.PI * pulseHz * t)) * 0.03 * Math.sin(2 * Math.PI * 90 * t)
+      : 0;
+    const sample = Math.max(-1, Math.min(1, (noise + tone + pulse) * env));
+    buffer.writeInt16LE((sample * 0.7 * 32767) | 0, 44 + i * 2);
+  }
   return buffer.toString('base64');
 }
 
 /**
  * Generate (or cache) a sound bed. Music/ambient prompts are forced through the
- * halal vocal+duff guardrail. Failures return a short silence fallback — never throw.
+ * halal vocal+duff guardrail. Failures return an audible procedural WAV — never throw.
  */
 export async function generateStudioSound(input: {
   kind: SoundBedKind;
@@ -119,6 +150,7 @@ export async function generateStudioSound(input: {
           kind: input.kind,
           prompt,
           engine: 'elevenlabs-sound',
+          httpStatus: null,
         };
       }
     } catch {
@@ -127,13 +159,15 @@ export async function generateStudioSound(input: {
   }
 
   if (!elevenlabsConfigured(apiKey())) {
+    console.warn('[comparative/sfx] ElevenLabs key missing; using procedural atmosphere fallback');
     return {
-      audioBase64: silenceWavBase64(durationSeconds),
+      audioBase64: proceduralAtmosphereWavBase64(durationSeconds, input.kind),
       mimeType: 'audio/wav',
       cached: false,
       kind: input.kind,
       prompt,
-      engine: 'silence-fallback',
+      engine: 'procedural-fallback',
+      httpStatus: null,
     };
   }
 
@@ -148,18 +182,22 @@ export async function generateStudioSound(input: {
       body: JSON.stringify({
         text: prompt,
         duration_seconds: durationSeconds,
-        prompt_influence: 0.35,
+        prompt_influence: 0.45,
       }),
       signal: input.signal,
     });
     if (!res.ok) {
+      console.warn(
+        `[comparative/sfx] ElevenLabs sound-generation HTTP ${res.status}; using procedural atmosphere fallback`,
+      );
       return {
-        audioBase64: silenceWavBase64(durationSeconds),
+        audioBase64: proceduralAtmosphereWavBase64(durationSeconds, input.kind),
         mimeType: 'audio/wav',
         cached: false,
         kind: input.kind,
         prompt,
-        engine: 'silence-fallback',
+        engine: 'procedural-fallback',
+        httpStatus: res.status,
       };
     }
     const buf = Buffer.from(await res.arrayBuffer());
@@ -175,15 +213,20 @@ export async function generateStudioSound(input: {
       kind: input.kind,
       prompt,
       engine: 'elevenlabs-sound',
+      httpStatus: res.status,
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      `[comparative/sfx] ElevenLabs sound-generation error (${err instanceof Error ? err.message.slice(0, 120) : 'error'}); using procedural atmosphere fallback`,
+    );
     return {
-      audioBase64: silenceWavBase64(durationSeconds),
+      audioBase64: proceduralAtmosphereWavBase64(durationSeconds, input.kind),
       mimeType: 'audio/wav',
       cached: false,
       kind: input.kind,
       prompt,
-      engine: 'silence-fallback',
+      engine: 'procedural-fallback',
+      httpStatus: null,
     };
   }
 }

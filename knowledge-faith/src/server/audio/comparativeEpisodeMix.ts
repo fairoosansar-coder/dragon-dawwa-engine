@@ -295,8 +295,8 @@ export async function mixComparativeEpisode(input: {
         file: wav,
         delayMs: Math.round(delaySec * 1000),
         type: cue.type,
-        // Music bed ducked ≈ −24 dB; SFX a bit louder at transitions.
-        volume: cue.type === 'music' ? 0.06 : 0.18,
+        // Ambient bed ≈ −19 dB (audible warmth); transition chimes/foley ≈ −14 dB.
+        volume: cue.type === 'music' ? 0.112 : 0.2,
         durationSec: cueDur,
       });
     }
