@@ -42,7 +42,13 @@ describe('comparative UI sync — top Run bar + 7-role countdown', () => {
     assert.equal(/applySuggestedTraditions\(body\.traditions as FaithTradition\[\], true\)/.test(desk), false);
     // Opening an archived Islamic dossier restores Islamic mode so the board is not hidden.
     assert.match(desk, /Archived Islamic dossiers must leave Comparative chrome/);
-    assert.match(desk, /onSelectDossier=\{selected => \{[\s\S]*?setResearchMode\('islamic'\)/);
+    assert.match(desk, /clearComparativeChrome/);
+    assert.match(desk, /invalidateComparativeSubmit/);
+    assert.match(desk, /comparativeSubmitGenerationRef/);
+    assert.match(desk, /Generation token: dossier select/);
+    assert.match(desk, /signal: controller\.signal/);
+    assert.match(desk, /if \(generation !== comparativeSubmitGenerationRef\.current\) return/);
+    assert.match(desk, /onSelectDossier=\{selected => \{[\s\S]*?clearComparativeChrome\(\)/);
     assert.match(capture, /data-research-mode=\{researchMode\}/);
     assert.match(capture, /t\.runComparativeResearch/);
     assert.match(capture, /Run 7-Agent Research/);
