@@ -73,4 +73,33 @@ describe('library media size limit', () => {
     assert.equal(file.type, 'application/pdf');
     assert.equal(file.body.length, 4);
   });
+
+  it('probeMedia rejects oversized chunked bodies when Content-Length is missing', async () => {
+    const oversized = new Uint8Array(BIG);
+    mock.method(globalThis, 'fetch', async () => {
+      let pulled = false;
+      return {
+        ok: true,
+        status: 200,
+        url: OK_URL.toString(),
+        headers: new Headers({ 'content-type': 'application/pdf' }),
+        arrayBuffer: async () => oversized.buffer,
+        body: {
+          getReader: () => ({
+            read: async () => {
+              if (pulled) return { done: true as const, value: undefined };
+              pulled = true;
+              return { done: false as const, value: oversized };
+            },
+            cancel: async () => undefined,
+          }),
+        },
+      } as unknown as Response;
+    });
+
+    await assert.rejects(
+      () => probeMedia(OK_URL),
+      (err: unknown) => err instanceof UpstreamError && err.status === 413 && err.message === MEDIA_TOO_LARGE,
+    );
+  });
 });

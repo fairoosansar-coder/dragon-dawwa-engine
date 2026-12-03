@@ -45,28 +45,54 @@ async function fetchIslamHouse(url: URL): Promise<Response> {
   });
 }
 
+/** Stream the body and refuse once it exceeds the reader limit (chunked / no Content-Length). */
+async function readBoundedBody(response: Response): Promise<Buffer> {
+  if (!response.body || typeof (response.body as ReadableStream<Uint8Array>).getReader !== 'function') {
+    const body = Buffer.from(await response.arrayBuffer());
+    assertFitsReader(body.length);
+    return body;
+  }
+  const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > MAX_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new UpstreamError(MEDIA_TOO_LARGE, 413);
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, total);
+}
+
 /**
- * Size check only (cancels the body). Used by `?check=1` so the Publication file
- * UI can refuse oversized PDFs before embedding the proxy URL.
+ * Size check for `?check=1`. Uses Content-Length when present; otherwise streams a
+ * bounded body check so chunked oversized responses still reject before the UI embeds.
  */
 export async function probeMedia(url: URL): Promise<{ type: string; length: number }> {
   const response = await fetchIslamHouse(url);
   assertIslamHouseFile(response);
-  const length = Number(response.headers.get('content-length') || 0);
-  await response.body?.cancel().catch(() => undefined);
-  assertFitsReader(length);
-  return {
-    type: response.headers.get('content-type') || 'application/octet-stream',
-    length,
-  };
+  const declared = Number(response.headers.get('content-length') || 0);
+  const type = response.headers.get('content-type') || 'application/octet-stream';
+  if (declared > 0) {
+    await response.body?.cancel().catch(() => undefined);
+    assertFitsReader(declared);
+    return { type, length: declared };
+  }
+  const body = await readBoundedBody(response);
+  return { type, length: body.length };
 }
 
 export async function readMedia(url: URL): Promise<{ type: string; body: Buffer }> {
   const response = await fetchIslamHouse(url);
   assertIslamHouseFile(response);
-  const length = Number(response.headers.get('content-length') || 0);
-  assertFitsReader(length);
-  const body = Buffer.from(await response.arrayBuffer());
+  const declared = Number(response.headers.get('content-length') || 0);
+  assertFitsReader(declared);
+  const body = declared > 0 ? Buffer.from(await response.arrayBuffer()) : await readBoundedBody(response);
   assertFitsReader(body.length);
   return { type: response.headers.get('content-type') || 'application/octet-stream', body };
 }
