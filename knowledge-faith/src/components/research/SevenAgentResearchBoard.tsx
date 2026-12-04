@@ -1088,6 +1088,9 @@ function IslamicSevenAgentResearchBoard({
     lineSpeakers?: Array<string | null | undefined>,
   ) => {
     if (!lines.length) return;
+    // lineTts uses stopAudio (not claimPlayback) — explicitly stop the mastered mix.
+    invalidatePendingMix();
+    stopMixPlayback();
     if (lineTts.sessionId === sessionId && lineTts.status === 'playing') {
       lineTts.pause();
       return;

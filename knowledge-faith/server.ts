@@ -559,6 +559,8 @@ app.post(
  */
 app.post(
   '/api/research/seven-agents/studio-mix',
+  // Paid multi-voice TTS + sound-gen — match comparative studio-mix / dialogue auth.
+  requireSeekerAuth,
   aiLimiter,
   route(async (req, res) => {
     const lang = toLang(req.body?.lang);
