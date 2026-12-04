@@ -129,6 +129,14 @@ describe('per-agent full report + Bayan narration helpers', () => {
     assert.match(desk, /dossierWorkbench\.openSaved\(record\)/);
     assert.match(desk, /data-testid="restored-hadith-workbench"/);
     assert.match(desk, /window\.location\.search/);
+    // Legacy ?preset= seeds real SAMPLE_HADITHS matn once — never a placeholder, never after clear.
+    assert.match(desk, /SAMPLE_HADITHS\.find/);
+    assert.match(desk, /pageQuerySeededRef/);
+    assert.doesNotMatch(desk, /Sample Hadith preset:/);
+    // Restored workbench must leave when new research / archive dossier opens.
+    assert.match(desk, /function dismissRestoredWorkbench/);
+    assert.match(desk, /dismissRestoredWorkbench\(\)/);
+    assert.match(desk, /dossierWorkbench\.clear\(\)/);
     const board = readFileSync(`${root}/src/components/research/SevenAgentResearchBoard.tsx`, 'utf8');
     assert.match(board, /visibleAgents\.find\(agent => agent\.agentId === 'executive_synthesis'\) \?\? null/);
     assert.doesNotMatch(board, /dossier\.agents\.find\(agent => agent\.agentId === 'executive_synthesis'\)/);

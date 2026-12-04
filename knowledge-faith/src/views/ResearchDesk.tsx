@@ -14,6 +14,7 @@ import { RecentSevenAgentDossiers } from '../components/research/RecentSevenAgen
 import { SevenAgentCountdownCard } from '../components/research/SevenAgentCountdownCard.tsx';
 import { SevenAgentResearchBoard } from '../components/research/SevenAgentResearchBoard.tsx';
 import { ResearchActionRow, ResearchFrame } from '../engine/ResearchFrame.tsx';
+import { SAMPLE_HADITHS } from '../engine/data/sampleHadiths.ts';
 import { useDossier } from '../engine/DossierContext.tsx';
 import type { SavedResearchRecord } from '../engine/utils/savedResearch.ts';
 import { researchQuestionsAlign } from '../shared/modernWorldBenchmarks.ts';
@@ -92,6 +93,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const [question, setQuestion] = useState(params.get('q') ?? '');
   /** Device-saved Hadith workbench report restored into the unified desk. */
   const [restoredWorkbench, setRestoredWorkbench] = useState<SavedResearchRecord | null>(null);
+  /** One-shot guard so legacy page-query seeds do not rewrite the box after the seeker clears it. */
+  const pageQuerySeededRef = useRef(false);
+
+  function dismissRestoredWorkbench() {
+    if (!restoredWorkbench) return;
+    setRestoredWorkbench(null);
+    dossierWorkbench.clear();
+  }
   const askedParam = params.get('q');
   const jobParam = params.get('job');
   const [jobId, setJobId] = useState<string | null>(jobParam);
@@ -451,19 +460,26 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   // Legacy Hadith share links put q/preset/hadith on the page query with #/screen-15.
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (params.get('q')?.trim() || params.get('job') || params.get('reportId')) return;
-    if (question.trim()) return;
-    const page = new URLSearchParams(window.location.search);
-    const presetId = page.get('preset');
-    const pageQ = (page.get('q') || page.get('hadith') || '').trim();
-    if (pageQ) {
-      setQuestion(pageQ.slice(0, 4000));
+    if (pageQuerySeededRef.current) return;
+    // Hash q/job/reportId already owns the desk — never rewrite from the page query.
+    if (params.get('q')?.trim() || params.get('job') || params.get('reportId')) {
+      pageQuerySeededRef.current = true;
       return;
     }
-    if (presetId) {
-      setQuestion(`Sample Hadith preset: ${presetId}`);
+    const page = new URLSearchParams(window.location.search);
+    const pageQ = (page.get('q') || page.get('hadith') || '').trim();
+    const presetId = page.get('preset');
+    if (!pageQ && !presetId) {
+      pageQuerySeededRef.current = true;
+      return;
     }
-  }, [params, question]);
+    pageQuerySeededRef.current = true;
+    const seed = pageQ
+      ? pageQ
+      : SAMPLE_HADITHS.find(item => item.id === presetId)?.hadith_text ?? '';
+    if (!seed.trim()) return;
+    setQuestion(current => (current.trim() ? current : seed.slice(0, 4000)));
+  }, [params]);
 
   /** Drop in-flight comparative work so a late fetch cannot rewrite Islamic dossier chrome. */
   function invalidateComparativeSubmit() {
@@ -542,6 +558,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   async function submitComparative(asked: string) {
     const trimmed = asked.trim();
     if (trimmed.length < 3) return;
+    dismissRestoredWorkbench();
     setError(null);
     setComparativeError(null);
     // Keep the prior comparativeResult until a successful response replaces it.
@@ -653,6 +670,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     }
     const pieces = questionsToResearch(field, clarifying ? null : remote.data?.job.question ?? null, clarifying);
     if (!pieces.length) return;
+    dismissRestoredWorkbench();
     setError(null);
     setComparativeResult(null);
     setInstantDossier(null);
@@ -706,6 +724,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   }
 
   async function researchSeparate(piece: string) {
+    dismissRestoredWorkbench();
     setError(null);
     try {
       const started = await researchOne(piece, { force: true });
@@ -1197,6 +1216,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         onSelectDossier={selected => {
           // Archived Islamic dossiers must leave Comparative chrome so the board can render.
           // Also bump the submit generation / abort so a late comparative success cannot overwrite this dossier.
+          dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);
           setPendingQuestion(null);
@@ -1211,6 +1231,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           }, 60);
         }}
         onOpenRoundtable={selected => {
+          dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);
           setPendingQuestion(null);
