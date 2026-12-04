@@ -82,13 +82,16 @@ export async function generateJsonWithModels<T>(
   let preferredError: unknown;
   const perModelTimeoutMs = Math.max(5_000, options?.perModelTimeoutMs ?? 30_000);
   const candidates = models.map(item => item.trim()).filter(Boolean);
-  for (const model of candidates.length ? candidates : TEXT_MODELS) {
+  const abortErr = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+  modelLoop: for (const model of candidates.length ? candidates : TEXT_MODELS) {
+    // Parent budget aborted — keep preferredError (quota/JSON) instead of discarding it.
     if (signal?.aborted) {
-      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      preferredError = preferGeminiError(preferredError, abortErr());
+      break;
     }
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        if (signal?.aborted) throw abortErr();
         const modelTimeout = AbortSignal.timeout(perModelTimeoutMs);
         const abortSignal =
           signal && typeof AbortSignal.any === 'function'
@@ -118,7 +121,7 @@ export async function generateJsonWithModels<T>(
         }
       } catch (err) {
         preferredError = preferGeminiError(preferredError, err);
-        if (signal?.aborted) throw err;
+        if (signal?.aborted) break modelLoop;
         if (isTemporary(err) && attempt < 2) {
           await new Promise(r => setTimeout(r, 800 * attempt));
           continue;
@@ -127,6 +130,7 @@ export async function generateJsonWithModels<T>(
       }
     }
   }
+  // Always classify preferredError — never let a late abort erase an earlier quota/JSON cause.
   const lastMsg = String((preferredError as Error)?.message ?? preferredError ?? '');
   const lastStatus = Number((preferredError as { status?: number })?.status ?? 0);
   console.error('Gemini text generation failed:', lastMsg);

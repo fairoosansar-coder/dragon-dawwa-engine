@@ -918,11 +918,8 @@ async function synthesizeDynamicDossierPayload(
   const user = dossierSynthesisUserPrompt(question, evidencePacket, language);
   const prompt = `${system}\n\n${user}`;
 
-  let lastFail: SynthesisAttempt = {
-    ok: false,
-    failCode: 'MISSING_KEY',
-    detail: 'No synthesis provider configured.',
-  };
+  // null until a provider actually fails — never seed MISSING_KEY while Gemini may still run.
+  let lastFail: Extract<SynthesisAttempt, { ok: false }> | null = null;
 
   const tryAnthropic = async (): Promise<SynthesisAttempt | null> => {
     if (!anthropicConfigured()) {
@@ -979,7 +976,8 @@ async function synthesizeDynamicDossierPayload(
         geminiDossierSchema,
         [...GEMINI_SYNTHESIS_MODELS],
         AbortSignal.timeout(SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS),
-        { perModelTimeoutMs: 30_000 },
+        // 22s × 4 models ≈ 88s — fits under the 90s overall budget without aborting mid-failover.
+        { perModelTimeoutMs: 22_000 },
       );
       const payload = normalizeGeneratedDossier(value);
       if (dossierPayloadComplete(payload)) {
@@ -1024,13 +1022,21 @@ async function synthesizeDynamicDossierPayload(
 
   const geminiPass = await tryGemini();
   if (geminiPass?.ok) return geminiPass;
-  if (geminiPass) lastFail = preferSynthesisFail(lastFail, geminiPass);
+  if (geminiPass) {
+    lastFail = lastFail ? preferSynthesisFail(lastFail, geminiPass) : geminiPass;
+  }
 
   // Prefer the most specific failure code from either provider.
   if (!anthropicConfigured() && !geminiConfigured()) {
     return { ok: false, failCode: 'MISSING_KEY', detail: 'ANTHROPIC_API_KEY and GEMINI_API_KEY both missing.' };
   }
-  return lastFail;
+  return (
+    lastFail ?? {
+      ok: false,
+      failCode: 'UNKNOWN',
+      detail: 'Synthesis failed without a classified provider error.',
+    }
+  );
 }
 
 function agentsFromGeneratedPayload(
