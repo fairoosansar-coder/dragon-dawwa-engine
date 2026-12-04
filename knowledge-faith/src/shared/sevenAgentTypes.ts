@@ -23,6 +23,34 @@ export const SEVEN_AGENT_REPORT_ORIGIN_LABEL: Record<SevenAgentReportOrigin, str
   unavailable: 'Unavailable',
 };
 
+/** Localized report-origin badges — never leave English when UI lang is ta/si. */
+export function sevenAgentReportOriginLabel(
+  origin: SevenAgentReportOrigin,
+  lang: Lang = 'en',
+): string {
+  if (lang === 'ta') {
+    const ta: Record<SevenAgentReportOrigin, string> = {
+      live_synthesis: 'நேரலைத் தொகுப்பு',
+      curated_benchmark: 'தேர்ந்தெடுக்கப்பட்ட அளவுகோல்',
+      cached_dossier: 'சேமித்த கோப்பு',
+      sources_only: 'மூலங்கள் மட்டும்',
+      unavailable: 'கிடைக்கவில்லை',
+    };
+    return ta[origin];
+  }
+  if (lang === 'si') {
+    const si: Record<SevenAgentReportOrigin, string> = {
+      live_synthesis: 'සජීවී සංශ්ලේෂණය',
+      curated_benchmark: 'තෝරාගත් මිණුම් දණ්ඩ',
+      cached_dossier: 'හැඹිලි ලේඛනය',
+      sources_only: 'මූලාශ්‍ර පමණි',
+      unavailable: 'නොමැත',
+    };
+    return si[origin];
+  }
+  return SEVEN_AGENT_REPORT_ORIGIN_LABEL[origin];
+}
+
 /** Shared evidence row hydrated from `/api/research/jobs` so both endpoints cite the same set. */
 export interface SevenAgentRetrievedPassage {
   id: string;
@@ -250,8 +278,8 @@ const PILLAR_TITLES: Record<
 };
 
 export function pillarsOfProofHeading(lang: Lang = 'en'): string {
-  if (lang === 'ta') return '✦ ஆதாரத் தூண்கள் (Pillars of Proof)';
-  if (lang === 'si') return '✦ සාක්ෂි කුළුණු (Pillars of Proof)';
+  if (lang === 'ta') return '✦ ஆதாரத் தூண்கள்';
+  if (lang === 'si') return '✦ සාක්ෂි කුළුණු';
   return '✦ Pillars of Proof';
 }
 
@@ -484,9 +512,10 @@ export function isSourcesOnlyOrUnavailable(
 
 export function reportOriginLabel(
   origin: SevenAgentReportOrigin | null | undefined,
+  lang: Lang = 'en',
 ): string {
-  if (!origin) return SEVEN_AGENT_REPORT_ORIGIN_LABEL.sources_only;
-  return SEVEN_AGENT_REPORT_ORIGIN_LABEL[origin];
+  if (!origin) return sevenAgentReportOriginLabel('sources_only', lang);
+  return sevenAgentReportOriginLabel(origin, lang);
 }
 
 /** Parse dossier generation time; invalid/missing timestamps sort as oldest. */

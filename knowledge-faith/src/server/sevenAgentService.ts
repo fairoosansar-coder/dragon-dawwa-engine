@@ -228,74 +228,74 @@ const LOCALIZED_AGENT_HEADERS: Record<
   },
   ta: {
     quran_tafsir: {
-      title: 'முகவர் 01 · குர்ஆன் அடிப்படை & தஃப்ஸீர் (Qur’an & Tafsir)',
+      title: 'முகவர் 01 · குர்ஆன் அடிப்படை & தஃப்ஸீர்',
       personaName: 'டாக்டர் லய்லா அல்-காசிமி',
       roleBadge: 'திருக்குர்ஆன் விரிவுரை & வசனப் பின்னணி',
     },
     hadith_sunnah: {
-      title: 'முகவர் 02 · நபிமொழி & சுன்னா ஆதாரங்கள் (Hadith & Sunnah)',
+      title: 'முகவர் 02 · நபிமொழி & சுன்னா ஆதாரங்கள்',
       personaName: 'டாக்டர் தாரிக் அல்-மன்சூர்',
       roleBadge: 'குதுப் அஸ்-ஸித்தா & ஆதாரப்பூர்வ ஹதீஸ்கள்',
     },
     isnad_rijal: {
-      title: 'முகவர் 03 · இஸ்னாத் & அறிவிப்பாளர் தரம் (Isnad & Verification)',
+      title: 'முகவர் 03 · இஸ்னாத் & அறிவிப்பாளர் தரம்',
       personaName: 'ஷெய்க் இம்ரான் அல்-ஹஸனி',
       roleBadge: 'அறிவிப்பாளர் தொடர் & ஸஹீஹ் தர ஆய்வு',
     },
     fiqh_consensus: {
-      title: 'முகவர் 04 · ஃபிக்ஹ் சட்டத் தீர்ப்பு & இஜ்மா (Fiqh & Consensus)',
+      title: 'முகவர் 04 · ஃபிக்ஹ் சட்டத் தீர்ப்பு & இஜ்மா',
       personaName: 'ஷெய்க் ஃபர்ஹான் அல்-ராஷித்',
       roleBadge: 'நான்கு மத்ஹப்கள், ஏகோபித்த முடிவு & விதிவிலக்குகள்',
     },
     linguistic_maqasid: {
-      title: 'முகவர் 05 · அரபு மொழியியல் & மகாஸித் தத்துவம் (Maqasid Wisdom)',
+      title: 'முகவர் 05 · அரபு மொழியியல் & மகாஸித் தத்துவம்',
       personaName: 'டாக்டர் ஆமினா அல்-கிந்தி',
       roleBadge: 'வேர்ச்சொல் ஆய்வு & ஷரீஅத் உயரிய நோக்கங்கள்',
     },
     modern_science: {
-      title: 'முகவர் 06 · நவீன அறிவியல் & தீர்க்கதரிசனப் பார்வை (1 Step Ahead of Science)',
+      title: 'முகவர் 06 · நவீன அறிவியல் & தீர்க்கதரிசனப் பார்வை',
       personaName: 'டாக்டர் ஜைனப் அல்-முபாரக்',
       roleBadge: 'மருத்துவ, உயிரியல் & நவீன அறிவியல் முன்னோடி ஆய்வு',
     },
     executive_synthesis: {
-      title: 'முகவர் 07 · இஸ்லாமிய பயான் முழுத் தொகுப்புரை (Islamic Bayan Master)',
+      title: 'முகவர் 07 · இஸ்லாமிய பயான் முழுத் தொகுப்புரை',
       personaName: 'ஷெய்க் யூசுப் அல்-அஸ்ஹரி',
       roleBadge: 'குர்ஆன், சுன்னா, ஃபிக்ஹ், ஹிக்மா & நஸீஹா — முழு பயான்',
     },
   },
   si: {
     quran_tafsir: {
-      title: 'නියෝජිත 01 · අල්-කුර්ආන් පදනම සහ තෆ්සීර් (Qur’an & Tafsir)',
+      title: 'නියෝජිත 01 · අල්-කුර්ආන් පදනම සහ තෆ්සීර්',
       personaName: 'ආචාර්ය ලයිලා අල්-කාසිමි',
       roleBadge: 'අල්-කුර්ආන් විවරණය සහ හෙළිදරව් පසුබිම',
     },
     hadith_sunnah: {
-      title: 'නියෝජිත 02 · නබිවදන් සහ සුන්නා සාධක (Hadith & Sunnah)',
+      title: 'නියෝජිත 02 · නබිවදන් සහ සුන්නා සාධක',
       personaName: 'ආචාර්ය තාරික් අල්-මන්සූර්',
       roleBadge: 'කුතුබ් අස්-සිත්තා සහ පූර්ණ හදීස් මූලාශ්‍ර',
     },
     isnad_rijal: {
-      title: 'නියෝජිත 03 · ඉස්නාද් සහ වාර්තාකරුවන්ගේ පූර්වගාමී පරීක්ෂාව (Isnad Audit)',
+      title: 'නියෝජිත 03 · ඉස්නාද් සහ වාර්තාකරුවන්ගේ පූර්වගාමී පරීක්ෂාව',
       personaName: 'ෂෙයික් ඉම්රාන් අල්-හසනි',
       roleBadge: 'වාර්තාකරුවන්ගේ දාමය සහ සහීහ් තත්ත්ව පරීක්ෂාව',
     },
     fiqh_consensus: {
-      title: 'නියෝජිත 04 · ෆික්හ් නීති තීන්දුව සහ විද්වත් එකඟතාව (Fiqh & Consensus)',
+      title: 'නියෝජිත 04 · ෆික්හ් නීති තීන්දුව සහ විද්වත් එකඟතාව',
       personaName: 'ෂෙයික් ෆර්හාන් අල්-රාෂිඩ්',
       roleBadge: 'සම්ප්‍රදායික ගුරුකුල හතර, ඉජ්මා සහ වෛද්‍ය ව්‍යතිරේක',
     },
     linguistic_maqasid: {
-      title: 'නියෝජිත 05 · භාෂාමය මූලයන් සහ මකාසිද් ප්‍රඥාව (Maqasid Wisdom)',
+      title: 'නියෝජිත 05 · භාෂාමය මූලයන් සහ මකාසිද් ප්‍රඥාව',
       personaName: 'ආචාර්ය ආමිනා අල්-කින්දි',
       roleBadge: 'අරාබි වචන මූල සහ ෂරීආ උසස් අරමුණු',
     },
     modern_science: {
-      title: 'නියෝජිත 06 · නවීන විද්‍යාව සහ අනාවැකිමය ප්‍රඥාව (1 Step Ahead of Science)',
+      title: 'නියෝජිත 06 · නවීන විද්‍යාව සහ අනාවැකිමය ප්‍රඥාව',
       personaName: 'ආචාර්ය සයිනබ් අල්-මුබාරක්',
       roleBadge: 'ජৈව වෛද්‍ය, කායික විද්‍යාත්මක සහ නවීන විද්‍යාත්මක ඉදිරි දැක්ම',
     },
     executive_synthesis: {
-      title: 'නියෝජිත 07 · ඉස්ලාමීය බයාන් ප්‍රධාන සංශ්ලේෂණය (Islamic Bayan Master)',
+      title: 'නියෝජිත 07 · ඉස්ලාමීය බයාන් ප්‍රධාන සංශ්ලේෂණය',
       personaName: 'ෂෙයික් යූසුෆ් අල්-අස්හරි',
       roleBadge: 'කුර්ආන්, සුන්නා, ෆික්හ්, හික්මා සහ නසීහා — සම්පූර්ණ බයාන්',
     },
@@ -808,8 +808,8 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     '',
     'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadPoints, isnadAnalysis, fiqhSummary, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
     'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
-    'Agent 07 Islamic Bayan: bayanOpening (Bismillah/Alhamdulillah spirit + human hook), bayanAnchor (Qur’an + authentic Hadith + isnad certainty in flowing prose), bayanHikmah (fiqh ruling + maqasid wisdom), bayanNaseehah (modern foresight + moving call to action). executiveSummary should weave the full Bayan as continuous discourse.',
-    'All prose fields (summaries, points, science pillars, executive text) MUST be in the active UI language. Keep quranArabic/hadithArabic in original Arabic.',
+    'Agent 07 Islamic Bayan (spoken discourse for Listen-to-Full-Bayan TTS): bayanOpening (Bismillah/Alhamdulillah spirit + human hook), bayanAnchor (Qur’an + authentic Hadith + isnad certainty in flowing spoken prose), bayanHikmah (fiqh ruling + maqasid wisdom), bayanNaseehah (modern foresight + moving call to action). executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English).',
+    'All prose fields (summaries, analyses, points, science pillars, Bayan, executive text) MUST be in the active UI language with ZERO English leakage when lang is ta or si. Keep quranArabic/hadithArabic in original Arabic.',
   ].join('\n');
 }
 

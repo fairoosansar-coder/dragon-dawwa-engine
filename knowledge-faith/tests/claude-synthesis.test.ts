@@ -58,10 +58,11 @@ describe('Claude synthesis hybrid wiring', () => {
     assert.match(RATIONAL_CIVILIZATIONAL_PROOF_DNA, /Primordial Universality/);
     assert.match(RATIONAL_CIVILIZATIONAL_PROOF_DNA, /23-Year Prophetic Proof/);
     assert.match(RATIONAL_CIVILIZATIONAL_PROOF_DNA, /Micro-to-Macro Coherence/);
-    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Executive Verdict/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /CORE VERDICT/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /1 Step Ahead of Modern Science/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Individual Findings from All 7 Specialist Agents/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /7-Agent Scholarly & Scientific Roundtable/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /spoken Bayan discourse/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /NEVER use xAI\/Grok/);
     const en = finalSynthesisSystemPrompt('en');
     const ta = finalSynthesisSystemPrompt('ta');
@@ -70,8 +71,10 @@ describe('Claude synthesis hybrid wiring', () => {
     // Desk reconciliation omits Hadith isnad/rijal roster; seven-agent live path adds it separately.
     assert.equal(en.includes(LIVE_DOSSIER_OUTPUT_SCHEMA), false);
     assert.equal(en.includes('Isnad'), false);
-    assert.match(dossierLanguageInstruction('ta'), /natively in scholarly Tamil/);
-    assert.match(dossierLanguageInstruction('si'), /natively in scholarly Sinhala/);
+    assert.match(dossierLanguageInstruction('ta'), /ZERO ENGLISH LEAKAGE/);
+    assert.match(dossierLanguageInstruction('ta'), /Pechu Tamizh/);
+    assert.match(dossierLanguageInstruction('si'), /ZERO ENGLISH LEAKAGE/);
+    assert.match(dossierLanguageInstruction('si'), /Kathā Sinhala/);
     assert.equal(ta.includes(dossierLanguageInstruction('ta')), true);
     assert.equal(si.includes(dossierLanguageInstruction('si')), true);
   });

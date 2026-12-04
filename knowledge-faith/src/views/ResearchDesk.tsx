@@ -50,38 +50,48 @@ function withInlineIsnad(question: string, isnad: string): string {
   return `${asked} [Isnad: ${notes}]`;
 }
 
-const DESK_FRAME: Record<ResearchDeskName, { title: string; arabic: string; subtitle: string }> = {
-  quran: {
-    title: 'Explore a verse, understand its reading',
-    arabic: 'القرآن',
-    subtitle: 'Ask in your own words. A photo, a file, or the microphone can fill the box.',
-  },
-  knowledge: {
-    title: 'Research & Studio Command Center',
-    arabic: 'طلب العلم فريضة',
-    subtitle: 'One desk for Islamic deep research and interfaith comparison — primary texts first, then synthesis.',
-  },
-  hadith: {
-    title: 'Research & Studio Command Center',
-    arabic: 'طلب العلم فريضة',
-    subtitle: 'Hadith-primary verification with the same 7-agent Command Center. Optional isnad details below.',
-  },
-  books: {
-    title: 'Explore a book, understand its sources',
-    arabic: 'الكتاب',
-    subtitle: 'Ask in your own words. A photo, a file, or the microphone can fill the box.',
-  },
-  fiqh: {
-    title: 'Explore a practice, understand its sources',
-    arabic: 'الفقه',
-    subtitle: 'Ask in your own words. The sources are read, and the answer stays with those sources.',
-  },
-  seerah: {
-    title: 'Explore an event in the life of the Prophet',
-    arabic: 'السيرة',
-    subtitle: 'Ask in your own words. A photo, a file, or the microphone can fill the box.',
-  },
-};
+function deskFrameCopy(
+  desk: ResearchDeskName,
+  t: { researchDeskTitle: string; researchDeskSubtitle: string; hadithDeskSubtitle: string },
+): { title: string; arabic: string; subtitle: string } {
+  const sharedAsk = {
+    en: 'Ask in your own words. A photo, a file, or the microphone can fill the box.',
+    // Localized frames for knowledge/hadith desks; other desks keep concise EN ask copy unless UI lang supplies desk titles.
+  };
+  const frames: Record<ResearchDeskName, { title: string; arabic: string; subtitle: string }> = {
+    quran: {
+      title: 'Explore a verse, understand its reading',
+      arabic: 'القرآن',
+      subtitle: sharedAsk.en,
+    },
+    knowledge: {
+      title: t.researchDeskTitle,
+      arabic: 'طلب العلم فريضة',
+      subtitle: t.researchDeskSubtitle,
+    },
+    hadith: {
+      title: t.researchDeskTitle,
+      arabic: 'طلب العلم فريضة',
+      subtitle: t.hadithDeskSubtitle,
+    },
+    books: {
+      title: 'Explore a book, understand its sources',
+      arabic: 'الكتاب',
+      subtitle: sharedAsk.en,
+    },
+    fiqh: {
+      title: 'Explore a practice, understand its sources',
+      arabic: 'الفقه',
+      subtitle: 'Ask in your own words. The sources are read, and the answer stays with those sources.',
+    },
+    seerah: {
+      title: 'Explore an event in the life of the Prophet',
+      arabic: 'السيرة',
+      subtitle: sharedAsk.en,
+    },
+  };
+  return frames[desk];
+}
 
 export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchScope; desk?: ResearchDeskName; params: URLSearchParams }) {
   const { t, lang, setLang } = useApp();
@@ -763,7 +773,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         jobStatus: job.status,
       })
     : null;
-  const frame = DESK_FRAME[desk];
+  const frame = deskFrameCopy(desk, t);
 
   function download() {
     if (!model || !job) return;
