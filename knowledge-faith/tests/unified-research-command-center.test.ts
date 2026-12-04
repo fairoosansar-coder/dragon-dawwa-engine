@@ -82,6 +82,22 @@ describe('per-agent full report + Bayan narration helpers', () => {
     assert.doesNotMatch(text, /Fallback summary only/);
   });
 
+  it('falls back to executive summary when Bayan sections are incomplete', () => {
+    const text = bayanNarrationText({
+      verdictHeadline: 'Core Verdict',
+      executiveSummary:
+        'A full Islamic Bayan discourse weaving Qur’an, Hadith, fiqh, and foresight for the seeker.',
+      islamicBayan: {
+        openingInvocation: 'Bismillah — short opener only.',
+        quranicPropheticAnchor: '',
+        fiqhHikmah: '',
+        modernForesightNaseehah: '',
+      },
+    });
+    assert.match(text, /full Islamic Bayan discourse/);
+    assert.doesNotMatch(text, /short opener only/);
+  });
+
   it('board wires Listen-to-This-Agent and Listen-to-Full-Bayan controls', () => {
     const board = readFileSync(`${root}/src/components/research/SevenAgentResearchBoard.tsx`, 'utf8');
     assert.match(board, /listen-agent-\$\{agent\.agentNumber\}-btn/);

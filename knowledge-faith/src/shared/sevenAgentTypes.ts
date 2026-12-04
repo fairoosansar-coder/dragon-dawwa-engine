@@ -387,24 +387,34 @@ export interface SevenAgentResearchDossier {
   retrievedPassages?: SevenAgentRetrievedPassage[];
 }
 
+/** True when all four Bayan sections meet the synthesis completeness threshold. */
+export function islamicBayanSectionsComplete(
+  bayan: IslamicBayanDiscourse | null | undefined,
+): boolean {
+  if (!bayan) return false;
+  const parts = [
+    bayan.openingInvocation,
+    bayan.quranicPropheticAnchor,
+    bayan.fiqhHikmah,
+    bayan.modernForesightNaseehah,
+  ];
+  return parts.every(text => text.trim().length >= 24);
+}
+
 /** Flatten Bayan sections (or executive summary fallback) for Listen / TTS. */
 export function bayanNarrationText(
   dossier: Pick<SevenAgentResearchDossier, 'verdictHeadline' | 'executiveSummary' | 'islamicBayan'>,
 ): string {
   const bayan = dossier.islamicBayan;
-  if (
-    bayan &&
-    (bayan.openingInvocation.trim() ||
-      bayan.quranicPropheticAnchor.trim() ||
-      bayan.fiqhHikmah.trim() ||
-      bayan.modernForesightNaseehah.trim())
-  ) {
+  // Only narrate structured Bayan when every section is complete — a single
+  // nonempty opener must not suppress the executive-summary discourse.
+  if (islamicBayanSectionsComplete(bayan)) {
     return [
       dossier.verdictHeadline,
-      bayan.openingInvocation,
-      bayan.quranicPropheticAnchor,
-      bayan.fiqhHikmah,
-      bayan.modernForesightNaseehah,
+      bayan!.openingInvocation,
+      bayan!.quranicPropheticAnchor,
+      bayan!.fiqhHikmah,
+      bayan!.modernForesightNaseehah,
     ]
       .map(part => part.trim())
       .filter(Boolean)
