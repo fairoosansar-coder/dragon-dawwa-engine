@@ -165,23 +165,32 @@ export function ComparativeResearchPanel({
           data-testid="mode-comparative"
           data-mode-chrome={mode === 'comparative' ? 'active' : 'idle'}
           aria-pressed={mode === 'comparative'}
+          disabled={!comparativeAvailable}
+          title={
+            comparativeAvailable
+              ? undefined
+              : 'Interfaith Comparative is not enabled on this deployment'
+          }
           style={
             mode === 'comparative'
               ? { backgroundColor: '#073C30', color: '#F9E7B9', borderColor: '#073C30' }
               : undefined
           }
-          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${
+          className={`rounded-full border px-3 py-1 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-55 ${
             mode === 'comparative'
               ? 'border-[#073C30] bg-[#073C30] text-[#F9E7B9]'
               : 'border-gold/40 bg-sand text-ink hover:border-pine/50'
           }`}
-          onClick={() => onModeChange('comparative')}
+          onClick={() => {
+            if (!comparativeAvailable) return;
+            onModeChange('comparative');
+          }}
         >
           {t.comparativeResearch}
         </button>
       </div>
 
-      {mode === 'comparative' && !comparativeAvailable && (
+      {!comparativeAvailable && (
         <p
           data-testid="comparative-unavailable-note"
           className="text-[12px] leading-relaxed text-ink/70"

@@ -98,5 +98,19 @@ describe('per-agent full report + Bayan narration helpers', () => {
     assert.match(service, /bayanNaseehah/);
     assert.match(service, /Islamic Bayan Master Synthesis/);
     assert.match(service, /islamicBayan: islamicBayanFromGenerated/);
+    // Empty-string analysis must fall through to summary (not keep "").
+    assert.match(service, /String\(raw\.quranAnalysis \?\? ''\)\.trim\(\) \|\| String\(raw\.quransummary/);
+  });
+
+  it('Bugbot hardening: isnad survives reopen, Bayan respects findings filter, comparative stays gated', () => {
+    const desk = readFileSync(`${root}/src/views/ResearchDesk.tsx`, 'utf8');
+    assert.match(desk, /Isnad: \$\{notes\}/);
+    assert.match(desk, /runComparative/);
+    assert.match(desk, /next === 'comparative' && !comparativeEnabled/);
+    const board = readFileSync(`${root}/src/components/research/SevenAgentResearchBoard.tsx`, 'utf8');
+    assert.match(board, /visibleAgents\.find\(agent => agent\.agentId === 'executive_synthesis'\) \?\? null/);
+    assert.doesNotMatch(board, /dossier\.agents\.find\(agent => agent\.agentId === 'executive_synthesis'\)/);
+    const panel = readFileSync(`${root}/src/components/research/ComparativeResearchPanel.tsx`, 'utf8');
+    assert.match(panel, /disabled=\{!comparativeAvailable\}/);
   });
 });

@@ -75,8 +75,6 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const bookId = Number(bookParam);
   const selectedBook = Number.isInteger(bookId) && bookId > 0 ? bookId : null;
   const [question, setQuestion] = useState(params.get('q') ?? '');
-  /** Optional narrator-chain / isnad notes for the unified Hadith-primary drawer. */
-  const [isnadNotes, setIsnadNotes] = useState('');
   const askedParam = params.get('q');
   const jobParam = params.get('job');
   const [jobId, setJobId] = useState<string | null>(jobParam);
@@ -605,7 +603,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     event?.preventDefault();
     const clarifying = extra?.clarified === true;
     const field = extra?.asked ?? question;
-    if (researchMode === 'comparative' && comparativeEnabled) {
+    // Comparative chrome without the deployment flag must not block Islamic Ask / board fetch.
+    const runComparative = researchMode === 'comparative' && comparativeEnabled;
+    if (researchMode === 'comparative' && !comparativeEnabled) {
+      setResearchMode('islamic');
+    }
+    if (runComparative) {
       await submitComparative(field);
       return;
     }
@@ -835,6 +838,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             error={comparativeError}
             busy={comparativeBusy}
             onModeChange={next => {
+              // Scope toggle stays visible, but Interfaith Comparative cannot arm without the flag.
+              if (next === 'comparative' && !comparativeEnabled) {
+                setComparativeError(null);
+                setResearchMode('islamic');
+                return;
+              }
               // Only when actually leaving Comparative: bump generation / abort, and drop the
               // comparative-held sticky lock (finally skips clearing after the generation bump).
               // Do not clear researchInFlight on a no-op Islamic re-click — that lock is shared.
@@ -1102,20 +1111,20 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         }))}
         onOpenLocalSaved={record => {
           const notes = (record.isnad || '').trim();
-          setIsnadNotes(notes);
-          setQuestion(record.question);
-          // Canonical Hub Command Center — one archive, no Hadith-only split desk.
-          window.location.hash = `#/hub/research?lang=${encodeURIComponent(record.language)}&q=${encodeURIComponent(record.question.trim().slice(0, 4000))}`;
+          // Preserve narrator chain in the question payload so hash navigation cannot drop it.
+          const asked = notes
+            ? `${record.question.trim()}\n\nIsnad: ${notes}`.slice(0, 4000)
+            : record.question.trim().slice(0, 4000);
+          setQuestion(asked);
+          window.location.hash = `#/hub/research?lang=${encodeURIComponent(record.language)}&q=${encodeURIComponent(asked)}`;
         }}
         onResearchLocalAgain={record => {
           const notes = (record.isnad || '').trim();
-          setIsnadNotes(notes);
-          setQuestion(record.question);
-          void submit(undefined, {
-            asked: notes
-              ? `${record.question.trim()}\n\n[Optional Isnad / narrator chain]\n${notes}`
-              : record.question,
-          });
+          const asked = notes
+            ? `${record.question.trim()}\n\nIsnad: ${notes}`
+            : record.question;
+          setQuestion(asked);
+          void submit(undefined, { asked });
         }}
         onSelectDossier={selected => {
           // Archived Islamic dossiers must leave Comparative chrome so the board can render.

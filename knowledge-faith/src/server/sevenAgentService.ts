@@ -704,16 +704,17 @@ function normalizeGeneratedDossier(raw: Partial<GeneratedDossierPayload> | null 
     sciencePoints: asStringList(raw.sciencePoints),
     sciencePillars: pillars,
     executivePoints: asStringList(raw.executivePoints),
-    quranAnalysis: String(raw.quranAnalysis ?? raw.quransummary ?? '').trim(),
-    hadithAnalysis: String(raw.hadithAnalysis ?? raw.hadithSummary ?? '').trim(),
-    isnadAnalysis: String(raw.isnadAnalysis ?? raw.isnadSummary ?? '').trim(),
-    fiqhAnalysis: String(raw.fiqhAnalysis ?? raw.fiqhSummary ?? '').trim(),
-    maqasidAnalysis: String(raw.maqasidAnalysis ?? raw.maqasidSummary ?? '').trim(),
-    scienceAnalysis: String(raw.scienceAnalysis ?? raw.scienceSummary ?? '').trim(),
+    // Empty-string analysis must fall through to summary (?? alone keeps "").
+    quranAnalysis: String(raw.quranAnalysis ?? '').trim() || String(raw.quransummary ?? '').trim(),
+    hadithAnalysis: String(raw.hadithAnalysis ?? '').trim() || String(raw.hadithSummary ?? '').trim(),
+    isnadAnalysis: String(raw.isnadAnalysis ?? '').trim() || String(raw.isnadSummary ?? '').trim(),
+    fiqhAnalysis: String(raw.fiqhAnalysis ?? '').trim() || String(raw.fiqhSummary ?? '').trim(),
+    maqasidAnalysis: String(raw.maqasidAnalysis ?? '').trim() || String(raw.maqasidSummary ?? '').trim(),
+    scienceAnalysis: String(raw.scienceAnalysis ?? '').trim() || String(raw.scienceSummary ?? '').trim(),
     bayanOpening: String(raw.bayanOpening ?? '').trim(),
     bayanAnchor: String(raw.bayanAnchor ?? '').trim(),
     bayanHikmah: String(raw.bayanHikmah ?? '').trim(),
-    bayanNaseehah: String(raw.bayanNaseehah ?? raw.executiveSummary ?? '').trim(),
+    bayanNaseehah: String(raw.bayanNaseehah ?? '').trim() || String(raw.executiveSummary ?? '').trim(),
   };
 }
 
