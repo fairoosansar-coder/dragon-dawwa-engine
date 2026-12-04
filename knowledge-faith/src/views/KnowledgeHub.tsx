@@ -235,6 +235,12 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
   // Desk entry cards — required on Hub for viewports below `lg`, where the Study & Research
   // Desks sidebar is hidden and the bottom Knowledge dock only opens `#/hub`.
   const cards = [
+    {
+      href: '#/hub/research',
+      title: t.cardResearch,
+      body: t.cardResearchBody,
+      icon: <StudioMark name="knowledge" className="h-11 w-11 rounded-xl" />,
+    },
     { href: '#/quran', title: t.cardQuran, body: t.cardQuranBody, icon: <StudioMark name="quran" className="h-11 w-11 rounded-xl" /> },
     { href: '#/hadith', title: t.cardHadith, body: t.cardHadithBody, icon: <StudioMark name="hadith" className="h-11 w-11 rounded-xl" /> },
     { href: '#/books', title: t.cardBooks, body: t.cardBooksBody, icon: <StudioMark name="books" className="h-11 w-11 rounded-xl" /> },
