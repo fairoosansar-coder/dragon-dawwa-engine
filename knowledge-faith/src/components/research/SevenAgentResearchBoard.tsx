@@ -1165,6 +1165,7 @@ function IslamicSevenAgentResearchBoard({
   };
 
   const handlePlayScienceSpotlight = () => {
+    if (sourcesOnly) return;
     const sci = dossier.scienceForesight;
     // Line-by-line: split long summary / pillars so TTS never truncates a paragraph.
     const lines = splitTextIntoSpeechLines(
@@ -1874,23 +1875,25 @@ function IslamicSevenAgentResearchBoard({
                   <Sparkles className="h-3.5 w-3.5 text-[#B45309]" aria-hidden />
                   <span>{shareLabel}</span>
                 </button>
-                <button
-                  type="button"
-                  data-testid="board-listen-science-btn"
-                  onClick={() => {
-                    setDetailExpanded(true);
-                    handlePlayScienceSpotlight();
-                    closeMorePanel(true);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#073C30] hover:bg-stone-50 cursor-pointer"
-                >
-                  <FlaskConical className="h-3.5 w-3.5 text-[#B45309]" aria-hidden />
-                  <span>
-                    {isSciencePlaying
-                      ? `${t.pause} · Science`
-                      : `${listenLabel} · Science`}
-                  </span>
-                </button>
+                {!sourcesOnly && (
+                  <button
+                    type="button"
+                    data-testid="board-listen-science-btn"
+                    onClick={() => {
+                      setDetailExpanded(true);
+                      handlePlayScienceSpotlight();
+                      closeMorePanel(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#073C30] hover:bg-stone-50 cursor-pointer"
+                  >
+                    <FlaskConical className="h-3.5 w-3.5 text-[#B45309]" aria-hidden />
+                    <span>
+                      {isSciencePlaying
+                        ? `${t.pause} · Science`
+                        : `${listenLabel} · Science`}
+                    </span>
+                  </button>
+                )}
                 <div
                   style={{ borderColor: '#EDE6D6' }}
                   className="mt-1 border-t pt-2"
@@ -2538,6 +2541,7 @@ function IslamicSevenAgentResearchBoard({
             <span>{dossier.scienceForesight.badge}</span>
           </span>
 
+          {!sourcesOnly && (
           <button
             type="button"
             data-testid="science-card-listen-btn"
@@ -2563,6 +2567,7 @@ function IslamicSevenAgentResearchBoard({
                   : `${listenLabel} (${langLabel})`}
             </span>
           </button>
+          )}
         </div>
 
         <h3

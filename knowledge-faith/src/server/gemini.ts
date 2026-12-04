@@ -49,27 +49,75 @@ function isTemporary(err: unknown): boolean {
 
 export type JsonModel = <T>(prompt: string, schema: Schema, signal?: AbortSignal) => Promise<{ value: T; model: string }>;
 
+function geminiErrorRank(err: unknown): number {
+  const msg = String((err as Error)?.message ?? err ?? '');
+  const status = Number((err as { status?: number })?.status ?? 0);
+  if (status === 429 || /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg)) return 100;
+  if (/JSON|Unexpected token|SyntaxError|parse/i.test(msg) || err instanceof SyntaxError) return 90;
+  if (/aborted|timeout|AbortError|ETIMEDOUT|deadline/i.test(msg)) return 80;
+  if (status === 404 || /404|MODEL_NOT_FOUND|is not found|not supported for/i.test(msg)) return 70;
+  if (status === 401 || status === 403 || /API.?KEY|UNAUTHENTICATED|permission/i.test(msg)) return 60;
+  return 10;
+}
+
+function preferGeminiError(current: unknown, next: unknown): unknown {
+  if (!current) return next;
+  if (!next) return current;
+  return geminiErrorRank(next) >= geminiErrorRank(current) ? next : current;
+}
+
+/**
+ * Try models in order. Each model gets its own timeout so a hang on flash
+ * cannot block pro / latest failover. An optional parent `signal` still
+ * cancels the whole chain (e.g. overall 90s synthesis budget).
+ */
 export async function generateJsonWithModels<T>(
   prompt: string,
   schema: Schema,
   models: readonly string[],
   signal?: AbortSignal,
+  options?: { perModelTimeoutMs?: number },
 ): Promise<{ value: T; model: string }> {
   const ai = client();
-  let lastError: unknown;
+  let preferredError: unknown;
+  const perModelTimeoutMs = Math.max(5_000, options?.perModelTimeoutMs ?? 30_000);
   const candidates = models.map(item => item.trim()).filter(Boolean);
   for (const model of candidates.length ? candidates : TEXT_MODELS) {
+    if (signal?.aborted) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        const modelTimeout = AbortSignal.timeout(perModelTimeoutMs);
+        const abortSignal =
+          signal && typeof AbortSignal.any === 'function'
+            ? AbortSignal.any([signal, modelTimeout])
+            : modelTimeout;
         const res = await ai.models.generateContent({
           model,
           contents: prompt,
-          config: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2, abortSignal: signal },
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: schema,
+            temperature: 0.2,
+            abortSignal,
+          },
         });
-        return { value: JSON.parse(res.text ?? '') as T, model };
+        try {
+          return { value: JSON.parse(res.text ?? '') as T, model };
+        } catch (parseErr) {
+          preferredError = preferGeminiError(
+            preferredError,
+            new UpstreamError(
+              `Gemini JSON parse error. ${String((parseErr as Error)?.message ?? parseErr).slice(0, 160)}`,
+              502,
+            ),
+          );
+          break;
+        }
       } catch (err) {
-        lastError = err;
+        preferredError = preferGeminiError(preferredError, err);
         if (signal?.aborted) throw err;
         if (isTemporary(err) && attempt < 2) {
           await new Promise(r => setTimeout(r, 800 * attempt));
@@ -79,16 +127,23 @@ export async function generateJsonWithModels<T>(
       }
     }
   }
-  const lastMsg = String((lastError as Error)?.message ?? lastError ?? '');
+  const lastMsg = String((preferredError as Error)?.message ?? preferredError ?? '');
+  const lastStatus = Number((preferredError as { status?: number })?.status ?? 0);
   console.error('Gemini text generation failed:', lastMsg);
-  if (/429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(lastMsg)) {
+  if (lastStatus === 429 || /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(lastMsg)) {
     throw new UpstreamError(
       `Gemini quota exceeded (RESOURCE_EXHAUSTED). ${lastMsg.slice(0, 180)}`,
       429,
     );
   }
-  if (/404|MODEL_NOT_FOUND|is not found|not supported for/i.test(lastMsg)) {
+  if (/JSON|Unexpected token|SyntaxError|parse/i.test(lastMsg)) {
+    throw new UpstreamError(`Gemini JSON parse error. ${lastMsg.slice(0, 180)}`, 502);
+  }
+  if (lastStatus === 404 || /404|MODEL_NOT_FOUND|is not found|not supported for/i.test(lastMsg)) {
     throw new UpstreamError(`Gemini model not found. ${lastMsg.slice(0, 180)}`, 404);
+  }
+  if (/aborted|timeout|AbortError|ETIMEDOUT|deadline/i.test(lastMsg)) {
+    throw new UpstreamError(`Gemini model timed out. ${lastMsg.slice(0, 180)}`, 504);
   }
   throw new UpstreamError('The AI service is busy or unavailable. Please try again shortly.', 503);
 }

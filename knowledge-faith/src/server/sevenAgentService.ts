@@ -860,13 +860,14 @@ function classifySynthesisError(err: unknown): SynthesisFailCode {
   const status = Number((err as { status?: number; statusCode?: number })?.status
     ?? (err as { status?: number; statusCode?: number })?.statusCode
     ?? 0);
-  if (/aborted|timeout|AbortError|ETIMEDOUT|deadline/i.test(msg)) return 'LLM_TIMEOUT';
+  // Prefer quota / auth / JSON over generic timeout/"not found" collisions in wrapped messages.
   if (status === 429 || /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg)) return 'QUOTA_EXCEEDED';
-  if (status === 404 || /404|not found|MODEL_NOT_FOUND|is not found|not supported for/i.test(msg)) {
-    return 'MODEL_NOT_FOUND';
-  }
   if (/API.?KEY|not configured|401|UNAUTHENTICATED|permission|403/i.test(msg)) return 'MISSING_KEY';
   if (/JSON|Unexpected token|parse|SyntaxError/i.test(msg)) return 'JSON_PARSE_ERROR';
+  if (/aborted|timeout|AbortError|ETIMEDOUT|deadline/i.test(msg) || status === 504) return 'LLM_TIMEOUT';
+  if (status === 404 || /404|MODEL_NOT_FOUND|is not found|not supported for/i.test(msg)) {
+    return 'MODEL_NOT_FOUND';
+  }
   if (status === 503 || /503|UNAVAILABLE|high demand|busy/i.test(msg)) return 'PROVIDER_ERROR';
   return 'PROVIDER_ERROR';
 }
@@ -874,6 +875,27 @@ function classifySynthesisError(err: unknown): SynthesisFailCode {
 type SynthesisAttempt =
   | { ok: true; payload: GeneratedDossierPayload; provider: 'anthropic' | 'gemini'; model: string }
   | { ok: false; failCode: SynthesisFailCode; detail: string };
+
+const FAIL_CODE_PRIORITY: Record<SynthesisFailCode, number> = {
+  QUOTA_EXCEEDED: 100,
+  MISSING_KEY: 90,
+  JSON_PARSE_ERROR: 80,
+  LLM_TIMEOUT: 70,
+  MODEL_NOT_FOUND: 60,
+  INCOMPLETE_PAYLOAD: 50,
+  PROVIDER_ERROR: 40,
+  LIVE_OFF: 30,
+  UNKNOWN: 10,
+};
+
+function preferSynthesisFail(
+  current: Extract<SynthesisAttempt, { ok: false }>,
+  next: Extract<SynthesisAttempt, { ok: false }>,
+): Extract<SynthesisAttempt, { ok: false }> {
+  const curRank = FAIL_CODE_PRIORITY[current.failCode] ?? 0;
+  const nextRank = FAIL_CODE_PRIORITY[next.failCode] ?? 0;
+  return nextRank >= curRank ? next : current;
+}
 
 const SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 90_000;
 const GEMINI_SYNTHESIS_MODELS = [
@@ -950,11 +972,14 @@ async function synthesizeDynamicDossierPayload(
       return null;
     }
     try {
+      // Overall budget + fresh per-model timeouts inside generateJsonWithModels so a
+      // hung flash attempt cannot block pro / 3.8 / latest failover.
       const { value, model } = await generateJsonWithModels<GeneratedDossierPayload>(
         prompt,
         geminiDossierSchema,
         [...GEMINI_SYNTHESIS_MODELS],
         AbortSignal.timeout(SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS),
+        { perModelTimeoutMs: 30_000 },
       );
       const payload = normalizeGeneratedDossier(value);
       if (dossierPayloadComplete(payload)) {
@@ -999,7 +1024,7 @@ async function synthesizeDynamicDossierPayload(
 
   const geminiPass = await tryGemini();
   if (geminiPass?.ok) return geminiPass;
-  if (geminiPass) lastFail = geminiPass;
+  if (geminiPass) lastFail = preferSynthesisFail(lastFail, geminiPass);
 
   // Prefer the most specific failure code from either provider.
   if (!anthropicConfigured() && !geminiConfigured()) {

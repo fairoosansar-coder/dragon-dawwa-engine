@@ -43,10 +43,17 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /gemini-2\.5-pro/);
     assert.match(sevenAgentSource, /\[7-agent-synthesis-failed\]/);
     assert.match(sevenAgentSource, /classifySynthesisError/);
+    assert.match(sevenAgentSource, /preferSynthesisFail/);
+    assert.match(sevenAgentSource, /perModelTimeoutMs: 30_000/);
     const anthropicSource = readFileSync(path.join(root, 'src/server/anthropic.ts'), 'utf8');
     assert.match(anthropicSource, /Anthropic quota exceeded/);
     assert.match(anthropicSource, /Anthropic JSON parse error/);
+    const geminiSource = readFileSync(path.join(root, 'src/server/gemini.ts'), 'utf8');
+    assert.match(geminiSource, /perModelTimeoutMs/);
+    assert.match(geminiSource, /preferGeminiError/);
+    assert.match(geminiSource, /Gemini JSON parse error/);
     assert.match(sevenAgentSource, /hostOpenSources: \(q: string\) =>/);
+    assert.match(boardSource, /if \(sourcesOnly\) return;/);
     assert.match(sevenAgentSource, /அஸ்ஸலாமு அலைக்கும்/);
     assert.match(sevenAgentSource, /අස්සලාමු අලයිකුම්/);
     assert.equal(sevenAgentSource.includes('confidenceScore: 90,'), false);
