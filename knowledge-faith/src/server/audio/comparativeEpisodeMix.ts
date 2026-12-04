@@ -49,6 +49,15 @@ export interface ComparativeMixReport {
 
 const SAMPLE_RATE = 44100;
 
+/** Keep cue filenames inside the work dir — never interpolate raw client ids. */
+function safeCueFileToken(id: string, index: number): string {
+  const cleaned = String(id || '')
+    .replace(/[^a-zA-Z0-9._-]+/g, '_')
+    .replace(/^\.+/, '')
+    .slice(0, 64);
+  return cleaned || `cue-${index}`;
+}
+
 function runFfmpeg(args: string[]): Promise<{ code: number; stderr: string }> {
   return new Promise(resolve => {
     const child = spawn('ffmpeg', ['-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -238,7 +247,9 @@ export async function mixComparativeEpisode(input: {
       durationSec: number;
     };
     const placed: PlacedCue[] = [];
-    for (const cue of input.cues ?? []) {
+    const cueList = input.cues ?? [];
+    for (let cueIdx = 0; cueIdx < cueList.length; cueIdx++) {
+      const cue = cueList[cueIdx]!;
       if (cue.type === 'pause') continue;
       const generated = await generateStudioSound({
         kind: cue.type === 'music' ? 'music' : 'sfx',
@@ -252,9 +263,10 @@ export async function mixComparativeEpisode(input: {
         engine: generated.engine,
         cached: generated.cached,
       });
+      const fileToken = safeCueFileToken(cue.id, cueIdx);
       const rawExt = generated.mimeType.includes('wav') ? 'wav' : 'mp3';
-      const raw = path.join(work, `cue-raw-${cue.id}.${rawExt}`);
-      const wav = path.join(work, `cue-${cue.id}.wav`);
+      const raw = path.join(work, `cue-raw-${fileToken}.${rawExt}`);
+      const wav = path.join(work, `cue-${fileToken}.wav`);
       writeB64(raw, generated.audioBase64);
       if (!(await toPcmWav(raw, wav))) continue;
       const cueDur = (await runFfprobeDurationSeconds(wav)) || cue.durationSeconds || 3;

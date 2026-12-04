@@ -586,7 +586,6 @@ app.post(
     // alone does not cover per-chunk TTS fan-out).
     const MAX_TURNS = 24;
     const MAX_TOTAL_CHARS = 12_000;
-    const MAX_CUES = 20;
     if (turns.length > MAX_TURNS) {
       throw new UpstreamError(`Provide at most ${MAX_TURNS} roundtable turns for studio mix.`, 400);
     }
@@ -600,13 +599,10 @@ app.post(
         400,
       );
     }
-    const rawCues = Array.isArray(req.body?.cues) ? req.body.cues : null;
-    if (rawCues && rawCues.length > MAX_CUES) {
-      throw new UpstreamError(`Provide at most ${MAX_CUES} studio cues.`, 400);
-    }
-
+    // Never trust client cue prompts/ids for sound generation — server guarantees
+    // the documentary beds/chimes (also avoids path-injection via cue.id).
     const stamped = stampRoundtableChapters(turns);
-    const cues = buildGuaranteedSevenAgentStudioCues(stamped, rawCues);
+    const cues = buildGuaranteedSevenAgentStudioCues(stamped);
 
     const clips = [];
     for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {

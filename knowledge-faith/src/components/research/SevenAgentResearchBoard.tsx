@@ -490,27 +490,30 @@ function ComparativeSevenRoleBoard({
       collection: item.work,
       canonicalUrl: item.canonicalUrl ?? null,
     })),
-    roundtableTurns: visibleTurns.map(({ turn }) => {
-      const rawAct = turn.actId;
-      const actId: SevenAgentBroadcastActId | undefined =
-        rawAct === 'opening_scene'
-        || rawAct === 'tradition_seat'
-        || rawAct === 'islamic_seat'
-        || rawAct === 'common_seat'
-        || rawAct === 'closing'
-          ? rawAct
-          : undefined;
-      return {
-        speaker: turn.speaker,
-        // Avoid duplicate "Islamic Scholar Desk / Islamic Scholar Desk" headers on reopen.
-        role: actId
-          ? String(actId).replace(/_/g, ' ')
-          : comparativeHadithVoiceProfileForSpeaker(turn.speaker),
-        voiceProfile: comparativeHadithVoiceProfileForSpeaker(turn.speaker),
-        text: turn.text,
-        actId: actId ?? actIdForRoundtableChapter(undefined),
-      };
-    }),
+    // Stamp chapters/actIds from dialogue order — never force tradition_seat when actId is missing.
+    roundtableTurns: stampRoundtableChapters(
+      visibleTurns.map(({ turn }) => {
+        const rawAct = turn.actId;
+        const actId: SevenAgentBroadcastActId | undefined =
+          rawAct === 'opening_scene'
+          || rawAct === 'tradition_seat'
+          || rawAct === 'islamic_seat'
+          || rawAct === 'common_seat'
+          || rawAct === 'closing'
+            ? rawAct
+            : undefined;
+        return {
+          speaker: turn.speaker,
+          // Avoid duplicate "Islamic Scholar Desk / Islamic Scholar Desk" headers on reopen.
+          role: actId
+            ? String(actId).replace(/_/g, ' ')
+            : comparativeHadithVoiceProfileForSpeaker(turn.speaker),
+          voiceProfile: comparativeHadithVoiceProfileForSpeaker(turn.speaker),
+          text: turn.text,
+          ...(actId ? { actId } : {}),
+        };
+      }),
+    ),
     // Keep archive script for reopen/TTS — not rendered as a second visible transcript block.
     roundtableScriptText: scriptText || visibleTurns.map(({ turn }) => `${turn.speaker}: ${turn.text}`).join('\n'),
     scienceForesight: {
@@ -952,6 +955,7 @@ function IslamicSevenAgentResearchBoard({
   const mixAudioRef = useRef<HTMLAudioElement | null>(null);
   const mixUrlRef = useRef<string | null>(null);
   const mixRequestGenRef = useRef(0);
+  const mixAbortRef = useRef<AbortController | null>(null);
   const mixTimingsRef = useRef<Array<{ lineId: string; offsetSec: number; durationSec: number }>>([]);
   const [mixPlaying, setMixPlaying] = useState(false);
   const [mixBusy, setMixBusy] = useState(false);
@@ -973,6 +977,8 @@ function IslamicSevenAgentResearchBoard({
   useEffect(() => {
     return () => {
       mixRequestGenRef.current += 1;
+      mixAbortRef.current?.abort();
+      mixAbortRef.current = null;
       bindExternalStop(null);
       if (mixAudioRef.current) {
         mixAudioRef.current.pause();
@@ -1174,6 +1180,8 @@ function IslamicSevenAgentResearchBoard({
 
   const invalidatePendingMix = () => {
     mixRequestGenRef.current += 1;
+    mixAbortRef.current?.abort();
+    mixAbortRef.current = null;
     setMixBusy(false);
   };
 
@@ -1259,8 +1267,13 @@ function IslamicSevenAgentResearchBoard({
     };
     claimPlayback(audio);
     void audio.play().then(() => setMixPlaying(true)).catch(() => {
-      setMixPlaying(false);
-      bindExternalStop(null);
+      // Drop the failed element so the next Play cannot resume a broken mix
+      // over the line-by-line fallback.
+      stopMixPlayback();
+      if (mixUrlRef.current) {
+        URL.revokeObjectURL(mixUrlRef.current);
+        mixUrlRef.current = null;
+      }
       playRoundtableLineByLine(0);
     });
   };
@@ -1300,6 +1313,9 @@ function IslamicSevenAgentResearchBoard({
       }
       if (mixBusy) return;
       const requestGen = ++mixRequestGenRef.current;
+      mixAbortRef.current?.abort();
+      const abort = new AbortController();
+      mixAbortRef.current = abort;
       setMixBusy(true);
       setMixDetail(
         labelLang === 'ta'
@@ -1314,6 +1330,7 @@ function IslamicSevenAgentResearchBoard({
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
+            signal: abort.signal,
             body: JSON.stringify({
               dossierId: dossier.id,
               lang,
@@ -1327,11 +1344,10 @@ function IslamicSevenAgentResearchBoard({
                 chapter: t.chapter,
                 actId: t.actId,
               })),
-              cues: studioCues,
             }),
           });
           const body = await res.json().catch(() => ({}));
-          if (requestGen !== mixRequestGenRef.current) return;
+          if (requestGen !== mixRequestGenRef.current || abort.signal.aborted) return;
           if (!res.ok || !body?.mix?.audioBase64) {
             setMixDetail(
               body?.error || body?.mix?.detail || 'Studio mix unavailable — using voice-only playback',
@@ -1350,7 +1366,7 @@ function IslamicSevenAgentResearchBoard({
             Array.isArray(body.mix.speechTimings) ? body.mix.speechTimings : undefined,
           );
         } catch (err) {
-          if (requestGen !== mixRequestGenRef.current) return;
+          if (requestGen !== mixRequestGenRef.current || abort.signal.aborted) return;
           setMixDetail(err instanceof Error ? err.message : 'Studio mix failed');
           playRoundtableLineByLine(0);
         } finally {
