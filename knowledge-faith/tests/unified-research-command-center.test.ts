@@ -137,6 +137,10 @@ describe('per-agent full report + Bayan narration helpers', () => {
     assert.match(desk, /function dismissRestoredWorkbench/);
     assert.match(desk, /dismissRestoredWorkbench\(\)/);
     assert.match(desk, /dossierWorkbench\.clear\(\)/);
+    // clear() must abort in-flight workbench runs so late success cannot rewrite page query.
+    const dossierCtx = readFileSync(`${root}/src/engine/DossierContext.tsx`, 'utf8');
+    assert.match(dossierCtx, /const clear = useCallback\(\(\) => \{[\s\S]*?inFlight\.current\?\.abort\(\)/);
+    assert.match(dossierCtx, /const clear = useCallback\(\(\) => \{[\s\S]*?tokenRef\.current \+= 1/);
     const board = readFileSync(`${root}/src/components/research/SevenAgentResearchBoard.tsx`, 'utf8');
     assert.match(board, /visibleAgents\.find\(agent => agent\.agentId === 'executive_synthesis'\) \?\? null/);
     assert.doesNotMatch(board, /dossier\.agents\.find\(agent => agent\.agentId === 'executive_synthesis'\)/);
