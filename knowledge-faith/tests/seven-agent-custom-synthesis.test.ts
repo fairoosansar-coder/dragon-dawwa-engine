@@ -43,6 +43,9 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /gemini-2\.5-pro/);
     assert.match(sevenAgentSource, /\[7-agent-synthesis-failed\]/);
     assert.match(sevenAgentSource, /classifySynthesisError/);
+    const anthropicSource = readFileSync(path.join(root, 'src/server/anthropic.ts'), 'utf8');
+    assert.match(anthropicSource, /Anthropic quota exceeded/);
+    assert.match(anthropicSource, /Anthropic JSON parse error/);
     assert.match(sevenAgentSource, /hostOpenSources: \(q: string\) =>/);
     assert.match(sevenAgentSource, /அஸ்ஸலாமு அலைக்கும்/);
     assert.match(sevenAgentSource, /අස්සලාමු අලයිකුම්/);

@@ -1002,6 +1002,29 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           onRetrySynthesis={
             sourcesOnlyBoard
               ? () => {
+                  const q =
+                    sevenAgentDossier?.question?.trim() ||
+                    activeResearchQuery ||
+                    askedParam?.trim() ||
+                    '';
+                  if (!q) {
+                    sevenAgentRemote.reload();
+                    return;
+                  }
+                  // Never reload an archived reportId stub — force question-based live synthesis.
+                  setInstantDossier(null);
+                  const next = new URLSearchParams(params.toString());
+                  next.delete('reportId');
+                  next.set('q', q);
+                  next.set('lang', researchLang);
+                  if (jobParam) next.set('job', jobParam);
+                  else next.delete('job');
+                  const hashBase = window.location.hash.split('?')[0] || '#/research/knowledge';
+                  const href = `${hashBase}?${next.toString()}`;
+                  if (window.location.hash !== href) {
+                    window.location.hash = href;
+                    return;
+                  }
                   sevenAgentRemote.reload();
                 }
               : undefined

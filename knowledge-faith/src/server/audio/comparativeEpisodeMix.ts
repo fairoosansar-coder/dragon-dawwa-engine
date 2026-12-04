@@ -373,9 +373,9 @@ export async function mixComparativeEpisode(input: {
     // Normalize every speech clip to identical PCM so concat cannot fail on rate/codec mismatch.
     // Soft-skip corrupt/empty clips instead of aborting the whole episode when other clips are valid.
     const speechWavs: string[] = [];
-    const lineOffsetsSec: number[] = [];
     const speechTimings: MixSpeechTiming[] = [];
     const skippedClips: number[] = [];
+    let decodedSpeechCount = 0;
     let cursorSec = 0;
     for (let i = 0; i < input.clips.length; i++) {
       const clip = input.clips[i]!;
@@ -391,17 +391,19 @@ export async function mixComparativeEpisode(input: {
         continue;
       }
       writeB64(raw, b64);
-      let ok = await toPcmWav(raw, wav);
-      if (!ok) {
-        // Last resort: short silence keeps timeline continuity without failing the episode.
-        ok = await writeSilenceWav(wav, 0.35);
-        if (ok) {
+      let decodedOk = await toPcmWav(raw, wav);
+      let usedSilencePad = false;
+      if (!decodedOk) {
+        // Silence pad only to keep timeline continuity beside real speech clips.
+        decodedOk = await writeSilenceWav(wav, 0.35);
+        usedSilencePad = decodedOk;
+        if (decodedOk) {
           console.error(
             `[studio-mix] clip ${i} (${clip.lineId}) decode failed; inserted short silence pad.`,
           );
         }
       }
-      if (!ok) {
+      if (!decodedOk) {
         skippedClips.push(i);
         console.error(
           `[studio-mix] clip ${i} (${clip.lineId}) pcm normalize failed; soft-skipping (not aborting episode).`,
@@ -428,7 +430,7 @@ export async function mixComparativeEpisode(input: {
       }
       dur = (await runFfprobeDurationSeconds(speechClip)) || dur;
 
-      lineOffsetsSec.push(cursorSec);
+      if (!usedSilencePad) decodedSpeechCount += 1;
       speechTimings.push({
         lineId: clip.lineId,
         offsetSec: cursorSec,
@@ -438,10 +440,12 @@ export async function mixComparativeEpisode(input: {
       speechWavs.push(speechClip);
     }
 
-    if (!speechWavs.length) {
+    if (!speechWavs.length || decodedSpeechCount === 0) {
       return emptyReport(
-        skippedClips.length
-          ? `ffmpeg normalize failed for all ${input.clips.length} clip(s) (including clip ${skippedClips[0]}); refusing empty episode.`
+        skippedClips.length || decodedSpeechCount === 0
+          ? `ffmpeg normalize failed for all ${input.clips.length} clip(s)${
+              skippedClips.length ? ` (including clip ${skippedClips[0]})` : ''
+            }; refusing empty episode.`
           : 'No speech clips to mix after normalize.',
       );
     }
@@ -497,8 +501,10 @@ export async function mixComparativeEpisode(input: {
         'ffprobe duration failed for speech concat; refusing stacked-cue episode.',
       );
     }
+    // Key cue offsets to surviving clip IDs (speechTimings), not original input indices —
+    // skipped clips would otherwise shift later offsets onto the wrong lineIds.
     const lineIdToOffset = new Map(
-      input.clips.map((clip, idx) => [clip.lineId, lineOffsetsSec[idx] ?? 0] as const),
+      speechTimings.map(timing => [timing.lineId, timing.offsetSec] as const),
     );
     // Also map base ids (strip #n) so chunked TTS clips still anchor cues.
     for (const [lineId, offset] of [...lineIdToOffset.entries()]) {

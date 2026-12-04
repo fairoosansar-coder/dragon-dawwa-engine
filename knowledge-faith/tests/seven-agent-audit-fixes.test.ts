@@ -310,6 +310,8 @@ describe('seven-agent audit fixes — ResearchDesk precedence & badges', () => {
     assert.match(boardSource, /onRetrySynthesis/);
     assert.match(boardSource, /retry-seven-agent-synthesis-btn/);
     assert.match(boardSource, /synthesis-unavailable-audio-locked/);
+    assert.match(deskSource, /next\.delete\('reportId'\)/);
+    assert.match(deskSource, /force question-based live synthesis/);
   });
 });
 
