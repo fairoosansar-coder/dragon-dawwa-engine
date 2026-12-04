@@ -606,38 +606,66 @@ app.post(
     const stamped = stampRoundtableChapters(turns);
     const cues = buildGuaranteedSevenAgentStudioCues(stamped);
 
-    const clips = [];
-    for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
-      const turn = stamped[turnIdx]!;
-      const profile =
-        turn.voiceProfile
-        || comparativeHadithVoiceProfileForSpeaker(turn.speaker);
-      const lineId = turn.id || `rt:${turnIdx}`;
-      const chunks = chunkSpeechForTts(turn.text);
-      for (let i = 0; i < chunks.length; i++) {
-        const voice = await synthesizeHadithVoice({
-          text: chunks[i]!,
-          lang,
-          voiceProfile: profile,
-          speaker: turn.speaker,
-          modelId: 'eleven_multilingual_v2',
-        });
-        clips.push({
-          lineId: i === 0 ? lineId : `${lineId}#${i + 1}`,
-          speaker: turn.speaker,
-          audioBase64: voice.audioBase64,
-          mimeType: voice.mimeType,
-        });
+    // Stop paid synthesis when the browser aborts (seek / navigation / new Play).
+    const cancel = new AbortController();
+    const onClientGone = () => {
+      if (!cancel.signal.aborted) cancel.abort();
+    };
+    req.on('aborted', onClientGone);
+    req.on('close', onClientGone);
+    res.on('close', onClientGone);
+    const assertNotCancelled = () => {
+      if (cancel.signal.aborted || Boolean((req as { aborted?: boolean }).aborted)) {
+        throw new UpstreamError('Studio mix cancelled by client.', 499);
       }
-    }
+    };
 
-    const mix = await mixComparativeEpisode({ clips, cues });
-    res.json({
-      dossierId: dossierId || null,
-      voiceCast: clips.map(c => ({ lineId: c.lineId, speaker: c.speaker })),
-      cues,
-      mix,
-    });
+    const clips = [];
+    try {
+      for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
+        assertNotCancelled();
+        const turn = stamped[turnIdx]!;
+        const profile =
+          turn.voiceProfile
+          || comparativeHadithVoiceProfileForSpeaker(turn.speaker);
+        const lineId = turn.id || `rt:${turnIdx}`;
+        const chunks = chunkSpeechForTts(turn.text);
+        for (let i = 0; i < chunks.length; i++) {
+          assertNotCancelled();
+          const voice = await synthesizeHadithVoice({
+            text: chunks[i]!,
+            lang,
+            voiceProfile: profile,
+            speaker: turn.speaker,
+            modelId: 'eleven_multilingual_v2',
+          });
+          clips.push({
+            lineId: i === 0 ? lineId : `${lineId}#${i + 1}`,
+            speaker: turn.speaker,
+            audioBase64: voice.audioBase64,
+            mimeType: voice.mimeType,
+          });
+        }
+      }
+
+      assertNotCancelled();
+      const mix = await mixComparativeEpisode({
+        clips,
+        cues,
+        signal: cancel.signal,
+      });
+      assertNotCancelled();
+      res.json({
+        dossierId: dossierId || null,
+        voiceCast: clips.map(c => ({ lineId: c.lineId, speaker: c.speaker })),
+        cues,
+        mix,
+      });
+    } finally {
+      req.off('aborted', onClientGone);
+      req.off('close', onClientGone);
+      res.off('close', onClientGone);
+    }
   }),
 );
 

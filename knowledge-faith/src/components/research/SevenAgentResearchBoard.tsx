@@ -956,6 +956,8 @@ function IslamicSevenAgentResearchBoard({
   const mixUrlRef = useRef<string | null>(null);
   const mixRequestGenRef = useRef(0);
   const mixAbortRef = useRef<AbortController | null>(null);
+  /** True until the in-flight mix fetch settles (including after abort). */
+  const mixInFlightRef = useRef(false);
   const mixTimingsRef = useRef<Array<{ lineId: string; offsetSec: number; durationSec: number }>>([]);
   const [mixPlaying, setMixPlaying] = useState(false);
   const [mixBusy, setMixBusy] = useState(false);
@@ -1185,7 +1187,9 @@ function IslamicSevenAgentResearchBoard({
     mixRequestGenRef.current += 1;
     mixAbortRef.current?.abort();
     mixAbortRef.current = null;
-    setMixBusy(false);
+    // Keep mixInFlightRef until the aborted fetch's finally — blocks a second
+    // paid mix from starting while the first server job is still winding down.
+    if (!mixInFlightRef.current) setMixBusy(false);
   };
 
   const playRoundtableLineByLine = (startTurnIdx = 0) => {
@@ -1314,11 +1318,12 @@ function IslamicSevenAgentResearchBoard({
         lineTts.pause();
         return;
       }
-      if (mixBusy) return;
+      if (mixBusy || mixInFlightRef.current) return;
       const requestGen = ++mixRequestGenRef.current;
       mixAbortRef.current?.abort();
       const abort = new AbortController();
       mixAbortRef.current = abort;
+      mixInFlightRef.current = true;
       setMixBusy(true);
       setMixDetail(
         labelLang === 'ta'
@@ -1373,7 +1378,10 @@ function IslamicSevenAgentResearchBoard({
           setMixDetail(err instanceof Error ? err.message : 'Studio mix failed');
           playRoundtableLineByLine(0);
         } finally {
-          if (requestGen === mixRequestGenRef.current) setMixBusy(false);
+          // Always release after this fetch settles (success, error, or abort)
+          // so a second paid mix cannot overlap the first server job.
+          mixInFlightRef.current = false;
+          setMixBusy(false);
         }
       })();
       return;
