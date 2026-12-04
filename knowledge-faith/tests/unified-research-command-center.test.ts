@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+import { openedResearchDesk, parseHash, resolveHashPath } from '../src/lib/route.ts';
+import {
+  agentReportBody,
+  bayanNarrationText,
+  type SpecialistAgentFinding,
+} from '../src/shared/sevenAgentTypes.ts';
+
+const root = new URL('..', import.meta.url).pathname;
+
+describe('unified Research Command Center routes', () => {
+  it('aliases #/research and #/hadith/dossiers into the single Command Center archive', () => {
+    assert.equal(resolveHashPath('#/research'), 'hub/research');
+    assert.equal(resolveHashPath('research'), 'hub/research');
+    assert.equal(resolveHashPath('#/hadith/dossiers'), 'hub/saved');
+    assert.equal(resolveHashPath('hadith/dossiers'), 'hub/saved');
+  });
+
+  it('keeps legacy #/hadith/research bookmarks opening the hadith research desk', () => {
+    const parsed = parseHash('#/hadith/research?lang=ta&q=test');
+    assert.equal(parsed.path, 'hadith');
+    assert.deepEqual(parsed.segments, ['research']);
+    assert.deepEqual(openedResearchDesk(parsed.path, parsed.segments), {
+      entry: 'hadith',
+      desk: 'hadith',
+    });
+  });
+
+  it('App mounts ResearchDesk for every opened research desk including hadith', () => {
+    const app = readFileSync(`${root}/src/App.tsx`, 'utf8');
+    assert.match(app, /opened \? \(/);
+    assert.doesNotMatch(app, /opened && location\.path !== 'hadith'/);
+  });
+
+  it('ResearchDesk renders one Command Center for all desks (including hadith)', () => {
+    const desk = readFileSync(`${root}/src/views/ResearchDesk.tsx`, 'utf8');
+    assert.match(desk, /data-testid="unified-research-command-center"/);
+    assert.match(desk, /comparativeAvailable=\{comparativeEnabled\}/);
+    assert.doesNotMatch(desk, /desk === 'hadith' \? \(/);
+    assert.doesNotMatch(desk, /DossierWorkbench/);
+  });
+
+  it('keeps a single optional Isnad drawer inside the query console', () => {
+    const capture = readFileSync(`${root}/src/views/ResearchCapture.tsx`, 'utf8');
+    assert.match(capture, /data-testid="optional-isnad-drawer"/);
+    assert.match(capture, /Add specific narrator chain \/ Isnad \(Optional\)/);
+    const desk = readFileSync(`${root}/src/views/ResearchDesk.tsx`, 'utf8');
+    assert.doesNotMatch(desk, /data-testid="optional-isnad-drawer"/);
+  });
+});
+
+describe('per-agent full report + Bayan narration helpers', () => {
+  it('prefers detailedAnalysis for Listen / report body', () => {
+    const agent: Pick<SpecialistAgentFinding, 'summary' | 'detailedAnalysis' | 'keyPoints' | 'executiveHeadline'> = {
+      summary: 'Short summary.',
+      detailedAnalysis: 'Paragraph one.\n\nParagraph two with classical context.',
+      keyPoints: ['Evidence A'],
+      executiveHeadline: 'Headline',
+    };
+    assert.equal(agentReportBody(agent), 'Paragraph one.\n\nParagraph two with classical context.');
+  });
+
+  it('flattens Islamic Bayan sections for Agent 07 audio', () => {
+    const text = bayanNarrationText({
+      verdictHeadline: 'Core Verdict',
+      executiveSummary: 'Fallback summary only.',
+      islamicBayan: {
+        openingInvocation: 'Bismillah — a seeker asks with a sincere heart.',
+        quranicPropheticAnchor: 'The opened ayah and authenticated hadith settle the matter.',
+        fiqhHikmah: 'The four schools converge on the practical ruling.',
+        modernForesightNaseehah: 'Walk with this guidance today; leave what harms the soul.',
+      },
+    });
+    assert.match(text, /Bismillah/);
+    assert.match(text, /authenticated hadith/);
+    assert.match(text, /four schools/);
+    assert.match(text, /Walk with this guidance/);
+    assert.doesNotMatch(text, /Fallback summary only/);
+  });
+
+  it('board wires Listen-to-This-Agent and Listen-to-Full-Bayan controls', () => {
+    const board = readFileSync(`${root}/src/components/research/SevenAgentResearchBoard.tsx`, 'utf8');
+    assert.match(board, /listen-agent-\$\{agent\.agentNumber\}-btn/);
+    assert.match(board, /Listen to This Agent/);
+    assert.match(board, /data-testid="listen-full-bayan-btn"/);
+    assert.match(board, /Listen to Full Bayan/);
+    assert.match(board, /agentReportBody\(agent\)/);
+    assert.match(board, /bayanNarrationText\(dossier\)/);
+    assert.match(board, /data-islamic-bayan="true"/);
+  });
+
+  it('live synthesis schema requires Bayan + detailed analysis fields', () => {
+    const service = readFileSync(`${root}/src/server/sevenAgentService.ts`, 'utf8');
+    assert.match(service, /quranAnalysis/);
+    assert.match(service, /bayanOpening/);
+    assert.match(service, /bayanNaseehah/);
+    assert.match(service, /Islamic Bayan Master Synthesis/);
+    assert.match(service, /islamicBayan: islamicBayanFromGenerated/);
+  });
+});

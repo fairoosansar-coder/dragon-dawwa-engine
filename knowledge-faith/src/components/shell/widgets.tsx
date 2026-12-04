@@ -173,9 +173,10 @@ export function DeskHeaderTabs({
     tabs = [
       { id: 'encyclopedia', href: '#/hadith', label: 'Encyclopedia' },
       { id: 'collections', href: '#/hadith/collections', label: 'Canonical Collections' },
-      { id: 'research', href: '#/hadith/research', label: 'Research a Hadith' },
-      { id: 'dossiers', href: '#/hadith/dossiers', label: 'Agent Dossiers' },
-      { id: 'saved', href: '#/hadith/saved', label: 'Saved' },
+      // Unified Research Command Center (same desk as Hub Research; legacy #/hadith/research also mounts it).
+      { id: 'research', href: '#/hub/research', label: 'Research Command Center' },
+      { id: 'dossiers', href: '#/hub/saved', label: 'Saved Research Archive' },
+      { id: 'saved', href: '#/hadith/saved', label: 'Saved Narrations' },
     ];
   } else if (onBooksDesk) {
     ariaLabel = 'Islamic Books';
@@ -208,7 +209,7 @@ export function DeskHeaderTabs({
     activeId = hubTabId(segments[0]);
     tabs = [
       { id: 'home', href: '#/hub', label: 'Hub' },
-      { id: 'research', href: '#/hub/research', label: 'Research' },
+      { id: 'research', href: '#/hub/research', label: 'Research Command Center' },
       { id: 'discover', href: '#/hub/discover', label: 'Discover' },
       { id: 'deepen', href: '#/hub/deepen', label: 'Deepen' },
       { id: 'prophet', href: '#/hub/prophet', label: 'Prophet' },

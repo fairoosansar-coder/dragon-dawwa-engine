@@ -202,8 +202,8 @@ function CollectionBrowser({ book }: { book: string | null }) {
   );
 }
 
-/** Reopen a saved/recent 7-agent dossier on the Hadith research desk with reportId + dossier lang. */
-function hadithDossierResearchHref(
+/** Reopen a saved/recent 7-agent dossier on the unified Research Command Center. */
+function unifiedDossierResearchHref(
   selected: { id: string; question: string; lang?: string | null },
   openRoundtable = false,
 ): string {
@@ -214,25 +214,26 @@ function hadithDossierResearchHref(
     reportId: selected.id,
   });
   if (openRoundtable) params.set('roundtable', '1');
-  return `#/hadith/research?${params.toString()}`;
+  return `#/hub/research?${params.toString()}`;
 }
 
 function HadithDossiersDesk() {
+  // Legacy `#/hadith/dossiers` aliases to `#/hub/saved`; keep a redirect-friendly archive if reached.
   return (
     <div className="space-y-4 py-4" data-testid="hadith-dossiers-desk">
       <header className="rounded-3xl border border-[#0E382B]/10 bg-[#fffdf8] px-4 py-4 sm:px-5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#0E382B]/60">Hadith desk</p>
-        <h1 className="mt-1 font-display text-2xl font-bold text-[#0E382B]">Agent Dossiers</h1>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#0E382B]/60">Unified archive</p>
+        <h1 className="mt-1 font-display text-2xl font-bold text-[#0E382B]">Saved Research Archive</h1>
         <p className="mt-1 text-sm text-[#0E382B]/70">
-          Reopen saved and recent 7-agent hadith research without leaving this desk.
+          One archive for Hub, Research, and Hadith work — reopen any 7-agent dossier in the Command Center.
         </p>
       </header>
       <RecentSevenAgentDossiers
         onSelectDossier={selected => {
-          window.location.hash = hadithDossierResearchHref(selected);
+          window.location.hash = unifiedDossierResearchHref(selected);
         }}
         onOpenRoundtable={selected => {
-          window.location.hash = hadithDossierResearchHref(selected, true);
+          window.location.hash = unifiedDossierResearchHref(selected, true);
         }}
       />
     </div>

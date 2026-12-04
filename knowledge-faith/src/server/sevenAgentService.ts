@@ -198,9 +198,9 @@ const LOCALIZED_AGENT_HEADERS: Record<
       roleBadge: 'Biomedical, Physiological & Empirical Foresight',
     },
     executive_synthesis: {
-      title: 'Agent 07 · Executive Verdict & Practical Guidance',
+      title: 'Agent 07 · Islamic Bayan Master Synthesis',
       personaName: 'Sheikh Yusuf al-Azhari',
-      roleBadge: 'Final Synthesis & Actionable Seeker Takeaway',
+      roleBadge: 'Comprehensive Bayan · Qur’an, Sunnah, Fiqh, Hikmah & Naseehah',
     },
   },
   ta: {
@@ -235,9 +235,9 @@ const LOCALIZED_AGENT_HEADERS: Record<
       roleBadge: 'மருத்துவ, உயிரியல் & நவீன அறிவியல் முன்னோடி ஆய்வு',
     },
     executive_synthesis: {
-      title: 'முகவர் 07 · இறுதித் தீர்ப்பு & நடைமுறை வழிகாட்டல் (Executive Synthesis)',
+      title: 'முகவர் 07 · இஸ்லாமிய பயான் முழுத் தொகுப்புரை (Islamic Bayan Master)',
       personaName: 'ஷெய்க் யூசுப் அல்-அஸ்ஹரி',
-      roleBadge: 'தொகுப்புரை & அன்றாட வாழ்க்கை வழிகாட்டல்',
+      roleBadge: 'குர்ஆன், சுன்னா, ஃபிக்ஹ், ஹிக்மா & நஸீஹா — முழு பயான்',
     },
   },
   si: {
@@ -272,9 +272,9 @@ const LOCALIZED_AGENT_HEADERS: Record<
       roleBadge: 'ජৈව වෛද්‍ය, කායික විද්‍යාත්මක සහ නවීන විද්‍යාත්මක ඉදිරි දැක්ම',
     },
     executive_synthesis: {
-      title: 'නියෝජිත 07 · අවසාන නිගමනය සහ ප්‍රායෝගික මගපෙන්වීම (Executive Verdict)',
+      title: 'නියෝජිත 07 · ඉස්ලාමීය බයාන් ප්‍රධාන සංශ්ලේෂණය (Islamic Bayan Master)',
       personaName: 'ෂෙයික් යූසුෆ් අල්-අස්හරි',
-      roleBadge: 'සම්පූර්ණ සාරාංශය සහ එදිනෙදා ජීවිතයට උපදෙස්',
+      roleBadge: 'කුර්ආන්, සුන්නා, ෆික්හ්, හික්මා සහ නසීහා — සම්පූර්ණ බයාන්',
     },
   },
 };
@@ -562,6 +562,16 @@ const geminiDossierSchema: Schema = {
       },
     },
     executivePoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+    quranAnalysis: { type: Type.STRING },
+    hadithAnalysis: { type: Type.STRING },
+    isnadAnalysis: { type: Type.STRING },
+    fiqhAnalysis: { type: Type.STRING },
+    maqasidAnalysis: { type: Type.STRING },
+    scienceAnalysis: { type: Type.STRING },
+    bayanOpening: { type: Type.STRING },
+    bayanAnchor: { type: Type.STRING },
+    bayanHikmah: { type: Type.STRING },
+    bayanNaseehah: { type: Type.STRING },
   },
   required: [
     'verdictHeadline',
@@ -583,6 +593,16 @@ const geminiDossierSchema: Schema = {
     'sciencePoints',
     'sciencePillars',
     'executivePoints',
+    'quranAnalysis',
+    'hadithAnalysis',
+    'isnadAnalysis',
+    'fiqhAnalysis',
+    'maqasidAnalysis',
+    'scienceAnalysis',
+    'bayanOpening',
+    'bayanAnchor',
+    'bayanHikmah',
+    'bayanNaseehah',
   ],
 };
 
@@ -595,21 +615,31 @@ type GeneratedDossierPayload = {
   quranArabic?: string;
   quranRef?: string;
   quranPoints: string[];
+  quranAnalysis: string;
   hadithSummary: string;
   hadithArabic?: string;
   hadithRef?: string;
   hadithPoints: string[];
+  hadithAnalysis: string;
   isnadSummary: string;
   isnadPoints: string[];
+  isnadAnalysis: string;
   fiqhSummary: string;
   fiqhPoints: string[];
+  fiqhAnalysis: string;
   maqasidSummary: string;
   maqasidPoints: string[];
+  maqasidAnalysis: string;
   scienceHeadline: string;
   scienceSummary: string;
   sciencePoints: string[];
+  scienceAnalysis: string;
   sciencePillars: Array<{ domain: string; finding: string; oneStepAheadNote: string }>;
   executivePoints: string[];
+  bayanOpening: string;
+  bayanAnchor: string;
+  bayanHikmah: string;
+  bayanNaseehah: string;
 };
 
 const roundtableAfterSynthesisSchema: Schema = {
@@ -674,6 +704,16 @@ function normalizeGeneratedDossier(raw: Partial<GeneratedDossierPayload> | null 
     sciencePoints: asStringList(raw.sciencePoints),
     sciencePillars: pillars,
     executivePoints: asStringList(raw.executivePoints),
+    quranAnalysis: String(raw.quranAnalysis ?? raw.quransummary ?? '').trim(),
+    hadithAnalysis: String(raw.hadithAnalysis ?? raw.hadithSummary ?? '').trim(),
+    isnadAnalysis: String(raw.isnadAnalysis ?? raw.isnadSummary ?? '').trim(),
+    fiqhAnalysis: String(raw.fiqhAnalysis ?? raw.fiqhSummary ?? '').trim(),
+    maqasidAnalysis: String(raw.maqasidAnalysis ?? raw.maqasidSummary ?? '').trim(),
+    scienceAnalysis: String(raw.scienceAnalysis ?? raw.scienceSummary ?? '').trim(),
+    bayanOpening: String(raw.bayanOpening ?? '').trim(),
+    bayanAnchor: String(raw.bayanAnchor ?? '').trim(),
+    bayanHikmah: String(raw.bayanHikmah ?? '').trim(),
+    bayanNaseehah: String(raw.bayanNaseehah ?? raw.executiveSummary ?? '').trim(),
   };
 }
 
@@ -691,11 +731,30 @@ function dossierPayloadComplete(payload: GeneratedDossierPayload | null | undefi
     payload.scienceSummary,
   ];
   if (summaries.some(text => text.trim().length < 24)) return false;
+  const analyses = [
+    payload.quranAnalysis,
+    payload.hadithAnalysis,
+    payload.isnadAnalysis,
+    payload.fiqhAnalysis,
+    payload.maqasidAnalysis,
+    payload.scienceAnalysis,
+  ];
+  // Prefer multi-paragraph dossiers; accept summary-length fallback when analysis mirrors summary.
+  if (analyses.some(text => text.trim().length < 24)) return false;
   if (!payload.quranPoints.length || !payload.hadithPoints.length) return false;
   if (!payload.isnadPoints.length || !payload.fiqhPoints.length) return false;
   if (!payload.maqasidPoints.length || !payload.sciencePoints.length) return false;
   if (!payload.executivePoints.length) return false;
   if (!payload.sciencePillars.length) return false;
+  const bayanParts = [
+    payload.bayanOpening,
+    payload.bayanAnchor,
+    payload.bayanHikmah,
+    payload.bayanNaseehah,
+  ];
+  const bayanComplete = bayanParts.every(text => text.trim().length >= 24);
+  // Accept a long executive Bayan discourse when structured sections are still warming up.
+  if (!bayanComplete && payload.executiveSummary.trim().length < 120) return false;
   return true;
 }
 
@@ -720,7 +779,9 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     'OPENED EVIDENCE PACKET (retrieval / Parallel findings — prefer these; Parallel for non-hadith, HadeethEnc for hadith):',
     evidencePacket || '(No Parallel excerpts returned yet — still produce a rigorous synthesis; mark uncertainty honestly and avoid fabricating collection numbers.)',
     '',
-    'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, hadithSummary, hadithArabic, hadithRef, hadithPoints, isnadSummary, isnadPoints, fiqhSummary, fiqhPoints, maqasidSummary, maqasidPoints, scienceHeadline, scienceSummary, sciencePoints, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints.',
+    'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadPoints, isnadAnalysis, fiqhSummary, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
+    'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
+    'Agent 07 Islamic Bayan: bayanOpening (Bismillah/Alhamdulillah spirit + human hook), bayanAnchor (Qur’an + authentic Hadith + isnad certainty in flowing prose), bayanHikmah (fiqh ruling + maqasid wisdom), bayanNaseehah (modern foresight + moving call to action). executiveSummary should weave the full Bayan as continuous discourse.',
     'All prose fields (summaries, points, science pillars, executive text) MUST be in the active UI language. Keep quranArabic/hadithArabic in original Arabic.',
   ].join('\n');
 }
@@ -828,6 +889,15 @@ function agentsFromGeneratedPayload(
   language: Lang = 'en',
 ): SpecialistAgentFinding[] {
   const headers = LOCALIZED_AGENT_HEADERS[language] ?? LOCALIZED_AGENT_HEADERS.en;
+  const bayanBody = [
+    generated.bayanOpening,
+    generated.bayanAnchor,
+    generated.bayanHikmah,
+    generated.bayanNaseehah,
+  ]
+    .map(part => part.trim())
+    .filter(Boolean)
+    .join('\n\n');
   return [
     {
       agentNumber: 1,
@@ -835,9 +905,11 @@ function agentsFromGeneratedPayload(
       ...headers.quran_tafsir,
       verdictBadge: 'QUR’ANIC FOUNDATION',
       confidenceScore: '98.5%',
+      executiveHeadline: generated.quransummary.slice(0, 160),
       arabicQuote: generated.quranArabic || 'وَقُل رَّبِّ زِدْنِى عِلْمًا',
       arabicReference: generated.quranRef || 'Primary Qur’anic Guidance',
       summary: generated.quransummary,
+      detailedAnalysis: generated.quranAnalysis || generated.quransummary,
       keyPoints: generated.quranPoints.slice(0, 4),
       citations: [generated.quranRef || 'Al-Qur’an & Classical Tafsir'],
     },
@@ -847,9 +919,11 @@ function agentsFromGeneratedPayload(
       ...headers.hadith_sunnah,
       verdictBadge: 'PROPHETIC SUNNAH EVIDENCE',
       confidenceScore: '99.0%',
+      executiveHeadline: generated.hadithSummary.slice(0, 160),
       arabicQuote: generated.hadithArabic,
       arabicReference: generated.hadithRef || 'Kutub al-Sittah',
       summary: generated.hadithSummary,
+      detailedAnalysis: generated.hadithAnalysis || generated.hadithSummary,
       keyPoints: generated.hadithPoints.slice(0, 4),
       citations: [generated.hadithRef || 'Kutub al-Sittah'],
     },
@@ -859,7 +933,9 @@ function agentsFromGeneratedPayload(
       ...headers.isnad_rijal,
       verdictBadge: 'CHAIN & AUTHENTICITY AUDIT',
       confidenceScore: '98.0%',
+      executiveHeadline: generated.isnadSummary.slice(0, 160),
       summary: generated.isnadSummary,
+      detailedAnalysis: generated.isnadAnalysis || generated.isnadSummary,
       keyPoints: generated.isnadPoints.slice(0, 3),
       citations: ['Rijal & Isnad Verification'],
     },
@@ -869,7 +945,9 @@ function agentsFromGeneratedPayload(
       ...headers.fiqh_consensus,
       verdictBadge: 'CLASSICAL FIQH & CONSENSUS',
       confidenceScore: '98.4%',
+      executiveHeadline: generated.fiqhSummary.slice(0, 160),
       summary: generated.fiqhSummary,
+      detailedAnalysis: generated.fiqhAnalysis || generated.fiqhSummary,
       keyPoints: generated.fiqhPoints.slice(0, 4),
       citations: ['Four Sunni Schools & Classical Fiqh Encyclopedias'],
     },
@@ -879,7 +957,9 @@ function agentsFromGeneratedPayload(
       ...headers.linguistic_maqasid,
       verdictBadge: 'MAQASID AL-SHARIAH',
       confidenceScore: '97.5%',
+      executiveHeadline: generated.maqasidSummary.slice(0, 160),
       summary: generated.maqasidSummary,
+      detailedAnalysis: generated.maqasidAnalysis || generated.maqasidSummary,
       keyPoints: generated.maqasidPoints.slice(0, 3),
       citations: ['Maqasid al-Shariah & Classical Lexicons'],
     },
@@ -890,7 +970,9 @@ function agentsFromGeneratedPayload(
       verdictBadge: '🔬 1 STEP AHEAD OF MODERN SCIENCE',
       confidenceScore: '98.2%',
       isScienceSpotlight: true,
+      executiveHeadline: generated.scienceHeadline || generated.scienceSummary.slice(0, 160),
       summary: generated.scienceSummary,
+      detailedAnalysis: generated.scienceAnalysis || generated.scienceSummary,
       keyPoints: generated.sciencePoints.slice(0, 4),
       citations: ['Empirical Physiology, Medicine & Behavioral Science'],
     },
@@ -900,11 +982,22 @@ function agentsFromGeneratedPayload(
       ...headers.executive_synthesis,
       verdictBadge: generated.verdictClassification,
       confidenceScore: formatConfidencePercent(generated.confidenceScore) ?? '98.5%',
+      executiveHeadline: generated.verdictHeadline,
       summary: generated.executiveSummary,
+      detailedAnalysis: bayanBody || generated.executiveSummary,
       keyPoints: generated.executivePoints.slice(0, 4),
-      citations: ['7-Agent Integrated Synthesis'],
+      citations: ['7-Agent Islamic Bayan Master Synthesis'],
     },
   ];
+}
+
+function islamicBayanFromGenerated(generated: GeneratedDossierPayload) {
+  return {
+    openingInvocation: generated.bayanOpening,
+    quranicPropheticAnchor: generated.bayanAnchor,
+    fiqhHikmah: generated.bayanHikmah,
+    modernForesightNaseehah: generated.bayanNaseehah,
+  };
 }
 
 /** Deterministic post-synthesis roundtable that weaves opened citations into speech. */
@@ -1305,6 +1398,7 @@ async function buildDynamicDossier(
     // generated.confidenceScore is already percent-points from normalizeGeneratedDossier — do not re-scale.
     confidenceScore: generated.confidenceScore ?? 98.5,
     executiveSummary: generated.executiveSummary,
+    islamicBayan: islamicBayanFromGenerated(generated),
     agents,
     scienceForesight: {
       headline: generated.scienceHeadline || generated.verdictHeadline,

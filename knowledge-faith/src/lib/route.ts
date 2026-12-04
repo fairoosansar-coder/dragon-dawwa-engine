@@ -19,12 +19,17 @@ export function openedResearchDesk(path: RouteRoot, segments: string[]): { entry
 const ALIASES: Record<string, string> = {
   'screen-13': 'hub',
   'screen-14': 'quran/study',
+  // Legacy Hadith Research bookmarks keep working; App mounts the unified Research Desk.
   'screen-15': 'hadith/research',
   'screen-16': 'spiritual',
   'screen-17': 'hub/scholar',
   podcasts: 'podcast',
   wall: 'quran/wall',
   saved: 'hub/saved',
+  // Single Research Command Center entry (Hub Research is canonical).
+  research: 'hub/research',
+  // Legacy Agent Dossiers list → unified Saved Research Archive.
+  'hadith/dossiers': 'hub/saved',
   worship: 'spiritual',
   names: 'spiritual/names',
 };

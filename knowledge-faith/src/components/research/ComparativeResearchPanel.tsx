@@ -66,6 +66,7 @@ function pillClass(status: string): string {
 
 export function ComparativeResearchPanel({
   enabled,
+  comparativeAvailable = true,
   question,
   mode,
   traditions,
@@ -78,6 +79,8 @@ export function ComparativeResearchPanel({
   onSuggest,
 }: {
   enabled: boolean;
+  /** When false, Interfaith Comparative can be selected but runs are unavailable. */
+  comparativeAvailable?: boolean;
   question: string;
   mode: ResearchMode;
   traditions: FaithTradition[];
@@ -178,7 +181,16 @@ export function ComparativeResearchPanel({
         </button>
       </div>
 
-      {mode === 'comparative' && (
+      {mode === 'comparative' && !comparativeAvailable && (
+        <p
+          data-testid="comparative-unavailable-note"
+          className="text-[12px] leading-relaxed text-ink/70"
+        >
+          Interfaith Comparative desks are not enabled on this deployment yet. Islamic Deep Research stays available with the same primary-text discipline.
+        </p>
+      )}
+
+      {mode === 'comparative' && comparativeAvailable && (
         <div className="flex flex-wrap gap-2" data-testid="tradition-selector">
           {ALL.map(id => (
             <button
