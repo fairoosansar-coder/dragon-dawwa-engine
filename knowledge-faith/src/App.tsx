@@ -152,7 +152,7 @@ function Shell() {
           <AboutView />
         ) : !isAuthenticated ? (
           <PublicHomeOverview />
-        ) : opened && location.path !== 'hadith' ? (
+        ) : opened ? (
           <ResearchDesk entry={opened.entry} desk={opened.desk} params={location.params} />
         ) : (
           <View sub={location.segments[0]} segments={location.segments} params={location.params} />

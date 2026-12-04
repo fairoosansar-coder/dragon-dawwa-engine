@@ -58,12 +58,27 @@ export interface SpecialistAgentFinding {
   roleBadge: string;
   verdictBadge: string;
   confidenceScore: string;
+  /** Short executive headline shown above the detailed analysis. */
+  executiveHeadline?: string;
   arabicQuote?: string;
   arabicReference?: string;
   summary: string;
+  /**
+   * Multi-paragraph scholarly analysis (context, classical commentary, rijal,
+   * madhhab consensus, or scientific alignment). Preferred for card body + Listen.
+   */
+  detailedAnalysis?: string;
   keyPoints: string[];
   citations: string[];
   isScienceSpotlight?: boolean;
+}
+
+/** Agent 07 Islamic Bayan master discourse sections (woven from Agents 01–06). */
+export interface IslamicBayanDiscourse {
+  openingInvocation: string;
+  quranicPropheticAnchor: string;
+  fiqhHikmah: string;
+  modernForesightNaseehah: string;
 }
 
 export interface ModernScienceForesight {
@@ -111,7 +126,13 @@ export function isSynthesisUnavailablePlaceholder(
 export function specialistHasFindings(
   agent: Pick<
     SpecialistAgentFinding,
-    'summary' | 'keyPoints' | 'arabicQuote' | 'citations' | 'verdictBadge' | 'confidenceScore'
+    | 'summary'
+    | 'detailedAnalysis'
+    | 'keyPoints'
+    | 'arabicQuote'
+    | 'citations'
+    | 'verdictBadge'
+    | 'confidenceScore'
   >,
 ): boolean {
   if (isSynthesisUnavailablePlaceholder(agent)) return false;
@@ -119,6 +140,7 @@ export function specialistHasFindings(
   if (summary && !/^(?:—+|n\/?a|not applicable|no finding|none|unavailable)\.?$/i.test(summary)) {
     return true;
   }
+  if (agent.detailedAnalysis?.trim()) return true;
   if ((agent.keyPoints ?? []).some(point => point.trim().length > 0)) return true;
   if (agent.arabicQuote?.trim()) return true;
   if ((agent.citations ?? []).some(cite => cite.trim().length > 0)) return true;
@@ -350,6 +372,8 @@ export interface SevenAgentResearchDossier {
   /** Null when live synthesis has not completed (sources_only / unavailable). */
   confidenceScore: number | null;
   executiveSummary: string;
+  /** Agent 07 Islamic Bayan master discourse (when synthesized). */
+  islamicBayan?: IslamicBayanDiscourse;
   agents: SpecialistAgentFinding[];
   scienceForesight: ModernScienceForesight;
   roundtableTurns: RoundtableTurn[];
@@ -361,6 +385,51 @@ export interface SevenAgentResearchDossier {
   reportOrigin: SevenAgentReportOrigin;
   /** Passages shared with a matching research job (when hydrated). */
   retrievedPassages?: SevenAgentRetrievedPassage[];
+}
+
+/** True when all four Bayan sections meet the synthesis completeness threshold. */
+export function islamicBayanSectionsComplete(
+  bayan: IslamicBayanDiscourse | null | undefined,
+): boolean {
+  if (!bayan) return false;
+  const parts = [
+    bayan.openingInvocation,
+    bayan.quranicPropheticAnchor,
+    bayan.fiqhHikmah,
+    bayan.modernForesightNaseehah,
+  ];
+  return parts.every(text => text.trim().length >= 24);
+}
+
+/** Flatten Bayan sections (or executive summary fallback) for Listen / TTS. */
+export function bayanNarrationText(
+  dossier: Pick<SevenAgentResearchDossier, 'verdictHeadline' | 'executiveSummary' | 'islamicBayan'>,
+): string {
+  const bayan = dossier.islamicBayan;
+  // Only narrate structured Bayan when every section is complete — a single
+  // nonempty opener must not suppress the executive-summary discourse.
+  if (islamicBayanSectionsComplete(bayan)) {
+    return [
+      dossier.verdictHeadline,
+      bayan!.openingInvocation,
+      bayan!.quranicPropheticAnchor,
+      bayan!.fiqhHikmah,
+      bayan!.modernForesightNaseehah,
+    ]
+      .map(part => part.trim())
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  return [dossier.verdictHeadline, dossier.executiveSummary].filter(Boolean).join('. ');
+}
+
+/** Preferred spoken/report body for a specialist card. */
+export function agentReportBody(
+  agent: Pick<SpecialistAgentFinding, 'summary' | 'detailedAnalysis' | 'keyPoints' | 'executiveHeadline'>,
+): string {
+  const analysis = agent.detailedAnalysis?.trim();
+  if (analysis) return analysis;
+  return agent.summary?.trim() ?? '';
 }
 
 /** True when the board must not replace completed research-job passages. */

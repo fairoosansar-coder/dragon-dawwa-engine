@@ -22,7 +22,7 @@ export function DomainResearchForm({
   variant = 'studio',
   researchMode = 'islamic',
 }: {
-  desk: Exclude<ResearchDeskName, 'hadith'>;
+  desk: ResearchDeskName;
   question: string;
   running: boolean;
   clarify: boolean;

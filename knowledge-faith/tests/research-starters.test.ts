@@ -28,7 +28,11 @@ describe('research starter chips', () => {
     );
     const books = RESEARCH_STARTERS.books ?? [];
     assert.ok(books.length >= 3 && books.length <= 4);
-    assert.equal(RESEARCH_STARTERS.hadith, undefined);
-    assert.equal(RESEARCH_STARTERS.knowledge, undefined);
+    const hadith = RESEARCH_STARTERS.hadith ?? [];
+    assert.ok(hadith.length >= 2);
+    assert.ok(hadith.every(item => item.question.trim().length >= 12));
+    const knowledge = RESEARCH_STARTERS.knowledge ?? [];
+    assert.ok(knowledge.length >= 2);
+    assert.ok(knowledge.every(item => item.question.trim().length >= 12));
   });
 });

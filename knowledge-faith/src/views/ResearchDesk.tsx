@@ -14,7 +14,9 @@ import { RecentSevenAgentDossiers } from '../components/research/RecentSevenAgen
 import { SevenAgentCountdownCard } from '../components/research/SevenAgentCountdownCard.tsx';
 import { SevenAgentResearchBoard } from '../components/research/SevenAgentResearchBoard.tsx';
 import { ResearchActionRow, ResearchFrame } from '../engine/ResearchFrame.tsx';
+import { SAMPLE_HADITHS } from '../engine/data/sampleHadiths.ts';
 import { useDossier } from '../engine/DossierContext.tsx';
+import type { SavedResearchRecord } from '../engine/utils/savedResearch.ts';
 import { researchQuestionsAlign } from '../shared/modernWorldBenchmarks.ts';
 import {
   isSourcesOnlyOrUnavailable,
@@ -38,16 +40,31 @@ import {
 
 const DossierWorkbench = lazy(() => import('../engine/DossierWorkbench.tsx'));
 
-const DESK_FRAME: Record<Exclude<ResearchDeskName, 'hadith'>, { title: string; arabic: string; subtitle: string }> = {
+/** Keep isnad on one line so questionsToResearch / separateQuestions do not split it. */
+function withInlineIsnad(question: string, isnad: string): string {
+  const asked = question.trim();
+  const notes = isnad.trim();
+  if (!asked) return notes;
+  if (!notes) return asked;
+  if (asked.toLowerCase().includes(notes.toLowerCase())) return asked;
+  return `${asked} [Isnad: ${notes}]`;
+}
+
+const DESK_FRAME: Record<ResearchDeskName, { title: string; arabic: string; subtitle: string }> = {
   quran: {
     title: 'Explore a verse, understand its reading',
     arabic: 'القرآن',
     subtitle: 'Ask in your own words. A photo, a file, or the microphone can fill the box.',
   },
   knowledge: {
-    title: 'Explore a question, understand its sources',
+    title: 'Research & Studio Command Center',
     arabic: 'طلب العلم فريضة',
-    subtitle: 'Ask in your own words. A photo, a file, or the microphone can fill the box.',
+    subtitle: 'One desk for Islamic deep research and interfaith comparison — primary texts first, then synthesis.',
+  },
+  hadith: {
+    title: 'Research & Studio Command Center',
+    arabic: 'طلب العلم فريضة',
+    subtitle: 'Hadith-primary verification with the same 7-agent Command Center. Optional isnad details below.',
   },
   books: {
     title: 'Explore a book, understand its sources',
@@ -74,6 +91,16 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const bookId = Number(bookParam);
   const selectedBook = Number.isInteger(bookId) && bookId > 0 ? bookId : null;
   const [question, setQuestion] = useState(params.get('q') ?? '');
+  /** Device-saved Hadith workbench report restored into the unified desk. */
+  const [restoredWorkbench, setRestoredWorkbench] = useState<SavedResearchRecord | null>(null);
+  /** One-shot guard so legacy page-query seeds do not rewrite the box after the seeker clears it. */
+  const pageQuerySeededRef = useRef(false);
+
+  function dismissRestoredWorkbench() {
+    if (!restoredWorkbench) return;
+    setRestoredWorkbench(null);
+    dossierWorkbench.clear();
+  }
   const askedParam = params.get('q');
   const jobParam = params.get('job');
   const [jobId, setJobId] = useState<string | null>(jobParam);
@@ -420,10 +447,39 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   }
 
   function switchToComparativeFromSuggestion() {
+    if (!comparativeEnabled) {
+      setComparativeError(null);
+      setResearchMode('islamic');
+      return;
+    }
     applySuggestedTraditions(suggestedTraditions);
     setResearchMode('comparative');
     setComparativeError(null);
   }
+
+  // Legacy Hadith share links put q/preset/hadith on the page query with #/screen-15.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (pageQuerySeededRef.current) return;
+    // Hash q/job/reportId already owns the desk — never rewrite from the page query.
+    if (params.get('q')?.trim() || params.get('job') || params.get('reportId')) {
+      pageQuerySeededRef.current = true;
+      return;
+    }
+    const page = new URLSearchParams(window.location.search);
+    const pageQ = (page.get('q') || page.get('hadith') || '').trim();
+    const presetId = page.get('preset');
+    if (!pageQ && !presetId) {
+      pageQuerySeededRef.current = true;
+      return;
+    }
+    pageQuerySeededRef.current = true;
+    const seed = pageQ
+      ? pageQ
+      : SAMPLE_HADITHS.find(item => item.id === presetId)?.hadith_text ?? '';
+    if (!seed.trim()) return;
+    setQuestion(current => (current.trim() ? current : seed.slice(0, 4000)));
+  }, [params]);
 
   /** Drop in-flight comparative work so a late fetch cannot rewrite Islamic dossier chrome. */
   function invalidateComparativeSubmit() {
@@ -502,6 +558,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   async function submitComparative(asked: string) {
     const trimmed = asked.trim();
     if (trimmed.length < 3) return;
+    dismissRestoredWorkbench();
     setError(null);
     setComparativeError(null);
     // Keep the prior comparativeResult until a successful response replaces it.
@@ -602,12 +659,18 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     event?.preventDefault();
     const clarifying = extra?.clarified === true;
     const field = extra?.asked ?? question;
-    if (researchMode === 'comparative' && comparativeEnabled) {
+    // Comparative chrome without the deployment flag must not block Islamic Ask / board fetch.
+    const runComparative = researchMode === 'comparative' && comparativeEnabled;
+    if (researchMode === 'comparative' && !comparativeEnabled) {
+      setResearchMode('islamic');
+    }
+    if (runComparative) {
       await submitComparative(field);
       return;
     }
     const pieces = questionsToResearch(field, clarifying ? null : remote.data?.job.question ?? null, clarifying);
     if (!pieces.length) return;
+    dismissRestoredWorkbench();
     setError(null);
     setComparativeResult(null);
     setInstantDossier(null);
@@ -661,6 +724,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   }
 
   async function researchSeparate(piece: string) {
+    dismissRestoredWorkbench();
     setError(null);
     try {
       const started = await researchOne(piece, { force: true });
@@ -699,7 +763,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         jobStatus: job.status,
       })
     : null;
-  const frame = desk === 'hadith' ? null : DESK_FRAME[desk];
+  const frame = DESK_FRAME[desk];
 
   function download() {
     if (!model || !job) return;
@@ -732,12 +796,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const jumpToProofPassageIds = new Set(supportedClaims.flatMap(claim => claim.passageIds));
 
   return (
-    <div className="space-y-6">
-      {desk === 'hadith' ? (
-        <Suspense fallback={<Loading />}>
-          <DossierWorkbench />
-        </Suspense>
-      ) : frame && (
+    <div className="space-y-6" data-testid="unified-research-command-center" data-research-desk={desk}>
+      {frame && (
         <ResearchFrame
           title={frame.title}
           arabic={frame.arabic}
@@ -826,7 +886,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             </div>
           )}
           <ComparativeResearchPanel
-            enabled={comparativeEnabled}
+            // Always show the Command Center scope toggle; comparative runs still respect the flag.
+            enabled
+            comparativeAvailable={comparativeEnabled}
             question={question}
             mode={researchMode}
             traditions={comparativeTraditions}
@@ -834,6 +896,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             error={comparativeError}
             busy={comparativeBusy}
             onModeChange={next => {
+              // Scope toggle stays visible, but Interfaith Comparative cannot arm without the flag.
+              if (next === 'comparative' && !comparativeEnabled) {
+                setComparativeError(null);
+                setResearchMode('islamic');
+                return;
+              }
               // Only when actually leaving Comparative: bump generation / abort, and drop the
               // comparative-held sticky lock (finally skips clearing after the generation bump).
               // Do not clear researchInFlight on a no-op Islamic re-click — that lock is shared.
@@ -853,33 +921,49 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           />
         </ResearchFrame>
       )}
-      {desk !== 'hadith' && (
-        <div className="space-y-4">
-          {otherQuestions.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-sm leading-relaxed text-ink/75">This record joined more than one question. Each question keeps its own research.</p>
-              {otherQuestions.map(item => (
-                <Button key={item} type="button" variant="soft" onClick={() => void researchSeparate(item)}>
-                  {item}
-                </Button>
-              ))}
-            </div>
-          )}
-          {chapters.length > 1 && (
-            <ul className="space-y-2">
-              {chapters.map((chapter, index) => (
-                <li key={chapter.id}>
-                  <a href={hrefFor(chapter.scope, chapter.id, chapter.forwarded === true, chapter.question)} className="text-sm font-medium text-pine hover:underline">
-                    Chapter {index + 1}. {chapter.question}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-          {notice && <Notice>{notice}</Notice>}
-          {error && <ErrorNote message={error} />}
-        </div>
+      {restoredWorkbench && (
+        <section
+          data-testid="restored-hadith-workbench"
+          className="space-y-2 rounded-3xl border border-gold/40 bg-parchment p-3 sm:p-4"
+        >
+          <header className="px-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-pine/70">
+              Device-saved Hadith workbench report
+            </p>
+            <p className={`${profileFontClass(lang)} mt-1 text-sm text-ink/80`}>
+              Restored the original saved analysis and audio for this question — not a fresh live synthesis.
+            </p>
+          </header>
+          <Suspense fallback={<Loading />}>
+            <DossierWorkbench />
+          </Suspense>
+        </section>
       )}
+      <div className="space-y-4">
+        {otherQuestions.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm leading-relaxed text-ink/75">This record joined more than one question. Each question keeps its own research.</p>
+            {otherQuestions.map(item => (
+              <Button key={item} type="button" variant="soft" onClick={() => void researchSeparate(item)}>
+                {item}
+              </Button>
+            ))}
+          </div>
+        )}
+        {chapters.length > 1 && (
+          <ul className="space-y-2">
+            {chapters.map((chapter, index) => (
+              <li key={chapter.id}>
+                <a href={hrefFor(chapter.scope, chapter.id, chapter.forwarded === true, chapter.question)} className="text-sm font-medium text-pine hover:underline">
+                  Chapter {index + 1}. {chapter.question}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        {notice && <Notice>{notice}</Notice>}
+        {error && <ErrorNote message={error} />}
+      </div>
 
       {isCountdownActive && (
         <SevenAgentCountdownCard
@@ -1092,13 +1176,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         </details>
       )}
 
-      {/* Tier 4 footer: one Saved Research Archive drawer (no duplicate grids). */}
+      {/* Tier 4 footer: one Saved Research Archive drawer (no duplicate Hub/Hadith lists). */}
       <RecentSevenAgentDossiers
-        activeQuestion={
-          desk === 'hadith'
-            ? dossierWorkbench.matn || sevenAgentDossier?.question || activeResearchQuery
-            : sevenAgentDossier?.question || activeResearchQuery
-        }
+        activeQuestion={sevenAgentDossier?.question || activeResearchQuery}
         jobHistory={history.map(item => ({
           id: item.id,
           question: item.question,
@@ -1106,31 +1186,37 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           href: researchHref(entry, item.id, item.language as Lang, false, selectedBook),
         }))}
         onOpenLocalSaved={record => {
-          if (desk !== 'hadith') {
-            window.location.hash = `#/hadith/research?lang=${record.language}&q=${encodeURIComponent(record.question.trim().slice(0, 4000))}`;
+          const asked = withInlineIsnad(record.question, record.isnad || '').slice(0, 4000);
+          setQuestion(asked);
+          setRestoredWorkbench(null);
+          // Restore the persisted Hadith workbench analysis/audio instead of re-running synthesis.
+          if (record.status === 'ready' && record.analysis) {
+            clearComparativeChrome();
+            setAskPending(false);
+            setPendingQuestion(null);
+            setResearchInFlight(false);
+            setInstantDossier(null);
+            setRestoredWorkbench(record);
+            dossierWorkbench.openSaved(record);
+            window.setTimeout(() => {
+              document
+                .getElementById('dossier-results-anchor')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 60);
             return;
           }
-          dossierWorkbench.openSaved(record);
-          window.setTimeout(() => {
-            document
-              .getElementById('dossier-results-anchor')
-              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }, 60);
+          window.location.hash = `#/hub/research?lang=${encodeURIComponent(record.language)}&q=${encodeURIComponent(asked)}`;
         }}
         onResearchLocalAgain={record => {
-          if (desk !== 'hadith') {
-            window.location.hash = `#/hadith/research?lang=${record.language}&q=${encodeURIComponent(record.question.trim().slice(0, 4000))}`;
-            return;
-          }
-          void dossierWorkbench.run(record.question, record.isnad || '', record.language);
+          const asked = withInlineIsnad(record.question, record.isnad || '');
+          setRestoredWorkbench(null);
+          setQuestion(asked);
+          void submit(undefined, { asked });
         }}
         onSelectDossier={selected => {
-          if (desk === 'hadith') {
-            void dossierWorkbench.run(selected.question, '', selected.lang);
-            return;
-          }
           // Archived Islamic dossiers must leave Comparative chrome so the board can render.
           // Also bump the submit generation / abort so a late comparative success cannot overwrite this dossier.
+          dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);
           setPendingQuestion(null);
@@ -1145,11 +1231,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           }, 60);
         }}
         onOpenRoundtable={selected => {
-          if (desk === 'hadith') {
-            void dossierWorkbench.run(selected.question, '', selected.lang);
-            dossierWorkbench.setStep('roundtable');
-            return;
-          }
+          dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);
           setPendingQuestion(null);
