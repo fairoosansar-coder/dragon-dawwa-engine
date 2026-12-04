@@ -24,7 +24,11 @@ import {
   Square,
   Volume2,
 } from 'lucide-react';
-import { setAudioPlaybackRate } from '../../lib/audio.ts';
+import {
+  bindExternalStop,
+  claimPlayback,
+  setAudioPlaybackRate,
+} from '../../lib/audio.ts';
 import { splitTextIntoSpeechLines, useLineByLineTts } from '../../lib/lineByLineTts.ts';
 import { useApp, useStored } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
@@ -43,8 +47,11 @@ import {
 import {
   ComparativeLiveStudioStage,
 } from './ComparativeLiveStudioStage.tsx';
+import { SevenAgentLiveStudioStage } from './SevenAgentLiveStudioStage.tsx';
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
+import { buildGuaranteedSevenAgentStudioCues } from '../../shared/research/sevenAgentStudioCues.ts';
 import {
+  actIdForRoundtableChapter,
   agentReportBody,
   bayanNarrationText,
   formatAgentConfidenceLabel,
@@ -55,6 +62,7 @@ import {
   reportOriginLabel,
   stampRoundtableChapters,
   visibleSpecialistAgents,
+  type SevenAgentBroadcastActId,
   type SevenAgentResearchDossier,
   type SpecialistAgentFinding,
 } from '../../shared/sevenAgentTypes.ts';
@@ -482,16 +490,30 @@ function ComparativeSevenRoleBoard({
       collection: item.work,
       canonicalUrl: item.canonicalUrl ?? null,
     })),
-    roundtableTurns: visibleTurns.map(({ turn }) => ({
-      speaker: turn.speaker,
-      // Avoid duplicate "Islamic Scholar Desk / Islamic Scholar Desk" headers on reopen.
-      role: turn.actId
-        ? String(turn.actId).replace(/_/g, ' ')
-        : comparativeHadithVoiceProfileForSpeaker(turn.speaker),
-      voiceProfile: comparativeHadithVoiceProfileForSpeaker(turn.speaker),
-      text: turn.text,
-      actId: turn.actId,
-    })),
+    // Stamp chapters/actIds from dialogue order — never force tradition_seat when actId is missing.
+    roundtableTurns: stampRoundtableChapters(
+      visibleTurns.map(({ turn }) => {
+        const rawAct = turn.actId;
+        const actId: SevenAgentBroadcastActId | undefined =
+          rawAct === 'opening_scene'
+          || rawAct === 'tradition_seat'
+          || rawAct === 'islamic_seat'
+          || rawAct === 'common_seat'
+          || rawAct === 'closing'
+            ? rawAct
+            : undefined;
+        return {
+          speaker: turn.speaker,
+          // Avoid duplicate "Islamic Scholar Desk / Islamic Scholar Desk" headers on reopen.
+          role: actId
+            ? String(actId).replace(/_/g, ' ')
+            : comparativeHadithVoiceProfileForSpeaker(turn.speaker),
+          voiceProfile: comparativeHadithVoiceProfileForSpeaker(turn.speaker),
+          text: turn.text,
+          ...(actId ? { actId } : {}),
+        };
+      }),
+    ),
     // Keep archive script for reopen/TTS — not rendered as a second visible transcript block.
     roundtableScriptText: scriptText || visibleTurns.map(({ turn }) => `${turn.speaker}: ${turn.text}`).join('\n'),
     scienceForesight: {
@@ -930,6 +952,17 @@ function IslamicSevenAgentResearchBoard({
   );
   const [speed, setSpeed] = useStored<HadithPlaybackSpeed>('kf-hadith-voice-speed', 1);
   const [wallToast, setWallToast] = useState<string | null>(null);
+  const mixAudioRef = useRef<HTMLAudioElement | null>(null);
+  const mixUrlRef = useRef<string | null>(null);
+  const mixRequestGenRef = useRef(0);
+  const mixAbortRef = useRef<AbortController | null>(null);
+  /** True until the in-flight mix fetch settles (including after abort). */
+  const mixInFlightRef = useRef(false);
+  const mixTimingsRef = useRef<Array<{ lineId: string; offsetSec: number; durationSec: number }>>([]);
+  const [mixPlaying, setMixPlaying] = useState(false);
+  const [mixBusy, setMixBusy] = useState(false);
+  const [mixActiveTurn, setMixActiveTurn] = useState(-1);
+  const [mixDetail, setMixDetail] = useState<string | null>(null);
 
   const closeMorePanel = (restoreFocus = false) => {
     setMoreOpen(false);
@@ -942,6 +975,33 @@ function IslamicSevenAgentResearchBoard({
     setInternalRoundtableOpen(roundtableOpen);
     if (roundtableOpen) setDetailExpanded(true);
   }, [roundtableOpen]);
+
+  useEffect(() => {
+    return () => {
+      mixRequestGenRef.current += 1;
+      mixAbortRef.current?.abort();
+      mixAbortRef.current = null;
+      bindExternalStop(null);
+      if (mixAudioRef.current) {
+        mixAudioRef.current.pause();
+        mixAudioRef.current = null;
+      }
+      if (mixUrlRef.current) {
+        URL.revokeObjectURL(mixUrlRef.current);
+        mixUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mixAudioRef.current) {
+      try {
+        mixAudioRef.current.playbackRate = speed;
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [speed]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -1003,6 +1063,10 @@ function IslamicSevenAgentResearchBoard({
   const bayanAgent =
     visibleAgents.find(agent => agent.agentId === 'executive_synthesis') ?? null;
   const roundtableTurns = stampRoundtableChapters(dossier.roundtableTurns);
+  const studioCues: ComparativeStudioCue[] = buildGuaranteedSevenAgentStudioCues(
+    roundtableTurns,
+    (dossier.studioCues as ComparativeStudioCue[] | undefined) ?? null,
+  );
   // Keep original TTS indices, but never render blank duplicate speaker headers
   // for empty text chunks (seen above populated Tamil Zainab turns).
   const visibleRoundtableTurns = roundtableTurns
@@ -1026,6 +1090,9 @@ function IslamicSevenAgentResearchBoard({
     lineSpeakers?: Array<string | null | undefined>,
   ) => {
     if (!lines.length) return;
+    // lineTts uses stopAudio (not claimPlayback) — explicitly stop the mastered mix.
+    invalidatePendingMix();
+    stopMixPlayback();
     if (lineTts.sessionId === sessionId && lineTts.status === 'playing') {
       lineTts.pause();
       return;
@@ -1106,21 +1173,30 @@ function IslamicSevenAgentResearchBoard({
     );
   };
 
-  const handlePlayRoundtable = (startTurnIdx = 0) => {
+  const stopMixPlayback = () => {
+    if (mixAudioRef.current) {
+      mixAudioRef.current.pause();
+      mixAudioRef.current = null;
+    }
+    bindExternalStop(null);
+    setMixPlaying(false);
+    setMixActiveTurn(-1);
+  };
+
+  const invalidatePendingMix = () => {
+    mixRequestGenRef.current += 1;
+    mixAbortRef.current?.abort();
+    mixAbortRef.current = null;
+    // Keep mixInFlightRef until the aborted fetch's finally — blocks a second
+    // paid mix from starting while the first server job is still winding down.
+    if (!mixInFlightRef.current) setMixBusy(false);
+  };
+
+  const playRoundtableLineByLine = (startTurnIdx = 0) => {
     // Speak turn text only (no "Speaker:" prefix); voice comes from lineSpeakers.
-    // Controller expands long turns into sequential same-speaker chunks and maps
-    // currentSourceIndex → original turn for highlight / click-to-play.
     const lines = roundtableTurns.map(t => t.text);
     const lineSpeakers = roundtableTurns.map(t => t.speaker);
     if (!lines.some(t => t.trim())) return;
-    if (
-      startTurnIdx === 0 &&
-      lineTts.sessionId === roundtableSessionId &&
-      lineTts.status === 'playing'
-    ) {
-      lineTts.pause();
-      return;
-    }
     setAudioPlaybackRate(speed);
     void lineTts.start({
       sessionId: roundtableSessionId,
@@ -1131,6 +1207,198 @@ function IslamicSevenAgentResearchBoard({
       voiceProfile: profile.id,
       speed,
     });
+  };
+
+  const turnIndexForMixTime = (currentTime: number): number => {
+    const timings = mixTimingsRef.current;
+    if (!timings.length) {
+      const n = Math.max(1, roundtableTurns.length);
+      if (!Number.isFinite(currentTime)) return 0;
+      // Fallback only when timings unavailable.
+      const audio = mixAudioRef.current;
+      const dur = audio?.duration;
+      if (!dur || !Number.isFinite(dur) || dur <= 0) return 0;
+      return Math.min(n - 1, Math.floor((currentTime / dur) * n));
+    }
+    // Map clip timings (incl. #n chunks) onto original turn order by base line id.
+    const turnOffsets = roundtableTurns.map((turn, index) => {
+      const baseId = turn.id || `rt:${index}`;
+      const matching = timings.filter(
+        t => t.lineId === baseId || t.lineId.startsWith(`${baseId}#`),
+      );
+      if (!matching.length) return { index, offsetSec: Number.POSITIVE_INFINITY };
+      return {
+        index,
+        offsetSec: Math.min(...matching.map(t => t.offsetSec)),
+      };
+    });
+    let active = 0;
+    for (const row of turnOffsets) {
+      if (currentTime + 0.02 >= row.offsetSec) active = row.index;
+    }
+    return active;
+  };
+
+  const startMixFromBase64 = (
+    audioBase64: string,
+    mimeType: string,
+    speechTimings?: Array<{ lineId: string; offsetSec: number; durationSec: number }>,
+  ) => {
+    stopMixPlayback();
+    lineTts.stop();
+    mixTimingsRef.current = Array.isArray(speechTimings) ? speechTimings : [];
+    const bytes = Uint8Array.from(atob(audioBase64), c => c.charCodeAt(0));
+    const blob = new Blob([bytes], { type: mimeType || 'audio/mpeg' });
+    if (mixUrlRef.current) URL.revokeObjectURL(mixUrlRef.current);
+    const url = URL.createObjectURL(blob);
+    mixUrlRef.current = url;
+    const audio = new Audio(url);
+    audio.playbackRate = speed;
+    mixAudioRef.current = audio;
+    bindExternalStop(() => {
+      invalidatePendingMix();
+      stopMixPlayback();
+    });
+    audio.ontimeupdate = () => {
+      setMixActiveTurn(turnIndexForMixTime(audio.currentTime));
+    };
+    audio.onended = () => {
+      setMixPlaying(false);
+      setMixActiveTurn(-1);
+      bindExternalStop(null);
+    };
+    audio.onpause = () => setMixPlaying(false);
+    audio.onplay = () => {
+      claimPlayback(audio);
+      setMixPlaying(true);
+    };
+    claimPlayback(audio);
+    void audio.play().then(() => setMixPlaying(true)).catch(() => {
+      // Drop the failed element so the next Play cannot resume a broken mix
+      // over the line-by-line fallback.
+      stopMixPlayback();
+      if (mixUrlRef.current) {
+        URL.revokeObjectURL(mixUrlRef.current);
+        mixUrlRef.current = null;
+      }
+      playRoundtableLineByLine(0);
+    });
+  };
+
+  const handlePlayRoundtable = (
+    startTurnIdx = 0,
+    source: 'main' | 'transcript' = 'main',
+  ) => {
+    const lines = roundtableTurns.map(t => t.text);
+    if (!lines.some(t => t.trim())) return;
+
+    // Prefer mastered studio-mix (voices + foley + vocal/duff bed) for main Play.
+    if (source === 'main' && startTurnIdx === 0) {
+      if (mixPlaying && mixAudioRef.current) {
+        mixAudioRef.current.pause();
+        setMixPlaying(false);
+        return;
+      }
+      if (mixAudioRef.current && !mixPlaying) {
+        claimPlayback(mixAudioRef.current);
+        try {
+          mixAudioRef.current.playbackRate = speed;
+        } catch {
+          /* ignore */
+        }
+        void mixAudioRef.current.play().then(() => setMixPlaying(true)).catch(() => {
+          playRoundtableLineByLine(0);
+        });
+        return;
+      }
+      if (
+        lineTts.sessionId === roundtableSessionId &&
+        lineTts.status === 'playing'
+      ) {
+        lineTts.pause();
+        return;
+      }
+      if (mixBusy || mixInFlightRef.current) return;
+      const requestGen = ++mixRequestGenRef.current;
+      mixAbortRef.current?.abort();
+      const abort = new AbortController();
+      mixAbortRef.current = abort;
+      mixInFlightRef.current = true;
+      setMixBusy(true);
+      setMixDetail(
+        labelLang === 'ta'
+          ? 'பல குரல்கள் + சூழலை கலக்கிறது…'
+          : labelLang === 'si'
+            ? 'බහු හඬ + වාතාවරණය මිශ්‍ර කරමින්…'
+            : 'Mixing multi-voice + atmosphere…',
+      );
+      void (async () => {
+        try {
+          const res = await fetch('/api/research/seven-agents/studio-mix', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            signal: abort.signal,
+            body: JSON.stringify({
+              dossierId: dossier.id,
+              lang,
+              // dossierId is authoritative server-side; turns kept as cache-miss fallback.
+              turns: roundtableTurns.map(t => ({
+                id: t.id,
+                speaker: t.speaker,
+                role: t.role,
+                voiceProfile: t.voiceProfile,
+                text: t.text,
+                chapter: t.chapter,
+                actId: t.actId,
+              })),
+            }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (requestGen !== mixRequestGenRef.current || abort.signal.aborted) return;
+          if (!res.ok || !body?.mix?.audioBase64) {
+            setMixDetail(
+              body?.error || body?.mix?.detail || 'Studio mix unavailable — using voice-only playback',
+            );
+            playRoundtableLineByLine(0);
+            return;
+          }
+          setMixDetail(
+            typeof body.mix.detail === 'string'
+              ? body.mix.detail
+              : `Mixed with ${Array.isArray(body.mix.cuesUsed) ? body.mix.cuesUsed.length : 0} atmosphere cue(s)`,
+          );
+          startMixFromBase64(
+            String(body.mix.audioBase64),
+            String(body.mix.mimeType || 'audio/mpeg'),
+            Array.isArray(body.mix.speechTimings) ? body.mix.speechTimings : undefined,
+          );
+        } catch (err) {
+          if (requestGen !== mixRequestGenRef.current || abort.signal.aborted) return;
+          setMixDetail(err instanceof Error ? err.message : 'Studio mix failed');
+          playRoundtableLineByLine(0);
+        } finally {
+          // Always release after this fetch settles (success, error, or abort)
+          // so a second paid mix cannot overlap the first server job.
+          mixInFlightRef.current = false;
+          setMixBusy(false);
+        }
+      })();
+      return;
+    }
+
+    // Chapter / turn seek: invalidate pending mix + keep line-by-line highlight accuracy.
+    invalidatePendingMix();
+    stopMixPlayback();
+    if (
+      source === 'main' &&
+      lineTts.sessionId === roundtableSessionId &&
+      lineTts.status === 'playing'
+    ) {
+      lineTts.pause();
+      return;
+    }
+    playRoundtableLineByLine(startTurnIdx);
   };
 
   const handleShareToFaithWall = async () => {
@@ -1162,8 +1430,15 @@ function IslamicSevenAgentResearchBoard({
     window.setTimeout(() => setWallToast(null), 4000);
   };
 
-  const isRoundtablePlaying = lineTts.isPlayingSession(roundtableSessionId);
-  const isRoundtableLoading = lineTts.isLoadingSession(roundtableSessionId);
+  const isRoundtablePlaying =
+    mixPlaying || lineTts.isPlayingSession(roundtableSessionId);
+  const isRoundtableLoading =
+    mixBusy || lineTts.isLoadingSession(roundtableSessionId);
+  const activeRoundtableIndex = mixPlaying
+    ? mixActiveTurn
+    : lineTts.sessionId === roundtableSessionId && lineTts.status !== 'idle'
+      ? lineTts.currentSourceIndex
+      : -1;
   const isSciencePlaying = lineTts.isPlayingSession(scienceSessionId);
   const isScienceLoading = lineTts.isLoadingSession(scienceSessionId);
   const isVerdictPlaying = lineTts.isPlayingSession(verdictSessionId);
@@ -1770,6 +2045,27 @@ function IslamicSevenAgentResearchBoard({
           </div>
         </div>
 
+        {isRoundtableVisible && (
+          <div className="mt-4">
+            <SevenAgentLiveStudioStage
+              lang={lang}
+              turns={roundtableTurns}
+              studioCues={studioCues}
+              activeTurnIndex={activeRoundtableIndex}
+              playing={isRoundtablePlaying}
+              atmosphereDetail={mixDetail}
+            />
+            {mixDetail && (
+              <p
+                data-testid="seven-agent-mix-status"
+                className="mb-3 text-[11px] font-semibold text-stone-600"
+              >
+                {mixDetail}
+              </p>
+            )}
+          </div>
+        )}
+
         {isRoundtableVisible && roundtableChapters.length > 0 && (
           <div
             data-testid="roundtable-chapter-pills"
@@ -1786,7 +2082,7 @@ function IslamicSevenAgentResearchBoard({
                   // Chapter pills only render while the studio is already open —
                   // do not call setRoundtableVisible(true) (it re-scrolls the studio
                   // header after 60ms and overrides this turn-level jump).
-                  handlePlayRoundtable(chip.index);
+                  handlePlayRoundtable(chip.index, 'transcript');
                   document
                     .getElementById(`roundtable-turn-anchor-${chip.index}`)
                     ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1810,12 +2106,9 @@ function IslamicSevenAgentResearchBoard({
         {isRoundtableVisible && (
         <div className="mt-4 space-y-3" data-testid="roundtable-speaker-list">
           {visibleRoundtableTurns.map(({ turn, index: idx }) => {
-            const isTurnActive =
-              lineTts.sessionId === roundtableSessionId &&
-              lineTts.status !== 'idle' &&
-              lineTts.currentSourceIndex === idx;
+            const isTurnActive = activeRoundtableIndex === idx;
             const isTurnLoading =
-              isTurnActive && lineTts.status === 'loading';
+              isTurnActive && (mixBusy || lineTts.status === 'loading');
             const isHostTurn = /feroz|\bhost\b/i.test(turn.speaker);
             const turnAccent =
               turn.voiceProfile === 'noor'
@@ -1825,6 +2118,15 @@ function IslamicSevenAgentResearchBoard({
                   : isHostTurn
                     ? { badgeBg: '#FEF9C3', badgeText: '#713F12', borderHex: '#CA8A04' }
                     : { badgeBg: '#D1FAE5', badgeText: '#064E3B', borderHex: '#10B981' };
+            const orbGlow = isTurnActive
+              ? turn.voiceProfile === 'noor'
+                ? '0 0 18px rgba(20, 184, 166, 0.45)'
+                : turn.voiceProfile === 'yusuf'
+                  ? '0 0 18px rgba(245, 158, 11, 0.4)'
+                  : isHostTurn
+                    ? '0 0 18px rgba(202, 138, 4, 0.45)'
+                    : '0 0 18px rgba(16, 185, 129, 0.45)'
+              : undefined;
 
             return (
               <div
@@ -1833,13 +2135,14 @@ function IslamicSevenAgentResearchBoard({
                 data-testid={`roundtable-turn-${idx + 1}`}
                 data-tts-line-active={isTurnActive ? 'true' : undefined}
                 data-chapter={turn.chapter || undefined}
-                onClick={() => handlePlayRoundtable(idx)}
+                onClick={() => handlePlayRoundtable(idx, 'transcript')}
                 style={{
                   backgroundColor: isTurnActive ? '#FFFBEB' : '#FFFFFF',
                   color: '#1C1917',
                   borderColor: isTurnActive ? '#F59E0B' : '#E7E0D0',
                   borderLeftWidth: '4px',
                   borderLeftColor: isTurnActive ? '#D97706' : turnAccent.borderHex,
+                  boxShadow: orbGlow,
                 }}
                 className="cursor-pointer scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition hover:shadow-xs"
               >

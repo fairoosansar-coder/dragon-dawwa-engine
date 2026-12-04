@@ -1,0 +1,181 @@
+/**
+ * Guaranteed documentary studio cues for the Islamic 7-Agent Roundtable.
+ * Shared so server mix + client atmosphere pill stay aligned.
+ */
+
+import type { ComparativeStudioCue } from './comparative.ts';
+import type { RoundtableTurn } from '../sevenAgentTypes.ts';
+
+function makeCue(
+  id: string,
+  type: ComparativeStudioCue['type'],
+  prompt: string,
+  durationSeconds: number,
+  beforeLineId: string | null,
+  label: string,
+  actId?: ComparativeStudioCue['actId'],
+): ComparativeStudioCue {
+  return {
+    id,
+    type,
+    prompt,
+    durationSeconds,
+    beforeLineId,
+    label,
+    actId,
+  };
+}
+
+function turnId(turn: RoundtableTurn, index: number): string {
+  return turn.id || `rt:${index}`;
+}
+
+function firstIndexMatching(
+  turns: readonly RoundtableTurn[],
+  test: (t: RoundtableTurn) => boolean,
+): number {
+  const idx = turns.findIndex(test);
+  return idx >= 0 ? idx : 0;
+}
+
+/** Stamp stable line ids so studio cues can anchor beforeLineId. */
+export function withRoundtableLineIds(turns: readonly RoundtableTurn[]): RoundtableTurn[] {
+  return turns.map((turn, index) => ({
+    ...turn,
+    id: turn.id || `rt:${index}`,
+  }));
+}
+
+/**
+ * Always emit intro chime + vocal/duff bed, chapter transition chimes, scene foley,
+ * and outro swell — never leave a 7-agent episode without atmosphere metadata.
+ */
+export function buildGuaranteedSevenAgentStudioCues(
+  turns: readonly RoundtableTurn[],
+  existing?: readonly ComparativeStudioCue[] | null,
+): ComparativeStudioCue[] {
+  const out = [...(existing ?? [])];
+  const has = (needle: string) => out.some(c => c.id.includes(needle));
+  if (!turns.length) return out;
+
+  const firstId = turnId(turns[0]!, 0);
+  const lastId = turnId(turns[turns.length - 1]!, turns.length - 1);
+  const scripturalIdx = firstIndexMatching(
+    turns,
+    t => /scriptural|hadith|evidence/i.test(t.chapter ?? '') || /tariq/i.test(t.speaker),
+  );
+  const fiqhIdx = firstIndexMatching(
+    turns,
+    t => /jurisprudence|hikmah|fiqh/i.test(t.chapter ?? '') || /farhan/i.test(t.speaker),
+  );
+  const modernIdx = firstIndexMatching(
+    turns,
+    t => /modern|application|science/i.test(t.chapter ?? '') || /zainab/i.test(t.speaker),
+  );
+
+  if (!has('opening-chime')) {
+    out.unshift(
+      makeCue(
+        'seven:sfx:opening-chime',
+        'sfx',
+        'soft reverent acoustic studio intro chime, warm wooden room tone, subtle natural resonance, no string instruments, no wind instruments, no melodic instruments',
+        2.2,
+        firstId,
+        '🎙️ Ambience · Studio intro chime',
+        'opening_scene',
+      ),
+    );
+  }
+  if (!has('opening-hum')) {
+    out.push(
+      makeCue(
+        'seven:music:opening-hum',
+        'music',
+        'soft a cappella human vocal hum pad with distant soft duff frame-drum pulse, sparse contemplative atmosphere under speech, strictly no strings no winds no melodic instruments',
+        6,
+        firstId,
+        '🕌 Vocal & Duff Bed',
+        'opening_scene',
+      ),
+    );
+  }
+  if (!has('scene-foley')) {
+    out.push(
+      makeCue(
+        'seven:sfx:scene-foley',
+        'sfx',
+        'quiet human moment foley — soft footsteps on sand or gentle cloth rustle, calm acoustic room tone for opening parable, no instruments',
+        4,
+        firstId,
+        '🎙️ Ambience · Scene foley',
+        'opening_scene',
+      ),
+    );
+  }
+  if (!has('transition-scriptural') && turns[scripturalIdx]) {
+    out.push(
+      makeCue(
+        'seven:sfx:transition-scriptural',
+        'sfx',
+        'subtle 1.2-second warm acoustic chapter chime and gentle studio transition breath at about minus sixteen decibels, soft room tone',
+        1.2,
+        turnId(turns[scripturalIdx]!, scripturalIdx),
+        '🎙️ Ambience · Scriptural Evidence',
+        'tradition_seat',
+      ),
+    );
+  }
+  if (!has('transition-fiqh') && turns[fiqhIdx] && fiqhIdx !== scripturalIdx) {
+    out.push(
+      makeCue(
+        'seven:sfx:transition-fiqh',
+        'sfx',
+        'subtle warm acoustic chapter chime separating scriptural evidence from jurisprudence and hikmah, gentle studio transition breath',
+        1.2,
+        turnId(turns[fiqhIdx]!, fiqhIdx),
+        '🎙️ Ambience · Jurisprudence & Hikmah',
+        'islamic_seat',
+      ),
+    );
+  }
+  if (!has('transition-modern') && turns[modernIdx] && modernIdx !== fiqhIdx) {
+    out.push(
+      makeCue(
+        'seven:sfx:transition-modern',
+        'sfx',
+        'subtle warm acoustic chapter chime into modern application, soft breath pause at about minus sixteen decibels',
+        1.2,
+        turnId(turns[modernIdx]!, modernIdx),
+        '🎙️ Ambience · Modern Application',
+        'common_seat',
+      ),
+    );
+  }
+  if (!has('closing-hum')) {
+    out.push(
+      makeCue(
+        'seven:music:closing-hum',
+        'music',
+        'warm human vocal hum and gentle duff cadence swell after closing synthesis, fade out, a cappella only no melodic instruments',
+        4,
+        lastId,
+        '🕌 Vocal & Duff Bed · Outro',
+        'closing',
+      ),
+    );
+  }
+  if (!has('closing-chime')) {
+    out.push(
+      makeCue(
+        'seven:sfx:closing-chime',
+        'sfx',
+        'soft acoustic studio outro chime with quiet room tone fade, no string or wind instruments',
+        2,
+        lastId,
+        '🎙️ Ambience · Closing',
+        'closing',
+      ),
+    );
+  }
+  return out;
+}

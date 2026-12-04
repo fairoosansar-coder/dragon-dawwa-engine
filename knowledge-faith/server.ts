@@ -95,6 +95,11 @@ import { getResearchJob, seedResearchJob, startResearchJob } from './src/engine/
 import { synthesizeRoundtableVoice } from './src/engine/server/geminiTtsService.ts';
 import { loadLocalizedAyahStudy } from './src/server/ayahStudyService.ts';
 import { getHadithTtsStatus, synthesizeHadithVoice } from './src/server/elevenlabsTts.ts';
+import { mixComparativeEpisode } from './src/server/audio/comparativeEpisodeMix.ts';
+import { buildGuaranteedSevenAgentStudioCues } from './src/shared/research/sevenAgentStudioCues.ts';
+import { stampRoundtableChapters, type RoundtableTurn } from './src/shared/sevenAgentTypes.ts';
+import { comparativeHadithVoiceProfileForSpeaker } from './src/shared/geminiVoices.ts';
+import { chunkSpeechForTts } from './src/server/research/comparative/routes.ts';
 import {
   getSevenAgentDossierById,
   listSevenAgentHistory,
@@ -144,7 +149,7 @@ if (process.env.CODESPACES === 'true' || process.env.CODESPACE_NAME) {
 }
 app.use(ummahQuranMiddleware);
 app.use(ummahStudyMiddleware);
-app.use(['/api/extract-hadith-media', '/api/transcribe-audio', '/api/research/episodes', '/api/research/seven-agents/save'], express.json({ limit: '20mb' }));
+app.use(['/api/extract-hadith-media', '/api/transcribe-audio', '/api/research/episodes', '/api/research/seven-agents/save', '/api/research/seven-agents/studio-mix'], express.json({ limit: '20mb' }));
 app.use(express.json({ limit: '64kb' }));
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -544,6 +549,123 @@ app.post(
     const dossier = req.body?.dossier && typeof req.body.dossier === 'object' ? req.body.dossier : undefined;
     const saved = typeof req.body?.saved === 'boolean' ? req.body.saved : undefined;
     res.json(await toggleServerSavedDossier({ id, question, lang, dossier, saved }));
+  }),
+);
+
+/**
+ * 7-Agent Roundtable studio mix: multi-voice TTS + ElevenLabs/ffmpeg foley +
+ * halal vocal/duff ambient beds. Body may supply turns (preferred) or dossierId.
+ * Registered before `/:id` so `studio-mix` is never captured as an id.
+ */
+app.post(
+  '/api/research/seven-agents/studio-mix',
+  // Paid multi-voice TTS + sound-gen — match comparative studio-mix / dialogue auth.
+  requireSeekerAuth,
+  aiLimiter,
+  route(async (req, res) => {
+    const lang = toLang(req.body?.lang);
+    const dossierId =
+      typeof req.body?.dossierId === 'string' ? req.body.dossierId.trim() : '';
+
+    // Prefer server-stored turns when a dossier id resolves — never synthesize
+    // unbounded client scripts under a known dossier identity. Fall back to
+    // bounded client turns when the live board has not been persisted yet.
+    let turns: RoundtableTurn[] = [];
+    if (dossierId) {
+      const found = await getSevenAgentDossierById(dossierId, lang).catch(() => null);
+      if (found?.roundtableTurns?.length) {
+        turns = found.roundtableTurns;
+      }
+    }
+    if (!turns.length && Array.isArray(req.body?.turns)) {
+      turns = req.body.turns as RoundtableTurn[];
+    }
+    if (!turns.length) {
+      throw new UpstreamError('turns or dossierId with roundtable dialogue is required.', 400);
+    }
+
+    // Synthesis budget — mirror /api/voice/dialogue bounds (request-level aiLimiter
+    // alone does not cover per-chunk TTS fan-out).
+    const MAX_TURNS = 24;
+    const MAX_TOTAL_CHARS = 12_000;
+    if (turns.length > MAX_TURNS) {
+      throw new UpstreamError(`Provide at most ${MAX_TURNS} roundtable turns for studio mix.`, 400);
+    }
+    const totalChars = turns.reduce(
+      (n, turn) => n + String(turn?.text ?? '').trim().length,
+      0,
+    );
+    if (totalChars > MAX_TOTAL_CHARS) {
+      throw new UpstreamError(
+        `Roundtable text must total at most ${MAX_TOTAL_CHARS} characters for studio mix.`,
+        400,
+      );
+    }
+    // Never trust client cue prompts/ids for sound generation — server guarantees
+    // the documentary beds/chimes (also avoids path-injection via cue.id).
+    const stamped = stampRoundtableChapters(turns);
+    const cues = buildGuaranteedSevenAgentStudioCues(stamped);
+
+    // Stop paid synthesis when the browser aborts (seek / navigation / new Play).
+    const cancel = new AbortController();
+    const onClientGone = () => {
+      if (!cancel.signal.aborted) cancel.abort();
+    };
+    req.on('aborted', onClientGone);
+    req.on('close', onClientGone);
+    res.on('close', onClientGone);
+    const assertNotCancelled = () => {
+      if (cancel.signal.aborted || Boolean((req as { aborted?: boolean }).aborted)) {
+        throw new UpstreamError('Studio mix cancelled by client.', 499);
+      }
+    };
+
+    const clips = [];
+    try {
+      for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
+        assertNotCancelled();
+        const turn = stamped[turnIdx]!;
+        const profile =
+          turn.voiceProfile
+          || comparativeHadithVoiceProfileForSpeaker(turn.speaker);
+        const lineId = turn.id || `rt:${turnIdx}`;
+        const chunks = chunkSpeechForTts(turn.text);
+        for (let i = 0; i < chunks.length; i++) {
+          assertNotCancelled();
+          const voice = await synthesizeHadithVoice({
+            text: chunks[i]!,
+            lang,
+            voiceProfile: profile,
+            speaker: turn.speaker,
+            modelId: 'eleven_multilingual_v2',
+          });
+          clips.push({
+            lineId: i === 0 ? lineId : `${lineId}#${i + 1}`,
+            speaker: turn.speaker,
+            audioBase64: voice.audioBase64,
+            mimeType: voice.mimeType,
+          });
+        }
+      }
+
+      assertNotCancelled();
+      const mix = await mixComparativeEpisode({
+        clips,
+        cues,
+        signal: cancel.signal,
+      });
+      assertNotCancelled();
+      res.json({
+        dossierId: dossierId || null,
+        voiceCast: clips.map(c => ({ lineId: c.lineId, speaker: c.speaker })),
+        cues,
+        mix,
+      });
+    } finally {
+      req.off('aborted', onClientGone);
+      req.off('close', onClientGone);
+      res.off('close', onClientGone);
+    }
   }),
 );
 

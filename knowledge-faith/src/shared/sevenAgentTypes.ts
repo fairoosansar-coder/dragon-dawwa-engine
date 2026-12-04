@@ -93,7 +93,17 @@ export interface ModernScienceForesight {
   methodologicalNote: string;
 }
 
+/** Documentary beat ids for 7-Agent studio mix (maps onto ComparativeStudioCue actId). */
+export type SevenAgentBroadcastActId =
+  | 'opening_scene'
+  | 'tradition_seat'
+  | 'islamic_seat'
+  | 'common_seat'
+  | 'closing';
+
 export interface RoundtableTurn {
+  /** Stable line id for studio-cue anchoring (`rt:0`, `rt:1`, …). Not spoken. */
+  id?: string;
   speaker: string;
   role: string;
   voiceProfile: 'tariq' | 'yusuf' | 'noor';
@@ -102,6 +112,8 @@ export interface RoundtableTurn {
   chapter?: string;
   /** Approximate start stamp (m:ss). Not spoken. */
   at?: string;
+  /** Documentary act for atmosphere pill / cue placement. Not spoken. */
+  actId?: SevenAgentBroadcastActId;
 }
 
 /** True when the agent is a sources_only / unavailable synthesis stub (not a real finding). */
@@ -346,7 +358,19 @@ export function chapterForRoundtableTurn(
   return atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
 }
 
-/** Stamp thematic chapters by dialogue section (not raw turn index). Not spoken. */
+/** Map thematic chapter → documentary act for cue / atmosphere placement. */
+export function actIdForRoundtableChapter(
+  chapter: string | undefined,
+): SevenAgentBroadcastActId {
+  const c = (chapter ?? '').toLowerCase();
+  if (/open/.test(c)) return 'opening_scene';
+  if (/close/.test(c)) return 'closing';
+  if (/modern|application|science/.test(c)) return 'common_seat';
+  if (/jurisprud|hikmah|fiqh/.test(c)) return 'islamic_seat';
+  return 'tradition_seat';
+}
+
+/** Stamp thematic chapters, line ids, and act ids. Not spoken. */
 export function stampRoundtableChapters(
   turns: readonly RoundtableTurn[],
 ): RoundtableTurn[] {
@@ -359,7 +383,13 @@ export function stampRoundtableChapters(
     if (!chapter) {
       chapter = chapterForRoundtableTurn(turn.speaker, index, turns.length, anchors);
     }
-    return { ...turn, chapter, at: turn.at || at };
+    return {
+      ...turn,
+      id: turn.id || `rt:${index}`,
+      chapter,
+      at: turn.at || at,
+      actId: turn.actId || actIdForRoundtableChapter(chapter),
+    };
   });
 }
 
@@ -378,6 +408,19 @@ export interface SevenAgentResearchDossier {
   scienceForesight: ModernScienceForesight;
   roundtableTurns: RoundtableTurn[];
   roundtableScriptText: string;
+  /**
+   * Documentary studio cues (opening vocal/duff bed, chapter chimes, scene foley, outro).
+   * Never concatenated into TTS script text — consumed by the studio-mix engine.
+   */
+  studioCues?: Array<{
+    id: string;
+    type: 'sfx' | 'music' | 'pause';
+    prompt: string;
+    durationSeconds: number;
+    beforeLineId?: string | null;
+    label?: string;
+    actId?: string;
+  }>;
   createdAt: string;
   /** Honest synthesis state for UI precedence and banners. */
   status: SevenAgentSynthesisStatus;

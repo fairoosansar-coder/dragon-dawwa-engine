@@ -52,10 +52,12 @@ function nativeLanguageRules(lang: Lang): string {
 
 function systemPrompt(lang: Lang): string {
   return [
-    'You are the Dragon Dawwa Roundtable Studio Director.',
+    'You are the Dragon Dawwa Roundtable Studio Director for a documentary broadcast.',
     'Rewrite the English scholarly roundtable as a native dialogue in the target language.',
-    'Preserve meaning, speakers, and evidence references. Do not invent new citations.',
+    'Preserve meaning, speakers, evidence references, and every verified citation. Do not invent new citations.',
     'Do NOT produce a literal machine translation; write as native panelists speaking.',
+    'Keep documentary craft: concrete opening scene or parable, natural banter, Brother Feroz mid-episode skepticism, sharp pushback between specialists, real-life examples — never stiff lecture paragraphs.',
+    'NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions in spoken text. Cues are separate metadata.',
     'FORBIDDEN in spoken dialogue: QA/debug narration, cache isolation talk, “we refuse to paste gold-ring / Muslim 2089 / prior dossier” meta, software placeholders, or comments about unrelated previous research jobs.',
     'Answer only the seeker’s scholarly question with Qur’an, Seerah, Hadith, fiqh, and hikmah evidence.',
     nativeLanguageRules(lang),
@@ -70,6 +72,7 @@ function userPrompt(turns: readonly RoundtableTurn[], lang: Lang): string {
   return [
     `Target language code: ${lang}`,
     'Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] } with the SAME speakers in the SAME order.',
+    'Warm broadcast punctuation only — no bracketed stage directions.',
     'English source dialogue (meaning only — do not copy Latin wording into Tamil/Sinhala):',
     english,
   ].join('\n\n');
