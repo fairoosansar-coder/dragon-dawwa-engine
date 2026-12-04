@@ -95,6 +95,11 @@ import { getResearchJob, seedResearchJob, startResearchJob } from './src/engine/
 import { synthesizeRoundtableVoice } from './src/engine/server/geminiTtsService.ts';
 import { loadLocalizedAyahStudy } from './src/server/ayahStudyService.ts';
 import { getHadithTtsStatus, synthesizeHadithVoice } from './src/server/elevenlabsTts.ts';
+import { mixComparativeEpisode } from './src/server/audio/comparativeEpisodeMix.ts';
+import { buildGuaranteedSevenAgentStudioCues } from './src/shared/research/sevenAgentStudioCues.ts';
+import { stampRoundtableChapters, type RoundtableTurn } from './src/shared/sevenAgentTypes.ts';
+import { comparativeHadithVoiceProfileForSpeaker } from './src/shared/geminiVoices.ts';
+import { chunkSpeechForTts } from './src/server/research/comparative/routes.ts';
 import {
   getSevenAgentDossierById,
   listSevenAgentHistory,
@@ -144,7 +149,7 @@ if (process.env.CODESPACES === 'true' || process.env.CODESPACE_NAME) {
 }
 app.use(ummahQuranMiddleware);
 app.use(ummahStudyMiddleware);
-app.use(['/api/extract-hadith-media', '/api/transcribe-audio', '/api/research/episodes', '/api/research/seven-agents/save'], express.json({ limit: '20mb' }));
+app.use(['/api/extract-hadith-media', '/api/transcribe-audio', '/api/research/episodes', '/api/research/seven-agents/save', '/api/research/seven-agents/studio-mix'], express.json({ limit: '20mb' }));
 app.use(express.json({ limit: '64kb' }));
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -544,6 +549,74 @@ app.post(
     const dossier = req.body?.dossier && typeof req.body.dossier === 'object' ? req.body.dossier : undefined;
     const saved = typeof req.body?.saved === 'boolean' ? req.body.saved : undefined;
     res.json(await toggleServerSavedDossier({ id, question, lang, dossier, saved }));
+  }),
+);
+
+/**
+ * 7-Agent Roundtable studio mix: multi-voice TTS + ElevenLabs/ffmpeg foley +
+ * halal vocal/duff ambient beds. Body may supply turns (preferred) or dossierId.
+ * Registered before `/:id` so `studio-mix` is never captured as an id.
+ */
+app.post(
+  '/api/research/seven-agents/studio-mix',
+  aiLimiter,
+  route(async (req, res) => {
+    const lang = toLang(req.body?.lang);
+    let turns: RoundtableTurn[] = Array.isArray(req.body?.turns)
+      ? (req.body.turns as RoundtableTurn[])
+      : [];
+    const dossierId =
+      typeof req.body?.dossierId === 'string' ? req.body.dossierId.trim() : '';
+
+    if (!turns.length && dossierId) {
+      const found = await getSevenAgentDossierById(dossierId, lang);
+      if (!found?.roundtableTurns?.length) {
+        throw new UpstreamError('No roundtable turns found for studio mix.', 404);
+      }
+      turns = found.roundtableTurns;
+    }
+    if (!turns.length) {
+      throw new UpstreamError('turns or dossierId with roundtable dialogue is required.', 400);
+    }
+
+    const stamped = stampRoundtableChapters(turns);
+    const cues = buildGuaranteedSevenAgentStudioCues(
+      stamped,
+      Array.isArray(req.body?.cues) ? req.body.cues : null,
+    );
+
+    const clips = [];
+    for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
+      const turn = stamped[turnIdx]!;
+      const profile =
+        turn.voiceProfile
+        || comparativeHadithVoiceProfileForSpeaker(turn.speaker);
+      const lineId = turn.id || `rt:${turnIdx}`;
+      const chunks = chunkSpeechForTts(turn.text);
+      for (let i = 0; i < chunks.length; i++) {
+        const voice = await synthesizeHadithVoice({
+          text: chunks[i]!,
+          lang,
+          voiceProfile: profile,
+          speaker: turn.speaker,
+          modelId: 'eleven_multilingual_v2',
+        });
+        clips.push({
+          lineId: i === 0 ? lineId : `${lineId}#${i + 1}`,
+          speaker: turn.speaker,
+          audioBase64: voice.audioBase64,
+          mimeType: voice.mimeType,
+        });
+      }
+    }
+
+    const mix = await mixComparativeEpisode({ clips, cues });
+    res.json({
+      dossierId: dossierId || null,
+      voiceCast: clips.map(c => ({ lineId: c.lineId, speaker: c.speaker })),
+      cues,
+      mix,
+    });
   }),
 );
 
