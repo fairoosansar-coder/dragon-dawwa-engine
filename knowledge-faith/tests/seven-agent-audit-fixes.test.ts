@@ -304,8 +304,12 @@ describe('seven-agent audit fixes — ResearchDesk precedence & badges', () => {
     assert.match(serverSource, /getSevenAgentDossierById\(id, lang, \{ jobId \}\)/);
     assert.match(serviceSource, /withJobHydration/);
     assert.match(serviceSource, /freshPassages/);
-    assert.match(serviceSource, /localizeDossierToLanguage\(englishFallback/);
-    assert.match(serviceSource, /dossierNeedsLocalization\(englishFallback/);
+    assert.match(serviceSource, /localizeDossierToLanguage\(\{ \.\.\.fallbackBoard/);
+    assert.match(serviceSource, /dossierNeedsLocalization\(fallbackBoard/);
+    assert.match(serviceSource, /synthesisFailCode/);
+    assert.match(boardSource, /onRetrySynthesis/);
+    assert.match(boardSource, /retry-seven-agent-synthesis-btn/);
+    assert.match(boardSource, /synthesis-unavailable-audio-locked/);
   });
 });
 

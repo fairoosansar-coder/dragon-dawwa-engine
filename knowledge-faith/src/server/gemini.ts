@@ -79,7 +79,17 @@ export async function generateJsonWithModels<T>(
       }
     }
   }
-  console.error('Gemini text generation failed:', (lastError as Error)?.message);
+  const lastMsg = String((lastError as Error)?.message ?? lastError ?? '');
+  console.error('Gemini text generation failed:', lastMsg);
+  if (/429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(lastMsg)) {
+    throw new UpstreamError(
+      `Gemini quota exceeded (RESOURCE_EXHAUSTED). ${lastMsg.slice(0, 180)}`,
+      429,
+    );
+  }
+  if (/404|MODEL_NOT_FOUND|is not found|not supported for/i.test(lastMsg)) {
+    throw new UpstreamError(`Gemini model not found. ${lastMsg.slice(0, 180)}`, 404);
+  }
   throw new UpstreamError('The AI service is busy or unavailable. Please try again shortly.', 503);
 }
 

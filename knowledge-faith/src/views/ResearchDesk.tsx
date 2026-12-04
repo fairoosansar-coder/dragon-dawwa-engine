@@ -999,6 +999,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           lang={lang}
           roundtableOpen={sourcesOnlyBoard ? false : roundtableOpen}
           onToggleRoundtable={sourcesOnlyBoard ? undefined : setRoundtableOpen}
+          onRetrySynthesis={
+            sourcesOnlyBoard
+              ? () => {
+                  sevenAgentRemote.reload();
+                }
+              : undefined
+          }
         />
       )}
       {comparativeResult && researchMode === 'comparative' && (
@@ -1064,7 +1071,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             </span>
           </div>
           <p className="text-[13px] leading-relaxed text-muted sm:text-[14px]">
-            Sources found for this question. The executive verdict is unavailable until live synthesis completes — no confidence percentage is claimed.
+            {lang === 'ta'
+              ? 'இந்தக் கேள்விக்கு மூலங்கள் கிடைத்தன. நேரலைத் தொகுப்பு முடியும் வரை நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை — நம்பிக்கை விழுக்காடு கூறப்படவில்லை.'
+              : lang === 'si'
+                ? 'මෙම ප්‍රශ්නයට මූලාශ්‍ර හමු විය. සජීවී සංශ්ලේෂණය අවසන් වන තුරු විධායක තීන්දුව නොමැත — විශ්වාස ප්‍රතිශතයක් නිවේදනය නොකෙරේ.'
+                : 'Sources found for this question. The executive verdict is unavailable until live synthesis completes — no confidence percentage is claimed.'}
+            {sevenAgentDossier?.synthesisFailCode
+              ? ` [${sevenAgentDossier.synthesisFailCode}]`
+              : ''}
           </p>
           {supportedClaims.length > 0 && (
             <div data-testid="supported-claims-jump-list" className="flex flex-wrap gap-2">

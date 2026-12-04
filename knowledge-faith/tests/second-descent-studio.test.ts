@@ -64,9 +64,12 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     assert.match(mix, /cleanupWork\(work\)/);
     assert.match(mix, /mkdtempSync/);
     assert.match(mix, /beforeLineId/);
-    assert.match(mix, /for \(const cue of input\.cues/);
+    assert.match(mix, /for \(let cueIdx = 0; cueIdx < cueList\.length/);
     assert.equal(mix.includes('cueFiles[0]'), false);
-    assert.match(mix, /refusing partial/);
+    assert.match(mix, /refusing empty episode|refusing partial/);
+    assert.match(mix, /normalizeSpeechLoudness/);
+    assert.match(mix, /dynaudnorm/);
+    assert.match(mix, /soft-skipping \(not aborting episode\)/);
     assert.match(mix, /normalize=0/);
     assert.match(mix, /afade=t=in.*adelay/);
     assert.match(mix, /refusing stacked-cue episode/);

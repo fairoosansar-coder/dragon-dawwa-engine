@@ -24,6 +24,7 @@ import {
   type SevenAgentRetrievedPassage,
   type SevenAgentSynthesisStatus,
   type SpecialistAgentFinding,
+  type SynthesisFailCode,
 } from '../shared/sevenAgentTypes.ts';
 import { LANGUAGE_NAMES, type Lang } from '../shared/sources.ts';
 import { translateTextToLanguage } from './ayahStudyService.ts';
@@ -854,61 +855,157 @@ async function retrieveSevenAgentEvidencePacket(question: string, language: Lang
   }
 }
 
+function classifySynthesisError(err: unknown): SynthesisFailCode {
+  const msg = String((err as Error)?.message ?? err ?? '');
+  const status = Number((err as { status?: number; statusCode?: number })?.status
+    ?? (err as { status?: number; statusCode?: number })?.statusCode
+    ?? 0);
+  if (/aborted|timeout|AbortError|ETIMEDOUT|deadline/i.test(msg)) return 'LLM_TIMEOUT';
+  if (status === 429 || /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg)) return 'QUOTA_EXCEEDED';
+  if (status === 404 || /404|not found|MODEL_NOT_FOUND|is not found|not supported for/i.test(msg)) {
+    return 'MODEL_NOT_FOUND';
+  }
+  if (/API.?KEY|not configured|401|UNAUTHENTICATED|permission|403/i.test(msg)) return 'MISSING_KEY';
+  if (/JSON|Unexpected token|parse|SyntaxError/i.test(msg)) return 'JSON_PARSE_ERROR';
+  if (status === 503 || /503|UNAVAILABLE|high demand|busy/i.test(msg)) return 'PROVIDER_ERROR';
+  return 'PROVIDER_ERROR';
+}
+
+type SynthesisAttempt =
+  | { ok: true; payload: GeneratedDossierPayload; provider: 'anthropic' | 'gemini'; model: string }
+  | { ok: false; failCode: SynthesisFailCode; detail: string };
+
+const SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 90_000;
+const GEMINI_SYNTHESIS_MODELS = [
+  // Prefer 2.5 Flash/Pro first (stable production IDs); keep 3.8 + latest as failover.
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+  GEMINI_SYNTHESIS_FALLBACK_MODEL,
+  'gemini-flash-latest',
+] as const;
+
 async function synthesizeDynamicDossierPayload(
   question: string,
   evidencePacket: string,
   language: Lang = 'en',
-): Promise<{ payload: GeneratedDossierPayload; provider: 'anthropic' | 'gemini'; model: string } | null> {
+): Promise<SynthesisAttempt> {
   const system = [
     sevenAgentLiveSynthesisSystemPrompt(language),
     'You are also the Dragon Dawwa 7-Agent Research Engine. Output ONLY the dossier JSON object described by the user.',
   ].join('\n\n');
   const user = dossierSynthesisUserPrompt(question, evidencePacket, language);
+  const prompt = `${system}\n\n${user}`;
 
-  if (anthropicConfigured()) {
+  let lastFail: SynthesisAttempt = {
+    ok: false,
+    failCode: 'MISSING_KEY',
+    detail: 'No synthesis provider configured.',
+  };
+
+  const tryAnthropic = async (): Promise<SynthesisAttempt | null> => {
+    if (!anthropicConfigured()) {
+      console.error('[7-agent-synthesis-failed]', { provider: 'anthropic', code: 'MISSING_KEY' });
+      return null;
+    }
     try {
       const { value, model } = await completeAnthropicJson<Partial<GeneratedDossierPayload>>({
         system,
         user,
         maxTokens: 8192,
+        signal: AbortSignal.timeout(SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS),
       });
       const payload = normalizeGeneratedDossier(value);
       if (dossierPayloadComplete(payload)) {
         console.info(`Seven-agent synthesis: Anthropic ok (model=${model}).`);
-        return { payload, provider: 'anthropic', model };
+        return { ok: true, payload, provider: 'anthropic', model };
       }
-      console.error(
-        'Anthropic→Gemini fallback reason: Claude returned incomplete dossier JSON (missing required specialist fields).',
-      );
+      console.error('[7-agent-synthesis-failed]', {
+        provider: 'anthropic',
+        code: 'INCOMPLETE_PAYLOAD',
+        detail: 'Claude returned incomplete dossier JSON',
+      });
+      return {
+        ok: false,
+        failCode: 'INCOMPLETE_PAYLOAD',
+        detail: 'Claude returned incomplete dossier JSON (missing required specialist fields).',
+      };
     } catch (err) {
-      console.error('Anthropic→Gemini fallback reason:', (err as Error)?.message ?? err);
+      const code = classifySynthesisError(err);
+      console.error('[7-agent-synthesis-failed]', {
+        provider: 'anthropic',
+        code,
+        error: (err as Error)?.message ?? err,
+      });
+      return {
+        ok: false,
+        failCode: code,
+        detail: String((err as Error)?.message ?? err).slice(0, 240),
+      };
     }
-  } else {
+  };
+
+  const tryGemini = async (): Promise<SynthesisAttempt | null> => {
+    if (!geminiConfigured()) {
+      console.error('[7-agent-synthesis-failed]', { provider: 'gemini', code: 'MISSING_KEY' });
+      return null;
+    }
+    try {
+      const { value, model } = await generateJsonWithModels<GeneratedDossierPayload>(
+        prompt,
+        geminiDossierSchema,
+        [...GEMINI_SYNTHESIS_MODELS],
+        AbortSignal.timeout(SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS),
+      );
+      const payload = normalizeGeneratedDossier(value);
+      if (dossierPayloadComplete(payload)) {
+        console.info(`Seven-agent synthesis: Gemini ok (model=${model}).`);
+        return { ok: true, payload, provider: 'gemini', model };
+      }
+      console.error('[7-agent-synthesis-failed]', {
+        provider: 'gemini',
+        code: 'INCOMPLETE_PAYLOAD',
+      });
+      return {
+        ok: false,
+        failCode: 'INCOMPLETE_PAYLOAD',
+        detail: 'Gemini returned incomplete dossier JSON (missing required specialist fields).',
+      };
+    } catch (err) {
+      const code = classifySynthesisError(err);
+      console.error('[7-agent-synthesis-failed]', {
+        provider: 'gemini',
+        code,
+        error: (err as Error)?.message ?? err,
+      });
+      return {
+        ok: false,
+        failCode: code,
+        detail: String((err as Error)?.message ?? err).slice(0, 240),
+      };
+    }
+  };
+
+  // Bidirectional failover: Anthropic → Gemini (and Gemini-first when Anthropic key missing).
+  const anthropicFirst = await tryAnthropic();
+  if (anthropicFirst?.ok) return anthropicFirst;
+  if (anthropicFirst) {
+    lastFail = anthropicFirst;
+    console.error(
+      `Anthropic→Gemini fallback reason: ${anthropicFirst.failCode} — ${anthropicFirst.detail}`,
+    );
+  } else if (!anthropicConfigured()) {
     console.error('Anthropic→Gemini fallback reason: ANTHROPIC_API_KEY not configured');
   }
 
-  if (!geminiConfigured()) {
-    console.error('Seven-agent synthesis unavailable: Gemini not configured after Anthropic miss/failure.');
-    return null;
-  }
+  const geminiPass = await tryGemini();
+  if (geminiPass?.ok) return geminiPass;
+  if (geminiPass) lastFail = geminiPass;
 
-  try {
-    const { value, model } = await generateJsonWithModels<GeneratedDossierPayload>(
-      `${system}\n\n${user}`,
-      geminiDossierSchema,
-      [GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-flash-latest'],
-    );
-    const payload = normalizeGeneratedDossier(value);
-    if (dossierPayloadComplete(payload)) {
-      console.info(`Seven-agent synthesis: Gemini fallback ok (model=${model}).`);
-      return { payload, provider: 'gemini', model };
-    }
-    console.error('Gemini seven-agent synthesis returned incomplete dossier JSON (missing required specialist fields).');
-    return null;
-  } catch (err) {
-    console.error('Gemini seven-agent synthesis failed:', (err as Error)?.message ?? err);
-    return null;
+  // Prefer the most specific failure code from either provider.
+  if (!anthropicConfigured() && !geminiConfigured()) {
+    return { ok: false, failCode: 'MISSING_KEY', detail: 'ANTHROPIC_API_KEY and GEMINI_API_KEY both missing.' };
   }
+  return lastFail;
 }
 
 function agentsFromGeneratedPayload(
@@ -1194,7 +1291,11 @@ export function dossierNeedsLocalization(
   if (requestedLang === 'en') return false;
   if (dossier.lang === 'en') return true;
   const body = dossierBodyProseSample(dossier);
-  if (/AWAITING LIVE SYNTHESIS|board is prepared for|Retry when the live synthesis/i.test(body)) {
+  if (
+    /AWAITING LIVE SYNTHESIS|board is prepared for|Retry when the live synthesis|executive verdict is unavailable until live|Opened sources were found for|Classical fiqh rulings are not asserted|Modern Science foresight is deferred|We report only the opened Hadith|Please review the opened passages below/i.test(
+      body,
+    )
+  ) {
     return true;
   }
   if (bodyLacksTargetScript(body, requestedLang)) return true;
@@ -1209,7 +1310,11 @@ export function roundtableTurnsNeedNativeComposition(
 ): boolean {
   if (language === 'en' || turns.length === 0) return false;
   const body = turns.slice(1).map(t => t.text).join(' ');
-  if (/Today's 7-Agent|We ground this in|Classical schools read|Assalamu Alaikum\. Today's/i.test(body)) {
+  if (
+    /Today's 7-Agent|We ground this in|Classical schools read|Assalamu Alaikum\. Today's|Assalamu Alaikum\. Opened sources were found|executive verdict is unavailable until live|Classical fiqh rulings are not asserted|Modern Science foresight is deferred|We report only the opened Hadith|Please review the opened passages below/i.test(
+      body,
+    )
+  ) {
     return true;
   }
   if (bodyLacksTargetScript(body, language)) return true;
@@ -1412,16 +1517,30 @@ async function buildDynamicDossier(
     console.info(
       'Seven-agent custom query: live synthesis skipped (unit test / SEVEN_AGENT_LIVE_SYNTHESIS=0); using topic-bound offline board.',
     );
-    return buildGenericTopicFallbackDossier(question, retrievedPassages);
+    return buildGenericTopicFallbackDossier(
+      question,
+      retrievedPassages,
+      language,
+      'LIVE_OFF',
+      'SEVEN_AGENT_LIVE_SYNTHESIS disabled',
+    );
   }
 
   const evidencePacket = await retrieveSevenAgentEvidencePacket(question, language);
   const synthesized = await synthesizeDynamicDossierPayload(question, evidencePacket, language);
-  if (!synthesized) {
-    console.error(
-      'Seven-agent custom query fell through to static board: both Anthropic and Gemini synthesis unavailable or incomplete.',
+  if (!synthesized.ok) {
+    console.error('[7-agent-synthesis-failed]', {
+      code: synthesized.failCode,
+      detail: synthesized.detail,
+      stage: 'fell-through-to-static-board',
+    });
+    return buildGenericTopicFallbackDossier(
+      question,
+      retrievedPassages,
+      language,
+      synthesized.failCode,
+      synthesized.detail,
     );
-    return buildGenericTopicFallbackDossier(question, retrievedPassages);
   }
 
   const { payload: generated } = synthesized;
@@ -1473,6 +1592,9 @@ async function buildDynamicDossier(
 function buildGenericTopicFallbackDossier(
   question: string,
   retrievedPassages: SevenAgentRetrievedPassage[] = [],
+  language: Lang = 'en',
+  failCode: SynthesisFailCode = 'UNKNOWN',
+  failDetail = '',
 ): SevenAgentResearchDossier {
   const modern = resolveModernWorldDossierByQuestion(question);
   if (modern) {
@@ -1486,37 +1608,165 @@ function buildGenericTopicFallbackDossier(
   const cleanQ = userFacingResearchQuestion(question);
   const hasSources = retrievedPassages.length > 0;
   const status: SevenAgentSynthesisStatus = hasSources ? 'sources_only' : 'unavailable';
+  const lang: Lang = language === 'ta' || language === 'si' ? language : 'en';
+  const headers = LOCALIZED_AGENT_HEADERS[lang] ?? LOCALIZED_AGENT_HEADERS.en;
+
+  const copy = {
+    en: {
+      citationUnavailable: 'Executive verdict unavailable — live synthesis has not completed.',
+      badgeSources: 'SOURCES FOUND · VERDICT UNAVAILABLE',
+      badgeUnavailable: 'LIVE SYNTHESIS UNAVAILABLE',
+      execSummarySources: (q: string) =>
+        `Opened sources were retrieved for “${q}”, but the executive verdict is unavailable until live 7-agent synthesis completes.`,
+      execSummaryNone: (q: string) =>
+        `Live 7-agent synthesis is unavailable for “${q}”. No executive verdict or confidence score is claimed.`,
+      specialistSources: (q: string, n: number) =>
+        `Specialist section ${n} stays open for “${q}”. Cite only the opened passages listed below; no live synthesis verdict is claimed.`,
+      specialistNone: (q: string, n: number) =>
+        `Specialist section ${n} cannot produce a live finding for “${q}” until a synthesis provider is available.`,
+      keySources: (q: string, count: number) => [
+        `Question: ${q.slice(0, 220)}`,
+        `${count} opened passage(s) from the research job are shared below.`,
+        'Executive verdict remains unavailable — no fake confidence is shown.',
+      ],
+      keyNone: (q: string) => [
+        `Question: ${q.slice(0, 220)}`,
+        'No live synthesis provider completed for this question.',
+        'Retry when Claude/Gemini synthesis is available; do not treat this board as a verdict.',
+      ],
+      hostOpenSources: (q: string) =>
+        `Assalamu Alaikum. Opened sources were found for “${q}”, but the executive verdict is unavailable until live synthesis completes.`,
+      hostOpenNone: (q: string) =>
+        `Assalamu Alaikum. Live synthesis is unavailable for “${q}”, so we are not presenting a confidence score or executive verdict.`,
+      tariqSources:
+        'We report only the opened Hadith and Seerah passages already retrieved for this question — no unverified grades.',
+      tariqNone: 'Without live synthesis we withhold specialist findings rather than inventing citations.',
+      farhan: 'Classical fiqh rulings are not asserted until opened sources and live synthesis support them.',
+      zainab:
+        'Modern Science foresight is deferred until a live synthesis model can ground empirical hikmah in opened evidence.',
+      hostCloseSources:
+        'Please review the opened passages below. Retry 7-agent synthesis for a full evidence-backed verdict.',
+      hostCloseNone: 'Please retry the 7-agent synthesis when a provider is available.',
+      verdictSources: 'Sources Found · Executive Verdict Unavailable',
+      verdictNone: (q: string) => `Executive Verdict Unavailable for: “${q.slice(0, 140)}”`,
+      classSources: 'SOURCES ONLY',
+      classNone: 'SYNTHESIS UNAVAILABLE',
+      boardSummarySources: (q: string) =>
+        `Opened Qur’an, Tafsir, and/or Hadith passages were retrieved for “${q}”. Live 7-agent synthesis has not completed, so no executive verdict or confidence percentage is shown.`,
+      boardSummaryNone: (q: string) =>
+        `Live 7-agent synthesis is unavailable for “${q}”. No confidence score is claimed. Retry when Claude or Gemini synthesis is available.`,
+    },
+    ta: {
+      citationUnavailable: 'நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை — நேரலைத் தொகுப்பு முடியவில்லை.',
+      badgeSources: 'மூலங்கள் கிடைத்தன · தீர்ப்பு கிடைக்கவில்லை',
+      badgeUnavailable: 'நேரலைத் தொகுப்பு கிடைக்கவில்லை',
+      execSummarySources: (q: string) =>
+        `“${q}” என்ற கேள்விக்கு மூலங்கள் கிடைத்தன; ஆனால் நேரலை 7-முகவர் தொகுப்பு முடியும் வரை நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை.`,
+      execSummaryNone: (q: string) =>
+        `“${q}” என்ற கேள்விக்கு நேரலை 7-முகவர் தொகுப்பு கிடைக்கவில்லை. எந்த நிர்வாகத் தீர்ப்பும் அல்லது நம்பிக்கை விழுக்காடும் கூறப்படவில்லை.`,
+      specialistSources: (q: string, n: number) =>
+        `நிபுணர் பிரிவு ${n} “${q}” க்காக திறந்தே உள்ளது. கீழுள்ள திறந்த மூலங்களை மட்டும் மேற்கோள் காட்டுங்கள்; நேரலைத் தீர்ப்பு இல்லை.`,
+      specialistNone: (q: string, n: number) =>
+        `தொகுப்பு வழங்குநர் கிடைக்கும் வரை நிபுணர் பிரிவு ${n} “${q}” க்கு நேரலைக் கண்டுபிடிப்பைத் தர முடியாது.`,
+      keySources: (q: string, count: number) => [
+        `கேள்வி: ${q.slice(0, 220)}`,
+        `ஆராய்ச்சிப் பணியிலிருந்து ${count} திறந்த பகுதி(கள்) கீழே பகிரப்பட்டுள்ளன.`,
+        'நிர்வாகத் தீர்ப்பு இன்னும் கிடைக்கவில்லை — போலியான நம்பிக்கை விழுக்காடு காட்டப்படவில்லை.',
+      ],
+      keyNone: (q: string) => [
+        `கேள்வி: ${q.slice(0, 220)}`,
+        'இந்தக் கேள்விக்கு நேரலைத் தொகுப்பு வழங்குநர் முடிக்கவில்லை.',
+        'கிளாட்/ஜெமினி தொகுப்பு கிடைக்கும்போது மீண்டும் முயலுங்கள்; இந்தப் பலகையைத் தீர்ப்பாகக் கருத வேண்டாம்.',
+      ],
+      hostOpenSources: (q: string) =>
+        `அஸ்ஸலாமு அலைக்கும். “${q}” க்கு மூலங்கள் கிடைத்தன; ஆனால் நேரலைத் தொகுப்பு முடியும் வரை நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை.`,
+      hostOpenNone: (q: string) =>
+        `அஸ்ஸலாமு அலைக்கும். “${q}” க்கு நேரலைத் தொகுப்பு கிடைக்கவில்லை; எனவே நம்பிக்கை விழுக்காடும் நிர்வாகத் தீர்ப்பும் வழங்கவில்லை.`,
+      tariqSources:
+        'இந்தக் கேள்விக்கு ஏற்கனவே பெறப்பட்ட திறந்த ஹதீஸ் மற்றும் சீரா பகுதிகளை மட்டுமே அறிக்கையிடுகிறோம் — சரிபார்க்கப்படாத தரங்கள் இல்லை.',
+      tariqNone: 'நேரலைத் தொகுப்பு இல்லாததால், போலியான மேற்கோள்களை உருவாக்காமல் நிபுணர் கண்டுபிடிப்புகளை நிறுத்துகிறோம்.',
+      farhan: 'திறந்த மூலங்களும் நேரலைத் தொகுப்பும் ஆதரிக்கும் வரை பாரம்பரிய ஃபிக்ஹ் தீர்ப்புகள் உறுதியிடப்படவில்லை.',
+      zainab:
+        'திறந்த ஆதாரங்களில் அனுபவ ஹிக்மாவை நிலைநிறுத்த நேரலைத் தொகுப்பு மாதிரி கிடைக்கும் வரை நவீன அறிவியல் முன்னோடி ஒத்திவைக்கப்படுகிறது.',
+      hostCloseSources:
+        'கீழுள்ள திறந்த பகுதிகளைப் பாருங்கள். முழு ஆதாரப்பூர்வத் தீர்ப்புக்கு 7-முகவர் தொகுப்பை மீண்டும் முயலுங்கள்.',
+      hostCloseNone: 'வழங்குநர் கிடைக்கும்போது 7-முகவர் தொகுப்பை மீண்டும் முயலுங்கள்.',
+      verdictSources: 'மூலங்கள் கிடைத்தன · நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை',
+      verdictNone: (q: string) => `நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை: “${q.slice(0, 140)}”`,
+      classSources: 'மூலங்கள் மட்டும்',
+      classNone: 'தொகுப்பு கிடைக்கவில்லை',
+      boardSummarySources: (q: string) =>
+        `“${q}” க்கு குர்ஆன், தஃப்ஸீர் மற்றும்/அல்லது ஹதீஸ் பகுதிகள் பெறப்பட்டன. நேரலை 7-முகவர் தொகுப்பு முடியவில்லை; எனவே நிர்வாகத் தீர்ப்பும் நம்பிக்கை விழுக்காடும் காட்டப்படவில்லை.`,
+      boardSummaryNone: (q: string) =>
+        `“${q}” க்கு நேரலை 7-முகவர் தொகுப்பு கிடைக்கவில்லை. நம்பிக்கை விழுக்காடு கூறப்படவில்லை. கிளாட் அல்லது ஜெமினி தொகுப்பு கிடைக்கும்போது மீண்டும் முயலுங்கள்.`,
+    },
+    si: {
+      citationUnavailable: 'විධායක තීන්දුව නොමැත — සජීවී සංශ්ලේෂණය අවසන් වී නැත.',
+      badgeSources: 'මූලාශ්‍ර හමුවිය · තීන්දුව නොමැත',
+      badgeUnavailable: 'සජීවී සංශ්ලේෂණය නොමැත',
+      execSummarySources: (q: string) =>
+        `“${q}” සඳහා මූලාශ්‍ර ලැබුණත්, සජීවී නියෝජිත 7 සංශ්ලේෂණය අවසන් වන තුරු විධායක තීන්දුව නොමැත.`,
+      execSummaryNone: (q: string) =>
+        `“${q}” සඳහා සජීවී නියෝජිත 7 සංශ්ලේෂණය නොමැත. කිසිදු විධායක තීන්දුවක් හෝ විශ්වාස ප්‍රතිශතයක් නිවේදනය නොකෙරේ.`,
+      specialistSources: (q: string, n: number) =>
+        `විශේෂඥ කොටස ${n} “${q}” සඳහා විවෘතව තිබේ. පහත විවෘත මූලාශ්‍ර පමණක් උපුටා දක්වන්න; සජීවී තීන්දුවක් නැත.`,
+      specialistNone: (q: string, n: number) =>
+        `සංශ්ලේෂණ සැපයුම්කරු ලැබෙන තුරු විශේෂඥ කොටස ${n} “${q}” සඳහා සජීවී සොයාගැනීමක් ලබා දිය නොහැක.`,
+      keySources: (q: string, count: number) => [
+        `ප්‍රශ්නය: ${q.slice(0, 220)}`,
+        `පර්යේෂණ කාර්යයෙන් විවෘත කොටස් ${count}ක් පහතින් බෙදා ගනී.`,
+        'විධායක තීන්දුව තවම නොමැත — ව්‍යාජ විශ්වාස ප්‍රතිශතයක් නොපෙන්වයි.',
+      ],
+      keyNone: (q: string) => [
+        `ප්‍රශ්නය: ${q.slice(0, 220)}`,
+        'මෙම ප්‍රශ්නයට සජීවී සංශ්ලේෂණ සැපයුම්කරු අවසන් කළේ නැත.',
+        'Claude/Gemini සංශ්ලේෂණය ලැබෙන විට නැවත උත්සාහ කරන්න; මෙම පුවරුව තීන්දුවක් ලෙස නොසලකන්න.',
+      ],
+      hostOpenSources: (q: string) =>
+        `අස්සලාමු අලයිකුම්. “${q}” සඳහා මූලාශ්‍ර හමු විය; නමුත් සජීවී සංශ්ලේෂණය අවසන් වන තුරු විධායක තීන්දුව නොමැත.`,
+      hostOpenNone: (q: string) =>
+        `අස්සලාමු අලයිකුම්. “${q}” සඳහා සජීවී සංශ්ලේෂණය නොමැත; එබැවින් විශ්වාස ප්‍රතිශතයක් හෝ විධායක තීන්දුවක් ඉදිරිපත් නොකරමු.`,
+      tariqSources:
+        'මෙම ප්‍රශ්නයට දැනටමත් ලබාගත් විවෘත හදීස් සහ සීරා කොටස් පමණක් වාර්තා කරමු — සත්‍යාපනය නොකළ ශ්‍රේණි නැත.',
+      tariqNone: 'සජීවී සංශ්ලේෂණය නොමැති නිසා, ව්‍යාජ උපුටා දැක්වීම් නිර්මාණය නොකර විශේෂඥ සොයාගැනීම් රඳවා තබමු.',
+      farhan: 'විවෘත මූලාශ්‍ර සහ සජීවී සංශ්ලේෂණය සහාය දෙන තුරු සම්ප්‍රදායික ෆික්හ් තීන්දු තහවුරු නොකෙරේ.',
+      zainab:
+        'විවෘත සාක්ෂි මත අනුභවික හික්මා පදනම් කළ හැකි සජීවී සංශ්ලේෂණ ආකෘතියක් ලැබෙන තුරු නවීන විද්‍යා ඉදිරි දැක්ම කල් තබයි.',
+      hostCloseSources:
+        'පහත විවෘත කොටස් සමාලෝචනය කරන්න. සම්පූර්ණ සාක්ෂි-පදනම් තීන්දුවක් සඳහා නියෝජිත 7 සංශ්ලේෂණය නැවත උත්සාහ කරන්න.',
+      hostCloseNone: 'සැපයුම්කරු ලැබෙන විට නියෝජිත 7 සංශ්ලේෂණය නැවත උත්සාහ කරන්න.',
+      verdictSources: 'මූලාශ්‍ර හමුවිය · විධායක තීන්දුව නොමැත',
+      verdictNone: (q: string) => `විධායක තීන්දුව නොමැත: “${q.slice(0, 140)}”`,
+      classSources: 'මූලාශ්‍ර පමණි',
+      classNone: 'සංශ්ලේෂණය නොමැත',
+      boardSummarySources: (q: string) =>
+        `“${q}” සඳහා කුර්ආන්, තෆ්සීර් සහ/හෝ හදීස් කොටස් ලැබුණි. සජීවී නියෝජිත 7 සංශ්ලේෂණය අවසන් වී නැත; එබැවින් විධායක තීන්දුවක් හෝ විශ්වාස ප්‍රතිශතයක් නොපෙන්වයි.`,
+      boardSummaryNone: (q: string) =>
+        `“${q}” සඳහා සජීවී නියෝජිත 7 සංශ්ලේෂණය නොමැත. විශ්වාස ප්‍රතිශතයක් නිවේදනය නොකෙරේ. Claude හෝ Gemini සංශ්ලේෂණය ලැබෙන විට නැවත උත්සාහ කරන්න.`,
+    },
+  }[lang];
+
   const citationLines = hasSources
     ? retrievedPassages.slice(0, 8).map(passage => passage.locator)
-    : ['Executive verdict unavailable — live synthesis has not completed.'];
+    : [copy.citationUnavailable];
 
   const agents: SpecialistAgentFinding[] = (Object.keys(LOCALIZED_AGENT_HEADERS.en) as Array<
     SpecialistAgentFinding['agentId']
   >).map((agentId, index) => ({
     agentNumber: index + 1,
     agentId,
-    ...LOCALIZED_AGENT_HEADERS.en[agentId],
-    verdictBadge: hasSources ? 'SOURCES FOUND · VERDICT UNAVAILABLE' : 'LIVE SYNTHESIS UNAVAILABLE',
+    ...headers[agentId],
+    verdictBadge: hasSources ? copy.badgeSources : copy.badgeUnavailable,
     confidenceScore: '—',
     isScienceSpotlight: agentId === 'modern_science',
     summary: hasSources
       ? agentId === 'executive_synthesis'
-        ? `Opened sources were retrieved for “${cleanQ}”, but the executive verdict is unavailable until live 7-agent synthesis completes.`
-        : `Specialist section ${index + 1} stays open for “${cleanQ}”. Cite only the opened passages listed below; no live synthesis verdict is claimed.`
+        ? copy.execSummarySources(cleanQ)
+        : copy.specialistSources(cleanQ, index + 1)
       : agentId === 'executive_synthesis'
-        ? `Live 7-agent synthesis is unavailable for “${cleanQ}”. No executive verdict or confidence score is claimed.`
-        : `Specialist section ${index + 1} cannot produce a live finding for “${cleanQ}” until a synthesis provider is available.`,
-    keyPoints: hasSources
-      ? [
-          `Question: ${cleanQ.slice(0, 220)}`,
-          `${retrievedPassages.length} opened passage(s) from the research job are shared below.`,
-          'Executive verdict remains unavailable — no fake confidence is shown.',
-        ]
-      : [
-          `Question: ${cleanQ.slice(0, 220)}`,
-          'No live synthesis provider completed for this question.',
-          'Retry when Claude/Gemini synthesis is available; do not treat this board as a verdict.',
-        ],
+        ? copy.execSummaryNone(cleanQ)
+        : copy.specialistNone(cleanQ, index + 1),
+    keyPoints: hasSources ? copy.keySources(cleanQ, retrievedPassages.length) : copy.keyNone(cleanQ),
     citations: citationLines,
   }));
 
@@ -1525,84 +1775,98 @@ function buildGenericTopicFallbackDossier(
       speaker: 'Brother Feroz (Host)',
       role: 'Executive Roundtable Moderator',
       voiceProfile: 'tariq',
-      text: hasSources
-        ? `Assalamu Alaikum. Opened sources were found for “${cleanQ}”, but the executive verdict is unavailable until live synthesis completes.`
-        : `Assalamu Alaikum. Live synthesis is unavailable for “${cleanQ}”, so we are not presenting a confidence score or executive verdict.`,
+      text: hasSources ? copy.hostOpenSources(cleanQ) : copy.hostOpenNone(cleanQ),
     },
     {
       speaker: 'Dr. Tariq al-Mansoor',
       role: 'Agent 02 · Hadith Specialist',
       voiceProfile: 'tariq',
-      text: hasSources
-        ? 'We report only the opened Hadith and Seerah passages already retrieved for this question — no unverified grades.'
-        : 'Without live synthesis we withhold specialist findings rather than inventing citations.',
+      text: hasSources ? copy.tariqSources : copy.tariqNone,
     },
     {
       speaker: 'Shaykh Farhan al-Rashed',
       role: 'Agent 04 · Fiqh Lead',
       voiceProfile: 'yusuf',
-      text: 'Classical fiqh rulings are not asserted until opened sources and live synthesis support them.',
+      text: copy.farhan,
     },
     {
       speaker: 'Dr. Zainab al-Mubarak',
       role: 'Agent 06 · Science Foresight',
       voiceProfile: 'noor',
-      text: 'Modern Science foresight is deferred until a live synthesis model can ground empirical hikmah in opened evidence.',
+      text: copy.zainab,
     },
     {
       speaker: 'Brother Feroz (Host)',
       role: 'Executive Roundtable Moderator',
       voiceProfile: 'tariq',
-      text: hasSources
-        ? 'Please review the opened passages below. Retry 7-agent synthesis for a full evidence-backed verdict.'
-        : 'Please retry the 7-agent synthesis when a provider is available.',
+      text: hasSources ? copy.hostCloseSources : copy.hostCloseNone,
     },
   ];
 
   return {
     id: `7agent-topic-${createHash('sha256').update(cleanQ.toLowerCase()).digest('hex').slice(0, 12)}`,
     question: cleanQ,
-    lang: 'en',
-    verdictHeadline: hasSources
-      ? `Sources Found · Executive Verdict Unavailable`
-      : `Executive Verdict Unavailable for: “${cleanQ.slice(0, 140)}”`,
-    verdictClassification: hasSources ? 'SOURCES ONLY' : 'SYNTHESIS UNAVAILABLE',
+    lang,
+    verdictHeadline: hasSources ? copy.verdictSources : copy.verdictNone(cleanQ),
+    verdictClassification: hasSources ? copy.classSources : copy.classNone,
     confidenceScore: null,
-    executiveSummary: hasSources
-      ? `Opened Qur’an, Tafsir, and/or Hadith passages were retrieved for “${cleanQ}”. Live 7-agent synthesis has not completed, so no executive verdict or confidence percentage is shown.`
-      : `Live 7-agent synthesis is unavailable for “${cleanQ}”. No confidence score is claimed. Retry when Claude or Gemini synthesis is available.`,
+    executiveSummary: hasSources ? copy.boardSummarySources(cleanQ) : copy.boardSummaryNone(cleanQ),
     agents,
     scienceForesight: {
-      headline: hasSources
-        ? 'Science foresight deferred — sources opened without live synthesis'
-        : 'Science foresight unavailable without live synthesis',
+      headline:
+        lang === 'ta'
+          ? hasSources
+            ? 'அறிவியல் முன்னோடி ஒத்திவைப்பு — மூலங்கள் திறந்தன; நேரலைத் தொகுப்பு இல்லை'
+            : 'நேரலைத் தொகுப்பு இல்லாமல் அறிவியல் முன்னோடி கிடைக்கவில்லை'
+          : lang === 'si'
+            ? hasSources
+              ? 'විද්‍යා ඉදිරි දැක්ම කල් තබන ලදී — මූලාශ්‍ර විවෘතයි; සජීවී සංශ්ලේෂණය නැත'
+              : 'සජීවී සංශ්ලේෂණය නොමැතිව විද්‍යා ඉදිරි දැක්ම නොමැත'
+            : hasSources
+              ? 'Science foresight deferred — sources opened without live synthesis'
+              : 'Science foresight unavailable without live synthesis',
       badge: '🔬 MODERN SCIENCE ALIGNMENT · 1 STEP AHEAD',
-      summary: hasSources
-        ? 'Empirical foresight is withheld until live synthesis can cite opened evidence for this question.'
-        : 'Empirical foresight is not generated when synthesis providers are unavailable.',
+      summary:
+        lang === 'ta'
+          ? hasSources
+            ? 'திறந்த ஆதாரங்களை மேற்கோள் காட்ட நேரலைத் தொகுப்பு கிடைக்கும் வரை அனுபவ முன்னோடி நிறுத்தப்படுகிறது.'
+            : 'தொகுப்பு வழங்குநர்கள் இல்லாதபோது அனுபவ முன்னோடி உருவாக்கப்படவில்லை.'
+          : lang === 'si'
+            ? hasSources
+              ? 'විවෘත සාක්ෂි උපුටා දැක්විය හැකි සජීවී සංශ්ලේෂණය ලැබෙන තුරු අනුභවික ඉදිරි දැක්ම රඳවා තබයි.'
+              : 'සංශ්ලේෂණ සැපයුම්කරුවන් නොමැති විට අනුභවික ඉදිරි දැක්ම ජනනය නොකෙරේ.'
+            : hasSources
+              ? 'Empirical foresight is withheld until live synthesis can cite opened evidence for this question.'
+              : 'Empirical foresight is not generated when synthesis providers are unavailable.',
       empiricalPillars: [
         {
-          domain: 'Honest Empty State',
-          finding: hasSources
-            ? 'Retrieved passages remain visible; the executive verdict is not invented.'
-            : 'No fake confidence or placeholder verdict is shown.',
-          oneStepAheadNote: 'Prefer honest pending states over fabricated certainty.',
-        },
-        {
-          domain: 'Shared Evidence Set',
-          finding: hasSources
-            ? 'Passages are hydrated from the matching research job so both endpoints share the same evidence.'
-            : 'When a research job later opens sources, this board can hydrate them without a disconnected run.',
-          oneStepAheadNote: 'Research jobs and seven-agent synthesis cite one evidence set.',
-        },
-        {
-          domain: 'Retry Path',
-          finding: 'A later live synthesis can upgrade this board without discarding opened sources.',
-          oneStepAheadNote: 'Sources-only is a status, not a final scholarly ruling.',
+          domain: lang === 'ta' ? 'நேர்மையான காலி நிலை' : lang === 'si' ? 'අවංක හිස් තත්ත්වය' : 'Honest Empty State',
+          finding:
+            lang === 'ta'
+              ? hasSources
+                ? 'பெறப்பட்ட பகுதிகள் தெரியும்; நிர்வாகத் தீர்ப்பு கண்டுபிடிக்கப்படவில்லை.'
+                : 'போலியான நம்பிக்கை அல்லது இடமாற்றுத் தீர்ப்பு காட்டப்படவில்லை.'
+              : lang === 'si'
+                ? hasSources
+                  ? 'ලැබුණු කොටස් දෘශ්‍යමානයි; විධායක තීන්දුව නිර්මාණය නොකෙරේ.'
+                  : 'ව්‍යාජ විශ්වාසයක් හෝ ආදේශ තීන්දුවක් නොපෙන්වයි.'
+                : hasSources
+                  ? 'Retrieved passages remain visible; the executive verdict is not invented.'
+                  : 'No fake confidence or placeholder verdict is shown.',
+          oneStepAheadNote:
+            lang === 'ta'
+              ? 'போலியான உறுதியை விட நேர்மையான நிலுவை நிலைகளை விரும்புங்கள்.'
+              : lang === 'si'
+                ? 'ව්‍යාජ නිශ්චිතතාවට වඩා අවංක අපේක්ෂිත තත්ත්වයන්ට මනාප දෙන්න.'
+                : 'Prefer honest pending states over fabricated certainty.',
         },
       ],
       methodologicalNote:
-        'Fallback never assigns a fake confidence percentage. Live models supply the executive verdict when available.',
+        lang === 'ta'
+          ? 'Fallback ஒருபோதும் போலியான நம்பிக்கை விழுக்காட்டை ஒதுக்காது. கிடைக்கும்போது நேரலை மாதிரிகள் நிர்வாகத் தீர்ப்பைத் தரும்.'
+          : lang === 'si'
+            ? 'Fallback කිසිවිටෙක ව්‍යාජ විශ්වාස ප්‍රතිශතයක් ලබා නොදෙයි. ලැබෙන විට සජීවී ආකෘති විධායක තීන්දුව සපයයි.'
+            : 'Fallback never assigns a fake confidence percentage. Live models supply the executive verdict when available.',
     },
     roundtableTurns: stampRoundtableChapters(turns),
     roundtableScriptText: turns.map(t => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n\n'),
@@ -1611,6 +1875,8 @@ function buildGenericTopicFallbackDossier(
     status,
     reportOrigin: hasSources ? 'sources_only' : 'unavailable',
     retrievedPassages: hasSources ? retrievedPassages : undefined,
+    synthesisFailCode: failCode,
+    synthesisFailDetail: failDetail || null,
   };
 }
 
@@ -1936,7 +2202,13 @@ export async function runSevenAgentResearch(
         built.status === 'unavailable' ||
         (built.status === 'sources_only' && !(built.retrievedPassages?.length))
       ) {
-        afterJob = buildGenericTopicFallbackDossier(cleanQ, freshPassages);
+        afterJob = buildGenericTopicFallbackDossier(
+          cleanQ,
+          freshPassages,
+          lang,
+          afterJob.synthesisFailCode ?? 'UNKNOWN',
+          afterJob.synthesisFailDetail ?? '',
+        );
       } else {
         afterJob = { ...built, retrievedPassages: freshPassages };
       }
@@ -1951,6 +2223,8 @@ export async function runSevenAgentResearch(
       lang,
       status: localized.status,
       reportOrigin: localized.reportOrigin,
+      synthesisFailCode: afterJob.synthesisFailCode ?? localized.synthesisFailCode ?? null,
+      synthesisFailDetail: afterJob.synthesisFailDetail ?? localized.synthesisFailDetail ?? null,
       retrievedPassages:
         localized.retrievedPassages ??
         (freshPassages.length
@@ -2031,18 +2305,24 @@ async function withJobHydration(
   if (!retrievedPassages.length) return dossier;
   if (dossier.retrievedPassages?.length) return dossier;
   // Unavailable / empty sources_only stubs upgrade to an honest sources_only board.
-  // buildGenericTopicFallbackDossier is English — localize before stamping ta/si.
+  // buildGenericTopicFallbackDossier already emits native ta/si copy when lang is ta/si.
   if (dossier.status === 'unavailable' || dossier.status === 'sources_only') {
-    const englishFallback: SevenAgentResearchDossier = {
-      ...buildGenericTopicFallbackDossier(dossier.question, retrievedPassages),
+    const fallbackBoard: SevenAgentResearchDossier = {
+      ...buildGenericTopicFallbackDossier(
+        dossier.question,
+        retrievedPassages,
+        lang,
+        dossier.synthesisFailCode ?? 'UNKNOWN',
+        dossier.synthesisFailDetail ?? '',
+      ),
       id: dossier.id,
-      lang: 'en',
       createdAt: dossier.createdAt,
     };
-    if (!dossierNeedsLocalization(englishFallback, lang)) {
-      return { ...englishFallback, lang };
+    if (!dossierNeedsLocalization(fallbackBoard, lang)) {
+      return { ...fallbackBoard, lang };
     }
-    const localized = await localizeDossierToLanguage(englishFallback, lang);
+    // Residual English prose (e.g. older EN stub) — run native localize once.
+    const localized = await localizeDossierToLanguage({ ...fallbackBoard, lang: 'en' }, lang);
     return {
       ...localized,
       id: dossier.id,
@@ -2051,6 +2331,8 @@ async function withJobHydration(
       retrievedPassages: localized.retrievedPassages?.length
         ? localized.retrievedPassages
         : retrievedPassages,
+      synthesisFailCode: fallbackBoard.synthesisFailCode ?? localized.synthesisFailCode ?? null,
+      synthesisFailDetail: fallbackBoard.synthesisFailDetail ?? localized.synthesisFailDetail ?? null,
     };
   }
   return { ...dossier, retrievedPassages };

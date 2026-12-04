@@ -38,6 +38,14 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /confidenceScore: null/);
     assert.match(sevenAgentSource, /sources_only/);
     assert.match(sevenAgentSource, /hydrateRetrievedPassagesFromResearchJobs/);
+    assert.match(sevenAgentSource, /SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 90_000/);
+    assert.match(sevenAgentSource, /gemini-2\.5-flash/);
+    assert.match(sevenAgentSource, /gemini-2\.5-pro/);
+    assert.match(sevenAgentSource, /\[7-agent-synthesis-failed\]/);
+    assert.match(sevenAgentSource, /classifySynthesisError/);
+    assert.match(sevenAgentSource, /hostOpenSources: \(q: string\) =>/);
+    assert.match(sevenAgentSource, /அஸ்ஸலாமு அலைக்கும்/);
+    assert.match(sevenAgentSource, /අස්සලාමු අලයිකුම්/);
     assert.equal(sevenAgentSource.includes('confidenceScore: 90,'), false);
     assert.equal(sevenAgentSource.includes('confidenceScore: 90\n'), false);
     assert.equal(sevenAgentSource.includes("'Awaiting live 7-agent synthesis'"), false);
