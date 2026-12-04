@@ -148,7 +148,14 @@ export function DeskHeaderTabs({
   const onHadithDesk = path === 'hadith';
   const onBooksDesk = path === 'books';
   const onWorshipDesk = path === 'spiritual';
-  const onHubDesk = path === 'hub' && segments[0] !== 'saved' && segments[0] !== 'wall';
+  // Research Command Center is a top-level desk (side rail / Hub card) — not a Hub subcategory pill.
+  const onHubDesk =
+    path === 'hub' &&
+    segments[0] !== 'saved' &&
+    segments[0] !== 'wall' &&
+    segments[0] !== 'research' &&
+    segments[0] !== 'fiqh' &&
+    segments[0] !== 'seerah';
 
   let tabs: DeskTab[] = [];
   let activeId: string | null = null;
@@ -173,8 +180,6 @@ export function DeskHeaderTabs({
     tabs = [
       { id: 'encyclopedia', href: '#/hadith', label: 'Encyclopedia' },
       { id: 'collections', href: '#/hadith/collections', label: 'Canonical Collections' },
-      // Unified Research Command Center (same desk as Hub Research; legacy #/hadith/research also mounts it).
-      { id: 'research', href: '#/hub/research', label: 'Research Command Center' },
       { id: 'dossiers', href: '#/hub/saved', label: 'Saved Research Archive' },
       { id: 'saved', href: '#/hadith/saved', label: 'Saved Narrations' },
     ];
@@ -209,7 +214,6 @@ export function DeskHeaderTabs({
     activeId = hubTabId(segments[0]);
     tabs = [
       { id: 'home', href: '#/hub', label: 'Hub' },
-      { id: 'research', href: '#/hub/research', label: 'Research Command Center' },
       { id: 'discover', href: '#/hub/discover', label: 'Discover' },
       { id: 'deepen', href: '#/hub/deepen', label: 'Deepen' },
       { id: 'prophet', href: '#/hub/prophet', label: 'Prophet' },
