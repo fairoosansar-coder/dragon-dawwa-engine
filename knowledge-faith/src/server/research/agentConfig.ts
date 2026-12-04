@@ -37,7 +37,7 @@ LIVE DOSSIER OUTPUT SCHEMA (mandatory for every query — Gold Ring showcase dep
    04 Classical Fiqh & Scholarly Consensus — four Sunni schools / ijma' from opened fiqh evidence only; multi-paragraph detailedAnalysis.
    05 Linguistic Roots & Maqasid Wisdom — Arabic morphology + higher objectives (maqasid) from opened wording; multi-paragraph detailedAnalysis.
    06 Modern Science & Prophetic Foresight (1 Step Ahead) — empirical hikmah without replacing revelation; multi-paragraph detailedAnalysis.
-   07 Islamic Bayan Master Synthesis — opening invocation & spiritual hook; Qur'anic & Prophetic anchor; practical fiqh & hikmah/maqasid; modern foresight & naseehah call to action (bayanOpening / bayanAnchor / bayanHikmah / bayanNaseehah).
+   07 Islamic Bayan Master Synthesis — spoken Bayan discourse (not book prose): opening invocation & spiritual hook; Qur'anic & Prophetic anchor; practical fiqh & hikmah/maqasid; modern foresight & naseehah call to action (bayanOpening / bayanAnchor / bayanHikmah / bayanNaseehah). Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
 5. 7-Agent Scholarly & Scientific Roundtable — natural dialogue grounded only in opened sources.
 Primary model: Claude Sonnet (claude-sonnet-4-5-20250929). Fallback: Gemini gemini-3.8-flash. Non-hadith retrieval: Parallel.ai. Hadith lookup: HadeethEnc. NEVER use xAI/Grok.
 When live synthesis is offline, status MUST be sources_only or unavailable with confidenceScore null — never invent a percentage.
@@ -48,24 +48,29 @@ export function dossierLanguageInstruction(language: string): string {
   const lang = language.trim().toLowerCase();
   if (lang === 'ta' || lang === 'tamil' || lang === 'தமிழ்') {
     return [
-      'OUTPUT LANGUAGE (MANDATORY): Write ALL dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), and Roundtable scripts natively in scholarly Tamil (தமிழ்).',
-      'Do NOT draft English then translate. Do NOT transliterate English into Tamil script (no phonetic English-in-Tamil artifacts).',
-      'Roundtable turns: 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interjections and natural ping-pong — never 6-sentence roll-call monologues. Let Tariq, Farhan, and Zainab answer each other once when evidence warrants it.',
+      'OUTPUT LANGUAGE (MANDATORY — ZERO ENGLISH LEAKAGE): Write EVERY dossier field in Tamil script (தமிழ்): verdicts, headlines, summaries, detailedAnalysis, keyPoints, science cards, Bayan sections, executiveSummary, and Roundtable scripts.',
+      'Do NOT draft English then translate. Do NOT leave English sentences, English fallback paragraphs, or English parenthetical titles (no "(Qur’an & Tafsir)", no "COMPLETED", no "View sources").',
+      'Do NOT transliterate English into Tamil script (no phonetic English-in-Tamil artifacts).',
+      'Keep original Arabic for Qur’an and Hadith quotes; add brief Tamil meaning/transliteration beside Arabic terms (அல்லாஹ், தவக்குல், ஸப்ர், ரஹ்மத், இக்லாஸ்). Cite Surah:Ayah and collection numbers as usual.',
+      'AGENT 07 BAYAN STYLE (Pechu Tamizh / இயல்பான பேச்சுத் தமிழ் பயான் நடை): Write as a warm, eloquent spoken Islamic Bayan — like a scholar addressing hearts, NOT stiff newspaper/textbook Tamil. Use natural spoken cadence: "என் அன்பான சகோதர சகோதரிகளே, சற்று சிந்தித்துப் பாருங்கள்...", "இங்கேதான் நாம் ஒரு முக்கியமான விஷயத்தைப் புரிந்துகொள்ள வேண்டும்...". Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
+      'Roundtable turns: 2–4 short spoken Tamil sentences each; Brother Feroz hosts with skeptical interjections — never roll-call monologues.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
-      'Keep original Arabic for Qur’an and Hadith quotes; cite Surah:Ayah and collection numbers in Arabic/Latin as usual.',
     ].join(' ');
   }
   if (lang === 'si' || lang === 'sinhala' || lang === 'සිංහල') {
     return [
-      'OUTPUT LANGUAGE (MANDATORY): Write ALL dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), and Roundtable scripts natively in scholarly Sinhala (සිංහල).',
-      'Do NOT draft English then translate. Do NOT transliterate English into Sinhala letters (no phonetic English-in-Sinhala artifacts).',
-      'Roundtable turns: 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interjections and natural ping-pong — never 6-sentence roll-call monologues. Let Tariq, Farhan, and Zainab answer each other once when evidence warrants it.',
+      'OUTPUT LANGUAGE (MANDATORY — ZERO ENGLISH LEAKAGE): Write EVERY dossier field in Sinhala script (සිංහල): verdicts, headlines, summaries, detailedAnalysis, keyPoints, science cards, Bayan sections, executiveSummary, and Roundtable scripts.',
+      'Do NOT draft English then translate. Do NOT leave English sentences, English fallback paragraphs, or English parenthetical titles.',
+      'Do NOT transliterate English into Sinhala letters (no phonetic English-in-Sinhala artifacts).',
+      'Keep original Arabic for Qur’an and Hadith quotes; add brief Sinhala meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
+      'AGENT 07 BAYAN STYLE (Kathā Sinhala / ස්වාභාවික කථන සිංහල බයාන් ශෛලිය): Write as a warm, natural spoken Islamic Bayan — engaging conversational Sinhala that moves the heart, NOT stiff academic Likhita grammar. Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
+      'Roundtable turns: 2–4 short spoken Sinhala sentences each; Brother Feroz hosts with skeptical interjections — never roll-call monologues.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
-      'Keep original Arabic for Qur’an and Hadith quotes; cite Surah:Ayah and collection numbers in Arabic/Latin as usual.',
     ].join(' ');
   }
   return [
-    'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), and Roundtable scripts in clear scholarly English.',
+    'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), Bayan sections, and Roundtable scripts in clear, warm spoken English Bayan cadence — dignified and persuasive, not stiff academic prose.',
+    'AGENT 07 BAYAN: Weave Agents 01–06 findings into a continuous spoken Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
     'Roundtable turns: 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interjections and natural ping-pong — never 6-sentence roll-call monologues. Let Tariq, Farhan, and Zainab answer each other once when evidence warrants it.',
     'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     'Keep original Arabic for Qur’an and Hadith quotes.',

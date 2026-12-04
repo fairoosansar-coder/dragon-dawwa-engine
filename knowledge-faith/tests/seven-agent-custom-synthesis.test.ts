@@ -55,7 +55,7 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(boardSource, /scroll-mt-20/);
     assert.match(boardSource, /relative z-10 scroll-mt-20/);
     assert.equal(boardSource.includes("isRoundtableVisible ? 'relative z-50'"), false);
-    assert.match(boardSource, /7-Agent Scholarly & Scientific Roundtable/);
+    assert.match(boardSource, /roundtableTitleLabel|7-Agent Scholarly & Scientific Roundtable/);
   });
 
   it('syncs Listen / Roundtable chrome to active UI language (never hardcodes English)', () => {

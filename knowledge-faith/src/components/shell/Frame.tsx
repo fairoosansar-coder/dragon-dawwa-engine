@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { LANGUAGE_NAMES } from '../../shared/sources.ts';
-import type { RouteRoot } from '../../lib/route.ts';
+import { openedResearchDesk, type RouteRoot } from '../../lib/route.ts';
 import { useShell } from '../../lib/shell.tsx';
 import { ReadingBrand, ReadingNav } from './ReadingMasthead.tsx';
 import { UI_FONT_SCALES, UI_THEMES, useApp } from '../../lib/store.tsx';
@@ -53,44 +53,46 @@ interface NavItem {
   isActive: (path: RouteRoot, segments: string[]) => boolean;
 }
 
-const NAV: NavItem[] = [
-  {
-    id: 'knowledge',
-    href: '#/hub',
-    label: 'Knowledge',
-    mark: 'knowledge',
-    isActive: (path, segments) => isKnowledgeDomainPath(path, segments),
-  },
-  {
-    id: 'wall',
-    href: '#/quran/wall',
-    label: 'Faith Wall',
-    mark: 'wall',
-    isActive: (path, segments) =>
-      (path === 'quran' && segments[0] === 'wall') || (path === 'hub' && segments[0] === 'wall'),
-  },
-  {
-    id: 'podcast',
-    href: '#/podcast',
-    label: 'Podcast',
-    mark: 'podcast',
-    isActive: path => path === 'podcast' || path === 'studio',
-  },
-  {
-    id: 'saved',
-    href: '#/hub/saved',
-    label: 'Saved',
-    mark: 'saved',
-    isActive: (path, segments) => path === 'hub' && segments[0] === 'saved',
-  },
-  {
-    id: 'profile',
-    href: '#/profile',
-    label: 'Profile',
-    mark: 'profile',
-    isActive: path => path === 'profile',
-  },
-];
+function buildNav(t: { navKnowledge: string; quranFaithWall: string; navPodcast: string; saved: string; navProfileShort: string }): NavItem[] {
+  return [
+    {
+      id: 'knowledge',
+      href: '#/hub',
+      label: t.navKnowledge,
+      mark: 'knowledge',
+      isActive: (path, segments) => isKnowledgeDomainPath(path, segments),
+    },
+    {
+      id: 'wall',
+      href: '#/quran/wall',
+      label: t.quranFaithWall,
+      mark: 'wall',
+      isActive: (path, segments) =>
+        (path === 'quran' && segments[0] === 'wall') || (path === 'hub' && segments[0] === 'wall'),
+    },
+    {
+      id: 'podcast',
+      href: '#/podcast',
+      label: t.navPodcast,
+      mark: 'podcast',
+      isActive: path => path === 'podcast' || path === 'studio',
+    },
+    {
+      id: 'saved',
+      href: '#/hub/saved',
+      label: t.saved,
+      mark: 'saved',
+      isActive: (path, segments) => path === 'hub' && segments[0] === 'saved',
+    },
+    {
+      id: 'profile',
+      href: '#/profile',
+      label: t.navProfileShort,
+      mark: 'profile',
+      isActive: path => path === 'profile',
+    },
+  ];
+}
 
 function navLinkClass(place: 'side' | 'dock') {
   return place === 'side'
@@ -109,7 +111,9 @@ export function AppFrame({
   segments?: string[];
   children: ReactNode;
 }) {
-  const { t, lang, uiTheme, fontScale, saved } = useApp();
+  const { t, lang, setLang, uiTheme, fontScale, saved } = useApp();
+  const nav = useMemo(() => buildNav(t), [t]);
+  const onResearchDesk = Boolean(openedResearchDesk(path, segments));
   const { focus, setFocus } = useShell();
   const { user, isAuthenticated, openModal } = useSeekerAuth();
   const audio = useAudioState();
@@ -294,7 +298,11 @@ export function AppFrame({
                 data-header-section-title
                 className="min-w-0 truncate text-[13px] font-semibold tracking-tight text-pine sm:text-sm"
               >
-                {onFaithWall ? 'Community Faith Wall' : section}
+                {onResearchDesk
+                  ? t.unifiedResearchDesk
+                  : onFaithWall
+                    ? t.quranFaithWall
+                    : section}
               </p>
             </div>
 
@@ -313,20 +321,68 @@ export function AppFrame({
             >
               {quranSettings && <div id="kf-library-settings" className="hidden lg:block" />}
               {quranSettings && <div id="kf-library-settings-mobile" className="lg:hidden" />}
+              {onResearchDesk && (
+                <>
+                  <a
+                    href="#/hub/saved"
+                    data-testid="research-desk-saved-archive"
+                    className="hidden items-center rounded-full border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800 shadow-2xs hover:border-[#073C30]/40 sm:inline-flex"
+                  >
+                    {t.savedArchive}
+                  </a>
+                  <div
+                    data-testid="research-desk-lang-switcher"
+                    className="inline-flex items-center overflow-hidden rounded-full border border-stone-300 bg-white text-[11px] font-semibold shadow-2xs"
+                    role="group"
+                    aria-label={t.language}
+                  >
+                    {(
+                      [
+                        { code: 'en' as const, label: 'EN' },
+                        { code: 'ta' as const, label: 'தமிழ்' },
+                        { code: 'si' as const, label: 'සිංහල' },
+                      ] as const
+                    ).map(opt => (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        data-lang-chip={opt.code}
+                        aria-pressed={lang === opt.code}
+                        onClick={() => setLang(opt.code)}
+                        className={`px-2 py-1 transition ${
+                          lang === opt.code
+                            ? 'bg-[#073C30] text-[#F9E7B9]'
+                            : 'text-stone-700 hover:bg-stone-50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
               <button
                 type="button"
                 data-mobile-customize-btn
+                data-testid="display-settings-btn"
                 onClick={() => setFooterSettingsOpen(open => !open)}
-                title="Settings · Language, Colour & Font Size"
-                className="inline-flex h-7.5 items-center gap-1 rounded-full border border-stone-300 bg-white px-2 text-[11px] font-semibold text-stone-800 shadow-2xs transition hover:border-[#073C30]/40 lg:hidden"
+                title={t.displaySettings}
+                aria-label={t.displaySettings}
+                className={`inline-flex h-7.5 items-center gap-1 rounded-full border border-stone-300 bg-white px-2 text-[11px] font-semibold text-stone-800 shadow-2xs transition hover:border-[#073C30]/40 ${
+                  onResearchDesk ? '' : 'lg:hidden'
+                }`}
               >
                 <Settings className="h-3 w-3 text-[#073C30]" aria-hidden />
-                <span>{LANGUAGE_NAMES[lang].native}</span>
-                <span
-                  aria-hidden
-                  style={{ background: UI_THEMES[uiTheme].swatch }}
-                  className="inline-block h-2.5 w-2.5 rounded-full border border-black/20"
-                />
+                <span className={onResearchDesk ? 'hidden sm:inline' : ''}>
+                  {onResearchDesk ? t.displaySettings : LANGUAGE_NAMES[lang].native}
+                </span>
+                {!onResearchDesk && (
+                  <span
+                    aria-hidden
+                    style={{ background: UI_THEMES[uiTheme].swatch }}
+                    className="inline-block h-2.5 w-2.5 rounded-full border border-black/20"
+                  />
+                )}
               </button>
 
               {/* Simple Header Notification Bell */}
@@ -432,7 +488,7 @@ export function AppFrame({
         }`}
       >
         {/* TABLE 1 (Left Column on Desktop LG+): User Profile Summary Card (1, 2) + Faith Wall & Shortcuts Navigation (3) */}
-        {!focus && (
+        {!focus && !onResearchDesk && (
           <aside
             data-left-social-rail
             className="sticky top-14 z-30 hidden h-[calc(100vh-3.5rem-3.5rem)] w-[300px] shrink-0 flex-col overflow-y-auto no-scrollbar pt-4 text-stone-900 lg:flex xl:w-[310px]"
@@ -859,10 +915,10 @@ export function AppFrame({
                     </span>
                     <span className="min-w-0">
                       <span className="block truncate text-[11px] font-bold leading-tight text-[#F9E7B9]">
-                        Settings & Customize
+                        {onResearchDesk ? t.displaySettings : t.settingsCustomize}
                       </span>
                       <span className="hidden truncate text-[9.5px] leading-tight text-[#C8D6CE] lg:block">
-                        Language · Colour · Font Size
+                        {t.languageColourFont}
                       </span>
                     </span>
                   </span>
@@ -888,9 +944,10 @@ export function AppFrame({
               </button>
             </div>
 
-            {/* Center Zone: 5 Primary Navigation Links aligned under Center Feed */}
+            {/* Center Zone: primary nav — hidden on Research Desk (chrome lives in compact top bar) */}
+            {!onResearchDesk ? (
             <ul className="mx-auto grid min-w-0 flex-1 max-w-[680px] grid-cols-5 md:w-full md:justify-self-center">
-              {NAV.map(item => {
+              {nav.map(item => {
                 const active = item.isActive(path, segments);
                 return (
                   <li key={item.id} className="min-w-0">
@@ -909,13 +966,29 @@ export function AppFrame({
                 );
               })}
             </ul>
+            ) : (
+              <div className="mx-auto flex min-w-0 flex-1 max-w-[680px] items-center justify-center gap-2 py-2 md:w-full md:justify-self-center">
+                <a
+                  href="#/hub/research"
+                  className="rounded-full bg-[#D4AF37]/15 px-3 py-1 text-[11px] font-bold text-[#F9E7B9]"
+                >
+                  {t.unifiedResearchDesk}
+                </a>
+                <a
+                  href="#/hub/saved"
+                  className="rounded-full border border-[#D4AF37]/35 px-3 py-1 text-[11px] font-semibold text-[#C8D6CE] hover:text-[#F9E7B9]"
+                >
+                  {t.savedArchive}
+                </a>
+              </div>
+            )}
 
             {/* Right Zone / Mobile Compact Settings Trigger */}
             <div className="flex shrink-0 items-center justify-end md:justify-self-end">
               <button
                 type="button"
                 data-testid="mobile-footer-settings-btn"
-                aria-label="Settings & Customize"
+                aria-label={t.settingsCustomize}
                 aria-expanded={footerSettingsOpen}
                 onClick={() => setFooterSettingsOpen(open => !open)}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#D4AF37]/45 bg-[#04241C] text-[#D4AF37] shadow-2xs transition hover:border-[#D4AF37] md:hidden"

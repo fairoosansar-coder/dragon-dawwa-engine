@@ -943,6 +943,8 @@ function IslamicSevenAgentResearchBoard({
   const [detailExpanded, setDetailExpanded] = useState(
     Boolean(initialDetailExpanded || roundtableOpen),
   );
+  /** Agents 01–06 accordion: collapsed by default to title + headline + confidence + Listen. */
+  const [openSpecialistAgents, setOpenSpecialistAgents] = useState<Set<number>>(() => new Set());
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1486,9 +1488,9 @@ function IslamicSevenAgentResearchBoard({
   const moreLabel = labelLang === 'ta' ? 'மேலும்' : labelLang === 'si' ? 'තවත්' : 'More';
   const shareLabel =
     labelLang === 'ta'
-      ? 'Faith Wall-இல் பகிர்'
+      ? 'ஈமான் சுவரில் பகிர்'
       : labelLang === 'si'
-        ? 'Faith Wall වෙත බෙදාගන්න'
+        ? 'ඊමාන් බිත්තියට බෙදාගන්න'
         : 'Share to Faith Wall';
   const viewSavedLabel =
     labelLang === 'ta'
@@ -1598,7 +1600,7 @@ function IslamicSevenAgentResearchBoard({
               className="rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.12em]"
               title="Report origin"
             >
-              {reportOriginLabel(dossier.reportOrigin)}
+              {reportOriginLabel(dossier.reportOrigin, labelLang)}
             </span>
           </div>
 
@@ -1967,6 +1969,189 @@ function IslamicSevenAgentResearchBoard({
 
       {detailExpanded && (
       <div data-testid="seven-agent-expanded-detail" className="space-y-6">
+
+      {/* 0. Agent 07 Islamic Bayan — hero card first */}
+        {bayanAgent && (
+          <article
+            data-testid="specialist-agent-card-7"
+            data-islamic-bayan="true"
+            style={{
+              backgroundColor: '#FFFDF8',
+              color: '#1C1917',
+              borderColor: '#D6C8A9',
+              borderLeftWidth: '5px',
+              borderLeftColor: '#073C30',
+            }}
+            className="rounded-2xl border p-4 shadow-xs sm:p-6"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p
+                  style={{ color: '#B45309' }}
+                  className="text-[11px] font-extrabold uppercase tracking-widest"
+                >
+                  ✦ {t.islamicBayanMasterLabel}
+                </p>
+                <h4
+                  lang={lang}
+                  style={{ color: '#073C30' }}
+                  className="mt-1 font-display text-lg font-extrabold sm:text-xl"
+                >
+                  {bayanAgent.title}
+                </h4>
+                <p style={{ color: '#57534E' }} className="text-xs font-medium">
+                  {bayanAgent.personaName} · {bayanAgent.roleBadge}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  style={{
+                    backgroundColor: '#ECFDF5',
+                    color: '#065F46',
+                    borderColor: '#A7F3D0',
+                  }}
+                  className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold"
+                >
+                  {formatAgentConfidenceLabel(bayanAgent.confidenceScore)}
+                </span>
+                <button
+                  type="button"
+                  data-testid="listen-full-bayan-btn"
+                  aria-label={
+                    isBayanLoading
+                      ? loadingText
+                      : isBayanPlaying
+                        ? t.pause
+                        : listenFullBayanLabel
+                  }
+                  onClick={handlePlayBayan}
+                  style={{
+                    backgroundColor: isBayanPlaying || isBayanLoading ? '#FEF3C7' : '#073C30',
+                    color: isBayanPlaying || isBayanLoading ? '#78350F' : '#F9E7B9',
+                    borderColor: isBayanPlaying || isBayanLoading ? '#F59E0B' : '#073C30',
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-bold cursor-pointer"
+                >
+                  {isBayanLoading ? (
+                    <AudioLoadingSpinner size={14} className="text-[#B45309]" />
+                  ) : isBayanPlaying ? (
+                    <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
+                  ) : (
+                    <Headphones className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+                  )}
+                  <span>{isBayanPlaying ? t.pause : listenFullBayanLabel}</span>
+                </button>
+              </div>
+            </div>
+
+            <p
+              lang={lang}
+              data-testid="bayan-executive-headline"
+              style={{ color: '#073C30' }}
+              className="mt-4 text-base font-extrabold leading-snug sm:text-lg"
+            >
+              {bayanAgent.executiveHeadline || dossier.verdictHeadline}
+            </p>
+
+            <div className="mt-4 space-y-3" data-testid="islamic-bayan-sections">
+              {(
+                [
+                  {
+                    id: 'opening',
+                    title:
+                      labelLang === 'ta'
+                        ? 'திறப்பு அழைப்பும் ஆன்மீகத் தொடக்கமும்'
+                        : labelLang === 'si'
+                          ? 'ආරම්භක ආයාචනය සහ ආධ්‍යාත්මික ඇමතුම'
+                          : 'Opening Invocation & Spiritual Hook',
+                    body:
+                      dossier.islamicBayan?.openingInvocation ||
+                      bayanAgent.detailedAnalysis?.split(/\n\n+/)[0] ||
+                      bayanAgent.summary,
+                  },
+                  {
+                    id: 'anchor',
+                    title:
+                      labelLang === 'ta'
+                        ? 'குர்ஆன் & நபிமொழி நங்கூரம்'
+                        : labelLang === 'si'
+                          ? 'කුර්ආන් සහ නබිවදන් නංගුරම'
+                          : 'Qur’anic & Prophetic Anchor',
+                    body: dossier.islamicBayan?.quranicPropheticAnchor || '',
+                  },
+                  {
+                    id: 'hikmah',
+                    title:
+                      labelLang === 'ta'
+                        ? 'நடைமுறை ஃபிக்ஹ் & ஹிக்மா'
+                        : labelLang === 'si'
+                          ? 'ප්‍රායෝගික ෆික්හ් සහ හික්මා'
+                          : 'Practical Fiqh & Higher Wisdom (Hikmah & Maqasid)',
+                    body: dossier.islamicBayan?.fiqhHikmah || '',
+                  },
+                  {
+                    id: 'naseehah',
+                    title:
+                      labelLang === 'ta'
+                        ? 'நவீன முன்னோடியும் நஸீஹாவும்'
+                        : labelLang === 'si'
+                          ? 'නවීන දැක්ම සහ නසීහා'
+                          : 'Modern Foresight & Call to Action (Naseehah)',
+                    body:
+                      dossier.islamicBayan?.modernForesightNaseehah ||
+                      bayanAgent.keyPoints.slice(0, 2).join(' '),
+                  },
+                ] as const
+              )
+                .filter(section => section.body.trim().length > 0)
+                .map(section => (
+                  <section
+                    key={section.id}
+                    data-testid={`bayan-section-${section.id}`}
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      borderColor: '#E5DEC9',
+                    }}
+                    className="rounded-xl border px-3.5 py-3"
+                  >
+                    <h5
+                      style={{ color: '#B45309' }}
+                      className="text-[10px] font-extrabold uppercase tracking-wider"
+                    >
+                      {section.title}
+                    </h5>
+                    <p lang={lang} style={{ color: '#1C1917' }} className="mt-1.5 text-sm leading-relaxed">
+                      {section.body}
+                    </p>
+                  </section>
+                ))}
+            </div>
+
+            {bayanAgent.keyPoints.length > 0 && (
+              <ul
+                lang={lang}
+                className="mt-3 space-y-1.5 text-xs leading-relaxed sm:text-[13px]"
+              >
+                {bayanAgent.keyPoints.map((pt, idx) => (
+                  <li
+                    key={idx}
+                    style={{
+                      backgroundColor: '#FAF8F3',
+                      color: '#292524',
+                      borderColor: '#EFECE4',
+                    }}
+                    className="flex items-start gap-2.5 rounded-xl border px-3 py-2"
+                  >
+                    <span className="mt-0.5 inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-emerald-100 font-mono text-[10px] font-extrabold text-emerald-900">
+                      {idx + 1}
+                    </span>
+                    <span>{pt}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        )}
       {/* 2. Multi-Voice Roundtable (tier 3 — before specialist matrix) */}
       <section
         id="seven-agent-roundtable-studio"
@@ -1994,13 +2179,13 @@ function IslamicSevenAgentResearchBoard({
                 style={{ color: '#B45309' }}
                 className="text-[11px] font-extrabold uppercase tracking-widest"
               >
-                ✦ DRAGON DAWWA LIVE · MULTI-VOICE ROUNDTABLE STUDIO
+                ✦ {t.roundtableStudioLabel}
               </p>
               <h3
                 style={{ color: '#0F2922' }}
                 className="font-display text-lg font-extrabold sm:text-xl"
               >
-                7-Agent Scholarly & Scientific Roundtable ({langLabel})
+                {t.roundtableTitleLabel} ({langLabel})
               </h3>
             </div>
           </div>
@@ -2024,8 +2209,8 @@ function IslamicSevenAgentResearchBoard({
                 {isRoundtableLoading
                   ? loadingText
                   : isRoundtablePlaying
-                    ? 'Pause'
-                    : `Play (${roundtableTurns.length})`}
+                    ? t.pause
+                    : `${t.playAction} (${roundtableTurns.length})`}
               </span>
             </button>
 
@@ -2040,7 +2225,7 @@ function IslamicSevenAgentResearchBoard({
               }}
               className="rounded-lg border px-3 py-1.5 text-xs font-bold hover:bg-stone-50 cursor-pointer"
             >
-              {isRoundtableVisible ? 'Hide speakers' : 'Show speakers'}
+              {isRoundtableVisible ? t.hideSpeakers : t.showSpeakers}
             </button>
           </div>
         </div>
@@ -2340,7 +2525,7 @@ function IslamicSevenAgentResearchBoard({
                     style={{ color: accent.boxTitle }}
                     className="text-[10px] font-extrabold uppercase tracking-wider"
                   >
-                    ✦ 1 Step Ahead of Modern Science
+                    ✦ {t.oneStepAheadLabel}
                   </p>
                   <p
                     lang={lang}
@@ -2383,13 +2568,13 @@ function IslamicSevenAgentResearchBoard({
               style={{ color: '#B45309' }}
               className="text-[11px] font-extrabold uppercase tracking-widest"
             >
-              ✦ SPECIALIST VERIFICATION & EVIDENCE MATRIX
+              ✦ {t.specialistMatrixLabel}
             </p>
             <h3
               style={{ color: '#1C1917' }}
               className="font-display text-lg font-bold sm:text-xl"
             >
-              Individual Findings from Specialist Agents ({langLabel})
+              {t.individualFindingsLabel} ({langLabel})
             </h3>
           </div>
           <span
@@ -2401,7 +2586,7 @@ function IslamicSevenAgentResearchBoard({
             }}
             className="rounded-full border px-3.5 py-1 text-xs font-extrabold"
           >
-            {visibleAgents.length} / {dossier.agents.length} Agents with findings
+            {visibleAgents.length} / {dossier.agents.length} {t.agentsWithFindingsLabel}
           </span>
         </div>
 
@@ -2418,12 +2603,22 @@ function IslamicSevenAgentResearchBoard({
             const isSpotlight = Boolean(agent.isScienceSpotlight);
             const reportBody = agentReportBody(agent);
             const headline = agent.executiveHeadline?.trim() || agent.verdictBadge;
+            const isAgentOpen = openSpecialistAgents.has(agent.agentNumber);
+            const toggleAgentOpen = () => {
+              setOpenSpecialistAgents(prev => {
+                const next = new Set(prev);
+                if (next.has(agent.agentNumber)) next.delete(agent.agentNumber);
+                else next.add(agent.agentNumber);
+                return next;
+              });
+            };
 
             return (
               <article
                 key={`${agent.agentId}-${agent.agentNumber}`}
                 data-testid={`specialist-agent-card-${agent.agentNumber}`}
                 data-agent-report="full-dossier"
+                data-agent-expanded={isAgentOpen ? 'true' : 'false'}
                 style={{
                   backgroundColor: isSpotlight ? '#FFFDF9' : '#FFFFFF',
                   color: '#1C1917',
@@ -2497,7 +2692,10 @@ function IslamicSevenAgentResearchBoard({
                               ? t.pause
                               : `${listenThisAgentLabel} (${langLabel})`
                         }
-                        onClick={() => handlePlayAgent(agent)}
+                        onClick={event => {
+                          event.stopPropagation();
+                          handlePlayAgent(agent);
+                        }}
                         style={{
                           backgroundColor: isAgentPlaying || isAgentLoading ? '#FEF3C7' : '#FAF7F0',
                           color: isAgentPlaying || isAgentLoading ? '#78350F' : '#073C30',
@@ -2517,30 +2715,45 @@ function IslamicSevenAgentResearchBoard({
                     </div>
                   </div>
 
-                  {/* Executive Headline + Verdict */}
-                  <div className="mt-2.5 space-y-1.5">
-                    <span
-                      style={{
-                        backgroundColor: spec.badgeBg,
-                        color: spec.badgeText,
-                        borderColor: spec.badgeBorder,
-                      }}
-                      className="inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider"
-                    >
-                      {agent.verdictBadge}
-                    </span>
-                    {headline && (
-                      <p
-                        lang={lang}
-                        data-testid={`agent-${agent.agentNumber}-executive-headline`}
-                        style={{ color: '#073C30' }}
-                        className="text-sm font-extrabold leading-snug sm:text-[15px]"
+                  {/* Executive Headline + Verdict (always visible); body expands on click */}
+                  <button
+                    type="button"
+                    data-testid={`toggle-agent-${agent.agentNumber}-btn`}
+                    aria-expanded={isAgentOpen}
+                    onClick={toggleAgentOpen}
+                    className="mt-2.5 flex w-full items-start justify-between gap-2 rounded-xl text-left transition hover:bg-[#FAF7F0]/80"
+                  >
+                    <div className="min-w-0 space-y-1.5">
+                      <span
+                        style={{
+                          backgroundColor: spec.badgeBg,
+                          color: spec.badgeText,
+                          borderColor: spec.badgeBorder,
+                        }}
+                        className="inline-block rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider"
                       >
-                        {headline}
-                      </p>
+                        {agent.verdictBadge}
+                      </span>
+                      {headline && (
+                        <p
+                          lang={lang}
+                          data-testid={`agent-${agent.agentNumber}-executive-headline`}
+                          style={{ color: '#073C30' }}
+                          className="text-sm font-extrabold leading-snug sm:text-[15px]"
+                        >
+                          {headline}
+                        </p>
+                      )}
+                    </div>
+                    {isAgentOpen ? (
+                      <ChevronUp className="mt-1 h-4 w-4 shrink-0 text-[#78716C]" aria-hidden />
+                    ) : (
+                      <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-[#78716C]" aria-hidden />
                     )}
-                  </div>
+                  </button>
 
+                  {isAgentOpen && (
+                  <>
                   {/* Arabic / Original Scripture Blockquote + locator badge */}
                   {agent.arabicQuote && (
                     <blockquote
@@ -2616,7 +2829,6 @@ function IslamicSevenAgentResearchBoard({
                       </li>
                     ))}
                   </ul>
-                </div>
 
                 {/* Citations Footer */}
                 <div
@@ -2637,192 +2849,15 @@ function IslamicSevenAgentResearchBoard({
                     </span>
                   ))}
                 </div>
+                  </>
+                  )}
+                </div>
               </article>
             );
           })}
         </div>
 
-        {bayanAgent && (
-          <article
-            data-testid="specialist-agent-card-7"
-            data-islamic-bayan="true"
-            style={{
-              backgroundColor: '#FFFDF8',
-              color: '#1C1917',
-              borderColor: '#D6C8A9',
-              borderLeftWidth: '5px',
-              borderLeftColor: '#073C30',
-            }}
-            className="rounded-2xl border p-4 shadow-xs sm:p-6"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p
-                  style={{ color: '#B45309' }}
-                  className="text-[11px] font-extrabold uppercase tracking-widest"
-                >
-                  ✦ Islamic Bayan Master Discourse
-                </p>
-                <h4
-                  lang={lang}
-                  style={{ color: '#073C30' }}
-                  className="mt-1 font-display text-lg font-extrabold sm:text-xl"
-                >
-                  {bayanAgent.title}
-                </h4>
-                <p style={{ color: '#57534E' }} className="text-xs font-medium">
-                  {bayanAgent.personaName} · {bayanAgent.roleBadge}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  style={{
-                    backgroundColor: '#ECFDF5',
-                    color: '#065F46',
-                    borderColor: '#A7F3D0',
-                  }}
-                  className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold"
-                >
-                  {formatAgentConfidenceLabel(bayanAgent.confidenceScore)}
-                </span>
-                <button
-                  type="button"
-                  data-testid="listen-full-bayan-btn"
-                  aria-label={
-                    isBayanLoading
-                      ? loadingText
-                      : isBayanPlaying
-                        ? t.pause
-                        : listenFullBayanLabel
-                  }
-                  onClick={handlePlayBayan}
-                  style={{
-                    backgroundColor: isBayanPlaying || isBayanLoading ? '#FEF3C7' : '#073C30',
-                    color: isBayanPlaying || isBayanLoading ? '#78350F' : '#F9E7B9',
-                    borderColor: isBayanPlaying || isBayanLoading ? '#F59E0B' : '#073C30',
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-bold cursor-pointer"
-                >
-                  {isBayanLoading ? (
-                    <AudioLoadingSpinner size={14} className="text-[#B45309]" />
-                  ) : isBayanPlaying ? (
-                    <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
-                  ) : (
-                    <Headphones className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
-                  )}
-                  <span>{isBayanPlaying ? t.pause : listenFullBayanLabel}</span>
-                </button>
-              </div>
-            </div>
 
-            <p
-              lang={lang}
-              data-testid="bayan-executive-headline"
-              style={{ color: '#073C30' }}
-              className="mt-4 text-base font-extrabold leading-snug sm:text-lg"
-            >
-              {bayanAgent.executiveHeadline || dossier.verdictHeadline}
-            </p>
-
-            <div className="mt-4 space-y-3" data-testid="islamic-bayan-sections">
-              {(
-                [
-                  {
-                    id: 'opening',
-                    title:
-                      labelLang === 'ta'
-                        ? 'திறப்பு அழைப்பும் ஆன்மீகத் தொடக்கமும்'
-                        : labelLang === 'si'
-                          ? 'ආරම්භක ආයාචනය සහ ආධ්‍යාත්මික ඇමතුම'
-                          : 'Opening Invocation & Spiritual Hook',
-                    body:
-                      dossier.islamicBayan?.openingInvocation ||
-                      bayanAgent.detailedAnalysis?.split(/\n\n+/)[0] ||
-                      bayanAgent.summary,
-                  },
-                  {
-                    id: 'anchor',
-                    title:
-                      labelLang === 'ta'
-                        ? 'குர்ஆன் & நபிமொழி நங்கூரம்'
-                        : labelLang === 'si'
-                          ? 'කුර්ආන් සහ නබිවදන් නංගුරම'
-                          : 'Qur’anic & Prophetic Anchor',
-                    body: dossier.islamicBayan?.quranicPropheticAnchor || '',
-                  },
-                  {
-                    id: 'hikmah',
-                    title:
-                      labelLang === 'ta'
-                        ? 'நடைமுறை ஃபிக்ஹ் & ஹிக்மா'
-                        : labelLang === 'si'
-                          ? 'ප්‍රායෝගික ෆික්හ් සහ හික්මා'
-                          : 'Practical Fiqh & Higher Wisdom (Hikmah & Maqasid)',
-                    body: dossier.islamicBayan?.fiqhHikmah || '',
-                  },
-                  {
-                    id: 'naseehah',
-                    title:
-                      labelLang === 'ta'
-                        ? 'நவீன முன்னோடியும் நஸீஹாவும்'
-                        : labelLang === 'si'
-                          ? 'නවීන දැක්ම සහ නසීහා'
-                          : 'Modern Foresight & Call to Action (Naseehah)',
-                    body:
-                      dossier.islamicBayan?.modernForesightNaseehah ||
-                      bayanAgent.keyPoints.slice(0, 2).join(' '),
-                  },
-                ] as const
-              )
-                .filter(section => section.body.trim().length > 0)
-                .map(section => (
-                  <section
-                    key={section.id}
-                    data-testid={`bayan-section-${section.id}`}
-                    style={{
-                      backgroundColor: '#FFFFFF',
-                      borderColor: '#E5DEC9',
-                    }}
-                    className="rounded-xl border px-3.5 py-3"
-                  >
-                    <h5
-                      style={{ color: '#B45309' }}
-                      className="text-[10px] font-extrabold uppercase tracking-wider"
-                    >
-                      {section.title}
-                    </h5>
-                    <p lang={lang} style={{ color: '#1C1917' }} className="mt-1.5 text-sm leading-relaxed">
-                      {section.body}
-                    </p>
-                  </section>
-                ))}
-            </div>
-
-            {bayanAgent.keyPoints.length > 0 && (
-              <ul
-                lang={lang}
-                className="mt-3 space-y-1.5 text-xs leading-relaxed sm:text-[13px]"
-              >
-                {bayanAgent.keyPoints.map((pt, idx) => (
-                  <li
-                    key={idx}
-                    style={{
-                      backgroundColor: '#FAF8F3',
-                      color: '#292524',
-                      borderColor: '#EFECE4',
-                    }}
-                    className="flex items-start gap-2.5 rounded-xl border px-3 py-2"
-                  >
-                    <span className="mt-0.5 inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-emerald-100 font-mono text-[10px] font-extrabold text-emerald-900">
-                      {idx + 1}
-                    </span>
-                    <span>{pt}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </article>
-        )}
       </section>
 
       </div>

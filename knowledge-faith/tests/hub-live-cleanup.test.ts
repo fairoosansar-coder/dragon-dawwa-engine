@@ -40,9 +40,9 @@ describe('DD-145 hub live cleanup', () => {
     assert.match(RATIONAL_CIVILIZATIONAL_PROOF_DNA, /Primordial Universality/);
     assert.match(RATIONAL_CIVILIZATIONAL_PROOF_DNA, /23-Year Prophetic Proof/);
     assert.match(RATIONAL_CIVILIZATIONAL_PROOF_DNA, /Micro-to-Macro Coherence/);
-    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Executive Verdict/);
-    assert.match(dossierLanguageInstruction('ta'), /Tamil/);
-    assert.match(dossierLanguageInstruction('si'), /Sinhala/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /CORE VERDICT/);
+    assert.match(dossierLanguageInstruction('ta'), /Tamil|Pechu Tamizh/);
+    assert.match(dossierLanguageInstruction('si'), /Sinhala|Kathā Sinhala/);
     assert.equal(finalSynthesisSystemPrompt('si').includes(dossierLanguageInstruction('si')), true);
     assert.match(sevenAgentSource, /seven-agent-v8/);
     assert.match(sevenAgentSource, /buildDynamicDossier/);

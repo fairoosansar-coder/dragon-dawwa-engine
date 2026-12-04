@@ -268,7 +268,18 @@ export function ComparativeResearchPanel({
               const label = stage?.label[lang] ?? stage?.label.en ?? role.label;
               return (
                 <li key={role.id} data-role={role.id} data-role-status={role.status}>
-                  {label}: {role.status === 'not_needed' ? t.notNeeded : role.status}
+                  {label}:{' '}
+                  {role.status === 'not_needed'
+                    ? t.notNeeded
+                    : role.status === 'completed'
+                      ? t.statusCompleted
+                      : role.status === 'pending'
+                        ? t.loading
+                        : role.status === 'running'
+                          ? t.asking
+                          : role.status === 'failed'
+                            ? t.retry
+                            : role.status}
                 </li>
               );
             })}
