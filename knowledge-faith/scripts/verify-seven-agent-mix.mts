@@ -98,12 +98,26 @@ const clips = turns.map((t, i) => ({
 const mix = await mixComparativeEpisode({ clips, cues });
 console.log(
   JSON.stringify(
-    { ok: mix.ok, engine: mix.engine, cuesUsed: mix.cuesUsed, detail: mix.detail },
+    {
+      ok: mix.ok,
+      engine: mix.engine,
+      cuesUsed: mix.cuesUsed,
+      speechTimings: mix.speechTimings,
+      detail: mix.detail,
+    },
     null,
     2,
   ),
 );
 if (!mix.ok || !mix.audioBase64) process.exit(1);
+if (!Array.isArray(mix.speechTimings) || mix.speechTimings.length !== clips.length) {
+  console.error('FAIL: expected per-clip speechTimings');
+  process.exit(1);
+}
+if (!(mix.speechTimings[0]!.offsetSec === 0)) {
+  console.error('FAIL: first clip should start at 0');
+  process.exit(1);
+}
 
 const outDir = '/opt/cursor/artifacts';
 if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });

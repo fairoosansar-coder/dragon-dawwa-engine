@@ -28,6 +28,12 @@ export interface MixSpeechClip {
   mimeType?: string;
 }
 
+export interface MixSpeechTiming {
+  lineId: string;
+  offsetSec: number;
+  durationSec: number;
+}
+
 export interface ComparativeMixReport {
   ok: boolean;
   engine: 'ffmpeg' | 'concat-fallback' | 'unavailable';
@@ -36,6 +42,8 @@ export interface ComparativeMixReport {
   loudnessTargetLufs: number;
   gapMs: number;
   cuesUsed: Array<{ id: string; type: string; engine: string; cached: boolean }>;
+  /** Measured speech clip offsets/durations for accurate transcript highlighting. */
+  speechTimings: MixSpeechTiming[];
   detail: string;
 }
 
@@ -113,18 +121,24 @@ export async function mixComparativeEpisode(input: {
   const loudnessTargetLufs = -16;
   const gapMs = 350;
   const cuesUsed: ComparativeMixReport['cuesUsed'] = [];
+  const emptyReport = (
+    detail: string,
+    extras: Partial<ComparativeMixReport> = {},
+  ): ComparativeMixReport => ({
+    ok: false,
+    engine: 'unavailable',
+    mimeType: 'audio/mpeg',
+    audioBase64: null,
+    loudnessTargetLufs,
+    gapMs,
+    cuesUsed,
+    speechTimings: [],
+    detail,
+    ...extras,
+  });
 
   if (!input.clips.length) {
-    return {
-      ok: false,
-      engine: 'unavailable',
-      mimeType: 'audio/mpeg',
-      audioBase64: null,
-      loudnessTargetLufs,
-      gapMs,
-      cuesUsed,
-      detail: 'No speech clips to mix.',
-    };
+    return emptyReport('No speech clips to mix.');
   }
 
   // Exclusive per-render directory — never share filenames across concurrent mixes.
@@ -134,6 +148,7 @@ export async function mixComparativeEpisode(input: {
     // Normalize every speech clip to identical PCM so concat cannot fail on rate/codec mismatch.
     const speechWavs: string[] = [];
     const lineOffsetsSec: number[] = [];
+    const speechTimings: MixSpeechTiming[] = [];
     let cursorSec = 0;
     for (let i = 0; i < input.clips.length; i++) {
       const clip = input.clips[i]!;
@@ -143,31 +158,18 @@ export async function mixComparativeEpisode(input: {
       writeB64(raw, clip.audioBase64);
       const ok = await toPcmWav(raw, wav);
       if (!ok) {
-        return {
-          ok: false,
-          engine: 'unavailable',
-          mimeType: 'audio/mpeg',
-          audioBase64: null,
-          loudnessTargetLufs,
-          gapMs,
-          cuesUsed,
-          detail: `ffmpeg normalize failed for clip ${i}; refusing partial episode.`,
-        };
+        return emptyReport(`ffmpeg normalize failed for clip ${i}; refusing partial episode.`);
       }
       lineOffsetsSec.push(cursorSec);
       const dur = await runFfprobeDurationSeconds(wav);
       if (!(dur > 0)) {
-        return {
-          ok: false,
-          engine: 'unavailable',
-          mimeType: 'audio/mpeg',
-          audioBase64: null,
-          loudnessTargetLufs,
-          gapMs,
-          cuesUsed,
-          detail: `ffprobe duration failed for clip ${i}; refusing stacked-cue episode.`,
-        };
+        return emptyReport(`ffprobe duration failed for clip ${i}; refusing stacked-cue episode.`);
       }
+      speechTimings.push({
+        lineId: clip.lineId,
+        offsetSec: cursorSec,
+        durationSec: dur,
+      });
       cursorSec += dur + (i < input.clips.length - 1 ? gapMs / 1000 : 0);
       speechWavs.push(wav);
     }
@@ -181,16 +183,7 @@ export async function mixComparativeEpisode(input: {
       silence,
     ]);
     if (gapOk.code !== 0 || !existsSync(silence)) {
-      return {
-        ok: false,
-        engine: 'unavailable',
-        mimeType: 'audio/mpeg',
-        audioBase64: null,
-        loudnessTargetLufs,
-        gapMs,
-        cuesUsed,
-        detail: `ffmpeg gap generation failed. ${gapOk.stderr.slice(0, 180)}`,
-      };
+      return emptyReport(`ffmpeg gap generation failed. ${gapOk.stderr.slice(0, 180)}`);
     }
 
     const listFile = path.join(work, 'concat.txt');
@@ -214,30 +207,16 @@ export async function mixComparativeEpisode(input: {
       speechOut,
     ]);
     if (concat.code !== 0 || !existsSync(speechOut)) {
-      return {
-        ok: false,
-        engine: 'unavailable',
-        mimeType: 'audio/mpeg',
-        audioBase64: null,
-        loudnessTargetLufs,
-        gapMs,
-        cuesUsed,
-        detail: `ffmpeg concat failed; refusing partial first-clip episode. ${concat.stderr.slice(0, 180)}`,
-      };
+      return emptyReport(
+        `ffmpeg concat failed; refusing partial first-clip episode. ${concat.stderr.slice(0, 180)}`,
+      );
     }
 
     const speechDuration = await runFfprobeDurationSeconds(speechOut);
     if (!(speechDuration > 0)) {
-      return {
-        ok: false,
-        engine: 'unavailable',
-        mimeType: 'audio/mpeg',
-        audioBase64: null,
-        loudnessTargetLufs,
-        gapMs,
-        cuesUsed,
-        detail: 'ffprobe duration failed for speech concat; refusing stacked-cue episode.',
-      };
+      return emptyReport(
+        'ffprobe duration failed for speech concat; refusing stacked-cue episode.',
+      );
     }
     const lineIdToOffset = new Map(
       input.clips.map((clip, idx) => [clip.lineId, lineOffsetsSec[idx] ?? 0] as const),
@@ -349,6 +328,7 @@ export async function mixComparativeEpisode(input: {
         loudnessTargetLufs,
         gapMs,
         cuesUsed,
+        speechTimings,
         detail: `Master encode skipped; returned loudness-ready speech concat. ${mix.stderr.slice(0, 160)}`,
       };
     }
@@ -362,6 +342,7 @@ export async function mixComparativeEpisode(input: {
       loudnessTargetLufs,
       gapMs,
       cuesUsed,
+      speechTimings,
       detail: `Mixed ${input.clips.length} speech clip(s) with ${cuesUsed.length} cue(s); target ${loudnessTargetLufs} LUFS.`,
     };
   } finally {

@@ -24,7 +24,11 @@ import {
   Square,
   Volume2,
 } from 'lucide-react';
-import { setAudioPlaybackRate } from '../../lib/audio.ts';
+import {
+  bindExternalStop,
+  claimPlayback,
+  setAudioPlaybackRate,
+} from '../../lib/audio.ts';
 import { splitTextIntoSpeechLines, useLineByLineTts } from '../../lib/lineByLineTts.ts';
 import { useApp, useStored } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
@@ -947,6 +951,8 @@ function IslamicSevenAgentResearchBoard({
   const [wallToast, setWallToast] = useState<string | null>(null);
   const mixAudioRef = useRef<HTMLAudioElement | null>(null);
   const mixUrlRef = useRef<string | null>(null);
+  const mixRequestGenRef = useRef(0);
+  const mixTimingsRef = useRef<Array<{ lineId: string; offsetSec: number; durationSec: number }>>([]);
   const [mixPlaying, setMixPlaying] = useState(false);
   const [mixBusy, setMixBusy] = useState(false);
   const [mixActiveTurn, setMixActiveTurn] = useState(-1);
@@ -966,6 +972,8 @@ function IslamicSevenAgentResearchBoard({
 
   useEffect(() => {
     return () => {
+      mixRequestGenRef.current += 1;
+      bindExternalStop(null);
       if (mixAudioRef.current) {
         mixAudioRef.current.pause();
         mixAudioRef.current = null;
@@ -976,6 +984,16 @@ function IslamicSevenAgentResearchBoard({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (mixAudioRef.current) {
+      try {
+        mixAudioRef.current.playbackRate = speed;
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [speed]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -1149,8 +1167,14 @@ function IslamicSevenAgentResearchBoard({
       mixAudioRef.current.pause();
       mixAudioRef.current = null;
     }
+    bindExternalStop(null);
     setMixPlaying(false);
     setMixActiveTurn(-1);
+  };
+
+  const invalidatePendingMix = () => {
+    mixRequestGenRef.current += 1;
+    setMixBusy(false);
   };
 
   const playRoundtableLineByLine = (startTurnIdx = 0) => {
@@ -1170,9 +1194,44 @@ function IslamicSevenAgentResearchBoard({
     });
   };
 
-  const startMixFromBase64 = (audioBase64: string, mimeType: string) => {
+  const turnIndexForMixTime = (currentTime: number): number => {
+    const timings = mixTimingsRef.current;
+    if (!timings.length) {
+      const n = Math.max(1, roundtableTurns.length);
+      if (!Number.isFinite(currentTime)) return 0;
+      // Fallback only when timings unavailable.
+      const audio = mixAudioRef.current;
+      const dur = audio?.duration;
+      if (!dur || !Number.isFinite(dur) || dur <= 0) return 0;
+      return Math.min(n - 1, Math.floor((currentTime / dur) * n));
+    }
+    // Map clip timings (incl. #n chunks) onto original turn order by base line id.
+    const turnOffsets = roundtableTurns.map((turn, index) => {
+      const baseId = turn.id || `rt:${index}`;
+      const matching = timings.filter(
+        t => t.lineId === baseId || t.lineId.startsWith(`${baseId}#`),
+      );
+      if (!matching.length) return { index, offsetSec: Number.POSITIVE_INFINITY };
+      return {
+        index,
+        offsetSec: Math.min(...matching.map(t => t.offsetSec)),
+      };
+    });
+    let active = 0;
+    for (const row of turnOffsets) {
+      if (currentTime + 0.02 >= row.offsetSec) active = row.index;
+    }
+    return active;
+  };
+
+  const startMixFromBase64 = (
+    audioBase64: string,
+    mimeType: string,
+    speechTimings?: Array<{ lineId: string; offsetSec: number; durationSec: number }>,
+  ) => {
     stopMixPlayback();
     lineTts.stop();
+    mixTimingsRef.current = Array.isArray(speechTimings) ? speechTimings : [];
     const bytes = Uint8Array.from(atob(audioBase64), c => c.charCodeAt(0));
     const blob = new Blob([bytes], { type: mimeType || 'audio/mpeg' });
     if (mixUrlRef.current) URL.revokeObjectURL(mixUrlRef.current);
@@ -1181,20 +1240,27 @@ function IslamicSevenAgentResearchBoard({
     const audio = new Audio(url);
     audio.playbackRate = speed;
     mixAudioRef.current = audio;
-    const n = Math.max(1, roundtableTurns.length);
+    bindExternalStop(() => {
+      invalidatePendingMix();
+      stopMixPlayback();
+    });
     audio.ontimeupdate = () => {
-      if (!audio.duration || !Number.isFinite(audio.duration)) return;
-      const idx = Math.min(n - 1, Math.floor((audio.currentTime / audio.duration) * n));
-      setMixActiveTurn(idx);
+      setMixActiveTurn(turnIndexForMixTime(audio.currentTime));
     };
     audio.onended = () => {
       setMixPlaying(false);
       setMixActiveTurn(-1);
+      bindExternalStop(null);
     };
     audio.onpause = () => setMixPlaying(false);
-    audio.onplay = () => setMixPlaying(true);
+    audio.onplay = () => {
+      claimPlayback(audio);
+      setMixPlaying(true);
+    };
+    claimPlayback(audio);
     void audio.play().then(() => setMixPlaying(true)).catch(() => {
       setMixPlaying(false);
+      bindExternalStop(null);
       playRoundtableLineByLine(0);
     });
   };
@@ -1214,6 +1280,12 @@ function IslamicSevenAgentResearchBoard({
         return;
       }
       if (mixAudioRef.current && !mixPlaying) {
+        claimPlayback(mixAudioRef.current);
+        try {
+          mixAudioRef.current.playbackRate = speed;
+        } catch {
+          /* ignore */
+        }
         void mixAudioRef.current.play().then(() => setMixPlaying(true)).catch(() => {
           playRoundtableLineByLine(0);
         });
@@ -1227,6 +1299,7 @@ function IslamicSevenAgentResearchBoard({
         return;
       }
       if (mixBusy) return;
+      const requestGen = ++mixRequestGenRef.current;
       setMixBusy(true);
       setMixDetail(
         labelLang === 'ta'
@@ -1244,6 +1317,7 @@ function IslamicSevenAgentResearchBoard({
             body: JSON.stringify({
               dossierId: dossier.id,
               lang,
+              // dossierId is authoritative server-side; turns kept as cache-miss fallback.
               turns: roundtableTurns.map(t => ({
                 id: t.id,
                 speaker: t.speaker,
@@ -1257,6 +1331,7 @@ function IslamicSevenAgentResearchBoard({
             }),
           });
           const body = await res.json().catch(() => ({}));
+          if (requestGen !== mixRequestGenRef.current) return;
           if (!res.ok || !body?.mix?.audioBase64) {
             setMixDetail(
               body?.error || body?.mix?.detail || 'Studio mix unavailable — using voice-only playback',
@@ -1269,18 +1344,24 @@ function IslamicSevenAgentResearchBoard({
               ? body.mix.detail
               : `Mixed with ${Array.isArray(body.mix.cuesUsed) ? body.mix.cuesUsed.length : 0} atmosphere cue(s)`,
           );
-          startMixFromBase64(String(body.mix.audioBase64), String(body.mix.mimeType || 'audio/mpeg'));
+          startMixFromBase64(
+            String(body.mix.audioBase64),
+            String(body.mix.mimeType || 'audio/mpeg'),
+            Array.isArray(body.mix.speechTimings) ? body.mix.speechTimings : undefined,
+          );
         } catch (err) {
+          if (requestGen !== mixRequestGenRef.current) return;
           setMixDetail(err instanceof Error ? err.message : 'Studio mix failed');
           playRoundtableLineByLine(0);
         } finally {
-          setMixBusy(false);
+          if (requestGen === mixRequestGenRef.current) setMixBusy(false);
         }
       })();
       return;
     }
 
-    // Chapter / turn seek: line-by-line keeps highlight and jump accuracy.
+    // Chapter / turn seek: invalidate pending mix + keep line-by-line highlight accuracy.
+    invalidatePendingMix();
     stopMixPlayback();
     if (
       source === 'main' &&

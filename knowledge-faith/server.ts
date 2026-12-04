@@ -562,28 +562,51 @@ app.post(
   aiLimiter,
   route(async (req, res) => {
     const lang = toLang(req.body?.lang);
-    let turns: RoundtableTurn[] = Array.isArray(req.body?.turns)
-      ? (req.body.turns as RoundtableTurn[])
-      : [];
     const dossierId =
       typeof req.body?.dossierId === 'string' ? req.body.dossierId.trim() : '';
 
-    if (!turns.length && dossierId) {
-      const found = await getSevenAgentDossierById(dossierId, lang);
-      if (!found?.roundtableTurns?.length) {
-        throw new UpstreamError('No roundtable turns found for studio mix.', 404);
+    // Prefer server-stored turns when a dossier id resolves — never synthesize
+    // unbounded client scripts under a known dossier identity. Fall back to
+    // bounded client turns when the live board has not been persisted yet.
+    let turns: RoundtableTurn[] = [];
+    if (dossierId) {
+      const found = await getSevenAgentDossierById(dossierId, lang).catch(() => null);
+      if (found?.roundtableTurns?.length) {
+        turns = found.roundtableTurns;
       }
-      turns = found.roundtableTurns;
+    }
+    if (!turns.length && Array.isArray(req.body?.turns)) {
+      turns = req.body.turns as RoundtableTurn[];
     }
     if (!turns.length) {
       throw new UpstreamError('turns or dossierId with roundtable dialogue is required.', 400);
     }
 
-    const stamped = stampRoundtableChapters(turns);
-    const cues = buildGuaranteedSevenAgentStudioCues(
-      stamped,
-      Array.isArray(req.body?.cues) ? req.body.cues : null,
+    // Synthesis budget — mirror /api/voice/dialogue bounds (request-level aiLimiter
+    // alone does not cover per-chunk TTS fan-out).
+    const MAX_TURNS = 24;
+    const MAX_TOTAL_CHARS = 12_000;
+    const MAX_CUES = 20;
+    if (turns.length > MAX_TURNS) {
+      throw new UpstreamError(`Provide at most ${MAX_TURNS} roundtable turns for studio mix.`, 400);
+    }
+    const totalChars = turns.reduce(
+      (n, turn) => n + String(turn?.text ?? '').trim().length,
+      0,
     );
+    if (totalChars > MAX_TOTAL_CHARS) {
+      throw new UpstreamError(
+        `Roundtable text must total at most ${MAX_TOTAL_CHARS} characters for studio mix.`,
+        400,
+      );
+    }
+    const rawCues = Array.isArray(req.body?.cues) ? req.body.cues : null;
+    if (rawCues && rawCues.length > MAX_CUES) {
+      throw new UpstreamError(`Provide at most ${MAX_CUES} studio cues.`, 400);
+    }
+
+    const stamped = stampRoundtableChapters(turns);
+    const cues = buildGuaranteedSevenAgentStudioCues(stamped, rawCues);
 
     const clips = [];
     for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
