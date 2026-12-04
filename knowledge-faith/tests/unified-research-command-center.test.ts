@@ -39,7 +39,9 @@ describe('unified Research Command Center routes', () => {
     assert.match(desk, /data-testid="unified-research-command-center"/);
     assert.match(desk, /comparativeAvailable=\{comparativeEnabled\}/);
     assert.doesNotMatch(desk, /desk === 'hadith' \? \(/);
-    assert.doesNotMatch(desk, /DossierWorkbench/);
+    // DossierWorkbench may mount only for restored device-saved Hadith reports — never as the sole desk.
+    assert.match(desk, /restoredWorkbench &&/);
+    assert.match(desk, /data-testid="restored-hadith-workbench"/);
   });
 
   it('keeps a single optional Isnad drawer inside the query console', () => {
@@ -104,13 +106,32 @@ describe('per-agent full report + Bayan narration helpers', () => {
 
   it('Bugbot hardening: isnad survives reopen, Bayan respects findings filter, comparative stays gated', () => {
     const desk = readFileSync(`${root}/src/views/ResearchDesk.tsx`, 'utf8');
-    assert.match(desk, /Isnad: \$\{notes\}/);
+    assert.match(desk, /withInlineIsnad/);
+    assert.match(desk, /\[Isnad: \$\{notes\}\]/);
     assert.match(desk, /runComparative/);
     assert.match(desk, /next === 'comparative' && !comparativeEnabled/);
+    assert.match(desk, /dossierWorkbench\.openSaved\(record\)/);
+    assert.match(desk, /data-testid="restored-hadith-workbench"/);
+    assert.match(desk, /window\.location\.search/);
     const board = readFileSync(`${root}/src/components/research/SevenAgentResearchBoard.tsx`, 'utf8');
     assert.match(board, /visibleAgents\.find\(agent => agent\.agentId === 'executive_synthesis'\) \?\? null/);
     assert.doesNotMatch(board, /dossier\.agents\.find\(agent => agent\.agentId === 'executive_synthesis'\)/);
     const panel = readFileSync(`${root}/src/components/research/ComparativeResearchPanel.tsx`, 'utf8');
     assert.match(panel, /disabled=\{!comparativeAvailable\}/);
+  });
+
+  it('keeps isnad inline so question splitting cannot fork Research Again', () => {
+    // Mirror ResearchDesk helper: no newlines between question and isnad.
+    const withInlineIsnad = (question: string, isnad: string) => {
+      const asked = question.trim();
+      const notes = isnad.trim();
+      if (!asked) return notes;
+      if (!notes) return asked;
+      if (asked.toLowerCase().includes(notes.toLowerCase())) return asked;
+      return `${asked} [Isnad: ${notes}]`;
+    };
+    const combined = withInlineIsnad('Actions are by intentions', 'Yahya → Malik → …');
+    assert.equal(combined.includes('\n'), false);
+    assert.match(combined, /\[Isnad:/);
   });
 });

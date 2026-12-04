@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ResearchJobResponse, ResearchScope } from '../shared/contracts/v1.ts';
 import { buildReportModel, renderReportHtml } from '../shared/research/report.ts';
 import { ContentText } from '../components/ContentText.tsx';
@@ -14,6 +14,8 @@ import { RecentSevenAgentDossiers } from '../components/research/RecentSevenAgen
 import { SevenAgentCountdownCard } from '../components/research/SevenAgentCountdownCard.tsx';
 import { SevenAgentResearchBoard } from '../components/research/SevenAgentResearchBoard.tsx';
 import { ResearchActionRow, ResearchFrame } from '../engine/ResearchFrame.tsx';
+import { useDossier } from '../engine/DossierContext.tsx';
+import type { SavedResearchRecord } from '../engine/utils/savedResearch.ts';
 import { researchQuestionsAlign } from '../shared/modernWorldBenchmarks.ts';
 import {
   isSourcesOnlyOrUnavailable,
@@ -23,7 +25,7 @@ import { DomainResearchForm } from './DomainResearchForm.tsx';
 import { questionsToResearch, separateQuestions } from '../shared/research/questions.ts';
 import { useApp } from '../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../lib/typography.ts';
-import { Button, ErrorNote, Notice } from '../components/ui.tsx';
+import { Button, ErrorNote, Loading, Notice } from '../components/ui.tsx';
 import { FullReport } from './FullReport.tsx';
 import {
   ComparativeResearchPanel,
@@ -34,6 +36,18 @@ import {
   type FaithTradition,
   type ResearchMode,
 } from '../shared/research/comparative.ts';
+
+const DossierWorkbench = lazy(() => import('../engine/DossierWorkbench.tsx'));
+
+/** Keep isnad on one line so questionsToResearch / separateQuestions do not split it. */
+function withInlineIsnad(question: string, isnad: string): string {
+  const asked = question.trim();
+  const notes = isnad.trim();
+  if (!asked) return notes;
+  if (!notes) return asked;
+  if (asked.toLowerCase().includes(notes.toLowerCase())) return asked;
+  return `${asked} [Isnad: ${notes}]`;
+}
 
 const DESK_FRAME: Record<ResearchDeskName, { title: string; arabic: string; subtitle: string }> = {
   quran: {
@@ -70,11 +84,14 @@ const DESK_FRAME: Record<ResearchDeskName, { title: string; arabic: string; subt
 
 export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchScope; desk?: ResearchDeskName; params: URLSearchParams }) {
   const { t, lang, setLang } = useApp();
+  const dossierWorkbench = useDossier();
   const paramLang = params.get('lang');
   const bookParam = params.get('book') ?? '';
   const bookId = Number(bookParam);
   const selectedBook = Number.isInteger(bookId) && bookId > 0 ? bookId : null;
   const [question, setQuestion] = useState(params.get('q') ?? '');
+  /** Device-saved Hadith workbench report restored into the unified desk. */
+  const [restoredWorkbench, setRestoredWorkbench] = useState<SavedResearchRecord | null>(null);
   const askedParam = params.get('q');
   const jobParam = params.get('job');
   const [jobId, setJobId] = useState<string | null>(jobParam);
@@ -421,10 +438,32 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   }
 
   function switchToComparativeFromSuggestion() {
+    if (!comparativeEnabled) {
+      setComparativeError(null);
+      setResearchMode('islamic');
+      return;
+    }
     applySuggestedTraditions(suggestedTraditions);
     setResearchMode('comparative');
     setComparativeError(null);
   }
+
+  // Legacy Hadith share links put q/preset/hadith on the page query with #/screen-15.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (params.get('q')?.trim() || params.get('job') || params.get('reportId')) return;
+    if (question.trim()) return;
+    const page = new URLSearchParams(window.location.search);
+    const presetId = page.get('preset');
+    const pageQ = (page.get('q') || page.get('hadith') || '').trim();
+    if (pageQ) {
+      setQuestion(pageQ.slice(0, 4000));
+      return;
+    }
+    if (presetId) {
+      setQuestion(`Sample Hadith preset: ${presetId}`);
+    }
+  }, [params, question]);
 
   /** Drop in-flight comparative work so a late fetch cannot rewrite Islamic dossier chrome. */
   function invalidateComparativeSubmit() {
@@ -863,6 +902,24 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           />
         </ResearchFrame>
       )}
+      {restoredWorkbench && (
+        <section
+          data-testid="restored-hadith-workbench"
+          className="space-y-2 rounded-3xl border border-gold/40 bg-parchment p-3 sm:p-4"
+        >
+          <header className="px-1">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-pine/70">
+              Device-saved Hadith workbench report
+            </p>
+            <p className={`${profileFontClass(lang)} mt-1 text-sm text-ink/80`}>
+              Restored the original saved analysis and audio for this question — not a fresh live synthesis.
+            </p>
+          </header>
+          <Suspense fallback={<Loading />}>
+            <DossierWorkbench />
+          </Suspense>
+        </section>
+      )}
       <div className="space-y-4">
         {otherQuestions.length > 0 && (
           <div className="space-y-2">
@@ -1110,19 +1167,30 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           href: researchHref(entry, item.id, item.language as Lang, false, selectedBook),
         }))}
         onOpenLocalSaved={record => {
-          const notes = (record.isnad || '').trim();
-          // Preserve narrator chain in the question payload so hash navigation cannot drop it.
-          const asked = notes
-            ? `${record.question.trim()}\n\nIsnad: ${notes}`.slice(0, 4000)
-            : record.question.trim().slice(0, 4000);
+          const asked = withInlineIsnad(record.question, record.isnad || '').slice(0, 4000);
           setQuestion(asked);
+          setRestoredWorkbench(null);
+          // Restore the persisted Hadith workbench analysis/audio instead of re-running synthesis.
+          if (record.status === 'ready' && record.analysis) {
+            clearComparativeChrome();
+            setAskPending(false);
+            setPendingQuestion(null);
+            setResearchInFlight(false);
+            setInstantDossier(null);
+            setRestoredWorkbench(record);
+            dossierWorkbench.openSaved(record);
+            window.setTimeout(() => {
+              document
+                .getElementById('dossier-results-anchor')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 60);
+            return;
+          }
           window.location.hash = `#/hub/research?lang=${encodeURIComponent(record.language)}&q=${encodeURIComponent(asked)}`;
         }}
         onResearchLocalAgain={record => {
-          const notes = (record.isnad || '').trim();
-          const asked = notes
-            ? `${record.question.trim()}\n\nIsnad: ${notes}`
-            : record.question;
+          const asked = withInlineIsnad(record.question, record.isnad || '');
+          setRestoredWorkbench(null);
           setQuestion(asked);
           void submit(undefined, { asked });
         }}
