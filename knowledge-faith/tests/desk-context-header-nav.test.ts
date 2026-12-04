@@ -29,18 +29,17 @@ describe('desk context-only header nav', () => {
     assert.match(widgetsSource, /href: '#\/quran\/bookmarks'/);
   });
 
-  it('keeps Hadith header tabs Encyclopedia · Collections · Research Command Center · Saved Archive · Saved Narrations', () => {
+  it('keeps Hadith header tabs Encyclopedia · Collections · Saved Archive · Saved Narrations (no RCC subcategory)', () => {
     assert.match(widgetsSource, /testId = 'hadith-tabs'/);
     assert.match(widgetsSource, /label: 'Encyclopedia'/);
     assert.match(widgetsSource, /label: 'Canonical Collections'/);
-    assert.match(widgetsSource, /label: 'Research Command Center'/);
     assert.match(widgetsSource, /label: 'Saved Research Archive'/);
     assert.match(widgetsSource, /label: 'Saved Narrations'/);
     assert.match(widgetsSource, /href: '#\/hadith\/collections'/);
-    // Unified Command Center / archive live under Hub routes (legacy hashes still alias).
-    assert.match(widgetsSource, /href: '#\/hub\/research'/);
     assert.match(widgetsSource, /href: '#\/hub\/saved'/);
     assert.match(widgetsSource, /href: '#\/hadith\/saved'/);
+    // Research Command Center is a top-level side-rail desk — not a Hadith subcategory pill.
+    assert.equal(widgetsSource.includes("label: 'Research Command Center'"), false);
     assert.equal(widgetsSource.includes("label: 'Research a Hadith'"), false);
     assert.equal(widgetsSource.includes("label: 'Agent Dossiers'"), false);
   });
@@ -94,16 +93,21 @@ describe('desk context-only header nav', () => {
     assert.match(widgetsSource, /href: '#\/spiritual\/saved'/);
   });
 
-  it('shows Hub-local tabs only (no dual desk cluster)', () => {
+  it('shows Hub-local tabs only (no dual desk cluster, no RCC subcategory)', () => {
     assert.match(widgetsSource, /testId = 'hub-tabs'/);
-    assert.match(widgetsSource, /href: '#\/hub\/research'/);
     assert.match(widgetsSource, /href: '#\/hub\/discover'/);
     assert.match(widgetsSource, /href: '#\/hub\/deepen'/);
     assert.match(widgetsSource, /href: '#\/hub\/prophet'/);
+    assert.equal(widgetsSource.includes("href: '#/hub/research', label: 'Research Command Center'"), false);
+    // Research desk hides Hub subcategory pills.
+    assert.match(widgetsSource, /segments\[0\] !== 'research'/);
   });
 
   it('still routes desk switching through the left Study & Research Desks rail', () => {
     assert.match(frameSource, /Study & Research Desks/);
+    assert.match(frameSource, /href="#\/hub\/research"/);
+    assert.match(frameSource, /data-testid="sidebar-research-command-center"/);
+    assert.match(frameSource, /Research Command Center/);
     assert.match(frameSource, /href="#\/quran"/);
     assert.match(frameSource, /href="#\/hadith"/);
     assert.match(frameSource, /href="#\/books"/);
@@ -114,9 +118,12 @@ describe('desk context-only header nav', () => {
     const hubSource = readFileSync(path.join(root, 'src/views/KnowledgeHub.tsx'), 'utf8');
     const i18nSource = readFileSync(path.join(root, 'src/lib/i18n.ts'), 'utf8');
     assert.match(hubSource, /data-testid="hub-desk-cards"/);
+    assert.match(hubSource, /href: '#\/hub\/research'/);
+    assert.match(hubSource, /t\.cardResearch/);
     assert.match(hubSource, /href: '#\/books'/);
     assert.match(hubSource, /t\.cardBooks/);
     assert.match(hubSource, /cards\.map/);
+    assert.match(i18nSource, /cardResearch: 'Research Command Center'/);
     assert.match(i18nSource, /cardBooks: 'Islamic Books'/);
   });
 

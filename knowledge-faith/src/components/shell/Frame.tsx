@@ -12,6 +12,7 @@ import {
   Library,
   LogIn,
   ScrollText,
+  Search,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -632,6 +633,21 @@ export function AppFrame({
               >
                 <Compass className="h-3.5 w-3.5 text-emerald-700" aria-hidden />
                 <span>Knowledge Hub</span>
+              </a>
+              <a
+                href="#/hub/research"
+                data-testid="sidebar-research-command-center"
+                onClick={event => handleNavClick(event, '#/hub/research', 'Research Command Center')}
+                className={`mt-0.5 flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                  (path === 'hub' &&
+                    (segments[0] === 'research' || segments[0] === 'fiqh' || segments[0] === 'seerah')) ||
+                  (path === 'hadith' && segments[0] === 'research')
+                    ? 'bg-emerald-50/90 font-semibold text-emerald-950'
+                    : 'text-stone-700 hover:bg-stone-50'
+                }`}
+              >
+                <Search className="h-3.5 w-3.5 text-emerald-700" aria-hidden />
+                <span>Research Command Center</span>
               </a>
               <a
                 href="#/quran"
