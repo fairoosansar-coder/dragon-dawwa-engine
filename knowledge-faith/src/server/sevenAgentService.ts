@@ -1115,11 +1115,21 @@ export function citedRoundtableFromAgents(
  * Language-aware host templates inject ta/si script even when Claude/Gemini bodies stayed English.
  */
 export function dossierBodyProseSample(dossier: SevenAgentResearchDossier): string {
+  const bayan = dossier.islamicBayan;
   return [
     dossier.verdictHeadline,
     dossier.executiveSummary,
     dossier.verdictClassification,
-    ...dossier.agents.flatMap(a => [a.summary, ...(a.keyPoints ?? [])]),
+    bayan?.openingInvocation ?? '',
+    bayan?.quranicPropheticAnchor ?? '',
+    bayan?.fiqhHikmah ?? '',
+    bayan?.modernForesightNaseehah ?? '',
+    ...dossier.agents.flatMap(a => [
+      a.executiveHeadline ?? '',
+      a.summary,
+      a.detailedAnalysis ?? '',
+      ...(a.keyPoints ?? []),
+    ]),
     dossier.scienceForesight?.headline ?? '',
     dossier.scienceForesight?.summary ?? '',
     ...(dossier.scienceForesight?.empiricalPillars ?? []).flatMap(p => [
@@ -1711,18 +1721,46 @@ async function localizeDossierToLanguage(
 
   const localizedAgents = await runWithConcurrency(enDossier.agents, 3, async (agent, idx) => {
     const localizedHeader = headers[agent.agentId];
-    const translatedPoints = await runWithConcurrency(agent.keyPoints, 4, pt =>
-      translateTextToLanguage(pt, targetLang, 'en'),
-    );
+    const [translatedPoints, executiveHeadline, detailedAnalysis] = await Promise.all([
+      runWithConcurrency(agent.keyPoints, 4, pt => translateTextToLanguage(pt, targetLang, 'en')),
+      agent.executiveHeadline?.trim()
+        ? translateTextToLanguage(agent.executiveHeadline, targetLang, 'en')
+        : Promise.resolve(undefined),
+      agent.detailedAnalysis?.trim()
+        ? translateTextToLanguage(agent.detailedAnalysis, targetLang, 'en')
+        : Promise.resolve(undefined),
+    ]);
     return {
       ...agent,
       title: localizedHeader.title,
       personaName: localizedHeader.personaName,
       roleBadge: localizedHeader.roleBadge,
+      executiveHeadline: executiveHeadline || agent.executiveHeadline,
       summary: agentSummaries[idx] || agent.summary,
+      detailedAnalysis: detailedAnalysis || agent.detailedAnalysis,
       keyPoints: translatedPoints,
     };
   });
+
+  const localizedBayan = enDossier.islamicBayan
+    ? await (async () => {
+        const [openingInvocation, quranicPropheticAnchor, fiqhHikmah, modernForesightNaseehah] =
+          await Promise.all([
+            translateTextToLanguage(enDossier.islamicBayan!.openingInvocation, targetLang, 'en'),
+            translateTextToLanguage(enDossier.islamicBayan!.quranicPropheticAnchor, targetLang, 'en'),
+            translateTextToLanguage(enDossier.islamicBayan!.fiqhHikmah, targetLang, 'en'),
+            translateTextToLanguage(enDossier.islamicBayan!.modernForesightNaseehah, targetLang, 'en'),
+          ]);
+        return {
+          openingInvocation: openingInvocation || enDossier.islamicBayan!.openingInvocation,
+          quranicPropheticAnchor:
+            quranicPropheticAnchor || enDossier.islamicBayan!.quranicPropheticAnchor,
+          fiqhHikmah: fiqhHikmah || enDossier.islamicBayan!.fiqhHikmah,
+          modernForesightNaseehah:
+            modernForesightNaseehah || enDossier.islamicBayan!.modernForesightNaseehah,
+        };
+      })()
+    : undefined;
 
   let localizedScience: ModernScienceForesight;
   if (isGold) {
@@ -1767,6 +1805,7 @@ async function localizeDossierToLanguage(
     lang: targetLang,
     verdictHeadline: verdictHeadline || enDossier.verdictHeadline,
     executiveSummary: executiveSummary || enDossier.executiveSummary,
+    islamicBayan: localizedBayan ?? enDossier.islamicBayan,
     agents: localizedAgents,
     scienceForesight: localizedScience,
     roundtableTurns: localizedTurns,
