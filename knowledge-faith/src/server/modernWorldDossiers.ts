@@ -10,6 +10,7 @@ import type {
   SpecialistAgentFinding,
 } from '../shared/sevenAgentTypes.ts';
 import { stampRoundtableChapters } from '../shared/sevenAgentTypes.ts';
+import { buildGuaranteedSevenAgentStudioCues } from '../shared/research/sevenAgentStudioCues.ts';
 import {
   matchModernWorldBenchmark,
   modernWorldBenchmarkById,
@@ -81,6 +82,7 @@ function packDossier(input: {
     roundtableScriptText: roundtableTurns
       .map(turn => `${turn.speaker.toUpperCase()}: ${turn.text}`)
       .join('\n\n'),
+    studioCues: buildGuaranteedSevenAgentStudioCues(roundtableTurns),
     createdAt: new Date().toISOString(),
     status: 'authored',
     reportOrigin: 'curated_benchmark',

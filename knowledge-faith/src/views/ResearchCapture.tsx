@@ -303,11 +303,12 @@ export function ResearchCapture({
       style={{ backgroundColor: 'var(--color-parchment)', color: 'var(--color-ink)' }}
       className={`${profileFontClass(lang)} rounded-2xl border border-gold/50 bg-parchment p-3.5 text-ink shadow-sm sm:p-4`}
     >
-      {/* Collapsible Isnad Accordion */}
-      <div className="mb-2">
+      {/* Collapsible Isnad Accordion — single Command Center drawer (no duplicate below). */}
+      <div className="mb-2" data-testid="optional-isnad-drawer">
         <button
           type="button"
           data-omni-isnad-toggle
+          data-testid="optional-isnad-toggle"
           aria-expanded={isnadOpen}
           onClick={() => setIsnadOpen(open => !open)}
           className={`inline-flex items-center gap-1 text-[11px] font-semibold transition ${
@@ -320,6 +321,7 @@ export function ResearchCapture({
           <input
             type="text"
             data-omni-isnad-input
+            data-testid="optional-isnad-input"
             value={isnadChain}
             onChange={event => setIsnadChain(event.target.value)}
             onBlur={() => {

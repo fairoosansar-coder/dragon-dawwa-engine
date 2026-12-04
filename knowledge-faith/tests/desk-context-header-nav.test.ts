@@ -29,34 +29,36 @@ describe('desk context-only header nav', () => {
     assert.match(widgetsSource, /href: '#\/quran\/bookmarks'/);
   });
 
-  it('keeps Hadith header tabs Encyclopedia · Collections · Research · Agent Dossiers · Saved', () => {
+  it('keeps Hadith header tabs Encyclopedia · Collections · Research Command Center · Saved Archive · Saved Narrations', () => {
     assert.match(widgetsSource, /testId = 'hadith-tabs'/);
     assert.match(widgetsSource, /label: 'Encyclopedia'/);
     assert.match(widgetsSource, /label: 'Canonical Collections'/);
-    assert.match(widgetsSource, /label: 'Research a Hadith'/);
-    assert.match(widgetsSource, /label: 'Agent Dossiers'/);
-    assert.match(widgetsSource, /label: 'Saved'/);
+    assert.match(widgetsSource, /label: 'Research Command Center'/);
+    assert.match(widgetsSource, /label: 'Saved Research Archive'/);
+    assert.match(widgetsSource, /label: 'Saved Narrations'/);
     assert.match(widgetsSource, /href: '#\/hadith\/collections'/);
-    assert.match(widgetsSource, /href: '#\/hadith\/research'/);
-    assert.match(widgetsSource, /href: '#\/hadith\/dossiers'/);
+    // Unified Command Center / archive live under Hub routes (legacy hashes still alias).
+    assert.match(widgetsSource, /href: '#\/hub\/research'/);
+    assert.match(widgetsSource, /href: '#\/hub\/saved'/);
     assert.match(widgetsSource, /href: '#\/hadith\/saved'/);
-    assert.equal(widgetsSource.includes("href: '#/hub/saved', label: 'Agent Dossiers'"), false);
-    assert.equal(widgetsSource.includes("href: '#/hub/saved', label: 'Saved'"), false);
+    assert.equal(widgetsSource.includes("label: 'Research a Hadith'"), false);
+    assert.equal(widgetsSource.includes("label: 'Agent Dossiers'"), false);
   });
 
-  it('routes Hadith dossiers and saved under the Hadith desk', () => {
+  it('routes Hadith dossiers and saved into the unified archive / narrations desks', () => {
     const hadithSource = readFileSync(path.join(root, 'src/views/HadithView.tsx'), 'utf8');
     assert.match(hadithSource, /sub === 'dossiers'/);
     assert.match(hadithSource, /sub === 'saved'/);
     assert.match(hadithSource, /data-testid="hadith-dossiers-desk"/);
     assert.match(hadithSource, /data-testid="hadith-saved-desk"/);
-    assert.match(hadithSource, /#\/hadith\/research\?/);
+    // Dossier reopen targets the unified Research Command Center.
+    assert.match(hadithSource, /#\/hub\/research\?/);
   });
 
   it('reopens Hadith dossiers with reportId and dossier lang (not UI lang alone)', () => {
     const hadithSource = readFileSync(path.join(root, 'src/views/HadithView.tsx'), 'utf8');
     const deskSource = readFileSync(path.join(root, 'src/views/ResearchDesk.tsx'), 'utf8');
-    assert.match(hadithSource, /function hadithDossierResearchHref/);
+    assert.match(hadithSource, /function unifiedDossierResearchHref/);
     assert.match(hadithSource, /reportId: selected\.id/);
     assert.match(hadithSource, /dossierLang/);
     assert.match(hadithSource, /params\.set\('roundtable', '1'\)/);

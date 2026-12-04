@@ -7,8 +7,42 @@ export interface ResearchStarter {
   question: string;
 }
 
-/** One click fills the question and starts research. Hadith keeps its own benchmark dossiers. */
+/** One click fills the question and starts research. Hadith uses the unified Command Center starters. */
 export const RESEARCH_STARTERS: Partial<Record<ResearchDeskName, readonly ResearchStarter[]>> = {
+  hadith: [
+    {
+      id: 'ajwa-protection',
+      title: 'Ajwa dates and prophetic protection',
+      detail: 'Sahih reports · safety framing',
+      question: 'What do authentic hadiths say about Ajwa dates and protection, and how should a seeker understand them safely?',
+    },
+    {
+      id: 'mercy-creation',
+      title: 'Mercy toward all creation',
+      detail: 'Bukhari / Muslim · animal welfare',
+      question: 'Which authentic hadiths establish mercy toward animals and all creation?',
+    },
+    {
+      id: 'intention',
+      title: 'Actions are by intentions',
+      detail: 'Sahih al-Bukhari 1',
+      question: 'Explain the hadith “Actions are by intentions” with isnad grade and practical guidance.',
+    },
+  ],
+  knowledge: [
+    {
+      id: 'hardship-knowledge',
+      title: 'Facing hardship with trust',
+      detail: 'Qur’an 2:155–156 · prophetic comfort',
+      question: 'Facing hardship and feeling lost — what do the Qur’an and authentic Sunnah teach?',
+    },
+    {
+      id: 'mercy-knowledge',
+      title: 'Divine mercy and hope',
+      detail: 'Qur’an · Hadith · Maqasid',
+      question: 'How do the Qur’an and authentic hadiths speak about Allah’s mercy for the repentant?',
+    },
+  ],
   quran: [
     {
       id: 'hardship',

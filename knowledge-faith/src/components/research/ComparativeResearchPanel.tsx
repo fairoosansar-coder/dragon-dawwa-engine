@@ -66,6 +66,7 @@ function pillClass(status: string): string {
 
 export function ComparativeResearchPanel({
   enabled,
+  comparativeAvailable = true,
   question,
   mode,
   traditions,
@@ -78,6 +79,8 @@ export function ComparativeResearchPanel({
   onSuggest,
 }: {
   enabled: boolean;
+  /** When false, Interfaith Comparative can be selected but runs are unavailable. */
+  comparativeAvailable?: boolean;
   question: string;
   mode: ResearchMode;
   traditions: FaithTradition[];
@@ -162,23 +165,41 @@ export function ComparativeResearchPanel({
           data-testid="mode-comparative"
           data-mode-chrome={mode === 'comparative' ? 'active' : 'idle'}
           aria-pressed={mode === 'comparative'}
+          disabled={!comparativeAvailable}
+          title={
+            comparativeAvailable
+              ? undefined
+              : 'Interfaith Comparative is not enabled on this deployment'
+          }
           style={
             mode === 'comparative'
               ? { backgroundColor: '#073C30', color: '#F9E7B9', borderColor: '#073C30' }
               : undefined
           }
-          className={`rounded-full border px-3 py-1 text-[13px] font-semibold ${
+          className={`rounded-full border px-3 py-1 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-55 ${
             mode === 'comparative'
               ? 'border-[#073C30] bg-[#073C30] text-[#F9E7B9]'
               : 'border-gold/40 bg-sand text-ink hover:border-pine/50'
           }`}
-          onClick={() => onModeChange('comparative')}
+          onClick={() => {
+            if (!comparativeAvailable) return;
+            onModeChange('comparative');
+          }}
         >
           {t.comparativeResearch}
         </button>
       </div>
 
-      {mode === 'comparative' && (
+      {!comparativeAvailable && (
+        <p
+          data-testid="comparative-unavailable-note"
+          className="text-[12px] leading-relaxed text-ink/70"
+        >
+          Interfaith Comparative desks are not enabled on this deployment yet. Islamic Deep Research stays available with the same primary-text discipline.
+        </p>
+      )}
+
+      {mode === 'comparative' && comparativeAvailable && (
         <div className="flex flex-wrap gap-2" data-testid="tradition-selector">
           {ALL.map(id => (
             <button

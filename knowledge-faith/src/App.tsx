@@ -165,7 +165,7 @@ function Shell() {
           // Guests see Open Passage on public home. Authenticated `#/hub` uses
           // KnowledgeHub below; empty `#/` / pending desk keep OP after GoogleGate.
           <PublicHomeOverview />
-        ) : opened && location.path !== 'hadith' ? (
+        ) : opened ? (
           <ResearchDesk entry={opened.entry} desk={opened.desk} params={location.params} />
         ) : (
           <View sub={location.segments[0]} segments={location.segments} params={location.params} />

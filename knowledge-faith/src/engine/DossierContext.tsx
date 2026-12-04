@@ -435,9 +435,17 @@ export function DossierProvider({ children }: { children: ReactNode }) {
   }, [displayed, rememberSelection]);
 
   const clear = useCallback(() => {
+    // Invalidate any in-flight analyze/wait so a late success cannot rewrite q/lang/dossier.
+    tokenRef.current += 1;
+    inFlight.current?.abort();
+    inFlight.current = null;
+    selectionRef.current = { token: tokenRef.current, question: '', language: langRef.current };
+    setIsAnalyzing(false);
     setMatn('');
     setIsnad('');
     setError(null);
+    setAudioReady(false);
+    setSavedClips({});
     setReportOrigin('idle');
   }, []);
 

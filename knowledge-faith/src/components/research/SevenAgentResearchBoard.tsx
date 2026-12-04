@@ -24,7 +24,11 @@ import {
   Square,
   Volume2,
 } from 'lucide-react';
-import { setAudioPlaybackRate } from '../../lib/audio.ts';
+import {
+  bindExternalStop,
+  claimPlayback,
+  setAudioPlaybackRate,
+} from '../../lib/audio.ts';
 import { splitTextIntoSpeechLines, useLineByLineTts } from '../../lib/lineByLineTts.ts';
 import { useApp, useStored } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
@@ -43,8 +47,13 @@ import {
 import {
   ComparativeLiveStudioStage,
 } from './ComparativeLiveStudioStage.tsx';
+import { SevenAgentLiveStudioStage } from './SevenAgentLiveStudioStage.tsx';
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
+import { buildGuaranteedSevenAgentStudioCues } from '../../shared/research/sevenAgentStudioCues.ts';
 import {
+  actIdForRoundtableChapter,
+  agentReportBody,
+  bayanNarrationText,
   formatAgentConfidenceLabel,
   formatConfidencePercent,
   hikmahProofPillars,
@@ -53,6 +62,7 @@ import {
   reportOriginLabel,
   stampRoundtableChapters,
   visibleSpecialistAgents,
+  type SevenAgentBroadcastActId,
   type SevenAgentResearchDossier,
   type SpecialistAgentFinding,
 } from '../../shared/sevenAgentTypes.ts';
@@ -480,16 +490,30 @@ function ComparativeSevenRoleBoard({
       collection: item.work,
       canonicalUrl: item.canonicalUrl ?? null,
     })),
-    roundtableTurns: visibleTurns.map(({ turn }) => ({
-      speaker: turn.speaker,
-      // Avoid duplicate "Islamic Scholar Desk / Islamic Scholar Desk" headers on reopen.
-      role: turn.actId
-        ? String(turn.actId).replace(/_/g, ' ')
-        : comparativeHadithVoiceProfileForSpeaker(turn.speaker),
-      voiceProfile: comparativeHadithVoiceProfileForSpeaker(turn.speaker),
-      text: turn.text,
-      actId: turn.actId,
-    })),
+    // Stamp chapters/actIds from dialogue order — never force tradition_seat when actId is missing.
+    roundtableTurns: stampRoundtableChapters(
+      visibleTurns.map(({ turn }) => {
+        const rawAct = turn.actId;
+        const actId: SevenAgentBroadcastActId | undefined =
+          rawAct === 'opening_scene'
+          || rawAct === 'tradition_seat'
+          || rawAct === 'islamic_seat'
+          || rawAct === 'common_seat'
+          || rawAct === 'closing'
+            ? rawAct
+            : undefined;
+        return {
+          speaker: turn.speaker,
+          // Avoid duplicate "Islamic Scholar Desk / Islamic Scholar Desk" headers on reopen.
+          role: actId
+            ? String(actId).replace(/_/g, ' ')
+            : comparativeHadithVoiceProfileForSpeaker(turn.speaker),
+          voiceProfile: comparativeHadithVoiceProfileForSpeaker(turn.speaker),
+          text: turn.text,
+          ...(actId ? { actId } : {}),
+        };
+      }),
+    ),
     // Keep archive script for reopen/TTS — not rendered as a second visible transcript block.
     roundtableScriptText: scriptText || visibleTurns.map(({ turn }) => `${turn.speaker}: ${turn.text}`).join('\n'),
     scienceForesight: {
@@ -928,6 +952,17 @@ function IslamicSevenAgentResearchBoard({
   );
   const [speed, setSpeed] = useStored<HadithPlaybackSpeed>('kf-hadith-voice-speed', 1);
   const [wallToast, setWallToast] = useState<string | null>(null);
+  const mixAudioRef = useRef<HTMLAudioElement | null>(null);
+  const mixUrlRef = useRef<string | null>(null);
+  const mixRequestGenRef = useRef(0);
+  const mixAbortRef = useRef<AbortController | null>(null);
+  /** True until the in-flight mix fetch settles (including after abort). */
+  const mixInFlightRef = useRef(false);
+  const mixTimingsRef = useRef<Array<{ lineId: string; offsetSec: number; durationSec: number }>>([]);
+  const [mixPlaying, setMixPlaying] = useState(false);
+  const [mixBusy, setMixBusy] = useState(false);
+  const [mixActiveTurn, setMixActiveTurn] = useState(-1);
+  const [mixDetail, setMixDetail] = useState<string | null>(null);
 
   const closeMorePanel = (restoreFocus = false) => {
     setMoreOpen(false);
@@ -940,6 +975,33 @@ function IslamicSevenAgentResearchBoard({
     setInternalRoundtableOpen(roundtableOpen);
     if (roundtableOpen) setDetailExpanded(true);
   }, [roundtableOpen]);
+
+  useEffect(() => {
+    return () => {
+      mixRequestGenRef.current += 1;
+      mixAbortRef.current?.abort();
+      mixAbortRef.current = null;
+      bindExternalStop(null);
+      if (mixAudioRef.current) {
+        mixAudioRef.current.pause();
+        mixAudioRef.current = null;
+      }
+      if (mixUrlRef.current) {
+        URL.revokeObjectURL(mixUrlRef.current);
+        mixUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mixAudioRef.current) {
+      try {
+        mixAudioRef.current.playbackRate = speed;
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [speed]);
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -996,7 +1058,15 @@ function IslamicSevenAgentResearchBoard({
     dossier.agents,
     dossier.retrievedPassages,
   );
+  const specialistAgents = visibleAgents.filter(agent => agent.agentId !== 'executive_synthesis');
+  // Only show Bayan when the executive agent survives the findings filter (no sources_only placeholders).
+  const bayanAgent =
+    visibleAgents.find(agent => agent.agentId === 'executive_synthesis') ?? null;
   const roundtableTurns = stampRoundtableChapters(dossier.roundtableTurns);
+  const studioCues: ComparativeStudioCue[] = buildGuaranteedSevenAgentStudioCues(
+    roundtableTurns,
+    (dossier.studioCues as ComparativeStudioCue[] | undefined) ?? null,
+  );
   // Keep original TTS indices, but never render blank duplicate speaker headers
   // for empty text chunks (seen above populated Tamil Zainab turns).
   const visibleRoundtableTurns = roundtableTurns
@@ -1020,6 +1090,9 @@ function IslamicSevenAgentResearchBoard({
     lineSpeakers?: Array<string | null | undefined>,
   ) => {
     if (!lines.length) return;
+    // lineTts uses stopAudio (not claimPlayback) — explicitly stop the mastered mix.
+    invalidatePendingMix();
+    stopMixPlayback();
     if (lineTts.sessionId === sessionId && lineTts.status === 'playing') {
       lineTts.pause();
       return;
@@ -1041,8 +1114,15 @@ function IslamicSevenAgentResearchBoard({
 
   const handlePlayAgent = (agent: SpecialistAgentFinding) => {
     const sid = `${sessionPrefix}agent-${agent.agentNumber}`;
+    const body = agentReportBody(agent);
     const lines = splitTextIntoSpeechLines(
-      [agent.title, agent.summary, ...agent.keyPoints].join('. '),
+      [
+        agent.executiveHeadline || agent.verdictBadge || agent.title,
+        body,
+        ...agent.keyPoints,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     );
     // One speaker for every line of this agent card → distinct Gemini voice.
     playLines(
@@ -1053,13 +1133,21 @@ function IslamicSevenAgentResearchBoard({
   };
 
   const verdictSessionId = `${sessionPrefix}verdict`;
+  const bayanSessionId = `${sessionPrefix}islamic-bayan`;
 
   const handlePlayVerdict = () => {
-    const lines = splitTextIntoSpeechLines(
-      [dossier.verdictHeadline, dossier.executiveSummary].join('. '),
-    );
+    const lines = splitTextIntoSpeechLines(bayanNarrationText(dossier));
     playLines(
       verdictSessionId,
+      lines,
+      lines.map(() => 'Sheikh Yusuf al-Azhari'),
+    );
+  };
+
+  const handlePlayBayan = () => {
+    const lines = splitTextIntoSpeechLines(bayanNarrationText(dossier));
+    playLines(
+      bayanSessionId,
       lines,
       lines.map(() => 'Sheikh Yusuf al-Azhari'),
     );
@@ -1085,21 +1173,30 @@ function IslamicSevenAgentResearchBoard({
     );
   };
 
-  const handlePlayRoundtable = (startTurnIdx = 0) => {
+  const stopMixPlayback = () => {
+    if (mixAudioRef.current) {
+      mixAudioRef.current.pause();
+      mixAudioRef.current = null;
+    }
+    bindExternalStop(null);
+    setMixPlaying(false);
+    setMixActiveTurn(-1);
+  };
+
+  const invalidatePendingMix = () => {
+    mixRequestGenRef.current += 1;
+    mixAbortRef.current?.abort();
+    mixAbortRef.current = null;
+    // Keep mixInFlightRef until the aborted fetch's finally — blocks a second
+    // paid mix from starting while the first server job is still winding down.
+    if (!mixInFlightRef.current) setMixBusy(false);
+  };
+
+  const playRoundtableLineByLine = (startTurnIdx = 0) => {
     // Speak turn text only (no "Speaker:" prefix); voice comes from lineSpeakers.
-    // Controller expands long turns into sequential same-speaker chunks and maps
-    // currentSourceIndex → original turn for highlight / click-to-play.
     const lines = roundtableTurns.map(t => t.text);
     const lineSpeakers = roundtableTurns.map(t => t.speaker);
     if (!lines.some(t => t.trim())) return;
-    if (
-      startTurnIdx === 0 &&
-      lineTts.sessionId === roundtableSessionId &&
-      lineTts.status === 'playing'
-    ) {
-      lineTts.pause();
-      return;
-    }
     setAudioPlaybackRate(speed);
     void lineTts.start({
       sessionId: roundtableSessionId,
@@ -1110,6 +1207,198 @@ function IslamicSevenAgentResearchBoard({
       voiceProfile: profile.id,
       speed,
     });
+  };
+
+  const turnIndexForMixTime = (currentTime: number): number => {
+    const timings = mixTimingsRef.current;
+    if (!timings.length) {
+      const n = Math.max(1, roundtableTurns.length);
+      if (!Number.isFinite(currentTime)) return 0;
+      // Fallback only when timings unavailable.
+      const audio = mixAudioRef.current;
+      const dur = audio?.duration;
+      if (!dur || !Number.isFinite(dur) || dur <= 0) return 0;
+      return Math.min(n - 1, Math.floor((currentTime / dur) * n));
+    }
+    // Map clip timings (incl. #n chunks) onto original turn order by base line id.
+    const turnOffsets = roundtableTurns.map((turn, index) => {
+      const baseId = turn.id || `rt:${index}`;
+      const matching = timings.filter(
+        t => t.lineId === baseId || t.lineId.startsWith(`${baseId}#`),
+      );
+      if (!matching.length) return { index, offsetSec: Number.POSITIVE_INFINITY };
+      return {
+        index,
+        offsetSec: Math.min(...matching.map(t => t.offsetSec)),
+      };
+    });
+    let active = 0;
+    for (const row of turnOffsets) {
+      if (currentTime + 0.02 >= row.offsetSec) active = row.index;
+    }
+    return active;
+  };
+
+  const startMixFromBase64 = (
+    audioBase64: string,
+    mimeType: string,
+    speechTimings?: Array<{ lineId: string; offsetSec: number; durationSec: number }>,
+  ) => {
+    stopMixPlayback();
+    lineTts.stop();
+    mixTimingsRef.current = Array.isArray(speechTimings) ? speechTimings : [];
+    const bytes = Uint8Array.from(atob(audioBase64), c => c.charCodeAt(0));
+    const blob = new Blob([bytes], { type: mimeType || 'audio/mpeg' });
+    if (mixUrlRef.current) URL.revokeObjectURL(mixUrlRef.current);
+    const url = URL.createObjectURL(blob);
+    mixUrlRef.current = url;
+    const audio = new Audio(url);
+    audio.playbackRate = speed;
+    mixAudioRef.current = audio;
+    bindExternalStop(() => {
+      invalidatePendingMix();
+      stopMixPlayback();
+    });
+    audio.ontimeupdate = () => {
+      setMixActiveTurn(turnIndexForMixTime(audio.currentTime));
+    };
+    audio.onended = () => {
+      setMixPlaying(false);
+      setMixActiveTurn(-1);
+      bindExternalStop(null);
+    };
+    audio.onpause = () => setMixPlaying(false);
+    audio.onplay = () => {
+      claimPlayback(audio);
+      setMixPlaying(true);
+    };
+    claimPlayback(audio);
+    void audio.play().then(() => setMixPlaying(true)).catch(() => {
+      // Drop the failed element so the next Play cannot resume a broken mix
+      // over the line-by-line fallback.
+      stopMixPlayback();
+      if (mixUrlRef.current) {
+        URL.revokeObjectURL(mixUrlRef.current);
+        mixUrlRef.current = null;
+      }
+      playRoundtableLineByLine(0);
+    });
+  };
+
+  const handlePlayRoundtable = (
+    startTurnIdx = 0,
+    source: 'main' | 'transcript' = 'main',
+  ) => {
+    const lines = roundtableTurns.map(t => t.text);
+    if (!lines.some(t => t.trim())) return;
+
+    // Prefer mastered studio-mix (voices + foley + vocal/duff bed) for main Play.
+    if (source === 'main' && startTurnIdx === 0) {
+      if (mixPlaying && mixAudioRef.current) {
+        mixAudioRef.current.pause();
+        setMixPlaying(false);
+        return;
+      }
+      if (mixAudioRef.current && !mixPlaying) {
+        claimPlayback(mixAudioRef.current);
+        try {
+          mixAudioRef.current.playbackRate = speed;
+        } catch {
+          /* ignore */
+        }
+        void mixAudioRef.current.play().then(() => setMixPlaying(true)).catch(() => {
+          playRoundtableLineByLine(0);
+        });
+        return;
+      }
+      if (
+        lineTts.sessionId === roundtableSessionId &&
+        lineTts.status === 'playing'
+      ) {
+        lineTts.pause();
+        return;
+      }
+      if (mixBusy || mixInFlightRef.current) return;
+      const requestGen = ++mixRequestGenRef.current;
+      mixAbortRef.current?.abort();
+      const abort = new AbortController();
+      mixAbortRef.current = abort;
+      mixInFlightRef.current = true;
+      setMixBusy(true);
+      setMixDetail(
+        labelLang === 'ta'
+          ? 'பல குரல்கள் + சூழலை கலக்கிறது…'
+          : labelLang === 'si'
+            ? 'බහු හඬ + වාතාවරණය මිශ්‍ර කරමින්…'
+            : 'Mixing multi-voice + atmosphere…',
+      );
+      void (async () => {
+        try {
+          const res = await fetch('/api/research/seven-agents/studio-mix', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            signal: abort.signal,
+            body: JSON.stringify({
+              dossierId: dossier.id,
+              lang,
+              // dossierId is authoritative server-side; turns kept as cache-miss fallback.
+              turns: roundtableTurns.map(t => ({
+                id: t.id,
+                speaker: t.speaker,
+                role: t.role,
+                voiceProfile: t.voiceProfile,
+                text: t.text,
+                chapter: t.chapter,
+                actId: t.actId,
+              })),
+            }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (requestGen !== mixRequestGenRef.current || abort.signal.aborted) return;
+          if (!res.ok || !body?.mix?.audioBase64) {
+            setMixDetail(
+              body?.error || body?.mix?.detail || 'Studio mix unavailable — using voice-only playback',
+            );
+            playRoundtableLineByLine(0);
+            return;
+          }
+          setMixDetail(
+            typeof body.mix.detail === 'string'
+              ? body.mix.detail
+              : `Mixed with ${Array.isArray(body.mix.cuesUsed) ? body.mix.cuesUsed.length : 0} atmosphere cue(s)`,
+          );
+          startMixFromBase64(
+            String(body.mix.audioBase64),
+            String(body.mix.mimeType || 'audio/mpeg'),
+            Array.isArray(body.mix.speechTimings) ? body.mix.speechTimings : undefined,
+          );
+        } catch (err) {
+          if (requestGen !== mixRequestGenRef.current || abort.signal.aborted) return;
+          setMixDetail(err instanceof Error ? err.message : 'Studio mix failed');
+          playRoundtableLineByLine(0);
+        } finally {
+          // Always release after this fetch settles (success, error, or abort)
+          // so a second paid mix cannot overlap the first server job.
+          mixInFlightRef.current = false;
+          setMixBusy(false);
+        }
+      })();
+      return;
+    }
+
+    // Chapter / turn seek: invalidate pending mix + keep line-by-line highlight accuracy.
+    invalidatePendingMix();
+    stopMixPlayback();
+    if (
+      source === 'main' &&
+      lineTts.sessionId === roundtableSessionId &&
+      lineTts.status === 'playing'
+    ) {
+      lineTts.pause();
+      return;
+    }
+    playRoundtableLineByLine(startTurnIdx);
   };
 
   const handleShareToFaithWall = async () => {
@@ -1141,12 +1430,21 @@ function IslamicSevenAgentResearchBoard({
     window.setTimeout(() => setWallToast(null), 4000);
   };
 
-  const isRoundtablePlaying = lineTts.isPlayingSession(roundtableSessionId);
-  const isRoundtableLoading = lineTts.isLoadingSession(roundtableSessionId);
+  const isRoundtablePlaying =
+    mixPlaying || lineTts.isPlayingSession(roundtableSessionId);
+  const isRoundtableLoading =
+    mixBusy || lineTts.isLoadingSession(roundtableSessionId);
+  const activeRoundtableIndex = mixPlaying
+    ? mixActiveTurn
+    : lineTts.sessionId === roundtableSessionId && lineTts.status !== 'idle'
+      ? lineTts.currentSourceIndex
+      : -1;
   const isSciencePlaying = lineTts.isPlayingSession(scienceSessionId);
   const isScienceLoading = lineTts.isLoadingSession(scienceSessionId);
   const isVerdictPlaying = lineTts.isPlayingSession(verdictSessionId);
   const isVerdictLoading = lineTts.isLoadingSession(verdictSessionId);
+  const isBayanPlaying = lineTts.isPlayingSession(bayanSessionId);
+  const isBayanLoading = lineTts.isLoadingSession(bayanSessionId);
   const loadingText = loadingAudioLabel(labelLang);
   const savedInLibrary = isDossierSaved(dossier.id) || isDossierSaved(dossier.question);
   // Chrome copy follows active UI language (labelLang), never dossier content lang.
@@ -1198,11 +1496,23 @@ function IslamicSevenAgentResearchBoard({
       : labelLang === 'si'
         ? 'සුරැකි ලැයිස්තුව බලන්න →'
         : 'View in Saved →';
+  const listenThisAgentLabel =
+    labelLang === 'ta'
+      ? 'இந்த முகவரைக் கேளுங்கள்'
+      : labelLang === 'si'
+        ? 'මෙම නියෝජිතයාට සවන් දෙන්න'
+        : 'Listen to This Agent';
+  const listenFullBayanLabel =
+    labelLang === 'ta'
+      ? 'முழு பயானைக் கேளுங்கள்'
+      : labelLang === 'si'
+        ? 'සම්පූර්ණ බයාන් එකට සවන් දෙන්න'
+        : 'Listen to Full Bayan';
   const listenVerdictLabel = isVerdictLoading
     ? loadingText
     : isVerdictPlaying
       ? t.pause
-      : listenLabel;
+      : listenFullBayanLabel;
 
   return (
     <div data-testid="seven-agent-research-board" className={`${profileFontClass(lang)} space-y-6`}>
@@ -1735,6 +2045,27 @@ function IslamicSevenAgentResearchBoard({
           </div>
         </div>
 
+        {isRoundtableVisible && (
+          <div className="mt-4">
+            <SevenAgentLiveStudioStage
+              lang={lang}
+              turns={roundtableTurns}
+              studioCues={studioCues}
+              activeTurnIndex={activeRoundtableIndex}
+              playing={isRoundtablePlaying}
+              atmosphereDetail={mixDetail}
+            />
+            {mixDetail && (
+              <p
+                data-testid="seven-agent-mix-status"
+                className="mb-3 text-[11px] font-semibold text-stone-600"
+              >
+                {mixDetail}
+              </p>
+            )}
+          </div>
+        )}
+
         {isRoundtableVisible && roundtableChapters.length > 0 && (
           <div
             data-testid="roundtable-chapter-pills"
@@ -1751,7 +2082,7 @@ function IslamicSevenAgentResearchBoard({
                   // Chapter pills only render while the studio is already open —
                   // do not call setRoundtableVisible(true) (it re-scrolls the studio
                   // header after 60ms and overrides this turn-level jump).
-                  handlePlayRoundtable(chip.index);
+                  handlePlayRoundtable(chip.index, 'transcript');
                   document
                     .getElementById(`roundtable-turn-anchor-${chip.index}`)
                     ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1775,12 +2106,9 @@ function IslamicSevenAgentResearchBoard({
         {isRoundtableVisible && (
         <div className="mt-4 space-y-3" data-testid="roundtable-speaker-list">
           {visibleRoundtableTurns.map(({ turn, index: idx }) => {
-            const isTurnActive =
-              lineTts.sessionId === roundtableSessionId &&
-              lineTts.status !== 'idle' &&
-              lineTts.currentSourceIndex === idx;
+            const isTurnActive = activeRoundtableIndex === idx;
             const isTurnLoading =
-              isTurnActive && lineTts.status === 'loading';
+              isTurnActive && (mixBusy || lineTts.status === 'loading');
             const isHostTurn = /feroz|\bhost\b/i.test(turn.speaker);
             const turnAccent =
               turn.voiceProfile === 'noor'
@@ -1790,6 +2118,15 @@ function IslamicSevenAgentResearchBoard({
                   : isHostTurn
                     ? { badgeBg: '#FEF9C3', badgeText: '#713F12', borderHex: '#CA8A04' }
                     : { badgeBg: '#D1FAE5', badgeText: '#064E3B', borderHex: '#10B981' };
+            const orbGlow = isTurnActive
+              ? turn.voiceProfile === 'noor'
+                ? '0 0 18px rgba(20, 184, 166, 0.45)'
+                : turn.voiceProfile === 'yusuf'
+                  ? '0 0 18px rgba(245, 158, 11, 0.4)'
+                  : isHostTurn
+                    ? '0 0 18px rgba(202, 138, 4, 0.45)'
+                    : '0 0 18px rgba(16, 185, 129, 0.45)'
+              : undefined;
 
             return (
               <div
@@ -1798,13 +2135,14 @@ function IslamicSevenAgentResearchBoard({
                 data-testid={`roundtable-turn-${idx + 1}`}
                 data-tts-line-active={isTurnActive ? 'true' : undefined}
                 data-chapter={turn.chapter || undefined}
-                onClick={() => handlePlayRoundtable(idx)}
+                onClick={() => handlePlayRoundtable(idx, 'transcript')}
                 style={{
                   backgroundColor: isTurnActive ? '#FFFBEB' : '#FFFFFF',
                   color: '#1C1917',
                   borderColor: isTurnActive ? '#F59E0B' : '#E7E0D0',
                   borderLeftWidth: '4px',
                   borderLeftColor: isTurnActive ? '#D97706' : turnAccent.borderHex,
+                  boxShadow: orbGlow,
                 }}
                 className="cursor-pointer scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition hover:shadow-xs"
               >
@@ -2071,18 +2409,21 @@ function IslamicSevenAgentResearchBoard({
           data-testid="seven-agent-cards-grid"
           className="grid grid-cols-1 gap-4 lg:grid-cols-2"
         >
-          {visibleAgents.map(agent => {
+          {specialistAgents.map(agent => {
             const spec = agentVisualSpec(agent.agentId);
             const Icon = spec.Icon;
             const agentSid = `${sessionPrefix}agent-${agent.agentNumber}`;
             const isAgentPlaying = lineTts.isPlayingSession(agentSid);
             const isAgentLoading = lineTts.isLoadingSession(agentSid);
             const isSpotlight = Boolean(agent.isScienceSpotlight);
+            const reportBody = agentReportBody(agent);
+            const headline = agent.executiveHeadline?.trim() || agent.verdictBadge;
 
             return (
               <article
                 key={`${agent.agentId}-${agent.agentNumber}`}
                 data-testid={`specialist-agent-card-${agent.agentNumber}`}
+                data-agent-report="full-dossier"
                 style={{
                   backgroundColor: isSpotlight ? '#FFFDF9' : '#FFFFFF',
                   color: '#1C1917',
@@ -2127,7 +2468,7 @@ function IslamicSevenAgentResearchBoard({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5">
                       <span
                         style={{
                           backgroundColor: spec.badgeBg,
@@ -2135,6 +2476,7 @@ function IslamicSevenAgentResearchBoard({
                           borderColor: spec.badgeBorder,
                         }}
                         className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold"
+                        data-testid={`agent-${agent.agentNumber}-confidence`}
                       >
                         {formatAgentConfidenceLabel(agent.confidenceScore)}
                       </span>
@@ -2146,14 +2488,14 @@ function IslamicSevenAgentResearchBoard({
                             ? loadingText
                             : isAgentPlaying
                               ? t.pause
-                              : `${listenLabel} · ${agent.personaName}`
+                              : `${listenThisAgentLabel} · ${agent.personaName}`
                         }
                         title={
                           isAgentLoading
                             ? loadingText
                             : isAgentPlaying
                               ? t.pause
-                              : `${listenLabel} (${langLabel})`
+                              : `${listenThisAgentLabel} (${langLabel})`
                         }
                         onClick={() => handlePlayAgent(agent)}
                         style={{
@@ -2161,7 +2503,7 @@ function IslamicSevenAgentResearchBoard({
                           color: isAgentPlaying || isAgentLoading ? '#78350F' : '#073C30',
                           borderColor: isAgentPlaying || isAgentLoading ? '#F59E0B' : '#D6C8A9',
                         }}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer"
                       >
                         {isAgentLoading ? (
                           <AudioLoadingSpinner size={12} className="text-[#B45309]" />
@@ -2170,12 +2512,13 @@ function IslamicSevenAgentResearchBoard({
                         ) : (
                           <Volume2 className="h-3 w-3 text-[#B45309]" aria-hidden />
                         )}
+                        <span>{isAgentPlaying ? t.pause : listenThisAgentLabel}</span>
                       </button>
                     </div>
                   </div>
 
-                  {/* Verdict Pill */}
-                  <div className="mt-2.5">
+                  {/* Executive Headline + Verdict */}
+                  <div className="mt-2.5 space-y-1.5">
                     <span
                       style={{
                         backgroundColor: spec.badgeBg,
@@ -2186,13 +2529,24 @@ function IslamicSevenAgentResearchBoard({
                     >
                       {agent.verdictBadge}
                     </span>
+                    {headline && (
+                      <p
+                        lang={lang}
+                        data-testid={`agent-${agent.agentNumber}-executive-headline`}
+                        style={{ color: '#073C30' }}
+                        className="text-sm font-extrabold leading-snug sm:text-[15px]"
+                      >
+                        {headline}
+                      </p>
+                    )}
                   </div>
 
-                  {/* Arabic Primary Text Quote (Light Parchment Callout) */}
+                  {/* Arabic / Original Scripture Blockquote + locator badge */}
                   {agent.arabicQuote && (
-                    <div
+                    <blockquote
                       lang="ar"
                       dir="rtl"
+                      data-testid={`agent-${agent.agentNumber}-primary-quote`}
                       style={{
                         backgroundColor: '#FAF6EC',
                         color: '#1C1917',
@@ -2209,27 +2563,34 @@ function IslamicSevenAgentResearchBoard({
                       {agent.arabicReference && (
                         <p
                           dir="ltr"
+                          data-testid={`agent-${agent.agentNumber}-locator`}
                           style={{ color: '#78350F' }}
                           className="mt-1 text-left font-mono text-[11px] font-semibold"
                         >
                           ✦ {agent.arabicReference}
                         </p>
                       )}
-                    </div>
+                    </blockquote>
                   )}
 
-                  {/* Agent Summary */}
-                  <p
+                  {/* Detailed multi-paragraph scholarly analysis */}
+                  <div
                     lang={lang}
+                    data-testid={`agent-${agent.agentNumber}-detailed-analysis`}
                     style={{ color: '#1C1917' }}
-                    className="mt-3 text-sm font-semibold leading-relaxed"
+                    className="mt-3 space-y-2 text-sm leading-relaxed"
                   >
-                    {agent.summary}
-                  </p>
+                    {reportBody.split(/\n\n+/).map((para, idx) => (
+                      <p key={idx} className={idx === 0 ? 'font-semibold' : 'font-medium text-[#292524]'}>
+                        {para}
+                      </p>
+                    ))}
+                  </div>
 
-                  {/* Key Findings Bullet List */}
+                  {/* Structured Key Evidence Points */}
                   <ul
                     lang={lang}
+                    data-testid={`agent-${agent.agentNumber}-key-evidence`}
                     className="mt-2.5 space-y-1.5 text-xs leading-relaxed sm:text-[13px]"
                   >
                     {agent.keyPoints.map((pt, idx) => (
@@ -2280,6 +2641,188 @@ function IslamicSevenAgentResearchBoard({
             );
           })}
         </div>
+
+        {bayanAgent && (
+          <article
+            data-testid="specialist-agent-card-7"
+            data-islamic-bayan="true"
+            style={{
+              backgroundColor: '#FFFDF8',
+              color: '#1C1917',
+              borderColor: '#D6C8A9',
+              borderLeftWidth: '5px',
+              borderLeftColor: '#073C30',
+            }}
+            className="rounded-2xl border p-4 shadow-xs sm:p-6"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p
+                  style={{ color: '#B45309' }}
+                  className="text-[11px] font-extrabold uppercase tracking-widest"
+                >
+                  ✦ Islamic Bayan Master Discourse
+                </p>
+                <h4
+                  lang={lang}
+                  style={{ color: '#073C30' }}
+                  className="mt-1 font-display text-lg font-extrabold sm:text-xl"
+                >
+                  {bayanAgent.title}
+                </h4>
+                <p style={{ color: '#57534E' }} className="text-xs font-medium">
+                  {bayanAgent.personaName} · {bayanAgent.roleBadge}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  style={{
+                    backgroundColor: '#ECFDF5',
+                    color: '#065F46',
+                    borderColor: '#A7F3D0',
+                  }}
+                  className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold"
+                >
+                  {formatAgentConfidenceLabel(bayanAgent.confidenceScore)}
+                </span>
+                <button
+                  type="button"
+                  data-testid="listen-full-bayan-btn"
+                  aria-label={
+                    isBayanLoading
+                      ? loadingText
+                      : isBayanPlaying
+                        ? t.pause
+                        : listenFullBayanLabel
+                  }
+                  onClick={handlePlayBayan}
+                  style={{
+                    backgroundColor: isBayanPlaying || isBayanLoading ? '#FEF3C7' : '#073C30',
+                    color: isBayanPlaying || isBayanLoading ? '#78350F' : '#F9E7B9',
+                    borderColor: isBayanPlaying || isBayanLoading ? '#F59E0B' : '#073C30',
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-bold cursor-pointer"
+                >
+                  {isBayanLoading ? (
+                    <AudioLoadingSpinner size={14} className="text-[#B45309]" />
+                  ) : isBayanPlaying ? (
+                    <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
+                  ) : (
+                    <Headphones className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+                  )}
+                  <span>{isBayanPlaying ? t.pause : listenFullBayanLabel}</span>
+                </button>
+              </div>
+            </div>
+
+            <p
+              lang={lang}
+              data-testid="bayan-executive-headline"
+              style={{ color: '#073C30' }}
+              className="mt-4 text-base font-extrabold leading-snug sm:text-lg"
+            >
+              {bayanAgent.executiveHeadline || dossier.verdictHeadline}
+            </p>
+
+            <div className="mt-4 space-y-3" data-testid="islamic-bayan-sections">
+              {(
+                [
+                  {
+                    id: 'opening',
+                    title:
+                      labelLang === 'ta'
+                        ? 'திறப்பு அழைப்பும் ஆன்மீகத் தொடக்கமும்'
+                        : labelLang === 'si'
+                          ? 'ආරම්භක ආයාචනය සහ ආධ්‍යාත්මික ඇමතුම'
+                          : 'Opening Invocation & Spiritual Hook',
+                    body:
+                      dossier.islamicBayan?.openingInvocation ||
+                      bayanAgent.detailedAnalysis?.split(/\n\n+/)[0] ||
+                      bayanAgent.summary,
+                  },
+                  {
+                    id: 'anchor',
+                    title:
+                      labelLang === 'ta'
+                        ? 'குர்ஆன் & நபிமொழி நங்கூரம்'
+                        : labelLang === 'si'
+                          ? 'කුර්ආන් සහ නබිවදන් නංගුරම'
+                          : 'Qur’anic & Prophetic Anchor',
+                    body: dossier.islamicBayan?.quranicPropheticAnchor || '',
+                  },
+                  {
+                    id: 'hikmah',
+                    title:
+                      labelLang === 'ta'
+                        ? 'நடைமுறை ஃபிக்ஹ் & ஹிக்மா'
+                        : labelLang === 'si'
+                          ? 'ප්‍රායෝගික ෆික්හ් සහ හික්මා'
+                          : 'Practical Fiqh & Higher Wisdom (Hikmah & Maqasid)',
+                    body: dossier.islamicBayan?.fiqhHikmah || '',
+                  },
+                  {
+                    id: 'naseehah',
+                    title:
+                      labelLang === 'ta'
+                        ? 'நவீன முன்னோடியும் நஸீஹாவும்'
+                        : labelLang === 'si'
+                          ? 'නවීන දැක්ම සහ නසීහා'
+                          : 'Modern Foresight & Call to Action (Naseehah)',
+                    body:
+                      dossier.islamicBayan?.modernForesightNaseehah ||
+                      bayanAgent.keyPoints.slice(0, 2).join(' '),
+                  },
+                ] as const
+              )
+                .filter(section => section.body.trim().length > 0)
+                .map(section => (
+                  <section
+                    key={section.id}
+                    data-testid={`bayan-section-${section.id}`}
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      borderColor: '#E5DEC9',
+                    }}
+                    className="rounded-xl border px-3.5 py-3"
+                  >
+                    <h5
+                      style={{ color: '#B45309' }}
+                      className="text-[10px] font-extrabold uppercase tracking-wider"
+                    >
+                      {section.title}
+                    </h5>
+                    <p lang={lang} style={{ color: '#1C1917' }} className="mt-1.5 text-sm leading-relaxed">
+                      {section.body}
+                    </p>
+                  </section>
+                ))}
+            </div>
+
+            {bayanAgent.keyPoints.length > 0 && (
+              <ul
+                lang={lang}
+                className="mt-3 space-y-1.5 text-xs leading-relaxed sm:text-[13px]"
+              >
+                {bayanAgent.keyPoints.map((pt, idx) => (
+                  <li
+                    key={idx}
+                    style={{
+                      backgroundColor: '#FAF8F3',
+                      color: '#292524',
+                      borderColor: '#EFECE4',
+                    }}
+                    className="flex items-start gap-2.5 rounded-xl border px-3 py-2"
+                  >
+                    <span className="mt-0.5 inline-flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-emerald-100 font-mono text-[10px] font-extrabold text-emerald-900">
+                      {idx + 1}
+                    </span>
+                    <span>{pt}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+        )}
       </section>
 
       </div>

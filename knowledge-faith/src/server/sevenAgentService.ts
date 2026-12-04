@@ -39,6 +39,29 @@ import { isAjwaPoisonQuestion, modernWorldNativeRoundtable } from './modernWorld
 import { composeNativeRoundtableTurns } from './nativeRoundtable.ts';
 import { persistRoot } from './persist.ts';
 import {
+  buildGuaranteedSevenAgentStudioCues,
+} from '../shared/research/sevenAgentStudioCues.ts';
+import type { ComparativeStudioCue } from '../shared/research/comparative.ts';
+
+/** Stamp ids/chapters and guarantee documentary studio cues on any dossier. */
+function withSevenAgentStudioAudio(
+  dossier: SevenAgentResearchDossier,
+): SevenAgentResearchDossier {
+  const roundtableTurns = stampRoundtableChapters(dossier.roundtableTurns ?? []);
+  const studioCues = buildGuaranteedSevenAgentStudioCues(
+    roundtableTurns,
+    (dossier.studioCues as ComparativeStudioCue[] | undefined) ?? null,
+  );
+  return {
+    ...dossier,
+    roundtableTurns,
+    roundtableScriptText:
+      dossier.roundtableScriptText
+      || roundtableTurns.map(t => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n\n'),
+    studioCues,
+  };
+}
+import {
   dossierLanguageInstruction,
   LIVE_DOSSIER_OUTPUT_SCHEMA,
   parallelRequestForDesk,
@@ -198,9 +221,9 @@ const LOCALIZED_AGENT_HEADERS: Record<
       roleBadge: 'Biomedical, Physiological & Empirical Foresight',
     },
     executive_synthesis: {
-      title: 'Agent 07 · Executive Verdict & Practical Guidance',
+      title: 'Agent 07 · Islamic Bayan Master Synthesis',
       personaName: 'Sheikh Yusuf al-Azhari',
-      roleBadge: 'Final Synthesis & Actionable Seeker Takeaway',
+      roleBadge: 'Comprehensive Bayan · Qur’an, Sunnah, Fiqh, Hikmah & Naseehah',
     },
   },
   ta: {
@@ -235,9 +258,9 @@ const LOCALIZED_AGENT_HEADERS: Record<
       roleBadge: 'மருத்துவ, உயிரியல் & நவீன அறிவியல் முன்னோடி ஆய்வு',
     },
     executive_synthesis: {
-      title: 'முகவர் 07 · இறுதித் தீர்ப்பு & நடைமுறை வழிகாட்டல் (Executive Synthesis)',
+      title: 'முகவர் 07 · இஸ்லாமிய பயான் முழுத் தொகுப்புரை (Islamic Bayan Master)',
       personaName: 'ஷெய்க் யூசுப் அல்-அஸ்ஹரி',
-      roleBadge: 'தொகுப்புரை & அன்றாட வாழ்க்கை வழிகாட்டல்',
+      roleBadge: 'குர்ஆன், சுன்னா, ஃபிக்ஹ், ஹிக்மா & நஸீஹா — முழு பயான்',
     },
   },
   si: {
@@ -272,9 +295,9 @@ const LOCALIZED_AGENT_HEADERS: Record<
       roleBadge: 'ජৈව වෛද්‍ය, කායික විද්‍යාත්මක සහ නවීන විද්‍යාත්මක ඉදිරි දැක්ම',
     },
     executive_synthesis: {
-      title: 'නියෝජිත 07 · අවසාන නිගමනය සහ ප්‍රායෝගික මගපෙන්වීම (Executive Verdict)',
+      title: 'නියෝජිත 07 · ඉස්ලාමීය බයාන් ප්‍රධාන සංශ්ලේෂණය (Islamic Bayan Master)',
       personaName: 'ෂෙයික් යූසුෆ් අල්-අස්හරි',
-      roleBadge: 'සම්පූර්ණ සාරාංශය සහ එදිනෙදා ජීවිතයට උපදෙස්',
+      roleBadge: 'කුර්ආන්, සුන්නා, ෆික්හ්, හික්මා සහ නසීහා — සම්පූර්ණ බයාන්',
     },
   },
 };
@@ -501,9 +524,11 @@ function buildGoldAndRingsEnglishDossier(question: string): SevenAgentResearchDo
     },
   ]);
 
-  const roundtableScriptText = roundtableTurns
+  const stampedTurns = stampRoundtableChapters(roundtableTurns);
+  const roundtableScriptText = stampedTurns
     .map(turn => `${turn.speaker.toUpperCase()}: ${turn.text}`)
     .join('\n\n');
+  const studioCues: ComparativeStudioCue[] = buildGuaranteedSevenAgentStudioCues(stampedTurns);
 
   return {
     id: `7agent-gold-${Date.now()}`,
@@ -517,8 +542,9 @@ function buildGoldAndRingsEnglishDossier(question: string): SevenAgentResearchDo
       'By authentic Prophetic Hadith (Sahih Muslim 2089, Sunan an-Nasa’i 5148, Sahih al-Bukhari 5863) and unanimous scholarly consensus (Ijma‘), men are prohibited from wearing gold rings—even a small ring or white gold—while women are permitted to wear gold. Men are encouraged to wear a silver ring (Sahih al-Bukhari 5866), and gold is permitted for men only for genuine medical necessity (Sunan Abu Dawud 4232).',
     agents,
     scienceForesight,
-    roundtableTurns,
+    roundtableTurns: stampedTurns,
     roundtableScriptText,
+    studioCues,
     createdAt: new Date().toISOString(),
     status: 'authored',
     reportOrigin: 'curated_benchmark',
@@ -562,6 +588,16 @@ const geminiDossierSchema: Schema = {
       },
     },
     executivePoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+    quranAnalysis: { type: Type.STRING },
+    hadithAnalysis: { type: Type.STRING },
+    isnadAnalysis: { type: Type.STRING },
+    fiqhAnalysis: { type: Type.STRING },
+    maqasidAnalysis: { type: Type.STRING },
+    scienceAnalysis: { type: Type.STRING },
+    bayanOpening: { type: Type.STRING },
+    bayanAnchor: { type: Type.STRING },
+    bayanHikmah: { type: Type.STRING },
+    bayanNaseehah: { type: Type.STRING },
   },
   required: [
     'verdictHeadline',
@@ -583,6 +619,16 @@ const geminiDossierSchema: Schema = {
     'sciencePoints',
     'sciencePillars',
     'executivePoints',
+    'quranAnalysis',
+    'hadithAnalysis',
+    'isnadAnalysis',
+    'fiqhAnalysis',
+    'maqasidAnalysis',
+    'scienceAnalysis',
+    'bayanOpening',
+    'bayanAnchor',
+    'bayanHikmah',
+    'bayanNaseehah',
   ],
 };
 
@@ -595,21 +641,31 @@ type GeneratedDossierPayload = {
   quranArabic?: string;
   quranRef?: string;
   quranPoints: string[];
+  quranAnalysis: string;
   hadithSummary: string;
   hadithArabic?: string;
   hadithRef?: string;
   hadithPoints: string[];
+  hadithAnalysis: string;
   isnadSummary: string;
   isnadPoints: string[];
+  isnadAnalysis: string;
   fiqhSummary: string;
   fiqhPoints: string[];
+  fiqhAnalysis: string;
   maqasidSummary: string;
   maqasidPoints: string[];
+  maqasidAnalysis: string;
   scienceHeadline: string;
   scienceSummary: string;
   sciencePoints: string[];
+  scienceAnalysis: string;
   sciencePillars: Array<{ domain: string; finding: string; oneStepAheadNote: string }>;
   executivePoints: string[];
+  bayanOpening: string;
+  bayanAnchor: string;
+  bayanHikmah: string;
+  bayanNaseehah: string;
 };
 
 const roundtableAfterSynthesisSchema: Schema = {
@@ -674,6 +730,17 @@ function normalizeGeneratedDossier(raw: Partial<GeneratedDossierPayload> | null 
     sciencePoints: asStringList(raw.sciencePoints),
     sciencePillars: pillars,
     executivePoints: asStringList(raw.executivePoints),
+    // Empty-string analysis must fall through to summary (?? alone keeps "").
+    quranAnalysis: String(raw.quranAnalysis ?? '').trim() || String(raw.quransummary ?? '').trim(),
+    hadithAnalysis: String(raw.hadithAnalysis ?? '').trim() || String(raw.hadithSummary ?? '').trim(),
+    isnadAnalysis: String(raw.isnadAnalysis ?? '').trim() || String(raw.isnadSummary ?? '').trim(),
+    fiqhAnalysis: String(raw.fiqhAnalysis ?? '').trim() || String(raw.fiqhSummary ?? '').trim(),
+    maqasidAnalysis: String(raw.maqasidAnalysis ?? '').trim() || String(raw.maqasidSummary ?? '').trim(),
+    scienceAnalysis: String(raw.scienceAnalysis ?? '').trim() || String(raw.scienceSummary ?? '').trim(),
+    bayanOpening: String(raw.bayanOpening ?? '').trim(),
+    bayanAnchor: String(raw.bayanAnchor ?? '').trim(),
+    bayanHikmah: String(raw.bayanHikmah ?? '').trim(),
+    bayanNaseehah: String(raw.bayanNaseehah ?? '').trim() || String(raw.executiveSummary ?? '').trim(),
   };
 }
 
@@ -691,11 +758,30 @@ function dossierPayloadComplete(payload: GeneratedDossierPayload | null | undefi
     payload.scienceSummary,
   ];
   if (summaries.some(text => text.trim().length < 24)) return false;
+  const analyses = [
+    payload.quranAnalysis,
+    payload.hadithAnalysis,
+    payload.isnadAnalysis,
+    payload.fiqhAnalysis,
+    payload.maqasidAnalysis,
+    payload.scienceAnalysis,
+  ];
+  // Prefer multi-paragraph dossiers; accept summary-length fallback when analysis mirrors summary.
+  if (analyses.some(text => text.trim().length < 24)) return false;
   if (!payload.quranPoints.length || !payload.hadithPoints.length) return false;
   if (!payload.isnadPoints.length || !payload.fiqhPoints.length) return false;
   if (!payload.maqasidPoints.length || !payload.sciencePoints.length) return false;
   if (!payload.executivePoints.length) return false;
   if (!payload.sciencePillars.length) return false;
+  const bayanParts = [
+    payload.bayanOpening,
+    payload.bayanAnchor,
+    payload.bayanHikmah,
+    payload.bayanNaseehah,
+  ];
+  const bayanComplete = bayanParts.every(text => text.trim().length >= 24);
+  // Accept a long executive Bayan discourse when structured sections are still warming up.
+  if (!bayanComplete && payload.executiveSummary.trim().length < 120) return false;
   return true;
 }
 
@@ -720,7 +806,9 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     'OPENED EVIDENCE PACKET (retrieval / Parallel findings — prefer these; Parallel for non-hadith, HadeethEnc for hadith):',
     evidencePacket || '(No Parallel excerpts returned yet — still produce a rigorous synthesis; mark uncertainty honestly and avoid fabricating collection numbers.)',
     '',
-    'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, hadithSummary, hadithArabic, hadithRef, hadithPoints, isnadSummary, isnadPoints, fiqhSummary, fiqhPoints, maqasidSummary, maqasidPoints, scienceHeadline, scienceSummary, sciencePoints, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints.',
+    'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadPoints, isnadAnalysis, fiqhSummary, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
+    'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
+    'Agent 07 Islamic Bayan: bayanOpening (Bismillah/Alhamdulillah spirit + human hook), bayanAnchor (Qur’an + authentic Hadith + isnad certainty in flowing prose), bayanHikmah (fiqh ruling + maqasid wisdom), bayanNaseehah (modern foresight + moving call to action). executiveSummary should weave the full Bayan as continuous discourse.',
     'All prose fields (summaries, points, science pillars, executive text) MUST be in the active UI language. Keep quranArabic/hadithArabic in original Arabic.',
   ].join('\n');
 }
@@ -833,6 +921,15 @@ function agentsFromGeneratedPayload(
   language: Lang = 'en',
 ): SpecialistAgentFinding[] {
   const headers = LOCALIZED_AGENT_HEADERS[language] ?? LOCALIZED_AGENT_HEADERS.en;
+  const bayanBody = [
+    generated.bayanOpening,
+    generated.bayanAnchor,
+    generated.bayanHikmah,
+    generated.bayanNaseehah,
+  ]
+    .map(part => part.trim())
+    .filter(Boolean)
+    .join('\n\n');
   return [
     {
       agentNumber: 1,
@@ -840,9 +937,11 @@ function agentsFromGeneratedPayload(
       ...headers.quran_tafsir,
       verdictBadge: 'QUR’ANIC FOUNDATION',
       confidenceScore: '98.5%',
+      executiveHeadline: generated.quransummary.slice(0, 160),
       arabicQuote: generated.quranArabic || 'وَقُل رَّبِّ زِدْنِى عِلْمًا',
       arabicReference: generated.quranRef || 'Primary Qur’anic Guidance',
       summary: generated.quransummary,
+      detailedAnalysis: generated.quranAnalysis || generated.quransummary,
       keyPoints: generated.quranPoints.slice(0, 4),
       citations: [generated.quranRef || 'Al-Qur’an & Classical Tafsir'],
     },
@@ -852,9 +951,11 @@ function agentsFromGeneratedPayload(
       ...headers.hadith_sunnah,
       verdictBadge: 'PROPHETIC SUNNAH EVIDENCE',
       confidenceScore: '99.0%',
+      executiveHeadline: generated.hadithSummary.slice(0, 160),
       arabicQuote: generated.hadithArabic,
       arabicReference: generated.hadithRef || 'Kutub al-Sittah',
       summary: generated.hadithSummary,
+      detailedAnalysis: generated.hadithAnalysis || generated.hadithSummary,
       keyPoints: generated.hadithPoints.slice(0, 4),
       citations: [generated.hadithRef || 'Kutub al-Sittah'],
     },
@@ -864,7 +965,9 @@ function agentsFromGeneratedPayload(
       ...headers.isnad_rijal,
       verdictBadge: 'CHAIN & AUTHENTICITY AUDIT',
       confidenceScore: '98.0%',
+      executiveHeadline: generated.isnadSummary.slice(0, 160),
       summary: generated.isnadSummary,
+      detailedAnalysis: generated.isnadAnalysis || generated.isnadSummary,
       keyPoints: generated.isnadPoints.slice(0, 3),
       citations: ['Rijal & Isnad Verification'],
     },
@@ -874,7 +977,9 @@ function agentsFromGeneratedPayload(
       ...headers.fiqh_consensus,
       verdictBadge: 'CLASSICAL FIQH & CONSENSUS',
       confidenceScore: '98.4%',
+      executiveHeadline: generated.fiqhSummary.slice(0, 160),
       summary: generated.fiqhSummary,
+      detailedAnalysis: generated.fiqhAnalysis || generated.fiqhSummary,
       keyPoints: generated.fiqhPoints.slice(0, 4),
       citations: ['Four Sunni Schools & Classical Fiqh Encyclopedias'],
     },
@@ -884,7 +989,9 @@ function agentsFromGeneratedPayload(
       ...headers.linguistic_maqasid,
       verdictBadge: 'MAQASID AL-SHARIAH',
       confidenceScore: '97.5%',
+      executiveHeadline: generated.maqasidSummary.slice(0, 160),
       summary: generated.maqasidSummary,
+      detailedAnalysis: generated.maqasidAnalysis || generated.maqasidSummary,
       keyPoints: generated.maqasidPoints.slice(0, 3),
       citations: ['Maqasid al-Shariah & Classical Lexicons'],
     },
@@ -895,7 +1002,9 @@ function agentsFromGeneratedPayload(
       verdictBadge: '🔬 1 STEP AHEAD OF MODERN SCIENCE',
       confidenceScore: '98.2%',
       isScienceSpotlight: true,
+      executiveHeadline: generated.scienceHeadline || generated.scienceSummary.slice(0, 160),
       summary: generated.scienceSummary,
+      detailedAnalysis: generated.scienceAnalysis || generated.scienceSummary,
       keyPoints: generated.sciencePoints.slice(0, 4),
       citations: ['Empirical Physiology, Medicine & Behavioral Science'],
     },
@@ -905,11 +1014,22 @@ function agentsFromGeneratedPayload(
       ...headers.executive_synthesis,
       verdictBadge: generated.verdictClassification,
       confidenceScore: formatConfidencePercent(generated.confidenceScore) ?? '98.5%',
+      executiveHeadline: generated.verdictHeadline,
       summary: generated.executiveSummary,
+      detailedAnalysis: bayanBody || generated.executiveSummary,
       keyPoints: generated.executivePoints.slice(0, 4),
-      citations: ['7-Agent Integrated Synthesis'],
+      citations: ['7-Agent Islamic Bayan Master Synthesis'],
     },
   ];
+}
+
+function islamicBayanFromGenerated(generated: GeneratedDossierPayload) {
+  return {
+    openingInvocation: generated.bayanOpening,
+    quranicPropheticAnchor: generated.bayanAnchor,
+    fiqhHikmah: generated.bayanHikmah,
+    modernForesightNaseehah: generated.bayanNaseehah,
+  };
 }
 
 /** Deterministic post-synthesis roundtable that weaves opened citations into speech. */
@@ -1026,11 +1146,21 @@ export function citedRoundtableFromAgents(
  * Language-aware host templates inject ta/si script even when Claude/Gemini bodies stayed English.
  */
 export function dossierBodyProseSample(dossier: SevenAgentResearchDossier): string {
+  const bayan = dossier.islamicBayan;
   return [
     dossier.verdictHeadline,
     dossier.executiveSummary,
     dossier.verdictClassification,
-    ...dossier.agents.flatMap(a => [a.summary, ...(a.keyPoints ?? [])]),
+    bayan?.openingInvocation ?? '',
+    bayan?.quranicPropheticAnchor ?? '',
+    bayan?.fiqhHikmah ?? '',
+    bayan?.modernForesightNaseehah ?? '',
+    ...dossier.agents.flatMap(a => [
+      a.executiveHeadline ?? '',
+      a.summary,
+      a.detailedAnalysis ?? '',
+      ...(a.keyPoints ?? []),
+    ]),
     dossier.scienceForesight?.headline ?? '',
     dossier.scienceForesight?.summary ?? '',
     ...(dossier.scienceForesight?.empiricalPillars ?? []).flatMap(p => [
@@ -1114,7 +1244,10 @@ async function generateRoundtableAfterSynthesis(
     sevenAgentLiveSynthesisSystemPrompt(language),
     studioDirection(language),
     ...(openPassageDesk ? [OPEN_PASSAGE_EVIDENTIARY_RESTRAINT] : []),
-    'You are the Dragon Dawwa Roundtable Studio Director.',
+    'You are the Dragon Dawwa Roundtable Studio Director for a world-class documentary broadcast.',
+    'Keep 100% of verified Qur’an, Hadith/Isnad, Fiqh, Maqasid, and 1-Step-Ahead-of-Modern-Science depth — never dilute scholarship for drama.',
+    'Documentary craft: open with a vivid human moment or scriptural parable (the sting of an unexpected trial, a desert well, a quiet kitchen at dawn) before abstract terms. Keep Brother Feroz’s mid-episode skepticism (“Wait a second…” / “ஒரு நிமிஷம் ஷேக்…”). Natural banter and sharp pushback among Dr. Tariq al-Mansoor, Shaykh Farhan al-Rashed, and Dr. Zainab al-Mubarak. Prefer concrete real-life examples over stiff lecture paragraphs.',
+    'Audio cues travel as separate metadata — NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions inside spoken turn text. TTS must never read cues aloud.',
     'Use a brief locator from the evidence when it matters. Keep citations and full quotations in the report rather than reciting a bibliography.',
     dossierLanguageInstruction(language),
     'Never invent citations absent from the synthesis. Never use generic placeholders like "awaiting live synthesis" or "opened sources only".',
@@ -1129,7 +1262,7 @@ async function generateRoundtableAfterSynthesis(
     ...fallback.map(turn=>`${turn.speaker}: ${turn.text}`),
     '',
     `Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] } in that order. Prefer one guest-to-guest handoff when the evidence warrants it. If the final specialist offers a number, a causal explanation or an unanswered claim worth challenging, insert one extra Host question and a reply by that same specialist immediately before the host closes. Never invent a study to answer it.`,
-    'Every turn text MUST be written natively in the active UI language (keep Arabic quotes in Arabic). Warm broadcast punctuation only — no bracketed stage directions.',
+    'Every turn text MUST be written natively in the active UI language (keep Arabic quotes in Arabic). Warm broadcast punctuation only — no bracketed stage directions, no sfx/music labels, no cue prompts in speech.',
   ].join('\n');
 
   async function finalizeTurns(turns: RoundtableTurn[]): Promise<RoundtableTurn[]> {
@@ -1309,7 +1442,10 @@ export async function buildDynamicDossier(
   const { payload: generated } = synthesized;
   const agents = agentsFromGeneratedPayload(generated, language);
   // Roundtable runs AFTER live synthesis so speakers can cite the completed cards.
-  const turns = await generateRoundtableAfterSynthesis(question, generated, agents, language, openPassageDesk);
+  const turns = stampRoundtableChapters(
+    await generateRoundtableAfterSynthesis(question, generated, agents, language, openPassageDesk),
+  );
+  const studioCues = buildGuaranteedSevenAgentStudioCues(turns);
 
   return {
     id: `7agent-${Date.now()}`,
@@ -1320,6 +1456,7 @@ export async function buildDynamicDossier(
     // generated.confidenceScore is already percent-points from normalizeGeneratedDossier — do not re-scale.
     confidenceScore: generated.confidenceScore ?? 98.5,
     executiveSummary: generated.executiveSummary,
+    islamicBayan: islamicBayanFromGenerated(generated),
     agents,
     scienceForesight: {
       headline: generated.scienceHeadline || generated.verdictHeadline,
@@ -1340,6 +1477,7 @@ export async function buildDynamicDossier(
     },
     roundtableTurns: turns,
     roundtableScriptText: turns.map(t => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n\n'),
+    studioCues,
     createdAt: new Date().toISOString(),
     status: 'live_synthesis',
     reportOrigin: 'live_synthesis',
@@ -1481,8 +1619,9 @@ function buildGenericTopicFallbackDossier(
       methodologicalNote:
         'Fallback never assigns a fake confidence percentage. Live models supply the executive verdict when available.',
     },
-    roundtableTurns: turns,
+    roundtableTurns: stampRoundtableChapters(turns),
     roundtableScriptText: turns.map(t => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n\n'),
+    studioCues: buildGuaranteedSevenAgentStudioCues(stampRoundtableChapters(turns)),
     createdAt: new Date().toISOString(),
     status,
     reportOrigin: hasSources ? 'sources_only' : 'unavailable',
@@ -1631,18 +1770,46 @@ async function localizeDossierToLanguage(
 
   const localizedAgents = await runWithConcurrency(enDossier.agents, 3, async (agent, idx) => {
     const localizedHeader = headers[agent.agentId];
-    const translatedPoints = await runWithConcurrency(agent.keyPoints, 4, pt =>
-      translateTextToLanguage(pt, targetLang, 'en'),
-    );
+    const [translatedPoints, executiveHeadline, detailedAnalysis] = await Promise.all([
+      runWithConcurrency(agent.keyPoints, 4, pt => translateTextToLanguage(pt, targetLang, 'en')),
+      agent.executiveHeadline?.trim()
+        ? translateTextToLanguage(agent.executiveHeadline, targetLang, 'en')
+        : Promise.resolve(undefined),
+      agent.detailedAnalysis?.trim()
+        ? translateTextToLanguage(agent.detailedAnalysis, targetLang, 'en')
+        : Promise.resolve(undefined),
+    ]);
     return {
       ...agent,
       title: localizedHeader.title,
       personaName: localizedHeader.personaName,
       roleBadge: localizedHeader.roleBadge,
+      executiveHeadline: executiveHeadline || agent.executiveHeadline,
       summary: agentSummaries[idx] || agent.summary,
+      detailedAnalysis: detailedAnalysis || agent.detailedAnalysis,
       keyPoints: translatedPoints,
     };
   });
+
+  const localizedBayan = enDossier.islamicBayan
+    ? await (async () => {
+        const [openingInvocation, quranicPropheticAnchor, fiqhHikmah, modernForesightNaseehah] =
+          await Promise.all([
+            translateTextToLanguage(enDossier.islamicBayan!.openingInvocation, targetLang, 'en'),
+            translateTextToLanguage(enDossier.islamicBayan!.quranicPropheticAnchor, targetLang, 'en'),
+            translateTextToLanguage(enDossier.islamicBayan!.fiqhHikmah, targetLang, 'en'),
+            translateTextToLanguage(enDossier.islamicBayan!.modernForesightNaseehah, targetLang, 'en'),
+          ]);
+        return {
+          openingInvocation: openingInvocation || enDossier.islamicBayan!.openingInvocation,
+          quranicPropheticAnchor:
+            quranicPropheticAnchor || enDossier.islamicBayan!.quranicPropheticAnchor,
+          fiqhHikmah: fiqhHikmah || enDossier.islamicBayan!.fiqhHikmah,
+          modernForesightNaseehah:
+            modernForesightNaseehah || enDossier.islamicBayan!.modernForesightNaseehah,
+        };
+      })()
+    : undefined;
 
   let localizedScience: ModernScienceForesight;
   if (isGold) {
@@ -1682,18 +1849,21 @@ async function localizeDossierToLanguage(
         : null) ?? enDossier.roundtableTurns.map(turn => ({ ...turn }));
   }
 
-  return {
+  const stamped = stampRoundtableChapters(localizedTurns);
+  return withSevenAgentStudioAudio({
     ...enDossier,
     lang: targetLang,
     verdictHeadline: verdictHeadline || enDossier.verdictHeadline,
     executiveSummary: executiveSummary || enDossier.executiveSummary,
+    islamicBayan: localizedBayan ?? enDossier.islamicBayan,
     agents: localizedAgents,
     scienceForesight: localizedScience,
-    roundtableTurns: localizedTurns,
-    roundtableScriptText: localizedTurns
+    roundtableTurns: stamped,
+    roundtableScriptText: stamped
       .map(t => `${t.speaker.toUpperCase()}: ${t.text}`)
       .join('\n\n'),
-  };
+    studioCues: buildGuaranteedSevenAgentStudioCues(stamped, enDossier.studioCues as ComparativeStudioCue[] | undefined),
+  });
 }
 
 function cacheAcceptableForQuestion(
@@ -1746,16 +1916,18 @@ export async function runSevenAgentResearch(
 
   const cached = readDiskDossier(hash);
   if (cached && cacheAcceptableForQuestion(cached, cleanQ, lang)) {
-    const hydrated = withProvenance(
-      { ...cached, id: stableId, question: cleanQ },
-      {
-        status: cached.status === 'authored' ? 'authored' : 'live_synthesis',
-        reportOrigin: 'cached_dossier',
-        confidenceScore: cached.confidenceScore,
-        retrievedPassages: retrievedPassages.length
-          ? retrievedPassages
-          : cached.retrievedPassages,
-      },
+    const hydrated = withSevenAgentStudioAudio(
+      withProvenance(
+        { ...cached, id: stableId, question: cleanQ },
+        {
+          status: cached.status === 'authored' ? 'authored' : 'live_synthesis',
+          reportOrigin: 'cached_dossier',
+          confidenceScore: cached.confidenceScore,
+          retrievedPassages: retrievedPassages.length
+            ? retrievedPassages
+            : cached.retrievedPassages,
+        },
+      ),
     );
     recordInHistory(hydrated);
     return hydrated;
@@ -1802,12 +1974,13 @@ export async function runSevenAgentResearch(
             ? retrievedPassages
             : undefined),
     };
+    const liveAudio = withSevenAgentStudioAudio(live);
     // Do not persist sources_only / unavailable stubs as if they were finished verdicts.
-    if (live.status === 'live_synthesis' || live.status === 'authored') {
-      writeDiskDossier(hash, live);
+    if (liveAudio.status === 'live_synthesis' || liveAudio.status === 'authored') {
+      writeDiskDossier(hash, liveAudio);
     }
-    recordInHistory(live);
-    return live;
+    recordInHistory(liveAudio);
+    return liveAudio;
   }
 
   const baseEn = modernMatch
@@ -1816,17 +1989,19 @@ export async function runSevenAgentResearch(
       resolveModernWorldDossierById(modernWorldReportId(modernMatch.id))!
     : buildGoldAndRingsEnglishDossier(cleanQ);
 
-  const localized = withProvenance(
-    {
-      ...(await localizeDossierToLanguage(baseEn, lang)),
-      id: stableId,
-      question: cleanQ,
-    },
-    {
-      status: 'authored',
-      reportOrigin: 'curated_benchmark',
-      retrievedPassages: retrievedPassages.length ? retrievedPassages : undefined,
-    },
+  const localized = withSevenAgentStudioAudio(
+    withProvenance(
+      {
+        ...(await localizeDossierToLanguage(baseEn, lang)),
+        id: stableId,
+        question: cleanQ,
+      },
+      {
+        status: 'authored',
+        reportOrigin: 'curated_benchmark',
+        retrievedPassages: retrievedPassages.length ? retrievedPassages : undefined,
+      },
+    ),
   );
   // Persist only when the board actually matches the requested language script.
   if (!dossierNeedsLocalization(localized, lang)) {
