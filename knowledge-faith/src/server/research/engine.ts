@@ -45,7 +45,14 @@ import { buildAgentContributions, type OpenedBook, type TafsirAttempt } from './
 import { openHadeethEncForQuestion } from './hadeethOpen.ts';
 import { dedupePassages } from '../../shared/research/corroboration.ts';
 import { asksWhen, commentaryAccompaniesOpenedAyah, discussesApplication, isOpenedAyah, materialParts, passageMatchesLanguage, recordsPractice, retainRelevantPassages, reviewMaterialCoverage, timingClause } from '../../shared/research/materialCoverage.ts';
-import { CONFIDENCE_NOTE, consultParallel, type ParallelConsult } from './parallelTask.ts';
+import { auditCanonicalBounds } from '../../shared/research/canonicalBounds.ts';
+import {
+  CONFIDENCE_NOTE,
+  consultParallel,
+  isParallelBillingOrRateLimit,
+  parallelBillingFallbackWarning,
+  type ParallelConsult,
+} from './parallelTask.ts';
 import { expandSemanticQuery, mergeExpansionQueries } from './semanticExpansion.ts';
 import { parseRefs } from '../../shared/refs.ts';
 import type { ScienceWork } from './science.ts';
@@ -359,6 +366,8 @@ export async function executeResearch(input: {
   let directSourceFailed = false;
   let sharedSourceNotes: string[] = [];
   let parallelConsult: ParallelConsult | null = null;
+  const boundsAudit = auditCanonicalBounds(input.question);
+  const blockThematicAyahFallback = boundsAudit.hasInvalidCitation;
   let materialReview: ReturnType<typeof reviewMaterialCoverage> | null = null;
   const occurrenceItems: WordingOccurrence[] = [];
   let occurrenceUnlisted = 0;
@@ -470,14 +479,49 @@ export async function executeResearch(input: {
       });
     }
     const parallelStatus = parallelConsult?.status;
+    const parallelBillingFallback = isParallelBillingOrRateLimit(parallelConsult);
+    const directOpened = passages.filter(
+      item =>
+        item.source.provider === 'QuranEnc'
+        || item.source.provider === 'AlQuran'
+        || item.source.provider === 'HadeethEnc'
+        || item.source.provider === 'hadith-api'
+        || item.source.provider === 'IslamHouse'
+        || /suttacentral|heritage|bible|sunnah/i.test(`${item.source.provider} ${item.source.canonicalUrl ?? ''}`),
+    );
+    const agent7Status =
+      parallelStatus === 'completed'
+        ? 'ran'
+        : parallelBillingFallback && directOpened.length
+          ? 'ran'
+          : parallelStatus === 'failed'
+            ? 'unavailable'
+            : 'not_run';
+    const agent7Detail = parallelBillingFallback
+      ? [
+          parallelConsult?.setup
+            ?? parallelBillingFallbackWarning(parallelConsult?.httpStatus ?? 402, input.language),
+          directOpened.length
+            ? `Agent 7 continued via ${directOpened.length} direct primary scripture open(s); HadeethEnc path unchanged.`
+            : 'Direct primary adapters were consulted; no Parallel finding was invented.',
+          boundsAudit.hasInvalidCitation
+            ? (boundsAudit.noticeBlock[input.language] || boundsAudit.noticeBlock.en)
+            : '',
+        ].filter(Boolean).join(' ')
+      : parallelConsult?.setup
+        ?? (parallelConsult?.findings.length
+          ? 'Parallel returned findings. Its confidence is provider metadata, not a hadith grade.'
+          : parallelConsult?.liveCallMade
+            ? 'Parallel was called. No finding is cited until the task returns one.'
+            : 'Parallel was not called.');
     job.agents = [
       ...(job.agents ?? []),
       {
         id: 'deep-research',
         team: input.assignment?.teams[0] ?? 'hadith',
         role: 'Deep Research & Source Verification (Agent 7)',
-        status: parallelStatus === 'completed' ? 'ran' : parallelStatus === 'failed' ? 'unavailable' : 'not_run',
-        detail: parallelConsult?.setup ?? (parallelConsult?.findings.length ? 'Parallel returned findings. Its confidence is provider metadata, not a hadith grade.' : parallelConsult?.liveCallMade ? 'Parallel was called. No finding is cited until the task returns one.' : 'Parallel was not called.'),
+        status: agent7Status,
+        detail: agent7Detail,
       },
     ];
     const result: ResearchRun = {
@@ -550,6 +594,18 @@ export async function executeResearch(input: {
     const host = religious[0];
     const suggestedAyahs: { surah: number; ayah: number }[] = [];
     const suggestedPhrases: string[] = [];
+    // Pre-flight: flag non-existent Surah/Chapter citations before thematic ayah hints.
+    if (boundsAudit.hasInvalidCitation) {
+      for (const notice of boundsAudit.notices[input.language].length
+        ? boundsAudit.notices[input.language]
+        : boundsAudit.notices.en) {
+        pushCoverage({
+          kind: 'no_relevant_evidence',
+          provider: 'planner',
+          detail: notice,
+        });
+      }
+    }
     // Pre-retrieval semantic expansion (Gemini Flash) before HadeethEnc / Parallel catalogue opens.
     try {
       const expansion = await expandSemanticQuery(input.question, input.language, signal);
@@ -559,8 +615,11 @@ export async function executeResearch(input: {
         for (const phrase of expansion.thematicPhrases) {
           if (phrase && !suggestedPhrases.includes(phrase)) suggestedPhrases.push(phrase);
         }
-        for (const hint of expansion.ayahHints) {
-          for (const ayah of parseRefs(hint)) suggestedAyahs.push(ayah);
+        // Never silently substitute eschatology/keyword ayahs as answers to fake citations.
+        if (!blockThematicAyahFallback) {
+          for (const hint of expansion.ayahHints) {
+            for (const ayah of parseRefs(hint)) suggestedAyahs.push(ayah);
+          }
         }
       }
     } catch (err) {
@@ -586,7 +645,9 @@ export async function executeResearch(input: {
           for (const phrase of suggestion.phrases) {
             if (phrase && !host.queries.includes(phrase) && !suggestedPhrases.includes(phrase)) suggestedPhrases.push(phrase);
           }
-          for (const ayah of suggestion.ayahs) suggestedAyahs.push(ayah);
+          if (!blockThematicAyahFallback) {
+            for (const ayah of suggestion.ayahs) suggestedAyahs.push(ayah);
+          }
         }
       } catch (err) {
         if (isAbort(err, signal)) return finish('cancelled');
@@ -850,13 +911,18 @@ export async function executeResearch(input: {
         if (ayahs.length >= ayahCap) break;
         if (!ayahs.some(item => item.surah === ayah.surah && item.ayah === ayah.ayah)) ayahs.push(ayah);
       }
-      for (const ayah of themeAyahs(input.question)) {
-        const key = `${ayah.surah}:${ayah.ayah}`;
-        themeKeys.add(key);
-        if (ayahs.length >= ayahCap) continue;
-        if (!ayahs.some(item => item.surah === ayah.surah && item.ayah === ayah.ayah)) ayahs.push(ayah);
+      // Theme ayahs (e.g. 81:1 eschatology) must not answer an out-of-range Surah citation.
+      if (!blockThematicAyahFallback) {
+        for (const ayah of themeAyahs(input.question)) {
+          const key = `${ayah.surah}:${ayah.ayah}`;
+          themeKeys.add(key);
+          if (ayahs.length >= ayahCap) continue;
+          if (!ayahs.some(item => item.surah === ayah.surah && item.ayah === ayah.ayah)) ayahs.push(ayah);
+        }
       }
-      if (!countingCorpus && input.ports.searchQuran) {
+      // Keyword Qur’an search also stays off when the question names a fake citation —
+      // otherwise “universe ends” silently opens 81:1 / 82:1 / 99:1 as if they were Surah 115.
+      if (!blockThematicAyahFallback && !countingCorpus && input.ports.searchQuran) {
         const phrases = queries
           .map(item => item.phrase)
           .filter(phrase => phrase.length >= 3 && phrase.length <= 32);
@@ -1317,7 +1383,15 @@ export async function executeResearch(input: {
         passages.splice(0, passages.length, ...withParallel.passages);
       }
       if (parallelConsult.status === 'failed') {
-        pushCoverage({ kind: 'source_unavailable', provider: 'Parallel', detail: parallelConsult.setup ?? 'Parallel did not return findings.' });
+        const billing = isParallelBillingOrRateLimit(parallelConsult);
+        pushCoverage({
+          kind: billing ? 'scholarly_review_required' : 'source_unavailable',
+          provider: 'Parallel',
+          detail: parallelConsult.setup
+            ?? (billing
+              ? parallelBillingFallbackWarning(parallelConsult.httpStatus ?? 402, input.language)
+              : 'Parallel did not return findings.'),
+        });
       } else if (parallelConsult.status === 'running' && parallelConsult.runId) {
         // Await Parallel deep research before answer / dossier finalization.
         const { awaitParallelResult } = await import('./parallelTask.ts');

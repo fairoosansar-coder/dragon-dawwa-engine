@@ -27,15 +27,75 @@ function digest(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 24);
 }
 
-/** Parse Bhagavad Gita style locators: "BG 2.47", "Gita 2:47", "Bhagavad Gita 2.47". */
-export function parseGitaLocator(text: string): { chapter: number; verse: number; raw: string } | null {
-  const m = text.match(/\b(?:bhagavad\s*gita|gita|bg)\s*(\d{1,2})\s*[:.]\s*(\d{1,3})\b/i)
-    ?? text.match(/\b(\d{1,2})\s*[:.]\s*(\d{1,3})\b.*\bgita\b/i);
-  if (!m) return null;
-  const chapter = Number(m[1]);
-  const verse = Number(m[2]);
-  if (!Number.isInteger(chapter) || !Number.isInteger(verse) || chapter < 1 || chapter > 18 || verse < 1) return null;
-  return { chapter, verse, raw: `Bhagavad Gita ${chapter}.${verse}` };
+export interface GitaLocator {
+  chapter: number;
+  verse: number | null;
+  raw: string;
+  /** When true, the chapter/verse is outside Bhagavad Gita bounds (1–18). */
+  knownMissing?: boolean;
+}
+
+/**
+ * Parse Bhagavad Gita style locators: "BG 2.47", "Gita 2:47", "Bhagavad Gita 2.47",
+ * "Chapter 25 of the Bhagavad Gita", "Bhagavad Gita Chapter 18".
+ * Out-of-range chapters are returned with knownMissing — never silently dropped for keyword fallback.
+ */
+export function parseGitaLocator(text: string): GitaLocator | null {
+  const normalised = text.replace(/\s+/g, ' ').trim();
+  // Explicit chapter+verse first (incl. “Chapter 2, verse 47” / “Gita 2.47”).
+  // Reverse-order: optional comma + whitespace + optional "of the" before Gita
+  // ("25.1, Gita" / "Chapter 25, verse 1, of the Gita"). Never greedy `.*gita`.
+  // Reject pairs preceded by Bible/Qur’an/sutta names (aligned with parseBibleLocator).
+  const foreignBooks =
+    String.raw`genesis|exodus|leviticus|numbers|deuteronomy|matthew|mark|luke|john|acts|romans|(?:1|2)\s*corinthians|galatians|ephesians|philippians|colossians|hebrews|james|(?:1|2)\s*peter|(?:1|2|3)\s*john|revelation|psalms?|isaiah|micah`;
+  const foreignBefore =
+    String.raw`(?<!\b(?:${foreignBooks}|surah|sura|qur['’ʼ]?an|quran|dhp|dhammapada|mn|dn|sn|an|snp)\s)`;
+  const reverseGap = String.raw`\s*,?\s+(?:of\s+(?:the\s+)?)?`;
+  const explicitVerse =
+    normalised.match(/\b(?:bhagavad\s*gita|gita|bg)\s*(\d{1,2})\s*[:.]\s*(\d{1,3})\b/i)
+    ?? normalised.match(
+      new RegExp(`${foreignBefore}\\b(\\d{1,2})\\s*[:.]\\s*(\\d{1,3})${reverseGap}(?:bhagavad\\s*gita|gita)\\b`, 'i'),
+    )
+    ?? normalised.match(
+      /\b(?:bhagavad\s*gita|gita|bg)\s+chapter\s+(\d{1,2})\s*[,:]?\s*(?:verse|śloka|sloka|v\.?)\s*(\d{1,3})\b/i,
+    )
+    ?? normalised.match(
+      new RegExp(
+        `${foreignBefore}\\bchapter\\s+(\\d{1,2})\\s*[,:]?\\s*(?:verse|śloka|sloka|v\\.?)\\s*(\\d{1,3})${reverseGap}(?:bhagavad\\s*gita|gita)\\b`,
+        'i',
+      ),
+    );
+  if (explicitVerse) {
+    const chapter = Number(explicitVerse[1]);
+    const verse = Number(explicitVerse[2]);
+    if (!Number.isInteger(chapter) || !Number.isInteger(verse) || verse < 1) return null;
+    if (chapter < 1 || chapter > 18) {
+      return {
+        chapter,
+        verse,
+        raw: `Bhagavad Gita ${chapter}.${verse}`,
+        knownMissing: true,
+      };
+    }
+    return { chapter, verse, raw: `Bhagavad Gita ${chapter}.${verse}` };
+  }
+  // Chapter-only only when no more specific verse locator exists.
+  // Never invent verse 1 — require an explicit verse for retrieval.
+  const chapterOnly =
+    normalised.match(/\b(?:bhagavad\s*gita|gita|bg)\s+chapter\s+(\d{1,2})\b/i)
+    ?? normalised.match(/\bchapter\s+(\d{1,2})\s+of\s+(?:the\s+)?(?:bhagavad\s*gita|gita)\b/i);
+  if (chapterOnly) {
+    const chapter = Number(chapterOnly[1]);
+    if (!Number.isInteger(chapter)) return null;
+    const knownMissing = chapter < 1 || chapter > 18;
+    return {
+      chapter,
+      verse: null,
+      raw: `Bhagavad Gita Chapter ${chapter}`,
+      knownMissing,
+    };
+  }
+  return null;
 }
 
 export function hinduFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenceRecord[] {
@@ -193,11 +253,26 @@ export function createHinduAdapter(): TraditionSourceAdapter {
     rights: { ...HINDU_SOURCE_RIGHTS },
     async fetchPrimary(query) {
       if (query.fixtureMode) {
+        const loc = parseGitaLocator(query.locatorHint ?? query.question);
+        if (loc?.knownMissing) {
+          return missingEditionResult(
+            'iitk-heritage',
+            loc.raw,
+            `Non-Existent Citation Notice: ${loc.raw} is outside the Bhagavad Gita (chapters 1–18). No keyword verse was substituted.`,
+          );
+        }
+        if (loc && loc.verse == null) {
+          return missingEditionResult(
+            'iitk-heritage',
+            loc.raw,
+            `${loc.raw} names a chapter only. Provide an explicit verse (e.g. Bhagavad Gita 2.47); verse 1 was not invented.`,
+          );
+        }
         const records = hinduFixtureRecords(query);
         if (!records.length) {
           return missingEditionResult(
             'iitk-heritage',
-            parseGitaLocator(query.locatorHint ?? query.question)?.raw ?? 'requested passage',
+            loc?.raw ?? 'requested passage',
             'No fixture text exists for this Hindu locator. Bhagavad Gita 2.47 wording was not relabelled.',
           );
         }
@@ -215,6 +290,20 @@ export function createHinduAdapter(): TraditionSourceAdapter {
           'iitk-heritage',
           'unspecified',
           'No Hindu work/section/verse locator resolved (e.g. Bhagavad Gita 2.47). No model memory was substituted.',
+        );
+      }
+      if (loc.knownMissing) {
+        return missingEditionResult(
+          'iitk-heritage',
+          loc.raw,
+          `Non-Existent Citation Notice: ${loc.raw} is outside the Bhagavad Gita (chapters 1–18). No keyword verse was substituted.`,
+        );
+      }
+      if (loc.verse == null) {
+        return missingEditionResult(
+          'iitk-heritage',
+          loc.raw,
+          `${loc.raw} names a chapter only. Provide an explicit verse (e.g. Bhagavad Gita 2.47); verse 1 was not invented.`,
         );
       }
       const signal = query.signal ?? AbortSignal.timeout(15_000);
