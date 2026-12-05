@@ -48,7 +48,8 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /\[7-agent-synthesis-failed\]/);
     assert.match(sevenAgentSource, /classifySynthesisError/);
     assert.match(sevenAgentSource, /preferSynthesisFail/);
-    assert.match(sevenAgentSource, /perModelTimeoutMs: 22_000/);
+    assert.match(sevenAgentSource, /synthesisPerModelTimeoutMs/);
+    assert.match(sevenAgentSource, /perModelTimeoutMs:/);
     assert.match(sevenAgentSource, /let lastFail: Extract<SynthesisAttempt/);
     const anthropicSource = readFileSync(path.join(root, 'src/server/anthropic.ts'), 'utf8');
     assert.match(anthropicSource, /Anthropic quota exceeded/);

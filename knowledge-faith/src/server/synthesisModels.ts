@@ -104,17 +104,42 @@ export function extractSuggestedGeminiModel(message: string): string | null {
   return sanitizeGeminiModel(match[1]);
 }
 
-function envFirst(env: NodeJS.ProcessEnv, keys: readonly string[]): string | undefined {
-  for (const key of keys) {
-    const value = env[key]?.trim();
-    if (value) return value;
-  }
+/** True when an id is (or remaps to) a Gemini model — reject Claude/OpenAI RESEARCH_MODEL bleed. */
+export function looksLikeGeminiModel(model: string): boolean {
+  const id = model.trim().replace(/^models\//, '');
+  if (!id) return false;
+  if (/^gemini/i.test(id)) return true;
+  return Object.prototype.hasOwnProperty.call(GEMINI_RETIRED, id);
+}
+
+/**
+ * GEMINI_MODEL always wins. RESEARCH_MODEL is shared with Claude — only accept Gemini-shaped ids.
+ */
+export function resolveGeminiPrimaryAlias(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const geminiModel = env.GEMINI_MODEL?.trim();
+  if (geminiModel) return geminiModel;
+  const research = env.RESEARCH_MODEL?.trim();
+  if (research && looksLikeGeminiModel(research)) return research;
   return undefined;
 }
 
 /**
+ * Fit N model attempts under an overall budget (single attempt each; 404s exit early).
+ * Leaves a small parent-abort cushion so the last candidate still gets a usable window.
+ */
+export function synthesisPerModelTimeoutMs(
+  modelCount: number,
+  overallBudgetMs = 90_000,
+): number {
+  const n = Math.max(1, modelCount);
+  const cushionMs = 5_000;
+  const usable = Math.max(10_000, overallBudgetMs - cushionMs);
+  return Math.max(10_000, Math.floor(usable / n));
+}
+
+/**
  * Resolve Gemini text models from env aliases.
- * Honors GEMINI_TEXT_MODELS, else GEMINI_MODEL / RESEARCH_MODEL as a single primary
+ * Honors GEMINI_TEXT_MODELS, else GEMINI_MODEL / Gemini-shaped RESEARCH_MODEL as a single primary
  * prepended onto the default synthesis-capable chain.
  */
 export function resolveGeminiTextModels(env: NodeJS.ProcessEnv = process.env): string[] {
@@ -122,7 +147,7 @@ export function resolveGeminiTextModels(env: NodeJS.ProcessEnv = process.env): s
   if (explicit.length) {
     return uniqPreserve(explicit.map(sanitizeGeminiModel));
   }
-  const primary = envFirst(env, ['GEMINI_MODEL', 'RESEARCH_MODEL']);
+  const primary = resolveGeminiPrimaryAlias(env);
   const base: string[] = [...DEFAULT_GEMINI_TEXT_MODELS];
   if (primary) base.unshift(sanitizeGeminiModel(primary));
   return uniqPreserve(base);
@@ -131,7 +156,7 @@ export function resolveGeminiTextModels(env: NodeJS.ProcessEnv = process.env): s
 /**
  * Resolve Gemini multi-model synthesis failover list.
  * Honors GEMINI_SYNTHESIS_MODELS, else GEMINI_TEXT_MODELS / GEMINI_MODEL /
- * RESEARCH_MODEL / GEMINI_SYNTHESIS_FALLBACK_MODEL overlays on the default chain.
+ * Gemini-shaped RESEARCH_MODEL / GEMINI_SYNTHESIS_FALLBACK_MODEL overlays on the default chain.
  */
 export function resolveGeminiSynthesisModels(env: NodeJS.ProcessEnv = process.env): string[] {
   const explicit = splitCsv(env.GEMINI_SYNTHESIS_MODELS);
@@ -140,7 +165,7 @@ export function resolveGeminiSynthesisModels(env: NodeJS.ProcessEnv = process.en
   }
   const overlays = [
     ...splitCsv(env.GEMINI_TEXT_MODELS),
-    envFirst(env, ['GEMINI_MODEL', 'RESEARCH_MODEL']) ?? '',
+    resolveGeminiPrimaryAlias(env) ?? '',
     env.GEMINI_SYNTHESIS_FALLBACK_MODEL?.trim() ?? '',
   ]
     .map(sanitizeGeminiModel)

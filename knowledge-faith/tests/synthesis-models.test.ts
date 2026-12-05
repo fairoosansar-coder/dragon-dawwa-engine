@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   extractSuggestedGeminiModel,
+  looksLikeGeminiModel,
   resolveAnthropicSynthesisModel,
   resolveAnthropicSynthesisModels,
+  resolveGeminiPrimaryAlias,
   resolveGeminiSynthesisModels,
   resolveGeminiTextModels,
   sanitizeAnthropicModel,
   sanitizeGeminiModel,
+  synthesisPerModelTimeoutMs,
 } from '../src/server/synthesisModels.ts';
 
 describe('synthesisModels registry', () => {
@@ -53,6 +56,38 @@ describe('synthesisModels registry', () => {
       resolveGeminiSynthesisModels({ GEMINI_SYNTHESIS_MODELS: 'gemini-pro,gemini-3.6-flash' }),
       ['gemini-3.5-flash', 'gemini-3.6-flash'],
     );
+  });
+
+  it('ignores Claude RESEARCH_MODEL for Gemini resolvers but honors GEMINI_MODEL', () => {
+    assert.equal(looksLikeGeminiModel('claude-sonnet-4-5'), false);
+    assert.equal(looksLikeGeminiModel('gemini-3.5-flash'), true);
+    assert.equal(looksLikeGeminiModel('gemini-pro'), true);
+    assert.equal(resolveGeminiPrimaryAlias({ RESEARCH_MODEL: 'claude-sonnet-4-5' }), undefined);
+    assert.deepEqual(
+      resolveGeminiTextModels({ RESEARCH_MODEL: 'claude-sonnet-4-5' }),
+      resolveGeminiTextModels({}),
+    );
+    assert.deepEqual(
+      resolveGeminiSynthesisModels({ RESEARCH_MODEL: 'claude-sonnet-4-5' }),
+      resolveGeminiSynthesisModels({}),
+    );
+    assert.equal(
+      resolveGeminiPrimaryAlias({
+        GEMINI_MODEL: 'gemini-3.6-flash',
+        RESEARCH_MODEL: 'claude-sonnet-4-5',
+      }),
+      'gemini-3.6-flash',
+    );
+    assert.equal(
+      resolveGeminiPrimaryAlias({ RESEARCH_MODEL: 'gemini-3.6-flash' }),
+      'gemini-3.6-flash',
+    );
+  });
+
+  it('splits the overall synthesis budget across the full model chain', () => {
+    assert.equal(synthesisPerModelTimeoutMs(7, 90_000), 12_142);
+    assert.equal(synthesisPerModelTimeoutMs(4, 90_000), 21_250);
+    assert.ok(synthesisPerModelTimeoutMs(7, 90_000) * 7 <= 85_000);
   });
 
   it('resolves Anthropic env aliases including CLAUDE_MODEL / ANTHROPIC_MODEL', () => {
