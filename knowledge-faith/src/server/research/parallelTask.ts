@@ -38,6 +38,41 @@ export interface ParallelConsult {
   setup: string | null;
   processor: string | null;
   durationMs: number;
+  /**
+   * Set when Parallel returns HTTP 402 (billing) or 429 (rate limit).
+   * Callers must warn and continue via direct primary-scripture adapters —
+   * never halt Agent 7 / comparative lookup on Parallel billing alone.
+   */
+  billingOrRateLimited?: boolean;
+  httpStatus?: number | null;
+}
+
+/** True when Parallel failed for billing (402) or rate-limit (429). */
+export function isParallelBillingOrRateLimit(consult: Pick<ParallelConsult, 'billingOrRateLimited' | 'httpStatus' | 'setup'> | null | undefined): boolean {
+  if (!consult) return false;
+  if (consult.billingOrRateLimited) return true;
+  if (consult.httpStatus === 402 || consult.httpStatus === 429) return true;
+  return /HTTP\s*402|HTTP\s*429|billing|payment|rate.?limit|quota/i.test(consult.setup ?? '');
+}
+
+export function parallelBillingFallbackWarning(httpStatus: number, language = 'en'): string {
+  if (language === 'ta') {
+    return (
+      `எச்சரிக்கை: Parallel HTTP ${httpStatus} `
+      + `(பில்லிங்/வரம்பு). சரிபார்ப்பு QuranEnc, SuttaCentral, IITK Gita Supersite, API.Bible, Sunnah.com நேரடி மூலங்களால் தொடர்கிறது. HadeethEnc மாறாது.`
+    );
+  }
+  if (language === 'si') {
+    return (
+      `අනතුරු ඇඟවීම: Parallel HTTP ${httpStatus} `
+      + `(බිල්/සීමාව). සත්‍යාපනය QuranEnc, SuttaCentral, IITK Gita Supersite, API.Bible, Sunnah.com සෘජු මූලාශ්‍ර හරහා ඉදිරියට යයි. HadeethEnc නොවෙනස්ව පවතී.`
+    );
+  }
+  return (
+    `Warning: Parallel returned HTTP ${httpStatus} (billing/rate limit). `
+    + `Verification/lookup continues via direct primary scripture adapters `
+    + `(QuranEnc, SuttaCentral, IITK Gita Supersite, API.Bible, Sunnah.com). HadeethEnc retrieval is unchanged.`
+  );
 }
 
 const SETUP =
@@ -271,7 +306,21 @@ export async function consultParallel(input: {
       }),
     });
     if (!created.ok) {
-      return { status: 'failed', liveCallMade: true, runId: null, findings: [], setup: `Parallel returned HTTP ${created.status}. No finding was invented.`, processor, durationMs: elapsed() };
+      const billingOrRateLimited = created.status === 402 || created.status === 429;
+      const setup = billingOrRateLimited
+        ? `${parallelBillingFallbackWarning(created.status)} No Parallel finding was invented.`
+        : `Parallel returned HTTP ${created.status}. No finding was invented.`;
+      return {
+        status: 'failed',
+        liveCallMade: true,
+        runId: null,
+        findings: [],
+        setup,
+        processor,
+        durationMs: elapsed(),
+        billingOrRateLimited,
+        httpStatus: created.status,
+      };
     }
     const run = (await created.json()) as TaskRun;
     const runId = run.run_id ?? null;
@@ -301,7 +350,21 @@ export async function consultParallel(input: {
       return { status: 'running', liveCallMade: true, runId, findings: [], setup: 'External research is still in progress. A later revision can carry its citations. This result does not claim them yet.', processor, durationMs: elapsed() };
     }
     if (!result.ok) {
-      return { status: 'failed', liveCallMade: true, runId, findings: [], setup: `Parallel result returned HTTP ${result.status}. No finding was invented.`, processor, durationMs: elapsed() };
+      const billingOrRateLimited = result.status === 402 || result.status === 429;
+      const setup = billingOrRateLimited
+        ? `${parallelBillingFallbackWarning(result.status)} No Parallel finding was invented.`
+        : `Parallel result returned HTTP ${result.status}. No finding was invented.`;
+      return {
+        status: 'failed',
+        liveCallMade: true,
+        runId,
+        findings: [],
+        setup,
+        processor,
+        durationMs: elapsed(),
+        billingOrRateLimited,
+        httpStatus: result.status,
+      };
     }
     const body = (await result.json()) as TaskRun;
     const reports = agentReportsFrom(body);
@@ -314,6 +377,7 @@ export async function consultParallel(input: {
       setup: null,
       processor,
       durationMs: elapsed(),
+      httpStatus: result.status,
     };
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') throw err;
@@ -325,6 +389,7 @@ export async function consultParallel(input: {
       setup: err instanceof Error ? err.message : 'Parallel did not respond. No finding was invented.',
       processor,
       durationMs: elapsed(),
+      httpStatus: null,
     };
   }
 }
@@ -366,14 +431,20 @@ export async function awaitParallelResult(input: {
       lastStatus = result.status;
       if (result.status === 408 || result.status === 202) continue;
       if (!result.ok) {
+        const billingOrRateLimited = result.status === 402 || result.status === 429;
+        const setup = billingOrRateLimited
+          ? `${parallelBillingFallbackWarning(result.status)} No Parallel finding was invented.`
+          : `Parallel result returned HTTP ${result.status}. No finding was invented.`;
         return {
           status: 'failed',
           liveCallMade: true,
           runId: input.runId,
           findings: [],
-          setup: `Parallel result returned HTTP ${result.status}. No finding was invented.`,
+          setup,
           processor,
           durationMs: Date.now() - started,
+          billingOrRateLimited,
+          httpStatus: result.status,
         };
       }
       const body = (await result.json()) as TaskRun;

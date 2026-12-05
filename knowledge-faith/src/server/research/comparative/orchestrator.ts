@@ -26,6 +26,7 @@ import {
   type MaterialClaimLink,
   type ResearchMode,
 } from '../../../shared/research/comparative.ts';
+import { auditCanonicalBounds } from '../../../shared/research/canonicalBounds.ts';
 import type { ResearchPorts } from '../engine.ts';
 import { buildSourceRegistry, type SourceRegistry } from '../sources/registry.ts';
 import { archiveComparativeRun } from './archive.ts';
@@ -119,9 +120,13 @@ function researcherRoleFor(tradition: FaithTradition): ComparativeRoleId {
   }
 }
 
-function plannerSummary(question: string, traditions: FaithTradition[], language: string): string {
+function plannerSummary(question: string, traditions: FaithTradition[], language: 'en' | 'ta' | 'si'): string {
   const falsePremise = /\b(?:all|every)\s+(?:christians|hindus|buddhists|muslims)\b/i.test(question)
     ? ' Flagged a possible over-general premise; researchers must stay within named schools/sources.'
+    : '';
+  const bounds = auditCanonicalBounds(question);
+  const boundsFlag = bounds.hasInvalidCitation
+    ? ` ${bounds.noticeBlock[language] || bounds.noticeBlock.en} Do not open keyword/thematic substitutes as answers to these fake citations.`
     : '';
   return [
     `Question retained: “${question.trim()}”.`,
@@ -129,6 +134,7 @@ function plannerSummary(question: string, traditions: FaithTradition[], language
     `Output language: ${language} (independent of input language).`,
     'Evidence required: primary-text locators for each selected tradition before comparative inference.',
     falsePremise,
+    boundsFlag,
   ].join(' ');
 }
 
@@ -336,14 +342,24 @@ export async function runComparativeResearch(req: ComparativeRunRequest): Promis
   };
 
   try {
+    const boundsAudit = auditCanonicalBounds(req.question);
+    if (boundsAudit.hasInvalidCitation) {
+      for (const notice of boundsAudit.notices[req.language].length
+        ? boundsAudit.notices[req.language]
+        : boundsAudit.notices.en) {
+        limitations.push(notice);
+      }
+    }
+
     // Stage: planning — Role 1
     publish({ asyncStage: 'planning', researchStatus: 'running' });
-    roles.push(roleStatus('planner', 'completed', true, plannerSummary(req.question, traditions, req.language)));
+    const planSummary = plannerSummary(req.question, traditions, req.language);
+    roles.push(roleStatus('planner', 'completed', true, planSummary));
     findings.push({
       roleId: 'planner',
       tradition: 'meta',
       status: 'completed',
-      summary: plannerSummary(req.question, traditions, req.language),
+      summary: planSummary,
       evidenceIds: [],
     });
     publish({ asyncStage: 'planning', researchStatus: 'running' });
@@ -518,6 +534,21 @@ export async function runComparativeResearch(req: ComparativeRunRequest): Promis
     // Studio player can render Role-7-verified lines via line-by-line TTS when unlocked.
     // Structured studioCues (sfx/music) travel with the episode for the mix engine.
     const audioStatus = unlockOk && episode.spokenLines.length > 0 ? 'done' : 'idle';
+
+    // Attach Non-Existent Citation Notices after Role 7 so the verifier does not
+    // treat the guardrail prose as an unsupported scripture claim.
+    if (boundsAudit.hasInvalidCitation) {
+      const notice = boundsAudit.noticeBlock[req.language] || boundsAudit.noticeBlock.en;
+      episode = {
+        ...episode,
+        showNotes: [notice, episode.showNotes].filter(Boolean).join('\n\n'),
+        dossier: {
+          ...episode.dossier,
+          executiveVerdict: [notice, episode.dossier.executiveVerdict].filter(Boolean).join('\n\n'),
+          markdown: [notice, episode.dossier.markdown].filter(Boolean).join('\n\n'),
+        },
+      };
+    }
 
     const finalSnap = publish({
       asyncStage: unlockOk ? 'ready' : 'failed',

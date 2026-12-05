@@ -17,6 +17,7 @@ import { sunnahComHadithUrl } from '../../../shared/sunnahReference.ts';
 import { getHadith } from '../../hadith.ts';
 import type { ResearchPorts } from '../engine.ts';
 import type { AdapterFetchResult, PrimaryTextQuery, TraditionSourceAdapter } from './types.ts';
+import { auditCanonicalBounds, QURAN_AYAH_COUNTS } from '../../../shared/research/canonicalBounds.ts';
 import { missingEditionResult } from './types.ts';
 
 /**
@@ -146,23 +147,120 @@ function digest(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 24);
 }
 
+export interface QuranAyahHint {
+  surah: number;
+  ayah: number;
+}
+
+export interface QuranSurahCitation {
+  surah: number;
+  ayah: number | null;
+  raw: string;
+  /** Outside Qur’an 1–114 (or ayah beyond surah length when ayah is present). */
+  knownMissing?: boolean;
+}
+
+/**
+ * Detect explicit Surah N / Surah N:Ayah citations, including out-of-range traps
+ * such as “Surah 115 of the Qur’an”. Valid refs stay openable; invalid ones are
+ * flagged so callers never keyword-substitute eschatology verses.
+ */
+export function parseQuranSurahCitation(question: string): QuranSurahCitation | null {
+  const text = question.replace(/\s+/g, ' ').trim();
+  // Unicode-aware boundaries; tight locator syntax (no span across other scriptures).
+  const ub = String.raw`(?<![\p{L}\p{N}_])`;
+  const ue = String.raw`(?![\p{L}\p{N}_])`;
+  const withAyah =
+    text.match(new RegExp(
+      `${ub}(?:surah|sura|سورة|சூரா|සූරා)${ue}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `${ub}(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}\\s+(?:surah|sura|سورة|சூரா|සූරා)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s*,?\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s*,?\\s+(?:surah|sura|سورة|சூரா|සූරා)${ue}(?!\\s*\\d)`,
+      'iu',
+    ));
+  if (withAyah) {
+    const surah = Number(withAyah[1]);
+    const ayah = Number(withAyah[2]);
+    if (!Number.isInteger(surah) || !Number.isInteger(ayah)) return null;
+    const maxAyah = surah >= 1 && surah <= 114 ? (QURAN_AYAH_COUNTS[surah - 1] ?? 0) : 0;
+    const knownMissing = surah < 1 || surah > 114 || ayah < 1 || ayah > maxAyah;
+    return {
+      surah,
+      ayah,
+      raw: `Surah ${surah}:${ayah}`,
+      knownMissing,
+    };
+  }
+  const surahOnly =
+    text.match(new RegExp(
+      `${ub}(?:surah|sura|سورة|சூரா|සූරා)${ue}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})\\s+of\\s+(?:the\\s+)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `${ub}(?:surah|sura|سورة|சூரா|සූරා)${ue}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})${ue}(?!\\s*[:：.]\\s*\\d)`,
+      'iu',
+    ));
+  if (surahOnly) {
+    const surah = Number(surahOnly[1]);
+    if (!Number.isInteger(surah)) return null;
+    return {
+      surah,
+      ayah: null,
+      raw: `Surah ${surah}`,
+      knownMissing: surah < 1 || surah > 114,
+    };
+  }
+  return null;
+}
+
 /**
  * Resolve a Qur’an surah:ayah only when the locator is explicitly Islamic.
  * Bare `N:N` tokens (e.g. Micah 6:8, Gita 2.47 written with a colon) must not
  * be treated as Qur’an locators — that misattributes foreign verses.
+ * Out-of-range Surah N citations return null here; use parseQuranSurahCitation
+ * for the Non-Existent Citation Notice path.
  */
-export function ayahHint(question: string): { surah: number; ayah: number } | null {
+export function ayahHint(question: string): QuranAyahHint | null {
   const text = question.replace(/\s+/g, ' ').trim();
-  // Prefer explicit Qur’an / Surah markers (including Arabic digits separators already normalised above).
+  const cited = parseQuranSurahCitation(text);
+  if (cited?.knownMissing) return null;
+  if (cited && cited.ayah != null && !cited.knownMissing) {
+    return { surah: cited.surah, ayah: cited.ayah };
+  }
+  // Prefer explicit Qur’an / Surah markers with tight locator syntax (no cross-scripture span).
+  const ub = String.raw`(?<![\p{L}\p{N}_])`;
+  const ue = String.raw`(?![\p{L}\p{N}_])`;
   const explicit =
-    text.match(
-      /\b(?:qur['’ʼ]?an|quran|surah|sura|ayah|aya|آية|سورة|குர்ஆன்|சூரா|කුර්ආන|සූරා)\b[^0-9]{0,24}\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b/i,
-    )
-    ?? text.match(/\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b[^A-Za-z0-9]{0,12}\b(?:qur['’ʼ]?an|quran|surah|sura)\b/i);
+    text.match(new RegExp(
+      `${ub}(?:surah|sura|سورة|சூரா|සූරා)${ue}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `${ub}(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}\\s+(?:surah|sura)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s*,?\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s*,?\\s+(?:surah|sura|سورة|சூரா|සූරා)${ue}(?!\\s*\\d)`,
+      'iu',
+    ));
   if (explicit) {
     const surah = Number(explicit[1]);
     const ayah = Number(explicit[2]);
-    if (Number.isInteger(surah) && Number.isInteger(ayah) && surah >= 1 && surah <= 114 && ayah >= 1) {
+    const maxAyah = surah >= 1 && surah <= 114 ? (QURAN_AYAH_COUNTS[surah - 1] ?? 0) : 0;
+    if (Number.isInteger(surah) && Number.isInteger(ayah) && surah >= 1 && surah <= 114 && ayah >= 1 && ayah <= maxAyah) {
       return { surah, ayah };
     }
   }
@@ -178,6 +276,8 @@ export function ayahHint(question: string): { surah: number; ayah: number } | nu
   const surah = Number(bare[1]);
   const ayah = Number(bare[2]);
   if (!Number.isInteger(surah) || !Number.isInteger(ayah) || surah < 1 || surah > 114 || ayah < 1) return null;
+  const maxAyah = QURAN_AYAH_COUNTS[surah - 1] ?? 0;
+  if (ayah > maxAyah) return null;
   return { surah, ayah };
 }
 
@@ -258,6 +358,23 @@ export function createIslamAdapter(ports?: ResearchPorts): TraditionSourceAdapte
     async fetchPrimary(query) {
       // Fixture mode is explicit only. Missing ports must not silently simulate —
       // callers (HTTP routes) must supply defaultResearchPorts() for live opens.
+      const askText = `${query.locatorHint ?? ''} ${query.question}`.trim();
+      const boundsAudit = auditCanonicalBounds(askText);
+      const invalidQuran = boundsAudit.invalid.filter(item => item.corpus === 'quran');
+      if (invalidQuran.length) {
+        const lang = query.language;
+        const quranNotices = boundsAudit.invalid
+          .map((item, index) => (item.corpus === 'quran'
+            ? (boundsAudit.notices[lang][index] ?? boundsAudit.notices.en[index] ?? '')
+            : ''))
+          .filter(Boolean)
+          .join(' ');
+        return missingEditionResult(
+          'islam-corpus',
+          invalidQuran.map(item => item.cited).join('; '),
+          quranNotices || `Non-Existent Citation Notice: ${invalidQuran.map(item => item.cited).join('; ')}. True bounds: surahs 1–114.`,
+        );
+      }
       if (query.fixtureMode) {
         const records = islamFixtureRecords(query);
         if (!records.length) {

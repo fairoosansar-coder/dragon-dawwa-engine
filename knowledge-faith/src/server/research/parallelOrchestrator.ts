@@ -25,7 +25,14 @@ import {
 import { agentsThatRan, writeBroadcastScript, type BroadcastAgent } from './broadcastScript.ts';
 import type { ResearchPorts, ResearchRun } from './engine.ts';
 import { findCompletedResearch, storedAnalysisJson, type LookupOptions } from '../researchIdempotency.ts';
-import { awaitParallelResult, type ParallelAgentReport, type ParallelConsult } from './parallelTask.ts';
+import { auditCanonicalBounds } from '../../shared/research/canonicalBounds.ts';
+import {
+  awaitParallelResult,
+  isParallelBillingOrRateLimit,
+  parallelBillingFallbackWarning,
+  type ParallelAgentReport,
+  type ParallelConsult,
+} from './parallelTask.ts';
 import { writeHostReconciliation, type HostReconciliationResult } from './finalSynthesis.ts';
 import { expandSemanticQuery, mergeExpansionQueries } from './semanticExpansion.ts';
 
@@ -238,12 +245,21 @@ export function buildDomainAgents(
   });
 }
 
-function executiveReport(config: DomainResearchConfig, agents: readonly DomainAgentRecord[], parallel: ParallelConsult | null): string {
+function executiveReport(
+  config: DomainResearchConfig,
+  agents: readonly DomainAgentRecord[],
+  parallel: ParallelConsult | null,
+  prependNotes: readonly string[] = [],
+): string {
   const ran = agents.filter(agent => agent.status === 'ran');
   const idle = agents.filter(agent => agent.status !== 'ran');
   const sources = ran.flatMap(agent => agent.sources.map(source => `- ${source.title} — ${source.url}`));
   const uniqueSources = [...new Set(sources)];
+  const billingNote = isParallelBillingOrRateLimit(parallel)
+    ? (parallel?.setup ?? parallelBillingFallbackWarning(parallel?.httpStatus ?? 402))
+    : '';
   return [
+    ...prependNotes,
     '## Category',
     config.label,
     '',
@@ -251,6 +267,8 @@ function executiveReport(config: DomainResearchConfig, agents: readonly DomainAg
     PARALLEL_DISPATCH_NOTE,
     parallel?.runId ? `Parallel run: ${parallel.runId}.` : 'No Parallel run id was returned.',
     parallel?.status === 'credentials_missing' ? 'Parallel credentials were missing, so the web task did not run. Local sources that opened are still quoted.' : '',
+    billingNote,
+    parallel?.status === 'failed' && !billingNote && parallel.setup ? parallel.setup : '',
     '',
     '## Agents that ran',
     ran.length ? ran.map(agent => `- ${agent.role} (${agent.persona}): ${agent.finding}`).join('\n') : '- None.',
@@ -263,7 +281,7 @@ function executiveReport(config: DomainResearchConfig, agents: readonly DomainAg
     '',
     '---',
     '*Designed and Created by Aegis Intelligence Pvt Ltd, Sri Lanka | Operated by Prime Dragon Technologies*',
-  ].filter(line => line !== undefined).join('\n');
+  ].filter(line => line !== undefined && line !== '').join('\n');
 }
 
 async function analysisFrom(
@@ -273,9 +291,10 @@ async function analysisFrom(
   agents: DomainAgentRecord[],
   parallel: ParallelConsult | null,
   synthesize: OrchestratorDeps['writeHostReconciliation'] = writeHostReconciliation,
+  prependNotes: readonly string[] = [],
 ): Promise<DragonDawwaAnalysis> {
   const baseScript = writeBroadcastScript({ question: query, language, agents });
-  const baseReport = executiveReport(config, agents, parallel);
+  const baseReport = executiveReport(config, agents, parallel, prependNotes);
   // Parallel already gathered evidence. Claude (then Gemini) writes the multi-persona host reconciliation.
   const llm = synthesize
     ? await synthesize({
@@ -395,12 +414,55 @@ export async function orchestrateDomainResearch(input: {
   }
 
   const agents = buildDomainAgents(config, run.dossier.passages, parallel?.agentReports ?? run.parallelConsult?.agentReports ?? [], input.language);
+  const boundsAudit = auditCanonicalBounds(question);
+  const billingFallback = isParallelBillingOrRateLimit(parallel ?? run.parallelConsult);
+  const localOpens = run.dossier.passages.filter(passage => passage.source.provider !== 'Parallel' && passage.text.trim().length > 0);
+  // Parallel 402/429 must not halt research when direct primary adapters opened evidence
+  // or when the planner already issued Non-Existent Citation Notices.
   if (!agentsThatRan(agents).some(agent => !config.agents.find(item => item.id === agent.id)?.evidence.includes('aggregated'))) {
-    throw new Error('The research engine and Parallel returned no sourced agent findings. An empty result was not marked as a completed answer.');
+    if (billingFallback && (localOpens.length > 0 || boundsAudit.hasInvalidCitation)) {
+      // Continue: Agent 7 / verification routes through direct adapters; HadeethEnc unchanged.
+    } else {
+      throw new Error('The research engine and Parallel returned no sourced agent findings. An empty result was not marked as a completed answer.');
+    }
+  }
+  const prependNotes: string[] = [];
+  if (boundsAudit.hasInvalidCitation) {
+    prependNotes.push(boundsAudit.noticeBlock[input.language] || boundsAudit.noticeBlock.en);
+  }
+  if (billingFallback) {
+    const warn = parallel?.setup
+      ?? run.parallelConsult?.setup
+      ?? parallelBillingFallbackWarning(parallel?.httpStatus ?? run.parallelConsult?.httpStatus ?? 402, input.language);
+    prependNotes.push(warn);
+    // Prefer the configured source-review agent (`source-check` / `edition` / `hadeethenc`),
+    // then reconciliation, then any specialist — always append even if that agent already ran.
+    const target =
+      agents.find(agent => agent.id === 'source-check' || agent.id === 'edition' || agent.id === 'hadeethenc')
+      ?? agents.find(agent => agent.id === 'reconciliation')
+      ?? agents.find(agent => !config.agents.find(item => item.id === agent.id)?.evidence.includes('aggregated'))
+      ?? agents[0];
+    if (target) {
+      const finding = [
+        warn,
+        localOpens.length ? `Opened ${localOpens.length} direct primary record(s) without Parallel.` : '',
+        boundsAudit.hasInvalidCitation ? (boundsAudit.noticeBlock[input.language] || boundsAudit.noticeBlock.en) : '',
+        target.finding,
+      ].filter(Boolean).join(' ');
+      target.status = 'ran';
+      target.finding = finding;
+      if (!target.sources.length && localOpens.length) {
+        target.sources = localOpens.slice(0, 6).map(passage => ({
+          title: passage.source.title || passage.locator,
+          url: passage.source.canonicalUrl,
+          excerpt: passage.text.slice(0, 280),
+        }));
+      }
+    }
   }
   const synthesize = input.deps && 'writeHostReconciliation' in input.deps
     ? input.deps.writeHostReconciliation
     : writeHostReconciliation;
-  return analysisFrom(config, question, input.language, agents, parallel, synthesize);
+  return analysisFrom(config, question, input.language, agents, parallel, synthesize, prependNotes);
 }
 

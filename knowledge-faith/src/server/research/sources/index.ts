@@ -1,5 +1,12 @@
 export { buildSourceRegistry, registryPublicSummary, type SourceRegistry } from './registry.ts';
-export { createIslamAdapter, islamFixtureRecords, ISLAM_SOURCE_RIGHTS } from './islam.ts';
+export {
+  createIslamAdapter,
+  islamFixtureRecords,
+  ayahHint,
+  parseQuranSurahCitation,
+  parseExplicitHadithCitations,
+  ISLAM_SOURCE_RIGHTS,
+} from './islam.ts';
 export { createBibleAdapter, bibleFixtureRecords, parseBibleLocator, BIBLE_SOURCE_RIGHTS } from './bible.ts';
 export { createHinduAdapter, hinduFixtureRecords, parseGitaLocator, HINDU_SOURCE_RIGHTS } from './hindu.ts';
 export {
