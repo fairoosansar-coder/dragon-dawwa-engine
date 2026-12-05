@@ -4,7 +4,6 @@
  * 1.2s chime between movements · 4s outro fade · −16 LUFS speech with soft loudnorm/dynaudnorm (#163).
  */
 
-import { spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -24,6 +23,15 @@ import {
 } from '../../shared/research/bayanAudio.ts';
 import { persistRoot } from '../persist.ts';
 import { generateStudioSound } from './elevenlabsSound.ts';
+import {
+  MIX_SAMPLE_RATE as SAMPLE_RATE,
+  type MixFailCode,
+  copyWavIfValid,
+  ffmpegAvailable,
+  runFfmpeg,
+  runFfprobeDurationSeconds,
+  writeSilenceWavNode,
+} from './ffmpegTools.ts';
 
 export interface BayanMixClip {
   segmentId: string;
@@ -52,9 +60,9 @@ export interface BayanMixReport {
   speechTimings: BayanMixTiming[];
   cuesUsed: Array<{ id: string; type: string; engine: string; cached: boolean }>;
   detail: string;
+  failCode?: MixFailCode;
 }
 
-const SAMPLE_RATE = 44100;
 const LOUDNESS_TARGET = -16;
 const BED_DB = -20.5;
 const HEADING_CHIME_DB = -15;
@@ -66,74 +74,6 @@ const OUTRO_FADE_SEC = 4;
 
 function dbToLinear(db: number): number {
   return Math.pow(10, db / 20);
-}
-
-function runFfmpeg(
-  args: string[],
-  signal?: AbortSignal,
-): Promise<{ code: number; stderr: string }> {
-  return new Promise(resolve => {
-    if (signal?.aborted) {
-      resolve({ code: 1, stderr: 'aborted' });
-      return;
-    }
-    const child = spawn('ffmpeg', ['-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    const onAbort = () => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        /* ignore */
-      }
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
-    });
-    child.on('close', code => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve({ code: code ?? 1, stderr });
-    });
-    child.on('error', err => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve({ code: 1, stderr: String(err) });
-    });
-  });
-}
-
-function runFfprobeDurationSeconds(file: string, signal?: AbortSignal): Promise<number> {
-  return new Promise(resolve => {
-    if (signal?.aborted) {
-      resolve(0);
-      return;
-    }
-    const child = spawn(
-      'ffprobe',
-      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file],
-      { stdio: ['ignore', 'pipe', 'ignore'] },
-    );
-    let out = '';
-    const onAbort = () => {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        /* ignore */
-      }
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    child.stdout.on('data', (chunk: Buffer) => {
-      out += chunk.toString('utf8');
-    });
-    child.on('close', () => {
-      signal?.removeEventListener('abort', onAbort);
-      const n = Number(out.trim());
-      resolve(Number.isFinite(n) && n > 0 ? n : 0);
-    });
-    child.on('error', () => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve(0);
-    });
-  });
 }
 
 function assertMixNotCancelled(signal?: AbortSignal): void {
@@ -163,6 +103,8 @@ async function toPcmWav(
   outputFile: string,
   signal?: AbortSignal,
 ): Promise<boolean> {
+  if (copyWavIfValid(inputFile, outputFile)) return true;
+  if (!ffmpegAvailable()) return false;
   const attempts: string[][] = [
     [
       '-i', inputFile, '-ac', '2', '-ar', String(SAMPLE_RATE),
@@ -248,15 +190,18 @@ async function writeSilenceWav(
   signal?: AbortSignal,
 ): Promise<boolean> {
   assertMixNotCancelled(signal);
-  const result = await runFfmpeg(
-    [
-      '-f', 'lavfi', '-i', `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
-      '-t', String(Math.max(0.05, durationSec)),
-      '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', outputFile,
-    ],
-    signal,
-  );
-  return result.code === 0 && existsSync(outputFile);
+  if (ffmpegAvailable()) {
+    const result = await runFfmpeg(
+      [
+        '-f', 'lavfi', '-i', `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
+        '-t', String(Math.max(0.05, durationSec)),
+        '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', outputFile,
+      ],
+      signal,
+    );
+    if (result.code === 0 && existsSync(outputFile)) return true;
+  }
+  return writeSilenceWavNode(outputFile, durationSec);
 }
 
 async function materializeCueWav(
@@ -292,7 +237,7 @@ export async function mixMeditativeBayanEpisode(input: {
   signal?: AbortSignal;
 }): Promise<BayanMixReport> {
   const cuesUsed: BayanMixReport['cuesUsed'] = [];
-  const empty = (detail: string): BayanMixReport => ({
+  const empty = (detail: string, failCode: MixFailCode = 'UNKNOWN'): BayanMixReport => ({
     ok: false,
     engine: 'unavailable',
     mimeType: 'audio/mpeg',
@@ -303,9 +248,19 @@ export async function mixMeditativeBayanEpisode(input: {
     speechTimings: [],
     cuesUsed,
     detail,
+    failCode,
   });
 
-  if (!input.clips.length) return empty('No Bayan speech clips to mix.');
+  if (!input.clips.length) return empty('No Bayan speech clips to mix.', 'NO_SPEECH');
+  if (!ffmpegAvailable()) {
+    const needsMp3 = input.clips.some(c => !(c.mimeType || '').includes('wav'));
+    if (needsMp3) {
+      return empty(
+        'ffmpeg unavailable in runtime image (need deploy apt package ffmpeg); cannot decode Bayan MP3 TTS.',
+        'FFMPEG_UNAVAILABLE',
+      );
+    }
+  }
 
   const work = mkdtempSync(path.join(tmpDir(), 'bayan-'));
   try {
@@ -429,7 +384,14 @@ export async function mixMeditativeBayanEpisode(input: {
       }
     }
 
-    if (!speechTimings.length) return empty('No valid Bayan speech clips after normalize.');
+    if (!speechTimings.length) {
+      return empty(
+        ffmpegAvailable()
+          ? 'No valid Bayan speech clips after normalize [ALL_CLIPS_DECODE_FAILED].'
+          : 'No valid Bayan speech clips after normalize [FFMPEG_UNAVAILABLE].',
+        ffmpegAvailable() ? 'ALL_CLIPS_DECODE_FAILED' : 'FFMPEG_UNAVAILABLE',
+      );
+    }
 
     const outroPad = path.join(work, 'outro-pad.wav');
     await writeSilenceWav(outroPad, OUTRO_FADE_SEC, input.signal);

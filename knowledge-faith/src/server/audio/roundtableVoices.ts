@@ -65,7 +65,11 @@ export const ROUNDTABLE_STUDIO_CAST: Record<RoundtableSeat, RoundtableStudioVoic
   science: {
     seat: 'science',
     label: 'Dr. Zainab al-Mubarak',
-    elevenLabsVoiceId: 'EXAVITQu4A2F3k1lPXUK', // Sarah
+    // Premade "Sarah" (EXAVITQu4A2F3k1lPXUK) returns HTTP 404 on this account's eleven_v3 path.
+    // Use Rachel (widely available premade) unless overridden.
+    elevenLabsVoiceId: (
+      process.env.ELEVENLABS_SCIENCE_VOICE_ID || '21m00Tcm4TlvDq8ikWAM'
+    ).trim(), // Rachel
     elevenLabsName: 'Sarah',
     siRate: 0.96,
     siPitch: 0.5,
