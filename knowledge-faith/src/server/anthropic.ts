@@ -113,10 +113,11 @@ export async function completeAnthropicJson<T>(input: {
             'x-api-key': apiKey!.trim(),
             'anthropic-version': ANTHROPIC_VERSION,
           },
+          // Claude Sonnet 5.5+ rejects temperature/top_p/top_k (HTTP 400).
+          // Steer determinism via prompting; do not send sampling params.
           body: JSON.stringify({
             model,
             max_tokens: input.maxTokens ?? 8192,
-            temperature: 0.2,
             system: input.system,
             messages: [{ role: 'user', content: input.user }],
           }),
