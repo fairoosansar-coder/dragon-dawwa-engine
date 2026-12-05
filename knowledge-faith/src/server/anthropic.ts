@@ -123,6 +123,29 @@ export async function completeAnthropicJson<T>(input: {
       break;
     }
   }
-  console.error('Anthropic synthesis failed:', (lastError as Error)?.message ?? lastError);
-  throw new UpstreamError('Anthropic synthesis is busy or unavailable. Falling back when possible.', 503);
+  const lastMsg = String((lastError as Error)?.message ?? lastError ?? '');
+  const lastStatus = Number((lastError as { status?: number })?.status ?? 0);
+  console.error('Anthropic synthesis failed:', lastMsg);
+  if (lastStatus === 429 || /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(lastMsg)) {
+    throw new UpstreamError(
+      `Anthropic quota exceeded (RESOURCE_EXHAUSTED). ${lastMsg.slice(0, 180)}`,
+      429,
+    );
+  }
+  if (lastStatus === 401 || lastStatus === 403 || /401|403|UNAUTHENTICATED|permission|API.?KEY/i.test(lastMsg)) {
+    throw new UpstreamError(
+      `Anthropic credentials rejected. ${lastMsg.slice(0, 180)}`,
+      lastStatus || 401,
+    );
+  }
+  if (lastStatus === 404 || /404|not found|MODEL_NOT_FOUND|is not found|not supported for/i.test(lastMsg)) {
+    throw new UpstreamError(`Anthropic model not found. ${lastMsg.slice(0, 180)}`, 404);
+  }
+  if (/JSON|Unexpected token|parse|SyntaxError|did not contain a JSON object/i.test(lastMsg)) {
+    throw new UpstreamError(`Anthropic JSON parse error. ${lastMsg.slice(0, 180)}`, 502);
+  }
+  throw new UpstreamError(
+    `Anthropic synthesis is busy or unavailable. Falling back when possible. ${lastMsg.slice(0, 120)}`,
+    503,
+  );
 }

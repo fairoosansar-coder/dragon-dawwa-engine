@@ -571,8 +571,10 @@ app.post(
     // unbounded client scripts under a known dossier identity. Fall back to
     // bounded client turns when the live board has not been persisted yet.
     let turns: RoundtableTurn[] = [];
+    let dossierStatus: string | null = null;
     if (dossierId) {
       const found = await getSevenAgentDossierById(dossierId, lang).catch(() => null);
+      dossierStatus = found?.status ?? null;
       if (found?.roundtableTurns?.length) {
         turns = found.roundtableTurns;
       }
@@ -582,6 +584,21 @@ app.post(
     }
     if (!turns.length) {
       throw new UpstreamError('turns or dossierId with roundtable dialogue is required.', 400);
+    }
+
+    // Never TTS / ffmpeg-mix synthesis stubs — sources_only / unavailable boards stay silent.
+    const joinedText = turns.map(t => String(t?.text ?? '')).join('\n');
+    const looksLikeUnavailableStub =
+      dossierStatus === 'sources_only' ||
+      dossierStatus === 'unavailable' ||
+      /executive verdict is unavailable until live|Opened sources were found for|Classical fiqh rulings are not asserted|Modern Science foresight is deferred|We report only the opened Hadith|Please review the opened passages below|நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை|විධායක තීන්දුව නොමැත/i.test(
+        joinedText,
+      );
+    if (looksLikeUnavailableStub) {
+      throw new UpstreamError(
+        'Studio mix disabled while live synthesis is unavailable — retry 7-agent synthesis first.',
+        409,
+      );
     }
 
     // Synthesis budget — mirror /api/voice/dialogue bounds (request-level aiLimiter

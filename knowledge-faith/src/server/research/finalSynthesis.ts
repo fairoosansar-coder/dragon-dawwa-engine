@@ -144,6 +144,7 @@ async function viaAnthropic(system: string, user: string, signal?: AbortSignal):
 }
 
 /** Preferred Gemini Flash fallback when Anthropic is missing or fails. */
+/** Preferred Gemini Flash fallback when Anthropic is missing or fails (3.8 first; 2.5 kept in seven-agent chain). */
 export const GEMINI_SYNTHESIS_FALLBACK_MODEL = 'gemini-3.8-flash';
 
 async function viaGemini(system: string, user: string, signal?: AbortSignal): Promise<HostReconciliationResult | null> {

@@ -999,6 +999,36 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           lang={lang}
           roundtableOpen={sourcesOnlyBoard ? false : roundtableOpen}
           onToggleRoundtable={sourcesOnlyBoard ? undefined : setRoundtableOpen}
+          onRetrySynthesis={
+            sourcesOnlyBoard
+              ? () => {
+                  const q =
+                    sevenAgentDossier?.question?.trim() ||
+                    activeResearchQuery ||
+                    askedParam?.trim() ||
+                    '';
+                  if (!q) {
+                    sevenAgentRemote.reload();
+                    return;
+                  }
+                  // Never reload an archived reportId stub — force question-based live synthesis.
+                  setInstantDossier(null);
+                  const next = new URLSearchParams(params.toString());
+                  next.delete('reportId');
+                  next.set('q', q);
+                  next.set('lang', researchLang);
+                  if (jobParam) next.set('job', jobParam);
+                  else next.delete('job');
+                  const hashBase = window.location.hash.split('?')[0] || '#/research/knowledge';
+                  const href = `${hashBase}?${next.toString()}`;
+                  if (window.location.hash !== href) {
+                    window.location.hash = href;
+                    return;
+                  }
+                  sevenAgentRemote.reload();
+                }
+              : undefined
+          }
         />
       )}
       {comparativeResult && researchMode === 'comparative' && (
@@ -1064,7 +1094,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             </span>
           </div>
           <p className="text-[13px] leading-relaxed text-muted sm:text-[14px]">
-            Sources found for this question. The executive verdict is unavailable until live synthesis completes — no confidence percentage is claimed.
+            {lang === 'ta'
+              ? 'இந்தக் கேள்விக்கு மூலங்கள் கிடைத்தன. நேரலைத் தொகுப்பு முடியும் வரை நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை — நம்பிக்கை விழுக்காடு கூறப்படவில்லை.'
+              : lang === 'si'
+                ? 'මෙම ප්‍රශ්නයට මූලාශ්‍ර හමු විය. සජීවී සංශ්ලේෂණය අවසන් වන තුරු විධායක තීන්දුව නොමැත — විශ්වාස ප්‍රතිශතයක් නිවේදනය නොකෙරේ.'
+                : 'Sources found for this question. The executive verdict is unavailable until live synthesis completes — no confidence percentage is claimed.'}
+            {sevenAgentDossier?.synthesisFailCode
+              ? ` [${sevenAgentDossier.synthesisFailCode}]`
+              : ''}
           </p>
           {supportedClaims.length > 0 && (
             <div data-testid="supported-claims-jump-list" className="flex flex-wrap gap-2">

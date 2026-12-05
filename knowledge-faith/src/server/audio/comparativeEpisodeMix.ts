@@ -89,6 +89,52 @@ function runFfprobeDurationSeconds(file: string): Promise<number> {
   });
 }
 
+/** True when ffprobe sees a real audio stream (not an empty/corrupt decode). */
+function runFfprobeHasAudioStream(file: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const child = spawn(
+      'ffprobe',
+      [
+        '-v',
+        'error',
+        '-select_streams',
+        'a:0',
+        '-show_entries',
+        'stream=codec_type',
+        '-of',
+        'csv=p=0',
+        file,
+      ],
+      { stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    let out = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8');
+    });
+    child.on('close', () => resolve(/audio/i.test(out)));
+    child.on('error', () => resolve(false));
+  });
+}
+
+async function writeSilenceWav(outputFile: string, durationSec = 0.35): Promise<boolean> {
+  const result = await runFfmpeg([
+    '-f',
+    'lavfi',
+    '-i',
+    `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
+    '-t',
+    String(Math.max(0.2, durationSec)),
+    '-ac',
+    '2',
+    '-ar',
+    String(SAMPLE_RATE),
+    '-c:a',
+    'pcm_s16le',
+    outputFile,
+  ]);
+  return result.code === 0 && existsSync(outputFile);
+}
+
 function tmpDir(): string {
   const dir = path.join(persistRoot(), 'audio-cache', 'mix-tmp');
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -107,15 +153,185 @@ function cleanupWork(work: string): void {
   }
 }
 
+/**
+ * Resample every clip to uniform stereo PCM/WAV and verify audible duration.
+ * Tries several decode strategies so short / odd-rate TTS clips do not abort the mix.
+ */
 async function toPcmWav(inputFile: string, outputFile: string): Promise<boolean> {
-  const result = await runFfmpeg([
-    '-i', inputFile,
-    '-ac', '1',
-    '-ar', String(SAMPLE_RATE),
-    '-c:a', 'pcm_s16le',
-    outputFile,
-  ]);
-  return result.code === 0 && existsSync(outputFile);
+  const attempts: string[][] = [
+    [
+      '-i',
+      inputFile,
+      '-ac',
+      '2',
+      '-ar',
+      String(SAMPLE_RATE),
+      '-af',
+      'aresample=async=1:first_pts=0',
+      '-c:a',
+      'pcm_s16le',
+      outputFile,
+    ],
+    [
+      '-i',
+      inputFile,
+      '-ac',
+      '1',
+      '-ar',
+      String(SAMPLE_RATE),
+      '-c:a',
+      'pcm_s16le',
+      outputFile,
+    ],
+    [
+      '-err_detect',
+      'ignore_err',
+      '-i',
+      inputFile,
+      '-ac',
+      '2',
+      '-ar',
+      String(SAMPLE_RATE),
+      '-af',
+      'aformat=sample_fmts=s16:channel_layouts=stereo,aresample=44100',
+      '-c:a',
+      'pcm_s16le',
+      outputFile,
+    ],
+  ];
+
+  for (const args of attempts) {
+    try {
+      if (existsSync(outputFile)) rmSync(outputFile, { force: true });
+    } catch {
+      /* ignore */
+    }
+    const result = await runFfmpeg(args);
+    if (result.code !== 0 || !existsSync(outputFile)) continue;
+    const hasAudio = await runFfprobeHasAudioStream(outputFile);
+    const dur = await runFfprobeDurationSeconds(outputFile);
+    if (hasAudio && dur > 0.1) return true;
+    // Very short but valid speech — pad to ≥0.25s so loudnorm/dynaudnorm stay stable.
+    if (hasAudio && dur > 0) {
+      const padded = `${outputFile}.pad.wav`;
+      const padOk = await runFfmpeg([
+        '-i',
+        outputFile,
+        '-af',
+        `apad=pad_dur=${Math.max(0.25, 0.35 - dur).toFixed(3)}`,
+        '-ac',
+        '2',
+        '-ar',
+        String(SAMPLE_RATE),
+        '-c:a',
+        'pcm_s16le',
+        padded,
+      ]);
+      if (padOk.code === 0 && existsSync(padded)) {
+        try {
+          rmSync(outputFile, { force: true });
+        } catch {
+          /* ignore */
+        }
+        // rename via read/write — avoid cross-device rename surprises
+        writeFileSync(outputFile, readFileSync(padded));
+        try {
+          rmSync(padded, { force: true });
+        } catch {
+          /* ignore */
+        }
+        const paddedDur = await runFfprobeDurationSeconds(outputFile);
+        if (paddedDur > 0.1) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Soft loudness pass — never hard-fail short clips; fall back to dynaudnorm / alimiter / copy. */
+async function normalizeSpeechLoudness(
+  inputFile: string,
+  outputFile: string,
+  loudnessTargetLufs: number,
+): Promise<{ ok: boolean; filter: string }> {
+  const attempts: Array<{ filter: string; args: string[] }> = [
+    {
+      filter: 'loudnorm',
+      args: [
+        '-i',
+        inputFile,
+        '-af',
+        `loudnorm=I=${loudnessTargetLufs}:TP=-1.5:LRA=11`,
+        '-ac',
+        '2',
+        '-ar',
+        String(SAMPLE_RATE),
+        '-c:a',
+        'pcm_s16le',
+        outputFile,
+      ],
+    },
+    {
+      filter: 'dynaudnorm',
+      args: [
+        '-i',
+        inputFile,
+        '-af',
+        'dynaudnorm=f=75:g=15',
+        '-ac',
+        '2',
+        '-ar',
+        String(SAMPLE_RATE),
+        '-c:a',
+        'pcm_s16le',
+        outputFile,
+      ],
+    },
+    {
+      filter: 'volume+alimiter',
+      args: [
+        '-i',
+        inputFile,
+        '-af',
+        'volume=1.15,alimiter=limit=0.96',
+        '-ac',
+        '2',
+        '-ar',
+        String(SAMPLE_RATE),
+        '-c:a',
+        'pcm_s16le',
+        outputFile,
+      ],
+    },
+    {
+      filter: 'copy',
+      args: [
+        '-i',
+        inputFile,
+        '-ac',
+        '2',
+        '-ar',
+        String(SAMPLE_RATE),
+        '-c:a',
+        'pcm_s16le',
+        outputFile,
+      ],
+    },
+  ];
+
+  for (const attempt of attempts) {
+    try {
+      if (existsSync(outputFile)) rmSync(outputFile, { force: true });
+    } catch {
+      /* ignore */
+    }
+    const result = await runFfmpeg(attempt.args);
+    if (result.code === 0 && existsSync(outputFile)) {
+      const dur = await runFfprobeDurationSeconds(outputFile);
+      if (dur > 0.1) return { ok: true, filter: attempt.filter };
+    }
+  }
+  return { ok: false, filter: 'none' };
 }
 
 /**
@@ -155,39 +371,97 @@ export async function mixComparativeEpisode(input: {
 
   try {
     // Normalize every speech clip to identical PCM so concat cannot fail on rate/codec mismatch.
+    // Soft-skip corrupt/empty clips instead of aborting the whole episode when other clips are valid.
     const speechWavs: string[] = [];
-    const lineOffsetsSec: number[] = [];
     const speechTimings: MixSpeechTiming[] = [];
+    const skippedClips: number[] = [];
+    let decodedSpeechCount = 0;
     let cursorSec = 0;
     for (let i = 0; i < input.clips.length; i++) {
       const clip = input.clips[i]!;
       const ext = (clip.mimeType || '').includes('wav') ? 'wav' : 'mp3';
       const raw = path.join(work, `speech-raw-${String(i).padStart(3, '0')}.${ext}`);
       const wav = path.join(work, `speech-${String(i).padStart(3, '0')}.wav`);
-      writeB64(raw, clip.audioBase64);
-      const ok = await toPcmWav(raw, wav);
-      if (!ok) {
-        return emptyReport(`ffmpeg normalize failed for clip ${i}; refusing partial episode.`);
+      const b64 = String(clip.audioBase64 || '').trim();
+      if (b64.length < 32) {
+        skippedClips.push(i);
+        console.error(
+          `[studio-mix] clip ${i} (${clip.lineId}) missing/empty TTS payload; soft-skipping.`,
+        );
+        continue;
       }
-      lineOffsetsSec.push(cursorSec);
-      const dur = await runFfprobeDurationSeconds(wav);
-      if (!(dur > 0)) {
-        return emptyReport(`ffprobe duration failed for clip ${i}; refusing stacked-cue episode.`);
+      writeB64(raw, b64);
+      let decodedOk = await toPcmWav(raw, wav);
+      let usedSilencePad = false;
+      if (!decodedOk) {
+        // Silence pad only to keep timeline continuity beside real speech clips.
+        decodedOk = await writeSilenceWav(wav, 0.35);
+        usedSilencePad = decodedOk;
+        if (decodedOk) {
+          console.error(
+            `[studio-mix] clip ${i} (${clip.lineId}) decode failed; inserted short silence pad.`,
+          );
+        }
       }
+      if (!decodedOk) {
+        skippedClips.push(i);
+        console.error(
+          `[studio-mix] clip ${i} (${clip.lineId}) pcm normalize failed; soft-skipping (not aborting episode).`,
+        );
+        continue;
+      }
+      let dur = await runFfprobeDurationSeconds(wav);
+      if (!(dur > 0.1)) {
+        skippedClips.push(i);
+        console.error(
+          `[studio-mix] clip ${i} (${clip.lineId}) duration ${dur}s too short; soft-skipping.`,
+        );
+        continue;
+      }
+
+      // Per-clip loudness with soft fallbacks — never abort the episode on short-clip loudnorm.
+      const clipNorm = path.join(work, `speech-norm-${String(i).padStart(3, '0')}.wav`);
+      const clipLoud = await normalizeSpeechLoudness(wav, clipNorm, loudnessTargetLufs);
+      const speechClip = clipLoud.ok ? clipNorm : wav;
+      if (!clipLoud.ok) {
+        console.error(
+          `[studio-mix] clip ${i} (${clip.lineId}) loudness normalize soft-failed (${clipLoud.filter}); keeping PCM wav.`,
+        );
+      }
+      dur = (await runFfprobeDurationSeconds(speechClip)) || dur;
+
+      if (!usedSilencePad) decodedSpeechCount += 1;
       speechTimings.push({
         lineId: clip.lineId,
         offsetSec: cursorSec,
         durationSec: dur,
       });
-      cursorSec += dur + (i < input.clips.length - 1 ? gapMs / 1000 : 0);
-      speechWavs.push(wav);
+      cursorSec += dur + gapMs / 1000;
+      speechWavs.push(speechClip);
+    }
+
+    if (!speechWavs.length || decodedSpeechCount === 0) {
+      return emptyReport(
+        skippedClips.length || decodedSpeechCount === 0
+          ? `ffmpeg normalize failed for all ${input.clips.length} clip(s)${
+              skippedClips.length ? ` (including clip ${skippedClips[0]})` : ''
+            }; refusing empty episode.`
+          : 'No speech clips to mix after normalize.',
+      );
+    }
+
+    // Trim trailing gap anticipation from last clip cursor (gap only between clips).
+    if (speechWavs.length > 0) {
+      cursorSec = Math.max(0, cursorSec - gapMs / 1000);
     }
 
     const silence = path.join(work, 'gap.wav');
     const gapOk = await runFfmpeg([
       '-f', 'lavfi',
-      '-i', `anullsrc=r=${SAMPLE_RATE}:cl=mono`,
+      '-i', `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
       '-t', String(gapMs / 1000),
+      '-ac', '2',
+      '-ar', String(SAMPLE_RATE),
       '-c:a', 'pcm_s16le',
       silence,
     ]);
@@ -227,8 +501,10 @@ export async function mixComparativeEpisode(input: {
         'ffprobe duration failed for speech concat; refusing stacked-cue episode.',
       );
     }
+    // Key cue offsets to surviving clip IDs (speechTimings), not original input indices —
+    // skipped clips would otherwise shift later offsets onto the wrong lineIds.
     const lineIdToOffset = new Map(
-      input.clips.map((clip, idx) => [clip.lineId, lineOffsetsSec[idx] ?? 0] as const),
+      speechTimings.map(timing => [timing.lineId, timing.offsetSec] as const),
     );
     // Also map base ids (strip #n) so chunked TTS clips still anchor cues.
     for (const [lineId, offset] of [...lineIdToOffset.entries()]) {
@@ -292,9 +568,14 @@ export async function mixComparativeEpisode(input: {
       });
     }
 
+    // Loudness-normalize speech first with soft fallbacks (never abort on short-clip loudnorm).
+    const speechNorm = path.join(work, 'speech-norm.wav');
+    const loudness = await normalizeSpeechLoudness(speechOut, speechNorm, loudnessTargetLufs);
+    const speechForMix = loudness.ok ? speechNorm : speechOut;
+
     const mastered = path.join(work, 'master.mp3');
-    const inputs = ['-i', speechOut];
-    const filterParts = [`[0:a]loudnorm=I=${loudnessTargetLufs}:TP=-1.5:LRA=11[speech]`];
+    const inputs = ['-i', speechForMix];
+    const filterParts = ['[0:a]anull[speech]'];
     const mixLabels = ['[speech]'];
 
     for (let i = 0; i < placed.length; i++) {
@@ -330,8 +611,12 @@ export async function mixComparativeEpisode(input: {
       mastered,
     ]);
 
+    const skipNote = skippedClips.length
+      ? ` Soft-skipped clip(s) ${skippedClips.join(',')}.`
+      : '';
+
     if (mix.code !== 0 || !existsSync(mastered)) {
-      const wav = readFileSync(speechOut);
+      const wav = readFileSync(speechForMix);
       return {
         ok: true,
         engine: 'ffmpeg',
@@ -341,7 +626,7 @@ export async function mixComparativeEpisode(input: {
         gapMs,
         cuesUsed,
         speechTimings,
-        detail: `Master encode skipped; returned loudness-ready speech concat. ${mix.stderr.slice(0, 160)}`,
+        detail: `Master encode skipped; returned ${loudness.filter}-normalized speech concat.${skipNote} ${mix.stderr.slice(0, 160)}`,
       };
     }
 
@@ -355,7 +640,7 @@ export async function mixComparativeEpisode(input: {
       gapMs,
       cuesUsed,
       speechTimings,
-      detail: `Mixed ${input.clips.length} speech clip(s) with ${cuesUsed.length} cue(s); target ${loudnessTargetLufs} LUFS.`,
+      detail: `Mixed ${speechWavs.length}/${input.clips.length} speech clip(s) with ${cuesUsed.length} cue(s); loudness=${loudness.filter} target ${loudnessTargetLufs} LUFS.${skipNote}`,
     };
   } finally {
     cleanupWork(work);

@@ -151,12 +151,20 @@ export function isSynthesisUnavailablePlaceholder(
   const badge = (agent.verdictBadge ?? '').trim().toUpperCase();
   if (
     badge.includes('VERDICT UNAVAILABLE') ||
-    badge.includes('LIVE SYNTHESIS UNAVAILABLE')
+    badge.includes('LIVE SYNTHESIS UNAVAILABLE') ||
+    // Localized stub badges (ta / si)
+    /தீர்ப்பு\s*கிடைக்கவில்லை|நேரலை\s*தொகுப்பு\s*கிடைக்கவில்லை/u.test(agent.verdictBadge ?? '') ||
+    /තීන්දුව\s*නොමැත|සජීවී\s*සංශ්ලේෂණය\s*නොමැත/u.test(agent.verdictBadge ?? '')
   ) {
     return true;
   }
   // Fallback stubs use an em-dash confidence; authored/live boards use numeric scores.
-  if ((agent.confidenceScore ?? '').trim() === '—' && /SOURCES\s+FOUND/i.test(badge)) {
+  if (
+    (agent.confidenceScore ?? '').trim() === '—' &&
+    (/SOURCES\s+FOUND/i.test(badge) ||
+      /மூலங்கள்\s*கிடைத்தன/u.test(agent.verdictBadge ?? '') ||
+      /මූලාශ්‍ර\s*හමුවිය/u.test(agent.verdictBadge ?? ''))
+  ) {
     return true;
   }
   return false;
@@ -456,7 +464,26 @@ export interface SevenAgentResearchDossier {
   reportOrigin: SevenAgentReportOrigin;
   /** Passages shared with a matching research job (when hydrated). */
   retrievedPassages?: SevenAgentRetrievedPassage[];
+  /**
+   * Short machine code when live synthesis failed / fell through to sources_only or unavailable.
+   * Surfaced in the UI badge so operators see LLM_TIMEOUT / QUOTA_EXCEEDED / etc.
+   */
+  synthesisFailCode?: SynthesisFailCode | null;
+  /** Optional one-line detail for Retry Synthesis UI (never spoken in TTS). */
+  synthesisFailDetail?: string | null;
 }
+
+/** Classified live-synthesis failure codes for desk UI badges. */
+export type SynthesisFailCode =
+  | 'LIVE_OFF'
+  | 'MISSING_KEY'
+  | 'LLM_TIMEOUT'
+  | 'MODEL_NOT_FOUND'
+  | 'JSON_PARSE_ERROR'
+  | 'INCOMPLETE_PAYLOAD'
+  | 'QUOTA_EXCEEDED'
+  | 'PROVIDER_ERROR'
+  | 'UNKNOWN';
 
 /** True when all four Bayan sections meet the synthesis completeness threshold. */
 export function islamicBayanSectionsComplete(

@@ -817,6 +817,8 @@ export function SevenAgentResearchBoard({
   onToggleRoundtable,
   /** When true (e.g. Saved Library already expanded), show full 7-agent detail without a second Expand gate. */
   initialDetailExpanded = false,
+  /** Reload live 7-agent synthesis when the board is sources_only / unavailable. */
+  onRetrySynthesis,
   /** Optional Multi-Faith pipeline pills (research / script check / audio / human review). */
   pipelineStatuses,
   comparativeRoles,
@@ -836,6 +838,7 @@ export function SevenAgentResearchBoard({
   roundtableOpen?: boolean;
   onToggleRoundtable?: (open: boolean) => void;
   initialDetailExpanded?: boolean;
+  onRetrySynthesis?: () => void;
   pipelineStatuses?: {
     research: string;
     scriptCheck: string;
@@ -912,6 +915,7 @@ export function SevenAgentResearchBoard({
       roundtableOpen={roundtableOpen}
       onToggleRoundtable={onToggleRoundtable}
       initialDetailExpanded={initialDetailExpanded}
+      onRetrySynthesis={onRetrySynthesis}
       pipelineStatuses={pipelineStatuses}
     />
   );
@@ -923,6 +927,7 @@ function IslamicSevenAgentResearchBoard({
   roundtableOpen = false,
   onToggleRoundtable,
   initialDetailExpanded = false,
+  onRetrySynthesis,
   pipelineStatuses,
 }: {
   dossier: SevenAgentResearchDossier;
@@ -930,6 +935,7 @@ function IslamicSevenAgentResearchBoard({
   roundtableOpen?: boolean;
   onToggleRoundtable?: (open: boolean) => void;
   initialDetailExpanded?: boolean;
+  onRetrySynthesis?: () => void;
   pipelineStatuses?: {
     research: string;
     scriptCheck: string;
@@ -1115,6 +1121,7 @@ function IslamicSevenAgentResearchBoard({
   };
 
   const handlePlayAgent = (agent: SpecialistAgentFinding) => {
+    if (sourcesOnly) return;
     const sid = `${sessionPrefix}agent-${agent.agentNumber}`;
     const body = agentReportBody(agent);
     const lines = splitTextIntoSpeechLines(
@@ -1138,6 +1145,7 @@ function IslamicSevenAgentResearchBoard({
   const bayanSessionId = `${sessionPrefix}islamic-bayan`;
 
   const handlePlayVerdict = () => {
+    if (sourcesOnly) return;
     const lines = splitTextIntoSpeechLines(bayanNarrationText(dossier));
     playLines(
       verdictSessionId,
@@ -1147,6 +1155,7 @@ function IslamicSevenAgentResearchBoard({
   };
 
   const handlePlayBayan = () => {
+    if (sourcesOnly) return;
     const lines = splitTextIntoSpeechLines(bayanNarrationText(dossier));
     playLines(
       bayanSessionId,
@@ -1156,6 +1165,7 @@ function IslamicSevenAgentResearchBoard({
   };
 
   const handlePlayScienceSpotlight = () => {
+    if (sourcesOnly) return;
     const sci = dossier.scienceForesight;
     // Line-by-line: split long summary / pillars so TTS never truncates a paragraph.
     const lines = splitTextIntoSpeechLines(
@@ -1291,6 +1301,7 @@ function IslamicSevenAgentResearchBoard({
     startTurnIdx = 0,
     source: 'main' | 'transcript' = 'main',
   ) => {
+    if (sourcesOnly) return;
     const lines = roundtableTurns.map(t => t.text);
     if (!lines.some(t => t.trim())) return;
 
@@ -1572,9 +1583,21 @@ function IslamicSevenAgentResearchBoard({
               <span>
                 {sourcesOnly
                   ? (dossier.retrievedPassages?.length ?? 0) > 0
-                    ? 'Sources Found · Executive Verdict Unavailable'
-                    : 'Executive Verdict Unavailable'
-                  : 'The Hikmah Synthesis'}
+                    ? labelLang === 'ta'
+                      ? 'மூலங்கள் கிடைத்தன · நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை'
+                      : labelLang === 'si'
+                        ? 'මූලාශ්‍ර හමුවිය · විධායක තීන්දුව නොමැත'
+                        : 'Sources Found · Executive Verdict Unavailable'
+                    : labelLang === 'ta'
+                      ? 'நிர்வாகத் தீர்ப்பு கிடைக்கவில்லை'
+                      : labelLang === 'si'
+                        ? 'විධායක තීන්දුව නොමැත'
+                        : 'Executive Verdict Unavailable'
+                  : labelLang === 'ta'
+                    ? 'ஹிக்மா தொகுப்பு'
+                    : labelLang === 'si'
+                      ? 'හික්මා සංශ්ලේෂණය'
+                      : 'The Hikmah Synthesis'}
               </span>
             </span>
             {confidenceLabel == null ? (
@@ -1583,7 +1606,13 @@ function IslamicSevenAgentResearchBoard({
                 style={{ backgroundColor: '#FEF3C7', color: '#78350F', borderColor: '#F59E0B' }}
                 className="rounded-full border px-3 py-1 text-xs font-extrabold"
               >
-                {sourcesOnly ? 'SOURCES ONLY' : dossier.verdictClassification}
+                {sourcesOnly
+                  ? labelLang === 'ta'
+                    ? 'மூலங்கள் மட்டும்'
+                    : labelLang === 'si'
+                      ? 'මූලාශ්‍ර පමණි'
+                      : 'SOURCES ONLY'
+                  : dossier.verdictClassification}
               </span>
             ) : (
               <span
@@ -1602,6 +1631,16 @@ function IslamicSevenAgentResearchBoard({
             >
               {reportOriginLabel(dossier.reportOrigin, labelLang)}
             </span>
+            {sourcesOnly && dossier.synthesisFailCode && (
+              <span
+                data-testid="seven-agent-synthesis-fail-code"
+                style={{ backgroundColor: '#FEF2F2', color: '#991B1B', borderColor: '#FECACA' }}
+                className="rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wide"
+                title={dossier.synthesisFailDetail || dossier.synthesisFailCode}
+              >
+                {dossier.synthesisFailCode}
+              </span>
+            )}
           </div>
 
           <span
@@ -1617,11 +1656,15 @@ function IslamicSevenAgentResearchBoard({
           className="mt-3 text-[11px] font-extrabold uppercase tracking-[0.18em]"
         >
           {sourcesOnly
-            ? 'Opened Sources'
-            : labelLang === 'ta'
-              ? 'முதன்மைத் தீர்ப்பு (Core Verdict)'
+            ? labelLang === 'ta'
+              ? 'திறந்த மூலங்கள்'
               : labelLang === 'si'
-                ? 'ප්‍රධාන තීන්දුව (Core Verdict)'
+                ? 'විවෘත මූලාශ්‍ර'
+                : 'Opened Sources'
+            : labelLang === 'ta'
+              ? 'முதன்மைத் தீர்ப்பு'
+              : labelLang === 'si'
+                ? 'ප්‍රධාන තීන්දුව'
                 : 'Core Verdict'}
         </p>
 
@@ -1684,12 +1727,43 @@ function IslamicSevenAgentResearchBoard({
           </div>
         )}
 
-        {/* Compact secondary actions — Listen / Roundtable visible; Save / Share / voice in More */}
+        {/* Compact secondary actions — hide Listen/Roundtable when synthesis unavailable (no TTS on stubs). */}
         <div
           data-testid="board-secondary-actions"
           style={{ borderColor: '#EDE6D6' }}
           className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4"
         >
+          {sourcesOnly ? (
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <p
+                data-testid="synthesis-unavailable-audio-locked"
+                className="text-[12px] font-medium text-[#78716C]"
+              >
+                {labelLang === 'ta'
+                  ? 'நேரலைத் தொகுப்பு முடியும் வரை ஒலி முடக்கப்பட்டுள்ளது — பிழைச் சரங்களுக்கு TTS இல்லை.'
+                  : labelLang === 'si'
+                    ? 'සජීවී සංශ්ලේෂණය අවසන් වන තුරු ශබ්දය අබල කර ඇත — දෝෂ පෙළට TTS නැත.'
+                    : 'Audio locked until live synthesis completes — no TTS on placeholder text.'}
+                {dossier.synthesisFailCode ? ` (${dossier.synthesisFailCode})` : ''}
+              </p>
+              {onRetrySynthesis && (
+                <button
+                  type="button"
+                  data-testid="retry-seven-agent-synthesis-btn"
+                  onClick={onRetrySynthesis}
+                  style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold shadow-sm transition hover:opacity-95 cursor-pointer"
+                >
+                  {labelLang === 'ta'
+                    ? 'தொகுப்பை மீண்டும் முயலுங்கள்'
+                    : labelLang === 'si'
+                      ? 'සංශ්ලේෂණය නැවත උත්සාහ කරන්න'
+                      : 'Retry Synthesis'}
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
           <button
             type="button"
             data-testid="board-listen-verdict-btn"
@@ -1728,6 +1802,8 @@ function IslamicSevenAgentResearchBoard({
             )}
             <span>{roundtableLabel}</span>
           </button>
+            </>
+          )}
 
           <div className="relative" ref={moreMenuRef}>
             <button
@@ -1799,23 +1875,25 @@ function IslamicSevenAgentResearchBoard({
                   <Sparkles className="h-3.5 w-3.5 text-[#B45309]" aria-hidden />
                   <span>{shareLabel}</span>
                 </button>
-                <button
-                  type="button"
-                  data-testid="board-listen-science-btn"
-                  onClick={() => {
-                    setDetailExpanded(true);
-                    handlePlayScienceSpotlight();
-                    closeMorePanel(true);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#073C30] hover:bg-stone-50 cursor-pointer"
-                >
-                  <FlaskConical className="h-3.5 w-3.5 text-[#B45309]" aria-hidden />
-                  <span>
-                    {isSciencePlaying
-                      ? `${t.pause} · Science`
-                      : `${listenLabel} · Science`}
-                  </span>
-                </button>
+                {!sourcesOnly && (
+                  <button
+                    type="button"
+                    data-testid="board-listen-science-btn"
+                    onClick={() => {
+                      setDetailExpanded(true);
+                      handlePlayScienceSpotlight();
+                      closeMorePanel(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#073C30] hover:bg-stone-50 cursor-pointer"
+                  >
+                    <FlaskConical className="h-3.5 w-3.5 text-[#B45309]" aria-hidden />
+                    <span>
+                      {isSciencePlaying
+                        ? `${t.pause} · Science`
+                        : `${listenLabel} · Science`}
+                    </span>
+                  </button>
+                )}
                 <div
                   style={{ borderColor: '#EDE6D6' }}
                   className="mt-1 border-t pt-2"
@@ -2014,33 +2092,52 @@ function IslamicSevenAgentResearchBoard({
                 >
                   {formatAgentConfidenceLabel(bayanAgent.confidenceScore)}
                 </span>
-                <button
-                  type="button"
-                  data-testid="listen-full-bayan-btn"
-                  aria-label={
-                    isBayanLoading
-                      ? loadingText
-                      : isBayanPlaying
-                        ? t.pause
-                        : listenFullBayanLabel
-                  }
-                  onClick={handlePlayBayan}
-                  style={{
-                    backgroundColor: isBayanPlaying || isBayanLoading ? '#FEF3C7' : '#073C30',
-                    color: isBayanPlaying || isBayanLoading ? '#78350F' : '#F9E7B9',
-                    borderColor: isBayanPlaying || isBayanLoading ? '#F59E0B' : '#073C30',
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-bold cursor-pointer"
-                >
-                  {isBayanLoading ? (
-                    <AudioLoadingSpinner size={14} className="text-[#B45309]" />
-                  ) : isBayanPlaying ? (
-                    <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
-                  ) : (
-                    <Headphones className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
-                  )}
-                  <span>{isBayanPlaying ? t.pause : listenFullBayanLabel}</span>
-                </button>
+                {!sourcesOnly && (
+                  <button
+                    type="button"
+                    data-testid="listen-full-bayan-btn"
+                    aria-label={
+                      isBayanLoading
+                        ? loadingText
+                        : isBayanPlaying
+                          ? t.pause
+                          : listenFullBayanLabel
+                    }
+                    onClick={handlePlayBayan}
+                    style={{
+                      backgroundColor: isBayanPlaying || isBayanLoading ? '#FEF3C7' : '#073C30',
+                      color: isBayanPlaying || isBayanLoading ? '#78350F' : '#F9E7B9',
+                      borderColor: isBayanPlaying || isBayanLoading ? '#F59E0B' : '#073C30',
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-bold cursor-pointer"
+                  >
+                    {isBayanLoading ? (
+                      <AudioLoadingSpinner size={14} className="text-[#B45309]" />
+                    ) : isBayanPlaying ? (
+                      <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
+                    ) : (
+                      <Headphones className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+                    )}
+                    <span>{isBayanPlaying ? t.pause : listenFullBayanLabel}</span>
+                  </button>
+                )}
+                {sourcesOnly && onRetrySynthesis && (
+                  <button
+                    type="button"
+                    data-testid="retry-seven-agent-synthesis-bayan-btn"
+                    onClick={onRetrySynthesis}
+                    style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#073C30] px-3 py-1.5 text-[12px] font-bold cursor-pointer"
+                    title={dossier.synthesisFailDetail || dossier.synthesisFailCode || undefined}
+                  >
+                    {labelLang === 'ta'
+                      ? 'தொகுப்பை மீண்டும் முயலுங்கள்'
+                      : labelLang === 'si'
+                        ? 'සංශ්ලේෂණය නැවත උත්සාහ කරන්න'
+                        : 'Retry Synthesis'}
+                    {dossier.synthesisFailCode ? ` · ${dossier.synthesisFailCode}` : ''}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2191,28 +2288,42 @@ function IslamicSevenAgentResearchBoard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              data-testid="roundtable-play-all-btn"
-              onClick={() => handlePlayRoundtable(0)}
-              style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
-              className="inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-extrabold shadow-xs transition hover:opacity-95 cursor-pointer"
-            >
-              {isRoundtableLoading ? (
-                <AudioLoadingSpinner size={15} className="text-[#D4AF37]" />
-              ) : isRoundtablePlaying ? (
-                <Pause className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
-              ) : (
-                <Play className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
-              )}
-              <span>
-                {isRoundtableLoading
-                  ? loadingText
-                  : isRoundtablePlaying
-                    ? t.pause
-                    : `${t.playAction} (${roundtableTurns.length})`}
-              </span>
-            </button>
+            {!sourcesOnly ? (
+              <button
+                type="button"
+                data-testid="roundtable-play-all-btn"
+                onClick={() => handlePlayRoundtable(0)}
+                style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
+                className="inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-extrabold shadow-xs transition hover:opacity-95 cursor-pointer"
+              >
+                {isRoundtableLoading ? (
+                  <AudioLoadingSpinner size={15} className="text-[#D4AF37]" />
+                ) : isRoundtablePlaying ? (
+                  <Pause className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
+                ) : (
+                  <Play className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
+                )}
+                <span>
+                  {isRoundtableLoading
+                    ? loadingText
+                    : isRoundtablePlaying
+                      ? t.pause
+                      : `${t.playAction} (${roundtableTurns.length})`}
+                </span>
+              </button>
+            ) : (
+              <p
+                data-testid="roundtable-audio-locked"
+                className="text-[11px] font-semibold text-[#78716C]"
+              >
+                {labelLang === 'ta'
+                  ? 'தொகுப்பு கிடைக்கும் வரை ஒலி முடக்கம்'
+                  : labelLang === 'si'
+                    ? 'සංශ්ලේෂණය ලැබෙන තුරු ශබ්දය අබලයි'
+                    : 'Audio locked until synthesis completes'}
+                {dossier.synthesisFailCode ? ` · ${dossier.synthesisFailCode}` : ''}
+              </p>
+            )}
 
             <button
               type="button"
@@ -2320,7 +2431,9 @@ function IslamicSevenAgentResearchBoard({
                 data-testid={`roundtable-turn-${idx + 1}`}
                 data-tts-line-active={isTurnActive ? 'true' : undefined}
                 data-chapter={turn.chapter || undefined}
-                onClick={() => handlePlayRoundtable(idx, 'transcript')}
+                onClick={() => {
+                  if (!sourcesOnly) handlePlayRoundtable(idx, 'transcript');
+                }}
                 style={{
                   backgroundColor: isTurnActive ? '#FFFBEB' : '#FFFFFF',
                   color: '#1C1917',
@@ -2329,7 +2442,7 @@ function IslamicSevenAgentResearchBoard({
                   borderLeftColor: isTurnActive ? '#D97706' : turnAccent.borderHex,
                   boxShadow: orbGlow,
                 }}
-                className="cursor-pointer scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition hover:shadow-xs"
+                className={`${sourcesOnly ? '' : 'cursor-pointer hover:shadow-xs '}scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -2428,6 +2541,7 @@ function IslamicSevenAgentResearchBoard({
             <span>{dossier.scienceForesight.badge}</span>
           </span>
 
+          {!sourcesOnly && (
           <button
             type="button"
             data-testid="science-card-listen-btn"
@@ -2453,6 +2567,7 @@ function IslamicSevenAgentResearchBoard({
                   : `${listenLabel} (${langLabel})`}
             </span>
           </button>
+          )}
         </div>
 
         <h3
@@ -2675,43 +2790,45 @@ function IslamicSevenAgentResearchBoard({
                       >
                         {formatAgentConfidenceLabel(agent.confidenceScore)}
                       </span>
-                      <button
-                        type="button"
-                        data-testid={`listen-agent-${agent.agentNumber}-btn`}
-                        aria-label={
-                          isAgentLoading
-                            ? loadingText
-                            : isAgentPlaying
-                              ? t.pause
-                              : `${listenThisAgentLabel} · ${agent.personaName}`
-                        }
-                        title={
-                          isAgentLoading
-                            ? loadingText
-                            : isAgentPlaying
-                              ? t.pause
-                              : `${listenThisAgentLabel} (${langLabel})`
-                        }
-                        onClick={event => {
-                          event.stopPropagation();
-                          handlePlayAgent(agent);
-                        }}
-                        style={{
-                          backgroundColor: isAgentPlaying || isAgentLoading ? '#FEF3C7' : '#FAF7F0',
-                          color: isAgentPlaying || isAgentLoading ? '#78350F' : '#073C30',
-                          borderColor: isAgentPlaying || isAgentLoading ? '#F59E0B' : '#D6C8A9',
-                        }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-                      >
-                        {isAgentLoading ? (
-                          <AudioLoadingSpinner size={12} className="text-[#B45309]" />
-                        ) : isAgentPlaying ? (
-                          <Pause className="h-3 w-3 fill-current" aria-hidden />
-                        ) : (
-                          <Volume2 className="h-3 w-3 text-[#B45309]" aria-hidden />
-                        )}
-                        <span>{isAgentPlaying ? t.pause : listenThisAgentLabel}</span>
-                      </button>
+                      {!sourcesOnly && (
+                        <button
+                          type="button"
+                          data-testid={`listen-agent-${agent.agentNumber}-btn`}
+                          aria-label={
+                            isAgentLoading
+                              ? loadingText
+                              : isAgentPlaying
+                                ? t.pause
+                                : `${listenThisAgentLabel} · ${agent.personaName}`
+                          }
+                          title={
+                            isAgentLoading
+                              ? loadingText
+                              : isAgentPlaying
+                                ? t.pause
+                                : `${listenThisAgentLabel} (${langLabel})`
+                          }
+                          onClick={event => {
+                            event.stopPropagation();
+                            handlePlayAgent(agent);
+                          }}
+                          style={{
+                            backgroundColor: isAgentPlaying || isAgentLoading ? '#FEF3C7' : '#FAF7F0',
+                            color: isAgentPlaying || isAgentLoading ? '#78350F' : '#073C30',
+                            borderColor: isAgentPlaying || isAgentLoading ? '#F59E0B' : '#D6C8A9',
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                        >
+                          {isAgentLoading ? (
+                            <AudioLoadingSpinner size={12} className="text-[#B45309]" />
+                          ) : isAgentPlaying ? (
+                            <Pause className="h-3 w-3 fill-current" aria-hidden />
+                          ) : (
+                            <Volume2 className="h-3 w-3 text-[#B45309]" aria-hidden />
+                          )}
+                          <span>{isAgentPlaying ? t.pause : listenThisAgentLabel}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
