@@ -124,10 +124,13 @@ function publicJobPayload(result: ComparativeRunResult) {
 
 export function comparativeResearchRouter(deps?: {
   requireAuth?: express.RequestHandler;
+  /** Optional daily spend guard for Parallel-triggering comparative jobs. */
+  dailyLimiter?: express.RequestHandler;
   fixtureModeDefault?: boolean;
 }): express.Router {
   const router = express.Router();
   const auth = deps?.requireAuth ?? ((_req, _res, next) => next());
+  const daily = deps?.dailyLimiter ?? ((_req, _res, next) => next());
 
   router.get('/api/research/comparative/status', (_req, res) => {
     res.json({
@@ -158,7 +161,7 @@ export function comparativeResearchRouter(deps?: {
     }
   });
 
-  router.post('/api/research/comparative/jobs', auth, async (req, res, next) => {
+  router.post('/api/research/comparative/jobs', auth, daily, async (req, res, next) => {
     try {
       if (!comparativeResearchEnabled()) throw new UpstreamError('Comparative Research is disabled.', 404);
       const question = text(req.body?.question, 4000);
