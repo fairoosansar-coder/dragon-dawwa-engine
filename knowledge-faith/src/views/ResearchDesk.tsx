@@ -990,6 +990,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           lang={lang}
           researchMode={researchMode}
           traditions={comparativeTraditions}
+          backendStep={
+            researchMode === 'comparative'
+              ? comparativeResult?.asyncStage ?? null
+              : sevenAgentRemote.loading && (jobStatus === 'done' || jobStatus == null)
+                ? 'composing'
+                : remote.data?.job.progress?.step ?? null
+          }
         />
       )}
 

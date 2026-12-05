@@ -564,7 +564,13 @@ function ComparativeSevenRoleBoard({
                 data-testid="board-async-stage"
                 className="rounded-full border border-pine/40 bg-sand px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-pine"
               >
-                {asyncStage.replace(/_/g, ' ')}
+                {asyncStage === 'planning' || asyncStage === 'retrieving_sources'
+                  ? 'Retrieving Primary Texts'
+                  : asyncStage === 'synthesizing_dossier'
+                    ? 'Composing Spoken Bayan & Roundtable'
+                    : asyncStage === 'verifying_script'
+                      ? 'Finalizing Verification'
+                      : asyncStage.replace(/_/g, ' ')}
               </span>
             )}
             <span className="rounded-full border border-pine/40 bg-pine px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-[#F9E7B9]">

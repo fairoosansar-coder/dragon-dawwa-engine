@@ -65,7 +65,7 @@ export function HadithSearchForm({
   currentLanguage = 'en',
 }: HadithSearchFormProps) {
   const t = TRANSLATIONS[currentLanguage];
-  const { remainingSeconds } = useResearchCountdown(Boolean(isAnalyzing), 12);
+  const { elapsedLabel } = useResearchCountdown(Boolean(isAnalyzing), 12);
   const [hadithMatn, setHadithMatn] = useState<string>(initialMatn);
   const [isnad, setIsnad] = useState<string>(initialIsnad);
   const [isnadOpen, setIsnadOpen] = useState(Boolean(initialIsnad.trim()));
@@ -797,10 +797,10 @@ export function HadithSearchForm({
                     <AudioLoadingSpinner size={14} className="text-[#D4AF37]" />
                     <span style={{ color: '#FFFFFF' }}>
                       {currentLanguage === 'ta'
-                        ? `7-முகவர் ஆய்வு · ${remainingSeconds}s…`
+                        ? `7-முகவர் ஆய்வு · ${elapsedLabel}…`
                         : currentLanguage === 'si'
-                          ? `නියෝජිත 7 පර්යේෂණය · ${remainingSeconds}s…`
-                          : `Running 7-Agent Research · ${remainingSeconds}s…`}
+                          ? `නියෝජිත 7 පර්යේෂණය · ${elapsedLabel}…`
+                          : `Running 7-Agent Research · ${elapsedLabel}…`}
                     </span>
                   </>
                 ) : (
