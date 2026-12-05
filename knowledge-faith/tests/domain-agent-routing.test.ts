@@ -248,23 +248,12 @@ describe('Parallel category dispatch', () => {
         fetchImpl: async (url, init) => {
           calls.push({ url: String(url), body: String(init?.body ?? '') });
           return Response.json({
-            run_id: 'run-quran',
-            status: 'completed',
-            output: {
-              content: {
-                findings: [],
-                agents: [{
-                  id: 'tafsir',
-                  status: 'ran',
-                  finding: 'The opened commentary describes Allah as the Ever-Living.',
-                  sources: [{
-                    title: 'Al-Mukhtasar 2:255',
-                    url: 'https://quranenc.com/en/tafsir/2/255',
-                    excerpt: 'The commentary on the Throne verse describes Allah as the Ever-Living and does not add a ruling.',
-                  }],
-                }],
-              },
-            },
+            search_id: 'search-quran',
+            results: [{
+              url: 'https://quranenc.com/en/tafsir/2/255',
+              title: 'Al-Mukhtasar 2:255',
+              excerpts: ['The commentary on the Throne verse describes Allah as the Ever-Living and does not add a ruling.'],
+            }],
           });
         },
         runResearch: async input => {
@@ -286,13 +275,18 @@ describe('Parallel category dispatch', () => {
       },
     });
     assert.equal(calls.length, 1);
-    assert.match(calls[0].url, /https:\/\/api\.parallel\.ai\/v1\/tasks\/runs$/);
-    const posted = JSON.parse(calls[0].body) as { input: string; task_spec: { output_schema: { json_schema: { properties: { agents?: unknown } } } } };
-    assert.match(posted.input, /Do not start a separate model call per agent/);
-    assert.match(posted.input, /deduce the surah and ayah/);
-    assert.match(posted.input, /Question: What does Qur’an 2:255 mean\?/);
-    for (const agent of DOMAIN_CONFIGS.quran.agents) assert.match(posted.input, new RegExp(agent.id));
-    assert.ok(posted.task_spec.output_schema.json_schema.properties.agents);
+    assert.match(calls[0].url, /https:\/\/api\.parallel\.ai\/v1\/search$/);
+    assert.doesNotMatch(calls[0].url, /\/v1\/tasks\//);
+    const posted = JSON.parse(calls[0].body) as {
+      mode: string;
+      objective: string;
+      search_queries: string[];
+      advanced_settings: { max_results: number };
+    };
+    assert.equal(posted.mode, 'fast');
+    assert.equal(posted.advanced_settings.max_results, 5);
+    assert.ok(posted.search_queries.length >= 1);
+    assert.match(posted.objective, /2:255|Qur/i);
     assert.equal(parallelTaskInput(DOMAIN_CONFIGS.quran, 'What does Qur’an 2:255 mean?', 'en').includes('mushaf'), true);
     const script = result.agent_6_synthesis.podcast_script;
     assert.match(script, /Seeker \(HOST\): What does Qur’an 2:255 mean\?/);
@@ -300,14 +294,13 @@ describe('Parallel category dispatch', () => {
     assert.doesNotMatch(script, /I am a generated host|generated contributor|We are not scholars|From this dossier alone/);
     assert.match(script, /DR\. TARIQ:/);
     assert.match(script, /DR\. LAYLA:/);
-    assert.match(script, /DR\. ZAINAB:/);
-    assert.match(script, /Tafsir/);
     assert.equal(script.includes('SHEIKH YUSUF:'), false);
     assert.equal(/\bisnad\b|\brijal\b/i.test(script), false);
     assert.equal(result.domain_agents?.find(agent => agent.id === 'thematic')?.status, 'not_run');
-    assert.equal(result.domain_agents?.find(agent => agent.id === 'tafsir')?.status, 'ran');
+    assert.equal(result.domain_agents?.find(agent => agent.id === 'mushaf')?.status, 'ran');
+    assert.equal(result.domain_agents?.find(agent => agent.id === 'translation')?.status, 'ran');
     assert.equal(result.research_category, "Qur'an");
-    assert.equal(result.parallel_run_id, 'run-quran');
+    assert.equal(result.parallel_run_id, 'search-quran');
     assert.match(result.agent_6_synthesis.executive_report_markdown, /## Agents that ran/);
     assert.match(result.agent_6_synthesis.executive_report_markdown, /one task/);
     assert.equal(result.agent_6_synthesis.final_status, 'Not a hadith grade');

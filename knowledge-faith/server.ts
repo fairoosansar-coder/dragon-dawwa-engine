@@ -181,9 +181,32 @@ function rateLimiter(limit: number, message = 'Too many AI requests. Please wait
   };
 }
 
+/** Daily cap per authenticated seeker (preferred) or IP — protects Parallel Search spend. */
+function dailyRateLimiter(limit: number, message = 'Daily research limit reached. Please try again tomorrow.') {
+  const usage = new Map<string, { day: string; count: number }>();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const seeker = getRequestSeeker(req);
+    const key = seeker?.id ? `user:${seeker.id}` : `ip:${req.ip ?? 'unknown'}`;
+    const day = new Date().toISOString().slice(0, 10);
+    const current = usage.get(key);
+    const count = current && current.day === day ? current.count : 0;
+    if (count >= limit) {
+      res.status(429).json({ error: message });
+      return;
+    }
+    usage.set(key, { day, count: count + 1 });
+    if (usage.size > 20_000) usage.clear();
+    next();
+  };
+}
+
 const aiLimiter = rateLimiter(Number(process.env.AI_REQUESTS_PER_15_MIN ?? 30));
 // The roundtable player synthesises one request per script line.
 const ttsLimiter = rateLimiter(Number(process.env.TTS_REQUESTS_PER_15_MIN ?? 240));
+const researchDailyLimiter = dailyRateLimiter(
+  Number(process.env.RESEARCH_DAILY_LIMIT ?? 40),
+  'Daily research limit reached. Please try again tomorrow.',
+);
 
 function releaseInfo(): { sha: string; builtAt: string } {
   try {
@@ -529,8 +552,9 @@ const sevenAgentHandler = route(async (req, res) => {
   res.json(await runSevenAgentResearch(question, lang, { jobId }));
 });
 
-app.get('/api/research/seven-agents', sevenAgentHandler);
-app.post('/api/research/seven-agents', sevenAgentHandler);
+// Paid Parallel Search + Claude/Gemini synthesis — auth + daily cap required.
+app.get('/api/research/seven-agents', requireSeekerAuth, researchDailyLimiter, sevenAgentHandler);
+app.post('/api/research/seven-agents', requireSeekerAuth, researchDailyLimiter, sevenAgentHandler);
 
 app.get(
   '/api/research/seven-agents/history',
@@ -702,6 +726,7 @@ app.get(
 app.post(
   '/api/research/jobs',
   requireSeekerAuth,
+  researchDailyLimiter,
   rateLimiter(20, 'Too many research jobs. Please wait a few minutes.'),
   route(async (req, res) => {
     const question = text(req.body?.question, 4000, 'question');
@@ -769,6 +794,7 @@ app.post(
 app.post(
   '/api/research',
   requireSeekerAuth,
+  researchDailyLimiter,
   rateLimiter(20, 'Too many research jobs. Please wait a few minutes.'),
   route(async (req, res) => {
     const question = text(req.body?.question ?? req.body?.topic, 4000, 'question');
@@ -1642,6 +1668,7 @@ app.use(humanReviewRouter({ accounts: editorAccounts, reviews: reviewStore }));
 app.use(
   comparativeResearchRouter({
     requireAuth: requireSeekerAuth,
+    dailyLimiter: researchDailyLimiter,
     fixtureModeDefault: process.env.NODE_TEST_CONTEXT === '1',
   }),
 );
