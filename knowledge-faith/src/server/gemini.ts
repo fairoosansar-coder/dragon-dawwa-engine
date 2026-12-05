@@ -19,12 +19,13 @@ import { toWavBase64 } from './wav.ts';
 import { UpstreamError } from './http.ts';
 import { hasGeminiApiKey } from './loadEnv.ts';
 import { narrationDirection, spokenTranscript } from './spokenLine.ts';
+import {
+  extractSuggestedGeminiModel,
+  resolveGeminiTextModels,
+  sanitizeGeminiModel,
+} from './synthesisModels.ts';
 
-// gemini-2.5-flash is unavailable to new users and stalls fallback chains; keep 3.8 + flash-latest.
-const TEXT_MODELS = (process.env.GEMINI_TEXT_MODELS ?? 'gemini-3.8-flash,gemini-flash-latest')
-  .split(',')
-  .map(s => s.trim())
-  .filter(Boolean);
+const TEXT_MODELS = resolveGeminiTextModels();
 const TTS_MODELS = (process.env.GEMINI_TTS_MODELS ?? 'gemini-3.8-flash-tts,gemini-2.5-flash-preview-tts')
   .split(',')
   .map(s => s.trim())
@@ -81,9 +82,14 @@ export async function generateJsonWithModels<T>(
   const ai = client();
   let preferredError: unknown;
   const perModelTimeoutMs = Math.max(5_000, options?.perModelTimeoutMs ?? 30_000);
-  const candidates = models.map(item => item.trim()).filter(Boolean);
+  const seed = (models.length ? models : TEXT_MODELS).map(item => sanitizeGeminiModel(item)).filter(Boolean);
+  const candidates = [...seed];
+  const tried = new Set<string>();
   const abortErr = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
-  modelLoop: for (const model of candidates.length ? candidates : TEXT_MODELS) {
+  modelLoop: for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i]!;
+    if (tried.has(model)) continue;
+    tried.add(model);
     // Parent budget aborted — keep preferredError (quota/JSON) instead of discarding it.
     if (signal?.aborted) {
       preferredError = preferGeminiError(preferredError, abortErr());
@@ -122,6 +128,16 @@ export async function generateJsonWithModels<T>(
       } catch (err) {
         preferredError = preferGeminiError(preferredError, err);
         if (signal?.aborted) break modelLoop;
+        const msg = String((err as Error)?.message ?? err ?? '');
+        const status = Number((err as { status?: number })?.status ?? 0);
+        const notFound = status === 404 || /404|MODEL_NOT_FOUND|is not found|no longer available|not supported for/i.test(msg);
+        if (notFound) {
+          const suggested = extractSuggestedGeminiModel(msg);
+          if (suggested && !tried.has(suggested) && !candidates.includes(suggested)) {
+            candidates.push(suggested);
+          }
+          break;
+        }
         if (isTemporary(err) && attempt < 2) {
           await new Promise(r => setTimeout(r, 800 * attempt));
           continue;

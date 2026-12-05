@@ -69,12 +69,12 @@ import {
   RATIONAL_CIVILIZATIONAL_PROOF_DNA,
   sevenAgentLiveSynthesisSystemPrompt,
 } from './research/agentConfig.ts';
-import { GEMINI_SYNTHESIS_FALLBACK_MODEL } from './research/finalSynthesis.ts';
 import {
   findSharedResearchJobByQuestion,
   getSharedResearchJob,
 } from './research/jobs.ts';
 import { consultParallel } from './research/parallelTask.ts';
+import { resolveGeminiSynthesisModels } from './synthesisModels.ts';
 import type { EvidencePassage } from '../shared/contracts/v1.ts';
 
 function dossierCachePath(hash: string): string {
@@ -898,13 +898,8 @@ function preferSynthesisFail(
 }
 
 const SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 90_000;
-const GEMINI_SYNTHESIS_MODELS = [
-  // Prefer 2.5 Flash/Pro first (stable production IDs); keep 3.8 + latest as failover.
-  'gemini-2.5-flash',
-  'gemini-2.5-pro',
-  GEMINI_SYNTHESIS_FALLBACK_MODEL,
-  'gemini-flash-latest',
-] as const;
+/** Live Gemini synthesis chain — see resolveGeminiSynthesisModels (3.5/3.6 before retired 2.5). */
+const GEMINI_SYNTHESIS_MODELS = resolveGeminiSynthesisModels();
 
 async function synthesizeDynamicDossierPayload(
   question: string,
@@ -1427,7 +1422,7 @@ async function generateRoundtableAfterSynthesis(
       const { value } = await generateJsonWithModels<{ turns: Array<{ speaker: string; text: string }> }>(
         `${system}\n\n${user}`,
         roundtableAfterSynthesisSchema,
-        [GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-flash-latest'],
+        resolveGeminiSynthesisModels(),
       );
       const merged = mergePostSynthesisTurns(fallback, value?.turns,language);
       if (merged) {
