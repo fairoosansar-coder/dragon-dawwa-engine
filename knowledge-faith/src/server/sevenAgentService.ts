@@ -2205,8 +2205,11 @@ export async function runSevenAgentResearch(
     ? `modern:${modernMatch.id}`
     : `q:${normalizeResearchQuestion(cleanQ)}`;
   // v8: native-language live schema + Rational & Civilizational Proof DNA in every synthesis.
+  // Tamil-only Bayan revision: invalidate disk-cached ta dossiers so Pechu Tamizh style regenerates
+  // without busting en/si cache entries.
+  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v1' : '';
   const hash = createHash('sha256')
-    .update(`seven-agent-v8|${lang}|${cacheIdentity}`)
+    .update(`seven-agent-v8|${lang}|${cacheIdentity}${taBayanRevision}`)
     .digest('hex')
     .slice(0, 32);
   const stableId = modernMatch
