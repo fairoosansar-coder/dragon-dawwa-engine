@@ -59,6 +59,8 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST.hadith.elevenLabsName, 'Daniel');
     assert.equal(ROUNDTABLE_STUDIO_CAST.fiqh.elevenLabsName, 'Bill');
     assert.equal(ROUNDTABLE_STUDIO_CAST.science.elevenLabsName, 'Sarah');
+    // Premade Sarah UUID 404s on eleven_v3 for this account — default to Rachel.
+    assert.notEqual(ROUNDTABLE_STUDIO_CAST.science.elevenLabsVoiceId, 'EXAVITQu4A2F3k1lPXUK');
     assert.equal(roundtableSeatForSpeaker('Brother Feroz (Host)'), 'host');
     assert.equal(roundtableSeatForSpeaker('Dr. Tariq al-Mansoor'), 'hadith');
     assert.equal(roundtableSeatForSpeaker('Shaykh Farhan al-Rashed'), 'fiqh');

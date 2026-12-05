@@ -6,7 +6,6 @@
  */
 
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -20,6 +19,17 @@ import os from 'node:os';
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
 import { persistRoot } from '../persist.ts';
 import { generateStudioSound } from './elevenlabsSound.ts';
+import {
+  MIX_SAMPLE_RATE as SAMPLE_RATE,
+  type MixFailCode,
+  copyWavIfValid,
+  ffmpegAvailable,
+  runFfmpeg,
+  runFfprobeDurationSeconds,
+  runFfprobeHasAudioStream,
+  summarizeFfmpegStderr,
+  writeSilenceWavNode,
+} from './ffmpegTools.ts';
 
 export interface MixSpeechClip {
   lineId: string;
@@ -45,9 +55,9 @@ export interface ComparativeMixReport {
   /** Measured speech clip offsets/durations for accurate transcript highlighting. */
   speechTimings: MixSpeechTiming[];
   detail: string;
+  /** Machine-readable reason when ok=false (UI / ops). */
+  failCode?: MixFailCode;
 }
-
-const SAMPLE_RATE = 44100;
 
 /** Keep cue filenames inside the work dir — never interpolate raw client ids. */
 function safeCueFileToken(id: string, index: number): string {
@@ -58,81 +68,29 @@ function safeCueFileToken(id: string, index: number): string {
   return cleaned || `cue-${index}`;
 }
 
-function runFfmpeg(args: string[]): Promise<{ code: number; stderr: string }> {
-  return new Promise(resolve => {
-    const child = spawn('ffmpeg', ['-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    child.stderr.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
-    });
-    child.on('close', code => resolve({ code: code ?? 1, stderr }));
-    child.on('error', err => resolve({ code: 1, stderr: String(err) }));
-  });
-}
-
-function runFfprobeDurationSeconds(file: string): Promise<number> {
-  return new Promise(resolve => {
-    const child = spawn(
-      'ffprobe',
-      ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file],
-      { stdio: ['ignore', 'pipe', 'ignore'] },
-    );
-    let out = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      out += chunk.toString('utf8');
-    });
-    child.on('close', () => {
-      const n = Number(out.trim());
-      resolve(Number.isFinite(n) && n > 0 ? n : 0);
-    });
-    child.on('error', () => resolve(0));
-  });
-}
-
-/** True when ffprobe sees a real audio stream (not an empty/corrupt decode). */
-function runFfprobeHasAudioStream(file: string): Promise<boolean> {
-  return new Promise(resolve => {
-    const child = spawn(
-      'ffprobe',
-      [
-        '-v',
-        'error',
-        '-select_streams',
-        'a:0',
-        '-show_entries',
-        'stream=codec_type',
-        '-of',
-        'csv=p=0',
-        file,
-      ],
-      { stdio: ['ignore', 'pipe', 'ignore'] },
-    );
-    let out = '';
-    child.stdout.on('data', (chunk: Buffer) => {
-      out += chunk.toString('utf8');
-    });
-    child.on('close', () => resolve(/audio/i.test(out)));
-    child.on('error', () => resolve(false));
-  });
-}
-
 async function writeSilenceWav(outputFile: string, durationSec = 0.35): Promise<boolean> {
-  const result = await runFfmpeg([
-    '-f',
-    'lavfi',
-    '-i',
-    `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
-    '-t',
-    String(Math.max(0.2, durationSec)),
-    '-ac',
-    '2',
-    '-ar',
-    String(SAMPLE_RATE),
-    '-c:a',
-    'pcm_s16le',
-    outputFile,
-  ]);
-  return result.code === 0 && existsSync(outputFile);
+  if (ffmpegAvailable()) {
+    const result = await runFfmpeg([
+      '-f',
+      'lavfi',
+      '-i',
+      `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
+      '-t',
+      String(Math.max(0.2, durationSec)),
+      '-ac',
+      '2',
+      '-ar',
+      String(SAMPLE_RATE),
+      '-c:a',
+      'pcm_s16le',
+      outputFile,
+    ]);
+    if (result.code === 0 && existsSync(outputFile)) return true;
+    console.error(
+      `[studio-mix] lavfi silence failed (${result.code}): ${summarizeFfmpegStderr(result.stderr)}`,
+    );
+  }
+  return writeSilenceWavNode(outputFile, durationSec);
 }
 
 function tmpDir(): string {
@@ -158,6 +116,16 @@ function cleanupWork(work: string): void {
  * Tries several decode strategies so short / odd-rate TTS clips do not abort the mix.
  */
 async function toPcmWav(inputFile: string, outputFile: string): Promise<boolean> {
+  // WAV clips (offline synth / procedural beds) can bypass ffmpeg entirely.
+  if (copyWavIfValid(inputFile, outputFile)) return true;
+
+  if (!ffmpegAvailable()) {
+    console.error(
+      `[studio-mix] cannot decode ${path.basename(inputFile)} — ffmpeg unavailable and input is not WAV.`,
+    );
+    return false;
+  }
+
   const attempts: string[][] = [
     [
       '-i',
@@ -200,6 +168,7 @@ async function toPcmWav(inputFile: string, outputFile: string): Promise<boolean>
     ],
   ];
 
+  let lastStderr = '';
   for (const args of attempts) {
     try {
       if (existsSync(outputFile)) rmSync(outputFile, { force: true });
@@ -207,6 +176,7 @@ async function toPcmWav(inputFile: string, outputFile: string): Promise<boolean>
       /* ignore */
     }
     const result = await runFfmpeg(args);
+    lastStderr = result.stderr;
     if (result.code !== 0 || !existsSync(outputFile)) continue;
     const hasAudio = await runFfprobeHasAudioStream(outputFile);
     const dur = await runFfprobeDurationSeconds(outputFile);
@@ -244,6 +214,9 @@ async function toPcmWav(inputFile: string, outputFile: string): Promise<boolean>
         if (paddedDur > 0.1) return true;
       }
     }
+  }
+  if (lastStderr) {
+    console.error(`[studio-mix] toPcmWav failed: ${summarizeFfmpegStderr(lastStderr)}`);
   }
   return false;
 }
@@ -370,11 +343,25 @@ export async function mixComparativeEpisode(input: {
     cuesUsed,
     speechTimings: [],
     detail,
+    failCode: 'UNKNOWN',
     ...extras,
   });
 
   if (!input.clips.length) {
-    return emptyReport('No speech clips to mix.');
+    return emptyReport('No speech clips to mix.', { failCode: 'NO_SPEECH' });
+  }
+
+  // Gap generation + concat + loudnorm still require ffmpeg for every format —
+  // do not bypass this guard for WAV-only inputs until a full Node assembly path exists.
+  const hasFfmpeg = ffmpegAvailable();
+  if (!hasFfmpeg) {
+    console.error(
+      `[studio-mix] FFMPEG_UNAVAILABLE — refusing ${input.clips.length} clip(s); gap/concat need ffmpeg.`,
+    );
+    return emptyReport(
+      'ffmpeg unavailable in runtime image (need deploy apt package ffmpeg); cannot assemble episode.',
+      { failCode: 'FFMPEG_UNAVAILABLE' },
+    );
   }
 
   // Exclusive per-render directory — never share filenames across concurrent mixes.
@@ -386,6 +373,7 @@ export async function mixComparativeEpisode(input: {
     const speechWavs: string[] = [];
     const speechTimings: MixSpeechTiming[] = [];
     const skippedClips: number[] = [];
+    let emptyTtsCount = 0;
     let decodedSpeechCount = 0;
     let cursorSec = 0;
     for (let i = 0; i < input.clips.length; i++) {
@@ -396,6 +384,7 @@ export async function mixComparativeEpisode(input: {
       const b64 = String(clip.audioBase64 || '').trim();
       if (b64.length < 32) {
         skippedClips.push(i);
+        emptyTtsCount += 1;
         console.error(
           `[studio-mix] clip ${i} (${clip.lineId}) missing/empty TTS payload; soft-skipping.`,
         );
@@ -417,7 +406,7 @@ export async function mixComparativeEpisode(input: {
       if (!decodedOk) {
         skippedClips.push(i);
         console.error(
-          `[studio-mix] clip ${i} (${clip.lineId}) pcm normalize failed; soft-skipping (not aborting episode).`,
+          `[studio-mix] clip ${i} (${clip.lineId}) pcm normalize failed; soft-skipping (not aborting episode). ffmpeg=${hasFfmpeg ? 'ok' : 'missing'}`,
         );
         continue;
       }
@@ -452,12 +441,22 @@ export async function mixComparativeEpisode(input: {
     }
 
     if (!speechWavs.length || decodedSpeechCount === 0) {
+      const failCode: MixFailCode = !hasFfmpeg
+        ? 'FFMPEG_UNAVAILABLE'
+        : emptyTtsCount === input.clips.length
+          ? 'EMPTY_TTS'
+          : 'ALL_CLIPS_DECODE_FAILED';
+      const reason =
+        failCode === 'FFMPEG_UNAVAILABLE'
+          ? 'ffmpeg binary missing in runtime image'
+          : failCode === 'EMPTY_TTS'
+            ? 'all TTS payloads empty/silent'
+            : 'decode/normalize failed for every clip';
       return emptyReport(
-        skippedClips.length || decodedSpeechCount === 0
-          ? `ffmpeg normalize failed for all ${input.clips.length} clip(s)${
-              skippedClips.length ? ` (including clip ${skippedClips[0]})` : ''
-            }; refusing empty episode.`
-          : 'No speech clips to mix after normalize.',
+        `ffmpeg normalize failed for all ${input.clips.length} clip(s)${
+          skippedClips.length ? ` (including clip ${skippedClips[0]})` : ''
+        }; refusing empty episode [${failCode}: ${reason}].`,
+        { failCode },
       );
     }
 

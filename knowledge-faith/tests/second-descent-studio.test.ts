@@ -75,6 +75,8 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     assert.match(mix, /normalize=0/);
     assert.match(mix, /afade=t=in.*adelay/);
     assert.match(mix, /refusing stacked-cue episode/);
+    assert.match(mix, /FFMPEG_UNAVAILABLE|failCode/);
+    assert.match(mix, /ffmpegAvailable|writeSilenceWavNode/);
     // Audible atmosphere levels via dB → linear (default ≈ −19 / −14; classic roundtable −21).
     assert.match(mix, /bedDb/);
     assert.match(mix, /chimeDb/);
