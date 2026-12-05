@@ -42,9 +42,14 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /sevenAgentLiveSynthesisEnabled/);
     assert.match(sevenAgentSource, /Anthropic→Gemini roundtable fallback reason/);
     assert.match(sevenAgentSource, /seven-agent-v8/);
+    assert.match(sevenAgentSource, /ta-bayan-pechu-v1/);
     assert.match(sevenAgentSource, /RATIONAL_CIVILIZATIONAL_PROOF_DNA/);
     assert.match(sevenAgentSource, /LIVE_DOSSIER_OUTPUT_SCHEMA/);
     assert.match(sevenAgentSource, /dossierLanguageInstruction/);
+    assert.match(sevenAgentSource, /AGENT07_TAMIL_SPOKEN_BAYAN_STYLE/);
+    assert.match(sevenAgentSource, /Opening Hook/);
+    assert.match(sevenAgentSource, /Heartfelt Naseehah/);
+    assert.match(sevenAgentSource, /Practical Fiqh\/Aqeedah Balance/);
     assert.match(sevenAgentSource, /confidenceScore: null/);
     assert.match(sevenAgentSource, /sources_only/);
     assert.match(sevenAgentSource, /hydrateRetrievedPassagesFromResearchJobs/);

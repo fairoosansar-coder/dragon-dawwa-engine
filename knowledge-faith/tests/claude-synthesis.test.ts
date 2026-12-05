@@ -6,6 +6,7 @@ import {
   hasAnthropicApiKey,
 } from '../src/server/anthropic.ts';
 import {
+  AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
   REBUTTAL_AND_SYNTHESIS_PERSONA,
   RATIONAL_CIVILIZATIONAL_PROOF_DNA,
   LIVE_DOSSIER_OUTPUT_SCHEMA,
@@ -74,10 +75,36 @@ describe('Claude synthesis hybrid wiring', () => {
     assert.equal(en.includes('Isnad'), false);
     assert.match(dossierLanguageInstruction('ta'), /ZERO ENGLISH LEAKAGE/);
     assert.match(dossierLanguageInstruction('ta'), /Pechu Tamizh/);
+    assert.match(dossierLanguageInstruction('ta'), /பேச்சுத் தமிழ் பயான் நடை/);
+    assert.match(dossierLanguageInstruction('ta'), /கொஞ்சம் யோசிச்சுப் பாருங்க/);
+    assert.match(dossierLanguageInstruction('ta'), /புரியணும்/);
+    assert.match(dossierLanguageInstruction('ta'), /ஈமான்/);
+    assert.match(dossierLanguageInstruction('ta'), /சுஜூத்/);
+    assert.match(dossierLanguageInstruction('ta'), /அல்ஹம்துலில்லாஹ்/);
+    assert.match(dossierLanguageInstruction('ta'), /Opening Hook/);
+    assert.match(dossierLanguageInstruction('ta'), /Qur’an & Sunnah Anchor|Qur'an & Sunnah Anchor/);
+    assert.match(dossierLanguageInstruction('ta'), /Practical Fiqh\/Aqeedah Balance/);
+    assert.match(dossierLanguageInstruction('ta'), /Heartfelt Naseehah/);
+    assert.match(dossierLanguageInstruction('ta'), /Agents 01–06|Agents 01-06/);
+    assert.equal(dossierLanguageInstruction('ta').includes(AGENT07_TAMIL_SPOKEN_BAYAN_STYLE), true);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Opening Hook/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Heartfelt Naseehah/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Sheikh Yusuf al-Azhari/);
     assert.match(dossierLanguageInstruction('si'), /ZERO ENGLISH LEAKAGE/);
     assert.match(dossierLanguageInstruction('si'), /Kathā Sinhala/);
     assert.equal(ta.includes(dossierLanguageInstruction('ta')), true);
     assert.equal(si.includes(dossierLanguageInstruction('si')), true);
+    const taHost = hostReconciliationUserPrompt({
+      question: 'தவ்வாக்கல் என்றால் என்ன?',
+      language: 'ta',
+      categoryLabel: 'Qur’an & Tafsir',
+      agents: [],
+      baseExecutiveReport: '## Category\nQur’an & Tafsir',
+      basePodcastScript: 'BROTHER FEROZ (HOST): அஸ்ஸலாமு அலைக்கும்.',
+    });
+    assert.match(taHost, /பேச்சுத் தமிழ் பயான் நடை/);
+    assert.match(taHost, /கொஞ்சம் யோசிச்சுப் பாருங்க/);
+    assert.match(taHost, /அல்ஹம்துலில்லாஹ்/);
   });
 
   it('keeps opened-sources-only discipline in the host reconciliation brief', () => {

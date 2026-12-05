@@ -33,11 +33,14 @@ const turnSchema: Schema = {
 function nativeLanguageRules(lang: Lang): string {
   if (lang === 'ta') {
     return [
-      'Compose every spoken turn in natural, scholarly Tamil (தமிழ் script).',
+      'Compose every spoken turn in natural Pechu Tamizh / பேச்சுத் தமிழ் (தமிழ் script) — warm conversational Bayan cadence, NOT stiff textbook/newspaper Tamil.',
+      'Prefer direct heart-level address when a scholar speaks to the listener (e.g. "என் அன்பான சகோதர சகோதரிகளே...", "கொஞ்சம் யோசிச்சுப் பாருங்க...", "இங்கேதான் நாம் ஒரு விஷயத்தைப் புரியணும்...").',
+      'Keep Qur’anic Arabic terms reverent and clear (அல்லாஹ், தவக்குல், ஈமான், சுஜூத், அல்ஹம்துலில்லாஹ்).',
       'NEVER transliterate English into Tamil letters (forbidden examples: "டீசிங் புக் அண்ட் விஸ்டம்", "முகவர்", "Wahy" written as Latin inside Tamil prose).',
       'Use proper Tamil equivalents: வஹீ (for Wahy), வேதத்தையும் ஞானத்தையும் கற்பித்தல், ஆய்வுக் குழு, நாகரிக எழுச்சி, வெளிப்படுத்தல்.',
       'Keep speaker display names in English for UI (Brother Feroz, Dr. Tariq, etc.).',
       'Open with the question itself, not a ceremonial introduction.',
+      'Anchor moral takeaways to verified verses and Hadiths already in the source dialogue — never invent citations.',
     ].join('\n');
   }
   if (lang === 'si') {
