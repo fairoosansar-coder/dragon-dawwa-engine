@@ -32,7 +32,11 @@ describe('DD-148 Hub research UI blink / flicker', () => {
   it('keeps a sticky in-flight countdown instead of the 2.6s countdownHold remount hack', () => {
     assert.match(deskSource, /researchInFlight/);
     assert.match(deskSource, /setResearchInFlight\(true\)/);
-    assert.match(deskSource, /askPending \|\| researchInFlight \|\| sevenAgentRemote\.loading \|\| jobIsLive/);
+    assert.match(deskSource, /sevenAgentAsyncBusy/);
+    assert.match(
+      deskSource,
+      /researchInFlight \|\| sevenAgentRemote\.loading \|\| jobIsLive/,
+    );
     assert.equal(deskSource.includes('countdownHold'), false);
     assert.equal(deskSource.includes('setCountdownHold'), false);
     assert.equal(deskSource.includes('2600'), false);
@@ -53,7 +57,11 @@ describe('DD-148 Hub research UI blink / flicker', () => {
       /useState\(\s*\(\) => Boolean\(jobParam \|\| reportIdParam \|\| askedParam\?\.trim\(\)\)/,
     );
     assert.match(deskSource, /!sevenAgentDossier &&/);
-    assert.match(deskSource, /askPending \|\| researchInFlight \|\| sevenAgentRemote\.loading \|\| jobIsLive/);
+    assert.match(deskSource, /sevenAgentAsyncBusy \|\|/);
+    assert.match(
+      deskSource,
+      /researchInFlight \|\| sevenAgentRemote\.loading \|\| jobIsLive/,
+    );
   });
 
   it('clears askPending only when route moves off the Ask-start snapshot', () => {
@@ -63,20 +71,18 @@ describe('DD-148 Hub research UI blink / flicker', () => {
     assert.match(deskSource, /stale prior job\/q\/reportId must not unlock mid-POST/);
   });
 
-  it('hides legacy full-report fallbacks while countdown/Ask is active', () => {
-    // Align with ResearchDesk (~449–457): keep results hidden while countdown/Ask is
-    // active, then show the completed job report as soon as retrieval finishes —
-    // including when the seven-agent board is sources_only (do not require a null dossier).
+  it('hides legacy full-report fallbacks while countdown/Ask/async synthesis is active', () => {
+    // Unified 7-Agent Command Center owns sources_only / retry — never drop to
+    // legacy DRAGON DAWWA · knowledge · quran FullReport while awaiting synthesis.
     assert.match(deskSource, /sourcesOnlyBoard = isSourcesOnlyOrUnavailable\(sevenAgentDossier\)/);
-    assert.match(
-      deskSource,
-      /showCompletedJobReport = Boolean\(\s*liveModel && finished && !isCountdownActive && \(!sevenAgentDossier \|\| sourcesOnlyBoard\),\s*\)/,
-    );
-    assert.match(
-      deskSource,
-      /\(!sevenAgentDossier \|\| sourcesOnlyBoard\) && !isCountdownActive && liveModel && finished/,
-    );
-    assert.match(deskSource, /unhide the prior finished report under the new countdown/);
+    assert.match(deskSource, /awaitingSevenAgentSynthesis/);
+    assert.match(deskSource, /showCompletedJobReport = Boolean\(/);
+    assert.match(deskSource, /!sevenAgentDossier/);
+    assert.match(deskSource, /!awaitingSevenAgentSynthesis/);
+    assert.match(deskSource, /async: true/);
+    assert.match(deskSource, /\/api\/research\/status\//);
+    assert.match(deskSource, /SEVEN_AGENT_ASYNC_POLL_MS/);
+    assert.match(deskSource, /knowledge · quran card/);
   });
 
   it('keys the countdown card to the question, not the timer/stage', () => {

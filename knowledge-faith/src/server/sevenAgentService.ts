@@ -43,6 +43,7 @@ import {
   buildGuaranteedSevenAgentStudioCues,
 } from '../shared/research/sevenAgentStudioCues.ts';
 import type { ComparativeStudioCue } from '../shared/research/comparative.ts';
+import type { SevenAgentAsyncStage } from '../shared/research/sevenAgentAsync.ts';
 
 /** Stamp ids/chapters and guarantee documentary studio cues on any dossier. */
 function withSevenAgentStudioAudio(
@@ -905,7 +906,8 @@ function preferSynthesisFail(
   return nextRank >= curRank ? next : current;
 }
 
-const SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 90_000;
+/** ~120s budget so complex multi-verse ta/si queries finish under async poll (not Railway HTTP). */
+const SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 120_000;
 /** Live Gemini synthesis chain — see resolveGeminiSynthesisModels (3.5/3.6 before retired 2.5). */
 const GEMINI_SYNTHESIS_MODELS = resolveGeminiSynthesisModels();
 
@@ -2182,8 +2184,19 @@ function cacheAcceptableForQuestion(
 export async function runSevenAgentResearch(
   question: string,
   lang: Lang,
-  options?: { jobId?: string | null },
+  options?: {
+    jobId?: string | null;
+    /** Progressive async-job stages (Islamic Deep Research poll UI). */
+    onAsyncStage?: (stage: SevenAgentAsyncStage) => void;
+  },
 ): Promise<SevenAgentResearchDossier> {
+  const notify = (stage: SevenAgentAsyncStage) => {
+    try {
+      options?.onAsyncStage?.(stage);
+    } catch {
+      /* stage publish must never break synthesis */
+    }
+  };
   const cleanQ = userFacingResearchQuestion(question.trim().slice(0, 1200));
   const modernMatch = matchModernWorldBenchmark(cleanQ) ?? matchModernWorldBenchmark(question);
   const cacheIdentity = modernMatch
@@ -2198,6 +2211,7 @@ export async function runSevenAgentResearch(
     ? `7agent-modern-${modernMatch.id}`
     : `7agent-${hash.slice(0, 16)}`;
 
+  notify('opening_quran_tafsir');
   const retrievedPassages = hydrateRetrievedPassagesFromResearchJobs({
     question: cleanQ,
     language: lang,
@@ -2220,6 +2234,7 @@ export async function runSevenAgentResearch(
       ),
     );
     recordInHistory(hydrated);
+    notify('ready');
     return hydrated;
   }
 
@@ -2228,6 +2243,9 @@ export async function runSevenAgentResearch(
   // English fallback boards (live synthesis off/failed) MUST pass through localizeDossierToLanguage
   // — never stamp ta/si onto English prose.
   if (!modernMatch && !isGoldOrRingQuestion(cleanQ)) {
+    notify('verifying_hadith_isnad');
+    notify('classical_fiqh_kalam');
+    notify('composing_spoken_bayan');
     const built = await buildDynamicDossier(cleanQ, lang, retrievedPassages);
     // Synthesis can outlive job retrieval — re-hydrate so a finished job's passages stick.
     const freshPassages = hydrateRetrievedPassagesFromResearchJobs({
@@ -2278,9 +2296,13 @@ export async function runSevenAgentResearch(
       writeDiskDossier(hash, liveAudio);
     }
     recordInHistory(liveAudio);
+    notify('ready');
     return liveAudio;
   }
 
+  notify('verifying_hadith_isnad');
+  notify('classical_fiqh_kalam');
+  notify('composing_spoken_bayan');
   const baseEn = modernMatch
     ? resolveModernWorldDossierByQuestion(cleanQ) ??
       resolveModernWorldDossierByQuestion(question) ??
@@ -2306,6 +2328,7 @@ export async function runSevenAgentResearch(
     writeDiskDossier(hash, localized);
   }
   recordInHistory(localized);
+  notify('ready');
   return localized;
 }
 

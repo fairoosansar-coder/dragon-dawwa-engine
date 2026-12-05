@@ -17,6 +17,10 @@ import {
   type FaithTradition,
   type ResearchMode,
 } from '../../shared/research/comparative.ts';
+import {
+  SEVEN_AGENT_ASYNC_STAGE_COPY,
+  type SevenAgentAsyncStage,
+} from '../../shared/research/sevenAgentAsync.ts';
 import type { Lang } from '../../shared/sources.ts';
 
 /** Soft phase windows (seconds) — Agents 01–06 pace across a realistic scholarly run. */
@@ -423,7 +427,7 @@ function resolveBannerStage(
         : 'Finalizing Verification · complete';
   }
   const step = (backendStep ?? '').trim().toLowerCase();
-  // Prefer live backend / comparative telemetry when present; else elapsed-derived labels.
+  // Prefer live backend / comparative / Islamic async telemetry when present; else elapsed-derived labels.
   if (
     step === 'verify' ||
     step === 'verifying_script' ||
@@ -434,15 +438,51 @@ function resolveBannerStage(
   }
   if (
     step === 'composing' ||
+    step === 'composing_spoken_bayan' ||
     step === 'synthesizing_dossier' ||
     (step === 'read' && elapsedSeconds >= 48)
   ) {
-    return BANNER_STAGES[2].label[lang] ?? BANNER_STAGES[2].label.en;
+    return (
+      SEVEN_AGENT_ASYNC_STAGE_COPY.composing_spoken_bayan.label[lang] ??
+      BANNER_STAGES[2].label[lang] ??
+      BANNER_STAGES[2].label.en
+    );
   }
-  if (step === 'read' || step === 'retrieving_sources') {
+  if (
+    step === 'read' ||
+    step === 'retrieving_sources' ||
+    step === 'verifying_hadith_isnad' ||
+    step === 'classical_fiqh_kalam'
+  ) {
+    if (step === 'classical_fiqh_kalam') {
+      return (
+        SEVEN_AGENT_ASYNC_STAGE_COPY.classical_fiqh_kalam.label[lang] ??
+        BANNER_STAGES[1].label[lang] ??
+        BANNER_STAGES[1].label.en
+      );
+    }
+    if (step === 'verifying_hadith_isnad') {
+      return (
+        SEVEN_AGENT_ASYNC_STAGE_COPY.verifying_hadith_isnad.label[lang] ??
+        BANNER_STAGES[1].label[lang] ??
+        BANNER_STAGES[1].label.en
+      );
+    }
     return BANNER_STAGES[1].label[lang] ?? BANNER_STAGES[1].label.en;
   }
-  if (step === 'understand' || step === 'search' || step === 'planning') {
+  if (
+    step === 'understand' ||
+    step === 'search' ||
+    step === 'planning' ||
+    step === 'opening_quran_tafsir'
+  ) {
+    if (step === 'opening_quran_tafsir') {
+      return (
+        SEVEN_AGENT_ASYNC_STAGE_COPY.opening_quran_tafsir.label[lang] ??
+        BANNER_STAGES[0].label[lang] ??
+        BANNER_STAGES[0].label.en
+      );
+    }
     return BANNER_STAGES[0].label[lang] ?? BANNER_STAGES[0].label.en;
   }
   let chosen = BANNER_STAGES[0];
@@ -570,6 +610,7 @@ export function SevenAgentCountdownCard({
   traditions = ['islam'],
   backendStep = null,
   complete = false,
+  asyncStage = null,
 }: {
   question?: string;
   lang: Lang;
@@ -580,9 +621,17 @@ export function SevenAgentCountdownCard({
   backendStep?: string | null;
   /** When backend resolves, snap all agents to 100% with zero artificial delay. */
   complete?: boolean;
+  /** Islamic Deep Research async poll stage — composed with timeline elapsed clock. */
+  asyncStage?: SevenAgentAsyncStage | null;
 }) {
   const comparative = researchMode === 'comparative';
-  const countdown = useResearchCountdown(true, totalSeconds, { complete, backendStep });
+  // Prefer async synthesis stage over coarse job.progress.step when both are present.
+  const effectiveBackendStep =
+    !comparative && asyncStage && asyncStage !== 'failed' ? asyncStage : backendStep;
+  const countdown = useResearchCountdown(true, totalSeconds, {
+    complete,
+    backendStep: effectiveBackendStep,
+  });
   const { elapsedSeconds, elapsedLabel, percent } = countdown;
   const timeline = useMemo(
     () => buildAgentTimeline(elapsedSeconds, complete, lang),
@@ -611,7 +660,13 @@ export function SevenAgentCountdownCard({
     ? (COMPARATIVE_ROLE_STAGES[activeStageIndex]?.number ?? activeStageIndex + 1)
     : countdown.activeStageNumber;
 
-  const bannerStage = resolveBannerStage(elapsedSeconds, backendStep, complete, lang);
+  const asyncCopy =
+    !comparative && asyncStage && asyncStage !== 'failed'
+      ? SEVEN_AGENT_ASYNC_STAGE_COPY[asyncStage]
+      : null;
+  const bannerStage = asyncCopy
+    ? asyncCopy.label[lang]
+    : resolveBannerStage(elapsedSeconds, effectiveBackendStep, complete, lang);
 
   const headline = comparative
     ? lang === 'ta'
@@ -619,11 +674,13 @@ export function SevenAgentCountdownCard({
       : lang === 'si'
         ? `සංසන්දනාත්මක භූමිකා 7 මූලාශ්‍ර සහ සත්‍යාපනය ක්‍රියාත්මක කරමින් සිටී…`
         : `7 Comparative roles are opening sources & verifying the script…`
-    : lang === 'ta'
-      ? `7 சிறப்பு முகவர்கள் ஆதாரங்களையும் நவீன அறிவியலையும் ஆய்வு செய்கின்றனர்…`
-      : lang === 'si'
-        ? `විශේෂඥ නියෝජිතයින් 7 දෙනා මූලාශ්‍ර සහ නවීන විද්‍යාව විශ්ලේෂණය කරමින් සිටී…`
-        : `7 Specialist Agents are analyzing primary sources & modern science…`;
+    : asyncCopy
+      ? asyncCopy.label[lang]
+      : lang === 'ta'
+        ? `7 சிறப்பு முகவர்கள் ஆதாரங்களையும் நவீன அறிவியலையும் ஆய்வு செய்கின்றனர்…`
+        : lang === 'si'
+          ? `විශේෂඥ නියෝජිතයින් 7 දෙනා මූලාශ්‍ර සහ නවීන විද්‍යාව විශ්ලේෂණය කරමින් සිටී…`
+          : `7 Specialist Agents are analyzing primary sources & modern science…`;
 
   const subline = comparative
     ? lang === 'ta'
@@ -631,11 +688,17 @@ export function SevenAgentCountdownCard({
       : lang === 'si'
         ? `ගතවූ කාලය: ${elapsedLabel} · ${bannerStage}`
         : `Elapsed ${elapsedLabel} · ${bannerStage}`
-    : lang === 'ta'
-      ? `கழிந்த நேரம்: ${elapsedLabel} · ${bannerStage}`
-      : lang === 'si'
-        ? `ගතවූ කාලය: ${elapsedLabel} · ${bannerStage}`
-        : `Elapsed ${elapsedLabel} · ${bannerStage}`;
+    : asyncCopy
+      ? lang === 'ta'
+        ? `கழிந்த நேரம்: ${elapsedLabel} · ${asyncCopy.detail.ta}`
+        : lang === 'si'
+          ? `ගතවූ කාලය: ${elapsedLabel} · ${asyncCopy.detail.si}`
+          : `Elapsed ${elapsedLabel} · ${asyncCopy.detail.en}`
+      : lang === 'ta'
+        ? `கழிந்த நேரம்: ${elapsedLabel} · ${bannerStage}`
+        : lang === 'si'
+          ? `ගතවූ කාලය: ${elapsedLabel} · ${bannerStage}`
+          : `Elapsed ${elapsedLabel} · ${bannerStage}`;
 
   const circumference = 2 * Math.PI * 42;
   const strokeDashoffset = circumference - (percent / 100) * circumference;
@@ -651,7 +714,8 @@ export function SevenAgentCountdownCard({
       data-testid="seven-agent-countdown-card"
       data-research-mode={researchMode}
       data-progress-mode="elapsed-asymptotic"
-      data-backend-step={backendStep ?? undefined}
+      data-backend-step={effectiveBackendStep ?? undefined}
+      data-async-stage={asyncStage ?? undefined}
       data-complete={complete ? 'true' : 'false'}
       aria-live="polite"
       style={{

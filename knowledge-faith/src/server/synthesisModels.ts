@@ -9,7 +9,7 @@
 
 /**
  * Primary Gemini synthesis order for new production keys.
- * Four models × ~22s ≈ 88s under the 90s seven-agent budget (single attempts).
+ * Four models × ~22s ≈ 88s under the 120s seven-agent budget (single attempts).
  * Remaining-budget clamping skips starts that no longer fit; temp retries only
  * when another preferred window remains. Omit retired 2.5 (404 for new keys).
  */

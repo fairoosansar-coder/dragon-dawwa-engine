@@ -284,11 +284,13 @@ describe('seven-agent audit fixes — ResearchDesk precedence & badges', () => {
     assert.match(deskSource, /sevenAgentRemote\.reload\(\)/);
     assert.match(deskSource, /parallelSettled/);
     assert.match(deskSource, /prior\.parallel === 'running'/);
-    assert.match(deskSource, /if \(sevenAgentRemote\.loading\) return;/);
+    assert.match(deskSource, /if \(sevenAgentRemote\.loading \|\| sevenAgentAsyncBusy\) return;/);
     assert.match(deskSource, /settlement pending|leave priorEvidenceSyncRef untouched|stays pending/i);
     assert.equal(/needsHydrationRefresh\s*=\s*[\s\S]*?parallelSettled\s*\|\|/.test(deskSource), false);
     // Consume settle only after the loading skip (loading return precedes prior update for settle path).
-    const loadingGuardIdx = deskSource.indexOf('if (sevenAgentRemote.loading) return;');
+    const loadingGuardIdx = deskSource.indexOf(
+      'if (sevenAgentRemote.loading || sevenAgentAsyncBusy) return;',
+    );
     const settleConsumeIdx = deskSource.indexOf(
       'priorEvidenceSyncRef.current = {\n      job: jobStatus,\n      parallel: parallelStatus,\n    };\n    const needsHydrationRefresh',
     );
@@ -311,7 +313,7 @@ describe('seven-agent audit fixes — ResearchDesk precedence & badges', () => {
     assert.match(boardSource, /retry-seven-agent-synthesis-btn/);
     assert.match(boardSource, /synthesis-unavailable-audio-locked/);
     assert.match(deskSource, /next\.delete\('reportId'\)/);
-    assert.match(deskSource, /force question-based live synthesis/);
+    assert.match(deskSource, /force question-based async synthesis/);
   });
 });
 

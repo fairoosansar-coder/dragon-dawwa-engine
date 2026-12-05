@@ -106,6 +106,11 @@ import {
   runSevenAgentResearch,
   toggleServerSavedDossier,
 } from './src/server/sevenAgentService.ts';
+import {
+  publicSevenAgentAsyncPayload,
+  readSevenAgentAsyncJob,
+  startSevenAgentAsyncJob,
+} from './src/server/research/sevenAgentJobs.ts';
 import { serveHadithShareLanding, serveVerseOgImage, serveVerseShareLanding } from './src/server/shareLanding.ts';
 import { extractHadithFromMedia } from './src/engine/server/hadithOcrService.ts';
 import { transcribeAudioWithGemini } from './src/engine/server/geminiAudioTranscribe.ts';
@@ -549,12 +554,42 @@ const sevenAgentHandler = route(async (req, res) => {
   const lang = toLang(req.method === 'POST' ? req.body?.lang : req.query.lang);
   const jobRaw = req.method === 'POST' ? req.body?.jobId ?? req.body?.job : req.query.jobId ?? req.query.job;
   const jobId = typeof jobRaw === 'string' && jobRaw.trim() ? jobRaw.trim() : null;
+  const preferAsync =
+    req.method === 'POST' &&
+    (req.body?.async === true || req.query.async === '1' || req.body?.async === '1');
+  if (preferAsync) {
+    // Return immediately — client polls /api/research/status/:jobId every 2s.
+    const { job } = startSevenAgentAsyncJob({
+      question,
+      lang,
+      researchJobId: jobId,
+    });
+    res.status(202).json(publicSevenAgentAsyncPayload(job));
+    return;
+  }
   res.json(await runSevenAgentResearch(question, lang, { jobId }));
 });
 
 // Paid Parallel Search + Claude/Gemini synthesis — auth + daily cap required.
 app.get('/api/research/seven-agents', requireSeekerAuth, researchDailyLimiter, sevenAgentHandler);
 app.post('/api/research/seven-agents', requireSeekerAuth, researchDailyLimiter, sevenAgentHandler);
+
+/**
+ * Unified async research status poll (Islamic Deep Research 7-Agent jobs).
+ * Comparative keeps /api/research/comparative/jobs/:id; Islamic uses this path.
+ * Registered before /api/research/seven-agents/:id so "status" is never captured as an id.
+ */
+app.get(
+  '/api/research/status/:jobId',
+  requireSeekerAuth,
+  route(async (req, res) => {
+    const id = String(req.params.jobId ?? '').trim();
+    if (!id) throw new UpstreamError('jobId is required', 400);
+    const found = readSevenAgentAsyncJob(id);
+    if (!found) throw new UpstreamError('Research job not found.', 404);
+    res.json(publicSevenAgentAsyncPayload(found));
+  }),
+);
 
 app.get(
   '/api/research/seven-agents/history',
