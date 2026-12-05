@@ -204,11 +204,12 @@ export function parseSuttaLocator(text: string): SuttaLocator | null {
   const explicit: Array<{ loc: SuttaLocator; score: number }> = [];
 
   // Explicit Dhammapada chapter (must not be treated as a verse number — Chapter 99/30 are missing).
-  // Accept both “Dhammapada Chapter N” and “Chapter N of the Dhammapada”.
+  // Accept “Dhammapada Chapter N”, “Chapter N of the Dhammapada”, and abbreviated “Dhp Ch 30”.
   // Valid chapters map to canonical verse-range UIDs (Chapter 1 → dhp1-20).
   const dhpChapter =
     normalised.match(/\bdhammapada\s+chapter\s+(\d{1,3})\b/i)
-    ?? normalised.match(/\bchapter\s+(\d{1,3})\s+of\s+(?:the\s+)?dhammapada\b/i);
+    ?? normalised.match(/\bchapter\s+(\d{1,3})\s+of\s+(?:the\s+)?dhammapada\b/i)
+    ?? normalised.match(/\bdhp\s+ch(?:apter)?\.?\s*(\d{1,3})\b/i);
   if (dhpChapter) {
     const chapter = Number(dhpChapter[1]);
     const rangeUid = Number.isInteger(chapter) ? DHP_CHAPTER_RANGE_UIDS[chapter] : undefined;

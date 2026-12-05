@@ -17,7 +17,7 @@ import { sunnahComHadithUrl } from '../../../shared/sunnahReference.ts';
 import { getHadith } from '../../hadith.ts';
 import type { ResearchPorts } from '../engine.ts';
 import type { AdapterFetchResult, PrimaryTextQuery, TraditionSourceAdapter } from './types.ts';
-import { auditCanonicalBounds } from '../../../shared/research/canonicalBounds.ts';
+import { auditCanonicalBounds, QURAN_AYAH_COUNTS } from '../../../shared/research/canonicalBounds.ts';
 import { missingEditionResult } from './types.ts';
 
 /**
@@ -187,7 +187,8 @@ export function parseQuranSurahCitation(question: string): QuranSurahCitation | 
     const surah = Number(withAyah[1]);
     const ayah = Number(withAyah[2]);
     if (!Number.isInteger(surah) || !Number.isInteger(ayah)) return null;
-    const knownMissing = surah < 1 || surah > 114 || ayah < 1;
+    const maxAyah = surah >= 1 && surah <= 114 ? (QURAN_AYAH_COUNTS[surah - 1] ?? 0) : 0;
+    const knownMissing = surah < 1 || surah > 114 || ayah < 1 || ayah > maxAyah;
     return {
       surah,
       ayah,
@@ -250,7 +251,8 @@ export function ayahHint(question: string): QuranAyahHint | null {
   if (explicit) {
     const surah = Number(explicit[1]);
     const ayah = Number(explicit[2]);
-    if (Number.isInteger(surah) && Number.isInteger(ayah) && surah >= 1 && surah <= 114 && ayah >= 1) {
+    const maxAyah = surah >= 1 && surah <= 114 ? (QURAN_AYAH_COUNTS[surah - 1] ?? 0) : 0;
+    if (Number.isInteger(surah) && Number.isInteger(ayah) && surah >= 1 && surah <= 114 && ayah >= 1 && ayah <= maxAyah) {
       return { surah, ayah };
     }
   }

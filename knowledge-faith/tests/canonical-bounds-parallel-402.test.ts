@@ -77,6 +77,17 @@ describe('canonical bounds audit (false-premise trap)', () => {
     assert.equal(audit.hasInvalidCitation, true);
     assert.equal(audit.invalid[0]?.reason, 'ayah_out_of_range');
   });
+
+  it('flags reverse-order out-of-range Qur’an citations', () => {
+    const audit = auditCanonicalBounds('What does 115:1 Qur’an say about the end?');
+    assert.equal(audit.hasInvalidCitation, true);
+    assert.ok(audit.invalid.some(item => item.corpus === 'quran' && /115/.test(item.cited)));
+  });
+
+  it('does not treat Psalm 119:105 as a Qur’an citation', () => {
+    const audit = auditCanonicalBounds('Compare Qur’an with Psalm 119:105 on guidance');
+    assert.equal(audit.invalid.some(item => item.corpus === 'quran'), false);
+  });
 });
 
 describe('locator parsers recognise reverse-order / chapter-only traps', () => {
@@ -108,6 +119,34 @@ describe('locator parsers recognise reverse-order / chapter-only traps', () => {
     assert.equal(loc!.chapter, 2);
     assert.equal(loc!.verse, 47);
     assert.equal(loc!.knownMissing, undefined);
+  });
+
+  it('prefers BG 2.47 when parenthetical with chapter-only wording', () => {
+    const loc = parseGitaLocator('Bhagavad Gita Chapter 2 (BG 2.47)');
+    assert.ok(loc);
+    assert.equal(loc!.chapter, 2);
+    assert.equal(loc!.verse, 47);
+  });
+
+  it('does not invent verse 1 for chapter-only Gita requests', () => {
+    const loc = parseGitaLocator('Explain Bhagavad Gita Chapter 2 on duty');
+    assert.ok(loc);
+    assert.equal(loc!.chapter, 2);
+    assert.equal(loc!.verse, null);
+    assert.equal(loc!.knownMissing, false);
+  });
+
+  it('marks Dhp Ch 30 as knownMissing in the sutta parser', () => {
+    const loc = parseSuttaLocator('Compare Dhp Ch 30 with Qur’an 81:1');
+    assert.ok(loc);
+    assert.equal(loc!.collection, 'Dhp');
+    assert.equal(loc!.knownMissing, true);
+  });
+
+  it('marks Surah 112:99 as knownMissing via ayah bounds', () => {
+    const cited = parseQuranSurahCitation('What does Surah 112:99 say?');
+    assert.ok(cited);
+    assert.equal(cited!.knownMissing, true);
   });
 });
 

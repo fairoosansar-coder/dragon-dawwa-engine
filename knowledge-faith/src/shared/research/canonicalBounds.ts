@@ -186,6 +186,15 @@ export function findInvalidQuranCitations(text: string): InvalidCitation[] {
     recordInvalidSurah(out, Number(m[1]));
   }
 
+  // Reverse-order: "115:1 Qur’an" / "115:1 of the Qur’an"
+  const reverseOrder = new RegExp(
+    `${UB}(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${UE}[^\\p{L}\\p{N}]{0,12}${UB}(?:qur['’ʼ]?an|quran|surah|sura|குர்ஆன்|කුර්ආන)${UE}`,
+    'giu',
+  );
+  while ((m = reverseOrder.exec(normalised)) !== null) {
+    recordInvalidAyah(out, Number(m[1]), Number(m[2]));
+  }
+
   return out;
 }
 

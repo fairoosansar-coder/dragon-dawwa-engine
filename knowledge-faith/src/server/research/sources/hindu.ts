@@ -67,6 +67,7 @@ export function parseGitaLocator(text: string): GitaLocator | null {
     return { chapter, verse, raw: `Bhagavad Gita ${chapter}.${verse}` };
   }
   // Chapter-only only when no more specific verse locator exists.
+  // Never invent verse 1 — require an explicit verse for retrieval.
   const chapterOnly =
     normalised.match(/\b(?:bhagavad\s*gita|gita|bg)\s+chapter\s+(\d{1,2})\b/i)
     ?? normalised.match(/\bchapter\s+(\d{1,2})\s+of\s+(?:the\s+)?(?:bhagavad\s*gita|gita)\b/i);
@@ -76,7 +77,7 @@ export function parseGitaLocator(text: string): GitaLocator | null {
     const knownMissing = chapter < 1 || chapter > 18;
     return {
       chapter,
-      verse: knownMissing ? null : 1,
+      verse: null,
       raw: `Bhagavad Gita Chapter ${chapter}`,
       knownMissing,
     };
@@ -247,6 +248,13 @@ export function createHinduAdapter(): TraditionSourceAdapter {
             `Non-Existent Citation Notice: ${loc.raw} is outside the Bhagavad Gita (chapters 1–18). No keyword verse was substituted.`,
           );
         }
+        if (loc && loc.verse == null) {
+          return missingEditionResult(
+            'iitk-heritage',
+            loc.raw,
+            `${loc.raw} names a chapter only. Provide an explicit verse (e.g. Bhagavad Gita 2.47); verse 1 was not invented.`,
+          );
+        }
         const records = hinduFixtureRecords(query);
         if (!records.length) {
           return missingEditionResult(
@@ -271,11 +279,18 @@ export function createHinduAdapter(): TraditionSourceAdapter {
           'No Hindu work/section/verse locator resolved (e.g. Bhagavad Gita 2.47). No model memory was substituted.',
         );
       }
-      if (loc.knownMissing || loc.verse == null) {
+      if (loc.knownMissing) {
         return missingEditionResult(
           'iitk-heritage',
           loc.raw,
           `Non-Existent Citation Notice: ${loc.raw} is outside the Bhagavad Gita (chapters 1–18). No keyword verse was substituted.`,
+        );
+      }
+      if (loc.verse == null) {
+        return missingEditionResult(
+          'iitk-heritage',
+          loc.raw,
+          `${loc.raw} names a chapter only. Provide an explicit verse (e.g. Bhagavad Gita 2.47); verse 1 was not invented.`,
         );
       }
       const signal = query.signal ?? AbortSignal.timeout(15_000);

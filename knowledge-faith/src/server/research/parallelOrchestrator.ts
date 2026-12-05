@@ -435,11 +435,11 @@ export async function orchestrateDomainResearch(input: {
       ?? run.parallelConsult?.setup
       ?? parallelBillingFallbackWarning(parallel?.httpStatus ?? run.parallelConsult?.httpStatus ?? 402, input.language);
     prependNotes.push(warn);
-    // Attach to a real configured agent (reconciliation / source-check / edition / first specialist).
-    // Domain configs do not define a "deep-research" id — never depend on that regex.
+    // Prefer the configured source-review agent (`source-check` / `edition` / `hadeethenc`),
+    // then reconciliation, then any specialist — always append even if that agent already ran.
     const target =
-      agents.find(agent => agent.id === 'reconciliation')
-      ?? agents.find(agent => agent.id === 'source-check' || agent.id === 'edition')
+      agents.find(agent => agent.id === 'source-check' || agent.id === 'edition' || agent.id === 'hadeethenc')
+      ?? agents.find(agent => agent.id === 'reconciliation')
       ?? agents.find(agent => !config.agents.find(item => item.id === agent.id)?.evidence.includes('aggregated'))
       ?? agents[0];
     if (target) {
