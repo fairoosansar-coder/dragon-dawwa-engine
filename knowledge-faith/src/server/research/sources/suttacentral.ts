@@ -203,13 +203,16 @@ export function parseSuttaLocator(text: string): SuttaLocator | null {
   const normalised = text.replace(/\s+/g, ' ').trim();
   const explicit: Array<{ loc: SuttaLocator; score: number }> = [];
 
-  // Explicit Dhammapada chapter (must not be treated as a verse number — Chapter 99 is missing).
+  // Explicit Dhammapada chapter (must not be treated as a verse number — Chapter 99/30 are missing).
+  // Accept both “Dhammapada Chapter N” and “Chapter N of the Dhammapada”.
   // Valid chapters map to canonical verse-range UIDs (Chapter 1 → dhp1-20).
-  const dhpChapter = normalised.match(/\bdhammapada\s+chapter\s+(\d{1,3})\b/i);
+  const dhpChapter =
+    normalised.match(/\bdhammapada\s+chapter\s+(\d{1,3})\b/i)
+    ?? normalised.match(/\bchapter\s+(\d{1,3})\s+of\s+(?:the\s+)?dhammapada\b/i);
   if (dhpChapter) {
     const chapter = Number(dhpChapter[1]);
     const rangeUid = Number.isInteger(chapter) ? DHP_CHAPTER_RANGE_UIDS[chapter] : undefined;
-    const knownMissing = !rangeUid;
+    const knownMissing = !rangeUid || chapter < 1 || chapter > DHP_CHAPTER_COUNT;
     const loc: SuttaLocator = {
       collection: 'Dhp',
       discourse: `Chapter ${chapter}`,
@@ -513,11 +516,19 @@ export function createSuttaCentralAdapter(): TraditionSourceAdapter {
     rights: { ...BUDDHIST_SOURCE_RIGHTS },
     async fetchPrimary(query) {
       if (query.fixtureMode) {
+        const loc = parseSuttaLocator(query.locatorHint ?? query.question);
+        if (loc?.knownMissing) {
+          return missingEditionResult(
+            'suttacentral-bilara',
+            loc.raw,
+            `Non-Existent Citation Notice: ${loc.raw} is outside the Dhammapada (chapters 1–${DHP_CHAPTER_COUNT}, ${423} verses). No keyword verse was substituted.`,
+          );
+        }
         const records = buddhistFixtureRecords(query);
         if (!records.length) {
           return missingEditionResult(
             'suttacentral-bilara',
-            parseSuttaLocator(query.locatorHint ?? query.question)?.raw ?? 'requested passage',
+            loc?.raw ?? 'requested passage',
             'No fixture text exists for this sutta locator. No model memory was substituted.',
           );
         }
@@ -538,7 +549,11 @@ export function createSuttaCentralAdapter(): TraditionSourceAdapter {
         );
       }
       if (loc.knownMissing) {
-        return missingEditionResult('suttacentral-bilara', loc.raw);
+        return missingEditionResult(
+          'suttacentral-bilara',
+          loc.raw,
+          `Non-Existent Citation Notice: ${loc.raw} is outside the Dhammapada (chapters 1–${DHP_CHAPTER_COUNT}, ${423} verses). No keyword verse was substituted.`,
+        );
       }
       const signal = query.signal ?? AbortSignal.timeout(15_000);
       const now = new Date().toISOString();

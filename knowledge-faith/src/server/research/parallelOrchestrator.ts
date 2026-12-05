@@ -25,7 +25,14 @@ import {
 import { agentsThatRan, writeBroadcastScript, type BroadcastAgent } from './broadcastScript.ts';
 import type { ResearchPorts, ResearchRun } from './engine.ts';
 import { findCompletedResearch, storedAnalysisJson, type LookupOptions } from '../researchIdempotency.ts';
-import { awaitParallelResult, type ParallelAgentReport, type ParallelConsult } from './parallelTask.ts';
+import { auditCanonicalBounds } from '../../shared/research/canonicalBounds.ts';
+import {
+  awaitParallelResult,
+  isParallelBillingOrRateLimit,
+  parallelBillingFallbackWarning,
+  type ParallelAgentReport,
+  type ParallelConsult,
+} from './parallelTask.ts';
 import { writeHostReconciliation, type HostReconciliationResult } from './finalSynthesis.ts';
 import { expandSemanticQuery, mergeExpansionQueries } from './semanticExpansion.ts';
 
@@ -395,8 +402,36 @@ export async function orchestrateDomainResearch(input: {
   }
 
   const agents = buildDomainAgents(config, run.dossier.passages, parallel?.agentReports ?? run.parallelConsult?.agentReports ?? [], input.language);
+  const boundsAudit = auditCanonicalBounds(question);
+  const billingFallback = isParallelBillingOrRateLimit(parallel ?? run.parallelConsult);
+  const localOpens = run.dossier.passages.filter(passage => passage.source.provider !== 'Parallel' && passage.text.trim().length > 0);
+  // Parallel 402/429 must not halt research when direct primary adapters opened evidence
+  // or when the planner already issued Non-Existent Citation Notices.
   if (!agentsThatRan(agents).some(agent => !config.agents.find(item => item.id === agent.id)?.evidence.includes('aggregated'))) {
-    throw new Error('The research engine and Parallel returned no sourced agent findings. An empty result was not marked as a completed answer.');
+    if (billingFallback && (localOpens.length > 0 || boundsAudit.hasInvalidCitation)) {
+      // Continue: Agent 7 / verification routes through direct adapters; HadeethEnc unchanged.
+    } else {
+      throw new Error('The research engine and Parallel returned no sourced agent findings. An empty result was not marked as a completed answer.');
+    }
+  }
+  if (billingFallback) {
+    const warn = parallel?.setup
+      ?? run.parallelConsult?.setup
+      ?? parallelBillingFallbackWarning(parallel?.httpStatus ?? run.parallelConsult?.httpStatus ?? 402, input.language);
+    const deep = agents.find(agent => /deep|verification|agent\s*7/i.test(`${agent.id} ${agent.role}`));
+    if (deep && deep.status !== 'ran') {
+      deep.status = localOpens.length || boundsAudit.hasInvalidCitation ? 'ran' : deep.status;
+      deep.finding = [
+        warn,
+        localOpens.length ? `Opened ${localOpens.length} direct primary record(s) without Parallel.` : '',
+        boundsAudit.hasInvalidCitation ? (boundsAudit.noticeBlock[input.language] || boundsAudit.noticeBlock.en) : '',
+      ].filter(Boolean).join(' ');
+      deep.sources = localOpens.slice(0, 6).map(passage => ({
+        title: passage.source.title || passage.locator,
+        url: passage.source.canonicalUrl,
+        excerpt: passage.text.slice(0, 280),
+      }));
+    }
   }
   const synthesize = input.deps && 'writeHostReconciliation' in input.deps
     ? input.deps.writeHostReconciliation
