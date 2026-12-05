@@ -509,15 +509,19 @@ export function UnifiedStudioPack({
             data-testid="bayan-chapter-indicator"
             className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-900"
           >
-            {chapterLabel
-              || (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))}
+            {activeCard === 'bayan'
+              ? chapterLabel
+                || (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))
+              : (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))}
           </span>
           <span
             data-testid="bayan-speaker-badge"
             className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[10px] font-bold text-stone-700"
           >
             <Mic className="mr-1 inline h-3 w-3" aria-hidden />
-            {speakerLabel || bayanSpeakerBadge('narrator', lang)}
+            {activeCard === 'bayan'
+              ? speakerLabel || bayanSpeakerBadge('narrator', lang)
+              : bayanSpeakerBadge('narrator', lang)}
           </span>
           <button
             type="button"

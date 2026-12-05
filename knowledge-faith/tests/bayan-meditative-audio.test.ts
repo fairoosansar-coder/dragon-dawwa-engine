@@ -123,6 +123,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(pack, /Download Podcast MP3|roundtable-download-mp3/);
     assert.match(pack, /turnIndexForLineId|chapterSeek/);
     assert.match(pack, /resumeMixExclusive|claimPlayback/);
+    assert.match(pack, /activeCard === 'bayan'/);
     assert.match(server, /\/api\/research\/seven-agents\/bayan-mix/);
     assert.match(server, /synthesizeRoundtableStudioVoice/);
     assert.match(server, /bedDb: -21/);
@@ -139,5 +140,18 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     );
     assert.match(rtVoices, /gemini-2\.5-flash-tts/);
     assert.equal(/si-LK-Standard-[ABC]/.test(rtVoices), false);
+    assert.match(rtVoices, /AbortSignal\.any|signalWithTimeout/);
+    const bayanVoices = readFileSync(
+      path.join(process.cwd(), 'src/server/audio/bayanVoices.ts'),
+      'utf8',
+    );
+    assert.match(bayanVoices, /AbortSignal\.any|signalWithTimeout/);
+    assert.match(bayanVoices, /ephemeral — not cached|Do NOT persist offline/);
+    const bayanPkg = readFileSync(
+      path.join(process.cwd(), 'src/server/audio/bayanPackage.ts'),
+      'utf8',
+    );
+    assert.equal(/Buffer\.concat\(chunkBuffers\)/.test(bayanPkg), false);
+    assert.match(bayanPkg, /\$\{segment\.id\}#\$\{i \+ 1\}|mixSegments/);
   });
 });

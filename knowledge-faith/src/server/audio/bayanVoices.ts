@@ -1,7 +1,7 @@
 /**
  * Agent 07 Bayan dual-voice TTS routing.
  * EN/TA → ElevenLabs eleven_v3 (Chris presenter / Brian narrator).
- * SI → Google Cloud TTS si-LK-Standard-B, with ElevenLabs eleven_v3 fallback.
+ * SI → Google Gemini-TTS gemini-2.5-flash-tts (si-LK), with ElevenLabs eleven_v3 fallback.
  * Honors LEVENLABS_API_KEY alias.
  */
 
@@ -117,6 +117,15 @@ function writeCache(hash: string, entry: BayanVoiceClip): void {
   }
 }
 
+/** Honor client cancel AND a hard upstream timeout (routes always pass cancel.signal). */
+function signalWithTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
+  if (!signal) return timeout;
+  return typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([signal, timeout])
+    : timeout;
+}
+
 function offlineSynthWav(durationSec = 1.1, hz = 196): BayanVoiceClip {
   const sampleRate = 44100;
   const samples = Math.floor(sampleRate * durationSec);
@@ -174,7 +183,7 @@ async function synthesizeElevenV3(input: {
         'xi-api-key': apiKey,
         Accept: 'audio/mpeg',
       },
-      signal: input.signal ?? AbortSignal.timeout(35_000),
+      signal: signalWithTimeout(input.signal, 35_000),
       body: JSON.stringify({
         text: input.text,
         model_id: ELEVEN_V3,
@@ -239,7 +248,7 @@ async function synthesizeGoogleSi(input: {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: input.signal ?? AbortSignal.timeout(35_000),
+        signal: signalWithTimeout(input.signal, 35_000),
         body: JSON.stringify({
           input: {
             prompt: `${pacePrompt} Target relative pace ${speakingRate}, pitch bias ${pitch}.`,

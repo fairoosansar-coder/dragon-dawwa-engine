@@ -1,7 +1,7 @@
 /**
  * Classic High-Energy 7-Agent Roundtable cast:
  * Feroz→Chris, Tariq→Daniel, Farhan→Bill, Zainab→Sarah.
- * EN/TA: ElevenLabs eleven_v3. SI: Google Cloud TTS si-LK with distinct pitch/rate + ElevenLabs fallback.
+ * EN/TA: ElevenLabs eleven_v3. SI: Google Gemini-TTS si-LK with distinct pitch/rate + ElevenLabs fallback.
  */
 
 import type { Lang } from '../../shared/sources.ts';
@@ -15,6 +15,15 @@ import {
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
 
 export type RoundtableSeat = 'host' | 'hadith' | 'fiqh' | 'science';
+
+/** Honor client cancel AND a hard upstream timeout (routes always pass cancel.signal). */
+function signalWithTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const timeout = AbortSignal.timeout(ms);
+  if (!signal) return timeout;
+  return typeof AbortSignal.any === 'function'
+    ? AbortSignal.any([signal, timeout])
+    : timeout;
+}
 
 export interface RoundtableStudioVoice {
   seat: RoundtableSeat;
@@ -112,7 +121,7 @@ async function synthesizeElevenV3Voice(input: {
         'xi-api-key': apiKey,
         Accept: 'audio/mpeg',
       },
-      signal: input.signal ?? AbortSignal.timeout(35_000),
+      signal: signalWithTimeout(input.signal, 35_000),
       body: JSON.stringify({
         text: input.text,
         model_id: 'eleven_v3',
@@ -182,7 +191,7 @@ async function synthesizeGoogleSiSeat(input: {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: input.signal ?? AbortSignal.timeout(35_000),
+        signal: signalWithTimeout(input.signal, 35_000),
         body: JSON.stringify({
           input: {
             prompt: pacePrompt,

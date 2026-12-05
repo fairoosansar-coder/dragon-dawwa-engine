@@ -83,50 +83,50 @@ export async function buildMeditativeBayanPackage(input: {
   }
 
   const clips = [];
+  const mixSegments: BayanScriptSegment[] = [];
   const voiceCast: BayanPackageResult['voiceCast'] = [];
 
   for (const segment of segments) {
     if (input.signal?.aborted) throw new Error('Bayan package cancelled by client.');
+    // Keep each TTS chunk as its own clip — never Buffer.concat encoded MP3/WAV
+    // (a second frame header mid-buffer breaks toPcmWav and drops the movement).
     const chunks = chunkSpeechForTts(segment.text, 2200);
-    const chunkBuffers: Buffer[] = [];
-    let lastClip = null as Awaited<ReturnType<typeof synthesizeBayanVoice>> | null;
-    for (const chunk of chunks.length ? chunks : [segment.text]) {
+    const parts = chunks.length ? chunks : [segment.text];
+    for (let i = 0; i < parts.length; i++) {
       if (input.signal?.aborted) throw new Error('Bayan package cancelled by client.');
       const voice = await synthesizeBayanVoice({
-        text: chunk,
+        text: parts[i]!,
         role: segment.role,
         lang,
         speakRate: segment.speakRate,
         signal: input.signal,
       });
-      lastClip = voice;
-      chunkBuffers.push(Buffer.from(voice.audioBase64, 'base64'));
+      const segmentId = i === 0 ? segment.id : `${segment.id}#${i + 1}`;
+      clips.push({
+        segmentId,
+        role: segment.role,
+        movementId: segment.movementId,
+        audioBase64: voice.audioBase64,
+        mimeType: voice.mimeType,
+      });
+      mixSegments.push({
+        ...segment,
+        id: segmentId,
+        text: parts[i]!,
+      });
+      voiceCast.push({
+        segmentId,
+        role: segment.role,
+        provider: voice.provider,
+        modelId: voice.modelId,
+        voiceId: voice.voiceId,
+      });
     }
-    if (!lastClip || !chunkBuffers.length) continue;
-    // Concatenate MP3/WAV chunk buffers when a segment was split.
-    const audioBase64 =
-      chunkBuffers.length === 1
-        ? chunkBuffers[0]!.toString('base64')
-        : Buffer.concat(chunkBuffers).toString('base64');
-    clips.push({
-      segmentId: segment.id,
-      role: segment.role,
-      movementId: segment.movementId,
-      audioBase64,
-      mimeType: lastClip.mimeType,
-    });
-    voiceCast.push({
-      segmentId: segment.id,
-      role: segment.role,
-      provider: lastClip.provider,
-      modelId: lastClip.modelId,
-      voiceId: lastClip.voiceId,
-    });
   }
 
   const mix = await mixMeditativeBayanEpisode({
     clips,
-    segments,
+    segments: mixSegments,
     signal: input.signal,
   });
 
