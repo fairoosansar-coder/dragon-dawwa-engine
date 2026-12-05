@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   extractSuggestedGeminiModel,
   looksLikeGeminiModel,
+  remainingModelTimeoutMs,
   resolveAnthropicSynthesisModel,
   resolveAnthropicSynthesisModels,
   resolveGeminiPrimaryAlias,
@@ -10,6 +11,7 @@ import {
   resolveGeminiTextModels,
   sanitizeAnthropicModel,
   sanitizeGeminiModel,
+  SYNTHESIS_PREFERRED_PER_MODEL_MS,
   synthesisPerModelTimeoutMs,
 } from '../src/server/synthesisModels.ts';
 
@@ -42,7 +44,14 @@ describe('synthesisModels registry', () => {
       'gemini-flash-latest',
     ]);
     assert.equal(resolveGeminiSynthesisModels({})[0], 'gemini-3.5-flash');
-    assert.ok(resolveGeminiSynthesisModels({}).includes('gemini-2.5-flash'));
+    assert.deepEqual(resolveGeminiSynthesisModels({}), [
+      'gemini-3.5-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3.6-flash',
+      'gemini-3.8-flash',
+      'gemini-flash-latest',
+    ]);
+    assert.equal(resolveGeminiSynthesisModels({}).includes('gemini-2.5-flash'), false);
     assert.deepEqual(
       resolveGeminiTextModels({ GEMINI_MODEL: 'gemini-1.5-pro' }),
       [
@@ -84,10 +93,12 @@ describe('synthesisModels registry', () => {
     );
   });
 
-  it('splits the overall synthesis budget across the full model chain', () => {
-    assert.equal(synthesisPerModelTimeoutMs(7, 90_000), 12_142);
-    assert.equal(synthesisPerModelTimeoutMs(4, 90_000), 21_250);
-    assert.ok(synthesisPerModelTimeoutMs(7, 90_000) * 7 <= 85_000);
+  it('keeps a full preferred per-model window and clamps to remaining budget', () => {
+    assert.equal(synthesisPerModelTimeoutMs(7, 90_000), SYNTHESIS_PREFERRED_PER_MODEL_MS);
+    assert.equal(SYNTHESIS_PREFERRED_PER_MODEL_MS, 22_000);
+    assert.equal(remainingModelTimeoutMs(22_000, 90_000), 22_000);
+    assert.equal(remainingModelTimeoutMs(22_000, 18_000), 16_000);
+    assert.equal(remainingModelTimeoutMs(22_000, 4_000), null);
   });
 
   it('resolves Anthropic env aliases including CLAUDE_MODEL / ANTHROPIC_MODEL', () => {

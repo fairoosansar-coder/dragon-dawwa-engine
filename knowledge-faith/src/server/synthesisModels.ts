@@ -7,17 +7,22 @@
  * first; keep 2.5 last for older keys that still serve them.
  */
 
-/** Primary Gemini synthesis / text order for new production keys. */
+/**
+ * Primary Gemini synthesis order for new production keys.
+ * Keep this short enough that ~22s × N fits under the 90s seven-agent budget.
+ * Retired 2.5 IDs 404 instantly for new keys — omit from the hot path; older
+ * accounts can still set GEMINI_SYNTHESIS_MODELS / get API-suggested remaps.
+ */
 export const DEFAULT_GEMINI_SYNTHESIS_MODELS = [
   'gemini-3.5-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.6-flash',
   'gemini-3.8-flash',
   'gemini-flash-latest',
-  // Older accounts may still have 2.5; new keys 404 these — keep last.
-  'gemini-2.5-flash',
-  'gemini-2.5-pro',
 ] as const;
+
+/** Preferred per-model attempt window for seven-agent Gemini dossier synthesis. */
+export const SYNTHESIS_PREFERRED_PER_MODEL_MS = 22_000;
 
 /** Default Gemini text generation order (Ask / grounding / general JSON). */
 export const DEFAULT_GEMINI_TEXT_MODELS = [
@@ -124,17 +129,29 @@ export function resolveGeminiPrimaryAlias(env: NodeJS.ProcessEnv = process.env):
 }
 
 /**
- * Fit N model attempts under an overall budget (single attempt each; 404s exit early).
- * Leaves a small parent-abort cushion so the last candidate still gets a usable window.
+ * Preferred per-model timeout for synthesis (not an equal split of the parent budget).
+ * Early 404s return in milliseconds; remaining-budget clamping in generateJsonWithModels
+ * preserves a full ~22s window for the first healthy model.
  */
 export function synthesisPerModelTimeoutMs(
-  modelCount: number,
-  overallBudgetMs = 90_000,
+  _modelCount?: number,
+  _overallBudgetMs = 90_000,
 ): number {
-  const n = Math.max(1, modelCount);
-  const cushionMs = 5_000;
-  const usable = Math.max(10_000, overallBudgetMs - cushionMs);
-  return Math.max(10_000, Math.floor(usable / n));
+  return SYNTHESIS_PREFERRED_PER_MODEL_MS;
+}
+
+/**
+ * Clamp a preferred per-model timeout to whatever remains of the parent budget.
+ * Returns null when too little time is left to start another attempt.
+ */
+export function remainingModelTimeoutMs(
+  preferredMs: number,
+  remainingOverallMs: number,
+  cushionMs = 2_000,
+): number | null {
+  const usable = remainingOverallMs - cushionMs;
+  if (usable < 5_000) return null;
+  return Math.max(5_000, Math.min(preferredMs, usable));
 }
 
 /**

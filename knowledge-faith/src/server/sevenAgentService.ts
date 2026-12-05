@@ -74,7 +74,10 @@ import {
   getSharedResearchJob,
 } from './research/jobs.ts';
 import { consultParallel } from './research/parallelTask.ts';
-import { resolveGeminiSynthesisModels, synthesisPerModelTimeoutMs } from './synthesisModels.ts';
+import {
+  resolveGeminiSynthesisModels,
+  SYNTHESIS_PREFERRED_PER_MODEL_MS,
+} from './synthesisModels.ts';
 import type { EvidencePassage } from '../shared/contracts/v1.ts';
 
 function dossierCachePath(hash: string): string {
@@ -972,8 +975,12 @@ async function synthesizeDynamicDossierPayload(
         geminiDossierSchema,
         geminiModels,
         AbortSignal.timeout(SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS),
-        // Divide the 90s overall budget across the full chain so later fallbacks still run.
-        { perModelTimeoutMs: synthesisPerModelTimeoutMs(geminiModels.length, SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS) },
+        // Prefer ~22s per healthy model; remaining-budget clamp keeps later fallbacks usable
+        // after instant 404s without starving a real dossier attempt down to ~12s.
+        {
+          perModelTimeoutMs: SYNTHESIS_PREFERRED_PER_MODEL_MS,
+          overallBudgetMs: SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS,
+        },
       );
       const payload = normalizeGeneratedDossier(value);
       if (dossierPayloadComplete(payload)) {

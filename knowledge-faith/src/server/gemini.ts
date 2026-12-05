@@ -21,6 +21,7 @@ import { hasGeminiApiKey } from './loadEnv.ts';
 import { narrationDirection, spokenTranscript } from './spokenLine.ts';
 import {
   extractSuggestedGeminiModel,
+  remainingModelTimeoutMs,
   resolveGeminiTextModels,
   sanitizeGeminiModel,
 } from './synthesisModels.ts';
@@ -77,15 +78,19 @@ export async function generateJsonWithModels<T>(
   schema: Schema,
   models: readonly string[],
   signal?: AbortSignal,
-  options?: { perModelTimeoutMs?: number },
+  options?: { perModelTimeoutMs?: number; overallBudgetMs?: number },
 ): Promise<{ value: T; model: string }> {
   const ai = client();
   let preferredError: unknown;
-  const perModelTimeoutMs = Math.max(5_000, options?.perModelTimeoutMs ?? 30_000);
+  const preferredPerModelMs = Math.max(5_000, options?.perModelTimeoutMs ?? 30_000);
+  const overallBudgetMs = options?.overallBudgetMs;
+  const budgetStartedAt = Date.now();
   const seed = (models.length ? models : TEXT_MODELS).map(item => sanitizeGeminiModel(item)).filter(Boolean);
   const candidates = [...seed];
   const tried = new Set<string>();
   const abortErr = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+  const remainingOverallMs = () =>
+    overallBudgetMs == null ? preferredPerModelMs : overallBudgetMs - (Date.now() - budgetStartedAt);
   modelLoop: for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i]!;
     if (tried.has(model)) continue;
@@ -98,7 +103,12 @@ export async function generateJsonWithModels<T>(
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         if (signal?.aborted) throw abortErr();
-        const modelTimeout = AbortSignal.timeout(perModelTimeoutMs);
+        const attemptMs = remainingModelTimeoutMs(preferredPerModelMs, remainingOverallMs());
+        if (attemptMs == null) {
+          preferredError = preferGeminiError(preferredError, abortErr());
+          break modelLoop;
+        }
+        const modelTimeout = AbortSignal.timeout(attemptMs);
         const abortSignal =
           signal && typeof AbortSignal.any === 'function'
             ? AbortSignal.any([signal, modelTimeout])
@@ -139,6 +149,8 @@ export async function generateJsonWithModels<T>(
           break;
         }
         if (isTemporary(err) && attempt < 2) {
+          // Only retry when another preferred window still fits the parent budget.
+          if (remainingModelTimeoutMs(preferredPerModelMs, remainingOverallMs()) == null) break;
           await new Promise(r => setTimeout(r, 800 * attempt));
           continue;
         }

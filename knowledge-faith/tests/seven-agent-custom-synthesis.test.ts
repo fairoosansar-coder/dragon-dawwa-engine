@@ -24,7 +24,11 @@ describe('custom seven-agent synthesis path', () => {
     assert.equal(anthropicSynthesisModel({}), 'claude-sonnet-4-5-20250929');
     assert.equal(GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-3.5-flash');
     assert.equal(resolveGeminiSynthesisModels({})[0], 'gemini-3.5-flash');
-    assert.equal(DEFAULT_GEMINI_SYNTHESIS_MODELS.includes('gemini-2.5-flash'), true);
+    assert.equal(DEFAULT_GEMINI_SYNTHESIS_MODELS[0], 'gemini-3.5-flash');
+    assert.equal(
+      (DEFAULT_GEMINI_SYNTHESIS_MODELS as readonly string[]).includes('gemini-2.5-flash'),
+      false,
+    );
     assert.match(sevenAgentSource, /completeAnthropicJson/);
     assert.match(sevenAgentSource, /resolveGeminiSynthesisModels/);
     assert.match(sevenAgentSource, /Anthropic→Gemini fallback reason/);
@@ -48,7 +52,8 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /\[7-agent-synthesis-failed\]/);
     assert.match(sevenAgentSource, /classifySynthesisError/);
     assert.match(sevenAgentSource, /preferSynthesisFail/);
-    assert.match(sevenAgentSource, /synthesisPerModelTimeoutMs/);
+    assert.match(sevenAgentSource, /SYNTHESIS_PREFERRED_PER_MODEL_MS/);
+    assert.match(sevenAgentSource, /overallBudgetMs:/);
     assert.match(sevenAgentSource, /perModelTimeoutMs:/);
     assert.match(sevenAgentSource, /let lastFail: Extract<SynthesisAttempt/);
     const anthropicSource = readFileSync(path.join(root, 'src/server/anthropic.ts'), 'utf8');
