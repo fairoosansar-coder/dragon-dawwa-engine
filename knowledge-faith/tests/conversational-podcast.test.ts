@@ -74,6 +74,8 @@ test('Feroz can challenge a science claim and let the same guest narrow it befor
   assert.match(studioDirection('ta'),/Pechu Tamizh|பேச்சுத் தமிழ்/);
   assert.match(studioDirection('ta'),/கொஞ்சம் யோசிச்சுப் பாருங்க/);
   assert.match(studioDirection('ta'),/அல்ஹம்துலில்லாஹ்/);
+  assert.match(studioDirection('si'),/Kathā Sinhala|කථන සිංහල/);
+  assert.match(studioDirection('si'),/1-Step-Ahead|Fiqh\/Usul\/Mantiq/);
   assert.match(studioDirection('en'),/specialists answer each other|guest/);
 });
 test('oversized broadcast findings keep a substantive excerpt instead of a generic placeholder',()=>{

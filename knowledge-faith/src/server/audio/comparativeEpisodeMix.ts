@@ -336,15 +336,26 @@ async function normalizeSpeechLoudness(
 
 /**
  * Mix speech clips with optional SFX/music cues.
- * Music/ambient is ducked (~−24 dB under speech) and emphasized at opening/closing.
+ * Music/ambient is ducked under speech and emphasized at opening/closing.
+ * Optional bedDb / chimeDb / gapMs let classic roundtable use −21 dB beds + 1s gaps.
  */
 export async function mixComparativeEpisode(input: {
   clips: MixSpeechClip[];
   cues?: readonly ComparativeStudioCue[];
   signal?: AbortSignal;
+  /** Ambient / vocal-duff bed level in dB (default ≈ −19). Classic roundtable uses −21. */
+  bedDb?: number;
+  /** Transition chime / foley level in dB (default ≈ −14). */
+  chimeDb?: number;
+  /** Gap between speech clips in ms (default 350). */
+  gapMs?: number;
 }): Promise<ComparativeMixReport> {
   const loudnessTargetLufs = -16;
-  const gapMs = 350;
+  const bedDb = typeof input.bedDb === 'number' ? input.bedDb : -19;
+  const chimeDb = typeof input.chimeDb === 'number' ? input.chimeDb : -14;
+  const bedVolume = Math.pow(10, bedDb / 20);
+  const chimeVolume = Math.pow(10, chimeDb / 20);
+  const gapMs = typeof input.gapMs === 'number' ? Math.max(80, input.gapMs) : 350;
   const cuesUsed: ComparativeMixReport['cuesUsed'] = [];
   const emptyReport = (
     detail: string,
@@ -562,8 +573,8 @@ export async function mixComparativeEpisode(input: {
         file: wav,
         delayMs: Math.round(delaySec * 1000),
         type: cue.type,
-        // Ambient bed ≈ −19 dB (audible warmth); transition chimes/foley ≈ −14 dB.
-        volume: cue.type === 'music' ? 0.112 : 0.2,
+        // Ambient bed / transition chime levels (classic roundtable: −21 / ~−14).
+        volume: cue.type === 'music' ? bedVolume : chimeVolume,
         durationSec: cueDur,
       });
     }

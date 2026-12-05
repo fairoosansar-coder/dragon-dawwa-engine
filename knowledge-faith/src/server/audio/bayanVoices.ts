@@ -1,0 +1,367 @@
+/**
+ * Agent 07 Bayan dual-voice TTS routing.
+ * EN/TA → ElevenLabs eleven_v3 (Chris presenter / Brian narrator).
+ * SI → Google Cloud TTS si-LK-Standard-B, with ElevenLabs eleven_v3 fallback.
+ * Honors LEVENLABS_API_KEY alias.
+ */
+
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Lang } from '../../shared/sources.ts';
+import {
+  cleanSpeakableBayanText,
+  type BayanVoiceRole,
+} from '../../shared/research/bayanAudio.ts';
+import { elevenlabsConfigured } from '../elevenlabsTts.ts';
+import { persistRoot } from '../persist.ts';
+
+export type BayanTtsProvider = 'elevenlabs' | 'google' | 'offline-synth';
+
+export interface BayanVoiceClip {
+  audioBase64: string;
+  mimeType: string;
+  provider: BayanTtsProvider;
+  modelId: string;
+  voiceId: string;
+  role: BayanVoiceRole;
+  lang: Lang;
+  speakRate: number;
+  cached: boolean;
+}
+
+const DEFAULT_PRESENTER_VOICE = 'iP95p4xoKVk53GoZ742B'; // Chris
+const DEFAULT_NARRATOR_VOICE = 'nPczCjzI2devNBz1zQrb'; // Brian
+const ELEVEN_V3 = 'eleven_v3';
+const SI_VOICE = 'si-LK-Standard-B';
+
+function resolveElevenLabsApiKey(): string {
+  return (
+    process.env.ELEVENLABS_API_KEY
+    ?? process.env.LEVENLABS_API_KEY
+    ?? process.env.ELEVEN_LABS_API_KEY
+    ?? ''
+  ).trim();
+}
+
+function resolveGoogleTtsApiKey(): string {
+  return (
+    process.env.GOOGLE_TTS_API_KEY
+    ?? process.env.GOOGLE_API_KEY
+    ?? ''
+  ).trim();
+}
+
+export function bayanPresenterVoiceId(): string {
+  return (process.env.ELEVENLABS_PRESENTER_VOICE_ID || DEFAULT_PRESENTER_VOICE).trim();
+}
+
+export function bayanNarratorVoiceId(): string {
+  return (process.env.ELEVENLABS_BAYAN_VOICE_ID || DEFAULT_NARRATOR_VOICE).trim();
+}
+
+export function bayanVoiceIdForRole(role: BayanVoiceRole): string {
+  return role === 'presenter' ? bayanPresenterVoiceId() : bayanNarratorVoiceId();
+}
+
+function googleSpeakParams(role: BayanVoiceRole): { speakingRate: number; pitch: number } {
+  if (role === 'presenter') return { speakingRate: 0.95, pitch: -1.0 };
+  return { speakingRate: 0.88, pitch: -2.5 };
+}
+
+function elevenSpeakRate(role: BayanVoiceRole, requested?: number): number {
+  if (typeof requested === 'number' && Number.isFinite(requested) && requested > 0) {
+    return Math.min(1.2, Math.max(0.7, requested));
+  }
+  return role === 'narrator' ? 0.92 : 1;
+}
+
+function cacheDir(): string {
+  const dir = path.join(persistRoot(), 'audio-cache', 'bayan-tts');
+  if (!existsSync(dir)) {
+    try {
+      mkdirSync(dir, { recursive: true });
+    } catch {
+      /* ignore */
+    }
+  }
+  return dir;
+}
+
+function cacheHash(parts: string[]): string {
+  return createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 32);
+}
+
+function readCache(hash: string): BayanVoiceClip | null {
+  try {
+    const file = path.join(cacheDir(), `${hash}.json`);
+    if (!existsSync(file)) return null;
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as BayanVoiceClip;
+    if (parsed?.audioBase64 && parsed.audioBase64.length > 32) {
+      return { ...parsed, cached: true };
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function writeCache(hash: string, entry: BayanVoiceClip): void {
+  try {
+    writeFileSync(path.join(cacheDir(), `${hash}.json`), JSON.stringify(entry), 'utf8');
+  } catch {
+    /* ignore */
+  }
+}
+
+function offlineSynthWav(durationSec = 1.1, hz = 196): BayanVoiceClip {
+  const sampleRate = 44100;
+  const samples = Math.floor(sampleRate * durationSec);
+  const buf = Buffer.alloc(44 + samples * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + samples * 2, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(samples * 2, 40);
+  for (let i = 0; i < samples; i++) {
+    const t = i / sampleRate;
+    const env = Math.min(1, t / 0.06) * Math.min(1, (durationSec - t) / 0.1);
+    const sample = Math.sin(2 * Math.PI * hz * t) * 0.28 * env;
+    buf.writeInt16LE((sample * 32767) | 0, 44 + i * 2);
+  }
+  return {
+    audioBase64: buf.toString('base64'),
+    mimeType: 'audio/wav',
+    provider: 'offline-synth',
+    modelId: 'offline-synth',
+    voiceId: 'offline',
+    role: 'narrator',
+    lang: 'en',
+    speakRate: 1,
+    cached: false,
+  };
+}
+
+async function synthesizeElevenV3(input: {
+  text: string;
+  role: BayanVoiceRole;
+  lang: Lang;
+  speakRate: number;
+  signal?: AbortSignal;
+}): Promise<BayanVoiceClip | null> {
+  const apiKey = resolveElevenLabsApiKey();
+  if (!elevenlabsConfigured(apiKey)) return null;
+  const voiceId = bayanVoiceIdForRole(input.role);
+  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
+    voiceId,
+  )}?output_format=mp3_44100_128`;
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'xi-api-key': apiKey,
+        Accept: 'audio/mpeg',
+      },
+      signal: input.signal ?? AbortSignal.timeout(35_000),
+      body: JSON.stringify({
+        text: input.text,
+        model_id: ELEVEN_V3,
+        language_code: input.lang,
+        voice_settings: {
+          stability: 0.42,
+          similarity_boost: 0.78,
+          style: 0.35,
+          use_speaker_boost: true,
+          speed: input.speakRate,
+        },
+      }),
+    });
+    if (!res.ok) {
+      console.warn(
+        `[bayan-tts] ElevenLabs eleven_v3 HTTP ${res.status} role=${input.role} lang=${input.lang}`,
+      );
+      return null;
+    }
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 64) return null;
+    console.info(
+      `[bayan-tts] provider=elevenlabs model=${ELEVEN_V3} role=${input.role} lang=${input.lang} voice=${voiceId}`,
+    );
+    return {
+      audioBase64: buf.toString('base64'),
+      mimeType: 'audio/mpeg',
+      provider: 'elevenlabs',
+      modelId: ELEVEN_V3,
+      voiceId,
+      role: input.role,
+      lang: input.lang,
+      speakRate: input.speakRate,
+      cached: false,
+    };
+  } catch (err) {
+    console.warn(
+      `[bayan-tts] ElevenLabs error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+    );
+    return null;
+  }
+}
+
+async function synthesizeGoogleSi(input: {
+  text: string;
+  role: BayanVoiceRole;
+  signal?: AbortSignal;
+}): Promise<BayanVoiceClip | null> {
+  const apiKey = resolveGoogleTtsApiKey();
+  if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) {
+    return null;
+  }
+  const { speakingRate, pitch } = googleSpeakParams(input.role);
+  try {
+    const res = await fetch(
+      `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: input.signal ?? AbortSignal.timeout(30_000),
+        body: JSON.stringify({
+          input: { text: input.text },
+          voice: {
+            languageCode: 'si-LK',
+            name: SI_VOICE,
+          },
+          audioConfig: {
+            audioEncoding: 'MP3',
+            sampleRateHertz: 44100,
+            speakingRate,
+            pitch,
+          },
+        }),
+      },
+    );
+    if (!res.ok) {
+      console.warn(`[bayan-tts] Google Cloud TTS HTTP ${res.status} role=${input.role}`);
+      return null;
+    }
+    const json = (await res.json()) as { audioContent?: string };
+    if (!json.audioContent || json.audioContent.length < 32) return null;
+    console.info(
+      `[bayan-tts] provider=google model=si-LK voice=${SI_VOICE} role=${input.role} rate=${speakingRate} pitch=${pitch}`,
+    );
+    return {
+      audioBase64: json.audioContent,
+      mimeType: 'audio/mpeg',
+      provider: 'google',
+      modelId: 'si-LK',
+      voiceId: SI_VOICE,
+      role: input.role,
+      lang: 'si',
+      speakRate: speakingRate,
+      cached: false,
+    };
+  } catch (err) {
+    console.warn(
+      `[bayan-tts] Google Cloud TTS error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+    );
+    return null;
+  }
+}
+
+/**
+ * Synthesize one Bayan segment with language-aware provider routing.
+ * SI prefers Google si-LK; falls back to ElevenLabs eleven_v3 and logs provider.
+ */
+export async function synthesizeBayanVoice(input: {
+  text: string;
+  role: BayanVoiceRole;
+  lang?: Lang | string;
+  speakRate?: number;
+  signal?: AbortSignal;
+}): Promise<BayanVoiceClip> {
+  const cleaned = cleanSpeakableBayanText(input.text).slice(0, 2800);
+  if (!cleaned) {
+    throw new Error('Bayan text is required for voice synthesis.');
+  }
+  const langRaw = String(input.lang || 'en').toLowerCase();
+  const lang: Lang = langRaw === 'ta' ? 'ta' : langRaw === 'si' ? 'si' : 'en';
+  const role = input.role;
+  const speakRate = elevenSpeakRate(role, input.speakRate);
+  const voiceKey =
+    lang === 'si'
+      ? `google:${SI_VOICE}|eleven:${bayanVoiceIdForRole(role)}`
+      : bayanVoiceIdForRole(role);
+  const hash = cacheHash([
+    'bayan-v1',
+    role,
+    lang,
+    String(speakRate),
+    voiceKey,
+    cleaned,
+  ]);
+  const cached = readCache(hash);
+  if (cached) return cached;
+
+  if (lang === 'si') {
+    const google = await synthesizeGoogleSi({ text: cleaned, role, signal: input.signal });
+    if (google) {
+      writeCache(hash, google);
+      return google;
+    }
+    console.warn(
+      '[bayan-tts] Google Cloud TTS absent/failed for si-LK; falling back to ElevenLabs eleven_v3',
+    );
+  }
+
+  // EN / TA primary, and SI fallback: ElevenLabs eleven_v3
+  const eleven = await synthesizeElevenV3({
+    text: cleaned,
+    role,
+    lang,
+    speakRate: lang === 'si'
+      ? (role === 'presenter' ? 0.95 : 0.88)
+      : speakRate,
+    signal: input.signal,
+  });
+  if (eleven) {
+    writeCache(hash, eleven);
+    return eleven;
+  }
+
+  console.warn(
+    `[bayan-tts] provider=offline-synth role=${role} lang=${lang} (no live TTS available)`,
+  );
+  const offline = {
+    ...offlineSynthWav(role === 'presenter' ? 0.9 : 1.25, role === 'presenter' ? 240 : 170),
+    role,
+    lang,
+    speakRate,
+  };
+  writeCache(hash, offline);
+  return offline;
+}
+
+export function googleTtsConfigured(): boolean {
+  const key = resolveGoogleTtsApiKey();
+  return key.length >= 16 && !/^replace|^your_|^xxx/i.test(key);
+}
+
+export function bayanTtsRouteSummary(lang: Lang): {
+  primary: BayanTtsProvider;
+  model: string;
+  fallback?: BayanTtsProvider;
+} {
+  if (lang === 'si') {
+    return googleTtsConfigured()
+      ? { primary: 'google', model: 'si-LK', fallback: 'elevenlabs' }
+      : { primary: 'elevenlabs', model: ELEVEN_V3 };
+  }
+  return { primary: 'elevenlabs', model: ELEVEN_V3 };
+}

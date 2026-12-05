@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  bayanMovementHeading,
+  cleanSpeakableBayanText,
+  containsUnspeakableBayanMarkup,
+  parseBayanDualVoiceScript,
+} from '../src/shared/research/bayanAudio.ts';
+import { assertDistinctRoundtableVoiceIds, ROUNDTABLE_STUDIO_CAST, roundtableSeatForSpeaker } from '../src/server/audio/roundtableVoices.ts';
+import { bayanNarratorVoiceId, bayanPresenterVoiceId, bayanTtsRouteSummary } from '../src/server/audio/bayanVoices.ts';
+import { buildGuaranteedSevenAgentStudioCues } from '../src/shared/research/sevenAgentStudioCues.ts';
+import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+describe('Meditative Bayan dual-voice script', () => {
+  it('parses 4 movements into presenter headings + scholar narration', () => {
+    const segments = parseBayanDualVoiceScript({
+      lang: 'en',
+      islamicBayan: {
+        openingInvocation: 'Bismillah — a seeker asks with a sincere heart about tawakkul.',
+        quranicPropheticAnchor: 'The Qur’an and authentic Hadith open a clear path of reliance without fatalism.',
+        fiqhHikmah: 'The schools balance effort and trust so the heart does not freeze.',
+        modernForesightNaseehah: 'Modern stress science echoes sabr without replacing revelation — act with dignity.',
+      },
+    });
+    assert.equal(segments.length, 8);
+    assert.equal(segments.filter(s => s.role === 'presenter').length, 4);
+    assert.equal(segments.filter(s => s.role === 'narrator').length, 4);
+    assert.ok(segments.every(s => s.role !== 'narrator' || s.speakRate === 0.92));
+    assert.equal(segments[0]?.movementId, 'opening');
+    assert.match(segments[0]!.text, /Opening Invocation/i);
+  });
+
+  it('strips markdown and cue tags so TTS never speaks them', () => {
+    const cleaned = cleanSpeakableBayanText(
+      '## Hook\n**Trust** Allah [SFX: chime] and walk with [sabr](https://example.com).',
+    );
+    assert.equal(containsUnspeakableBayanMarkup(cleaned), false);
+    assert.equal(/\[SFX|##|\*\*/.test(cleaned), false);
+    assert.match(cleaned, /Trust Allah/);
+    assert.match(cleaned, /sabr/);
+  });
+
+  it('localizes movement headings for ta/si', () => {
+    assert.match(bayanMovementHeading('anchor', 'ta'), /குர்ஆன்/);
+    assert.match(bayanMovementHeading('hikmah', 'si'), /ෆික්හ්/);
+  });
+});
+
+describe('Classic roundtable voice cast', () => {
+  it('maps Feroz/Tariq/Farhan/Zainab to Chris/Daniel/Bill/Sarah with distinct IDs', () => {
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.elevenLabsName, 'Chris');
+    assert.equal(ROUNDTABLE_STUDIO_CAST.hadith.elevenLabsName, 'Daniel');
+    assert.equal(ROUNDTABLE_STUDIO_CAST.fiqh.elevenLabsName, 'Bill');
+    assert.equal(ROUNDTABLE_STUDIO_CAST.science.elevenLabsName, 'Sarah');
+    assert.equal(roundtableSeatForSpeaker('Brother Feroz (Host)'), 'host');
+    assert.equal(roundtableSeatForSpeaker('Dr. Tariq al-Mansoor'), 'hadith');
+    assert.equal(roundtableSeatForSpeaker('Shaykh Farhan al-Rashed'), 'fiqh');
+    assert.equal(roundtableSeatForSpeaker('Dr. Zainab al-Mubarak'), 'science');
+    assert.equal(assertDistinctRoundtableVoiceIds().length, 4);
+  });
+
+  it('routes EN/TA to eleven_v3 and SI to google-or-eleven', () => {
+    assert.equal(bayanTtsRouteSummary('en').model, 'eleven_v3');
+    assert.equal(bayanTtsRouteSummary('ta').model, 'eleven_v3');
+    assert.ok(['si-LK', 'eleven_v3'].includes(bayanTtsRouteSummary('si').model));
+    assert.ok(bayanPresenterVoiceId().length > 8);
+    assert.ok(bayanNarratorVoiceId().length > 8);
+  });
+});
+
+describe('Classic roundtable cues + Studio Pack UI wiring', () => {
+  it('emits 1s chapter chimes Opening→Scriptural→Fiqh→Science', () => {
+    const turns = stampRoundtableChapters([
+      { speaker: 'Brother Feroz (Host)', role: 'Host', voiceProfile: 'tariq', text: 'Opening tension.' },
+      { speaker: 'Dr. Tariq al-Mansoor', role: 'Hadith', voiceProfile: 'tariq', text: 'Hadith citation.' },
+      { speaker: 'Shaykh Farhan al-Rashed', role: 'Fiqh', voiceProfile: 'yusuf', text: 'Fiqh and usul.' },
+      { speaker: 'Dr. Zainab al-Mubarak', role: 'Science', voiceProfile: 'noor', text: 'One step ahead.' },
+      { speaker: 'Brother Feroz (Host)', role: 'Host', voiceProfile: 'tariq', text: 'Closing takeaway.' },
+    ]);
+    const cues = buildGuaranteedSevenAgentStudioCues(turns);
+    const transitions = cues.filter(c => c.id.includes('transition'));
+    assert.ok(transitions.every(c => c.durationSeconds === 1));
+    assert.ok(cues.some(c => c.type === 'music' && /duff|hum/i.test(c.prompt)));
+    assert.ok(cues.every(c => !/violin|guitar|piano|flute/i.test(c.prompt)));
+  });
+
+  it('wires UnifiedStudioPack and bayan-mix route into the board/server', () => {
+    const board = readFileSync(
+      path.join(process.cwd(), 'src/components/research/SevenAgentResearchBoard.tsx'),
+      'utf8',
+    );
+    const pack = readFileSync(
+      path.join(process.cwd(), 'src/components/research/UnifiedStudioPack.tsx'),
+      'utf8',
+    );
+    const server = readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
+    assert.match(board, /UnifiedStudioPack/);
+    assert.match(board, /board-studio-pack-slot/);
+    assert.match(pack, /studio-pack-card-bayan/);
+    assert.match(pack, /studio-pack-card-roundtable/);
+    assert.match(pack, /bayan-studio-bar/);
+    assert.match(pack, /Download Podcast MP3|roundtable-download-mp3/);
+    assert.match(server, /\/api\/research\/seven-agents\/bayan-mix/);
+    assert.match(server, /synthesizeRoundtableStudioVoice/);
+    assert.match(server, /bedDb: -21/);
+    assert.match(server, /buildMeditativeBayanPackage/);
+  });
+});

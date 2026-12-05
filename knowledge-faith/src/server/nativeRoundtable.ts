@@ -45,10 +45,12 @@ function nativeLanguageRules(lang: Lang): string {
   }
   if (lang === 'si') {
     return [
-      'Compose every spoken turn in natural, scholarly Sinhala (සිංහල script).',
-      'Do not transliterate English phrases into Sinhala letters.',
+      'Compose every spoken turn in Kathā Sinhala / ස්වාභාවික කථන සිංහල — warm conversational Bayan cadence, NOT stiff academic Likhita grammar.',
+      'Keep Brother Feroz interruptions natural (“පොඩ්ඩක් ඉන්න…”); Tariq cites Hadith; Farhan answers with Fiqh/Usul/Mantiq; Zainab brings 1-Step-Ahead science.',
+      'Do not transliterate English phrases into Sinhala letters. ZERO English stub leakage.',
       'Keep speaker display names in English for UI.',
       'Open with the question itself.',
+      'Anchor moral takeaways to verified verses and Hadiths already in the source dialogue — never invent citations.',
     ].join('\n');
   }
   return 'Compose in natural English.';

@@ -91,8 +91,8 @@ export function buildGuaranteedSevenAgentStudioCues(
       makeCue(
         'seven:music:opening-hum',
         'music',
-        'soft a cappella human vocal hum pad with distant soft duff frame-drum pulse, sparse contemplative atmosphere under speech, strictly no strings no winds no melodic instruments',
-        6,
+        'soft a cappella human vocal humming drone with gentle slow heart-like frame drum duff pulse under high-energy scholarly dialogue, sparse atmosphere under speech at about minus twenty-one decibels, strictly no strings no winds no melodic instruments',
+        8,
         firstId,
         '🕌 Vocal & Duff Bed',
         'opening_scene',
@@ -112,13 +112,14 @@ export function buildGuaranteedSevenAgentStudioCues(
       ),
     );
   }
+  // Classic pack: 1.0s chimes between Opening → Scriptural → Fiqh → Science → Close.
   if (!has('transition-scriptural') && turns[scripturalIdx]) {
     out.push(
       makeCue(
         'seven:sfx:transition-scriptural',
         'sfx',
-        'subtle 1.2-second warm acoustic chapter chime and gentle studio transition breath at about minus sixteen decibels, soft room tone',
-        1.2,
+        'one-second warm acoustic chapter chime Opening to Scriptural Evidence, gentle studio transition breath, soft room tone, no string or wind instruments',
+        1.0,
         turnId(turns[scripturalIdx]!, scripturalIdx),
         '🎙️ Ambience · Scriptural Evidence',
         'tradition_seat',
@@ -130,8 +131,8 @@ export function buildGuaranteedSevenAgentStudioCues(
       makeCue(
         'seven:sfx:transition-fiqh',
         'sfx',
-        'subtle warm acoustic chapter chime separating scriptural evidence from jurisprudence and hikmah, gentle studio transition breath',
-        1.2,
+        'one-second warm acoustic chapter chime Scriptural Evidence to Fiqh Usul and Mantiq, gentle studio transition breath, no melodic instruments',
+        1.0,
         turnId(turns[fiqhIdx]!, fiqhIdx),
         '🎙️ Ambience · Jurisprudence & Hikmah',
         'islamic_seat',
@@ -143,8 +144,8 @@ export function buildGuaranteedSevenAgentStudioCues(
       makeCue(
         'seven:sfx:transition-modern',
         'sfx',
-        'subtle warm acoustic chapter chime into modern application, soft breath pause at about minus sixteen decibels',
-        1.2,
+        'one-second warm acoustic chapter chime Fiqh to 1-Step-Ahead Science, soft breath pause, no string or wind instruments',
+        1.0,
         turnId(turns[modernIdx]!, modernIdx),
         '🎙️ Ambience · Modern Application',
         'common_seat',
