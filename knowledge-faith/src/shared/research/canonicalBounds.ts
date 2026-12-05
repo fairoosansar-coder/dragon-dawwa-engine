@@ -186,12 +186,13 @@ export function findInvalidQuranCitations(text: string): InvalidCitation[] {
     recordInvalidSurah(out, Number(m[1]));
   }
 
-  // Reverse-order: "115:1 Qur’an" / "115:1 of the Qur’an".
-  // Require whitespace + optional "of the" before a Qur’an marker — never a
-  // punctuation-only gap that can steal "2.47, Surah …" from another corpus.
-  // Do not match via bare "Surah" (forward forms already cover Surah N[:A]).
+  // Reverse-order: "115:1 Qur’an" / "115:1 of the Qur’an" / "112:99, Qur’an".
+  // Optional comma + whitespace + optional "of the" before a Qur’an marker.
+  // "Surah" is allowed only when it has no following number, so
+  // "115:1 Surah" flags, but "2.47, Surah 21:107" does not steal Gita numbers.
+  const reverseGap = String.raw`\s*,?\s+(?:of\s+(?:the\s+)?)?`;
   const reverseOrder = new RegExp(
-    `${UB}(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${UE}\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${UE}`,
+    `${UB}(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${UE}(?:${reverseGap}(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${UE}|\\s*,?\\s+(?:surah|sura|سورة|சூரா|සූරා)${UE}(?!\\s*\\d))`,
     'giu',
   );
   while ((m = reverseOrder.exec(normalised)) !== null) {

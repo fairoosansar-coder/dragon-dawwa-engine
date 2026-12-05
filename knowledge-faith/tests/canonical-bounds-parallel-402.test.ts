@@ -12,7 +12,7 @@ import {
 import { runComparativeResearch } from '../src/server/research/comparative/orchestrator.ts';
 import { parseGitaLocator } from '../src/server/research/sources/hindu.ts';
 import { parseSuttaLocator } from '../src/server/research/sources/suttacentral.ts';
-import { parseQuranSurahCitation } from '../src/server/research/sources/islam.ts';
+import { ayahHint, parseQuranSurahCitation } from '../src/server/research/sources/islam.ts';
 import {
   consultParallel,
   isParallelBillingOrRateLimit,
@@ -99,6 +99,14 @@ describe('canonical bounds audit (false-premise trap)', () => {
     const audit = auditCanonicalBounds('Compare BG 2.47, Surah 21:107 on duty and mercy');
     assert.equal(audit.invalid.some(item => item.corpus === 'quran'), false);
     assert.equal(audit.hasInvalidCitation, false);
+  });
+
+  it('flags reverse-order “115:1 Surah” and “112:99, Qur’an”', () => {
+    for (const sample of ['What does 115:1 Surah say?', 'Explain 112:99, Qur’an']) {
+      const audit = auditCanonicalBounds(sample);
+      assert.equal(audit.hasInvalidCitation, true, sample);
+      assert.ok(audit.invalid.some(item => item.corpus === 'quran'), sample);
+    }
   });
 });
 
@@ -192,6 +200,34 @@ describe('locator parsers recognise reverse-order / chapter-only traps', () => {
     assert.ok(loc);
     assert.equal(loc!.chapter, 2);
     assert.equal(loc!.verse, 47);
+  });
+
+  it('parses comma-separated reverse Gita locators as knownMissing when out of range', () => {
+    const loc = parseGitaLocator('Compare 25.1, Gita on the end of the universe');
+    assert.ok(loc);
+    assert.equal(loc!.chapter, 25);
+    assert.equal(loc!.verse, 1);
+    assert.equal(loc!.knownMissing, true);
+  });
+
+  it('parses “Chapter 25, verse 1, of the Gita” as knownMissing', () => {
+    const loc = parseGitaLocator('Explain Chapter 25, verse 1, of the Gita');
+    assert.ok(loc);
+    assert.equal(loc!.chapter, 25);
+    assert.equal(loc!.verse, 1);
+    assert.equal(loc!.knownMissing, true);
+  });
+
+  it('marks reverse “115:1 Surah” and “112:99, Qur’an” as knownMissing', () => {
+    for (const sample of ['What does 115:1 Surah say?', 'Explain 112:99, Qur’an']) {
+      const cited = parseQuranSurahCitation(sample);
+      assert.ok(cited, sample);
+      assert.equal(cited!.knownMissing, true, sample);
+    }
+  });
+
+  it('ayahHint rejects over-long ayah on bare N:N path', () => {
+    assert.equal(ayahHint('Islamic question about 112:99'), null);
   });
 });
 

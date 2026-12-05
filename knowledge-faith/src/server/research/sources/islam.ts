@@ -180,7 +180,11 @@ export function parseQuranSurahCitation(question: string): QuranSurahCitation | 
       'iu',
     ))
     ?? text.match(new RegExp(
-      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s*,?\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s*,?\\s+(?:surah|sura|سورة|சூரா|සූරා)${ue}(?!\\s*\\d)`,
       'iu',
     ));
   if (withAyah) {
@@ -245,7 +249,11 @@ export function ayahHint(question: string): QuranAyahHint | null {
       'iu',
     ))
     ?? text.match(new RegExp(
-      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s*,?\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s*,?\\s+(?:surah|sura|سورة|சூரா|සූරා)${ue}(?!\\s*\\d)`,
       'iu',
     ));
   if (explicit) {
@@ -268,6 +276,8 @@ export function ayahHint(question: string): QuranAyahHint | null {
   const surah = Number(bare[1]);
   const ayah = Number(bare[2]);
   if (!Number.isInteger(surah) || !Number.isInteger(ayah) || surah < 1 || surah > 114 || ayah < 1) return null;
+  const maxAyah = QURAN_AYAH_COUNTS[surah - 1] ?? 0;
+  if (ayah > maxAyah) return null;
   return { surah, ayah };
 }
 

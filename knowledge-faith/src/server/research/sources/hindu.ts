@@ -43,18 +43,25 @@ export interface GitaLocator {
 export function parseGitaLocator(text: string): GitaLocator | null {
   const normalised = text.replace(/\s+/g, ' ').trim();
   // Explicit chapter+verse first (incl. “Chapter 2, verse 47” / “Gita 2.47”).
-  // Reverse-order forms require whitespace + optional "of the" before Gita —
-  // never a greedy `.*gita` that steals earlier Qur’an/Bible refs.
+  // Reverse-order: optional comma + whitespace + optional "of the" before Gita
+  // ("25.1, Gita" / "Chapter 25, verse 1, of the Gita"). Never greedy `.*gita`.
+  // Reject pairs preceded by foreign scripture names (Micah/Surah/…).
+  const foreignBefore =
+    String.raw`(?<!\b(?:micah|matthew|mark|luke|john|romans|genesis|exodus|psalm|isaiah|hebrews|revelation|surah|sura|qur['’ʼ]?an|quran|dhp|mn|dn|sn|an|snp)\s)`;
+  const reverseGap = String.raw`\s*,?\s+(?:of\s+(?:the\s+)?)?`;
   const explicitVerse =
     normalised.match(/\b(?:bhagavad\s*gita|gita|bg)\s*(\d{1,2})\s*[:.]\s*(\d{1,3})\b/i)
     ?? normalised.match(
-      /\b(\d{1,2})\s*[:.]\s*(\d{1,3})\s+(?:of\s+(?:the\s+)?)?(?:bhagavad\s*gita|gita)\b/i,
+      new RegExp(`${foreignBefore}\\b(\\d{1,2})\\s*[:.]\\s*(\\d{1,3})${reverseGap}(?:bhagavad\\s*gita|gita)\\b`, 'i'),
     )
     ?? normalised.match(
       /\b(?:bhagavad\s*gita|gita|bg)\s+chapter\s+(\d{1,2})\s*[,:]?\s*(?:verse|śloka|sloka|v\.?)\s*(\d{1,3})\b/i,
     )
     ?? normalised.match(
-      /\bchapter\s+(\d{1,2})\s*[,:]?\s*(?:verse|śloka|sloka|v\.?)\s*(\d{1,3})\s+(?:of\s+(?:the\s+)?)?(?:bhagavad\s*gita|gita)\b/i,
+      new RegExp(
+        `\\bchapter\\s+(\\d{1,2})\\s*[,:]?\\s*(?:verse|śloka|sloka|v\\.?)\\s*(\\d{1,3})${reverseGap}(?:bhagavad\\s*gita|gita)\\b`,
+        'i',
+      ),
     );
   if (explicitVerse) {
     const chapter = Number(explicitVerse[1]);
