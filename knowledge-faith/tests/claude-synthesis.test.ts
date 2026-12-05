@@ -27,9 +27,10 @@ describe('Claude synthesis hybrid wiring', () => {
     assert.equal(anthropicConfigured({ ANTHROPIC_API_KEY: 'sk-ant-real' }), true);
   });
 
-  it('defaults ANTHROPIC_SYNTHESIS_MODEL to claude-sonnet-4-5-20250929', () => {
-    assert.equal(anthropicSynthesisModel({}), 'claude-sonnet-4-5-20250929');
-    assert.equal(anthropicSynthesisModel({ ANTHROPIC_SYNTHESIS_MODEL: 'claude-sonnet-4-5' }), 'claude-sonnet-4-5');
+  it('defaults ANTHROPIC_SYNTHESIS_MODEL to claude-sonnet-5-5', () => {
+    assert.equal(anthropicSynthesisModel({}), 'claude-sonnet-5-5');
+    assert.equal(anthropicSynthesisModel({ ANTHROPIC_SYNTHESIS_MODEL: 'claude-sonnet-4-5' }), 'claude-sonnet-5-5');
+    assert.equal(anthropicSynthesisModel({ ANTHROPIC_SYNTHESIS_MODEL: 'claude-sonnet-5-5' }), 'claude-sonnet-5-5');
   });
 
   it('embeds the Rational Da’wah Mentor persona in synthesis and follow-up prompts', () => {

@@ -21,9 +21,10 @@ describe('synthesisModels registry', () => {
     assert.equal(sanitizeGeminiModel('gemini-pro'), 'gemini-3.5-flash');
     assert.equal(sanitizeGeminiModel('models/gemini-2.0-flash'), 'gemini-3.5-flash');
     assert.equal(sanitizeGeminiModel('gemini-3.5-flash'), 'gemini-3.5-flash');
-    assert.equal(sanitizeAnthropicModel('claude-3-5-sonnet-latest'), 'claude-sonnet-4-5-20250929');
-    assert.equal(sanitizeAnthropicModel('claude-sonnet-4-20250514'), 'claude-sonnet-4-5-20250929');
-    assert.equal(sanitizeAnthropicModel('claude-sonnet-4-5'), 'claude-sonnet-4-5');
+    assert.equal(sanitizeAnthropicModel('claude-3-5-sonnet-latest'), 'claude-sonnet-5-5');
+    assert.equal(sanitizeAnthropicModel('claude-sonnet-4-20250514'), 'claude-sonnet-5-5');
+    assert.equal(sanitizeAnthropicModel('claude-sonnet-4-5'), 'claude-sonnet-5-5');
+    assert.equal(sanitizeAnthropicModel('claude-sonnet-4-5-20250929'), 'claude-sonnet-5-5');
   });
 
   it('extracts suggested Gemini replacement ids from 404 copy', () => {
@@ -103,22 +104,22 @@ describe('synthesisModels registry', () => {
   });
 
   it('resolves Anthropic env aliases including CLAUDE_MODEL / ANTHROPIC_MODEL', () => {
-    assert.equal(resolveAnthropicSynthesisModel({}), 'claude-sonnet-4-5-20250929');
+    assert.equal(resolveAnthropicSynthesisModel({}), 'claude-sonnet-5-5');
     assert.deepEqual(resolveAnthropicSynthesisModels({}), [
-      'claude-sonnet-4-5-20250929',
-      'claude-sonnet-4-5',
+      'claude-sonnet-5-5',
+      'claude-sonnet-4-6',
     ]);
     assert.equal(
       resolveAnthropicSynthesisModel({ CLAUDE_MODEL: 'claude-3-opus-20240229' }),
-      'claude-sonnet-4-5-20250929',
+      'claude-sonnet-5-5',
     );
     assert.equal(
       resolveAnthropicSynthesisModel({ ANTHROPIC_MODEL: 'claude-sonnet-4-5' }),
-      'claude-sonnet-4-5',
+      'claude-sonnet-5-5',
     );
     assert.equal(
       resolveAnthropicSynthesisModel({ RESEARCH_MODEL: 'claude-sonnet-4-20250514' }),
-      'claude-sonnet-4-5-20250929',
+      'claude-sonnet-5-5',
     );
   });
 });

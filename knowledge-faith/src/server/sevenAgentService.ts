@@ -865,7 +865,13 @@ function classifySynthesisError(err: unknown): SynthesisFailCode {
     ?? 0);
   // Prefer quota / auth / JSON over generic timeout/"not found" collisions in wrapped messages.
   if (status === 429 || /429|RESOURCE_EXHAUSTED|quota|rate.?limit/i.test(msg)) return 'QUOTA_EXCEEDED';
-  if (/API.?KEY|not configured|401|UNAUTHENTICATED|permission|403/i.test(msg)) return 'MISSING_KEY';
+  if (
+    status === 401
+    || status === 403
+    || /API.?KEY|not configured|API key not valid|UNAUTHENTICATED|ACCESS_TOKEN|permission|credentials rejected/i.test(msg)
+  ) {
+    return 'MISSING_KEY';
+  }
   if (/JSON|Unexpected token|parse|SyntaxError/i.test(msg)) return 'JSON_PARSE_ERROR';
   if (/aborted|timeout|AbortError|ETIMEDOUT|deadline/i.test(msg) || status === 504) return 'LLM_TIMEOUT';
   if (status === 404 || /404|MODEL_NOT_FOUND|is not found|not supported for/i.test(msg)) {

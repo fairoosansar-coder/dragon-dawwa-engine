@@ -31,10 +31,14 @@ export const DEFAULT_GEMINI_TEXT_MODELS = [
   'gemini-flash-latest',
 ] as const;
 
-/** Claude Sonnet for final multi-persona synthesis (dated id first, alias second). */
+/**
+ * Claude Sonnet for final multi-persona synthesis.
+ * Sonnet 4.5 (`claude-sonnet-4-5` / `…-20250929`) retired on the Claude API 2026-11-30 —
+ * Anthropic recommends `claude-sonnet-5-5`. Keep Sonnet 4.6 as an active fallback.
+ */
 export const DEFAULT_ANTHROPIC_SYNTHESIS_MODELS = [
-  'claude-sonnet-4-5-20250929',
-  'claude-sonnet-4-5',
+  'claude-sonnet-5-5',
+  'claude-sonnet-4-6',
 ] as const;
 
 const GEMINI_RETIRED: Record<string, string> = {
@@ -51,16 +55,20 @@ const GEMINI_RETIRED: Record<string, string> = {
 };
 
 const ANTHROPIC_RETIRED: Record<string, string> = {
-  'claude-3-opus-20240229': 'claude-sonnet-4-5-20250929',
-  'claude-3-opus-latest': 'claude-sonnet-4-5-20250929',
-  'claude-3-sonnet-20240229': 'claude-sonnet-4-5-20250929',
-  'claude-3-5-sonnet-20240620': 'claude-sonnet-4-5-20250929',
-  'claude-3-5-sonnet-20241022': 'claude-sonnet-4-5-20250929',
-  'claude-3-5-sonnet-latest': 'claude-sonnet-4-5-20250929',
-  'claude-3-7-sonnet-20250219': 'claude-sonnet-4-5-20250929',
-  'claude-3-7-sonnet-latest': 'claude-sonnet-4-5-20250929',
-  'claude-sonnet-4-20250514': 'claude-sonnet-4-5-20250929',
-  'claude-opus-4-20250514': 'claude-sonnet-4-5-20250929',
+  'claude-3-opus-20240229': 'claude-sonnet-5-5',
+  'claude-3-opus-latest': 'claude-sonnet-5-5',
+  'claude-3-sonnet-20240229': 'claude-sonnet-5-5',
+  'claude-3-5-sonnet-20240620': 'claude-sonnet-5-5',
+  'claude-3-5-sonnet-20241022': 'claude-sonnet-5-5',
+  'claude-3-5-sonnet-latest': 'claude-sonnet-5-5',
+  'claude-3-7-sonnet-20250219': 'claude-sonnet-5-5',
+  'claude-3-7-sonnet-latest': 'claude-sonnet-5-5',
+  'claude-sonnet-4-20250514': 'claude-sonnet-5-5',
+  'claude-sonnet-4-5': 'claude-sonnet-5-5',
+  'claude-sonnet-4-5-20250929': 'claude-sonnet-5-5',
+  'claude-opus-4-20250514': 'claude-sonnet-5-5',
+  'claude-opus-4-5': 'claude-opus-5-5',
+  'claude-opus-4-5-20251101': 'claude-opus-5-5',
 };
 
 function splitCsv(raw: string | undefined): string[] {
