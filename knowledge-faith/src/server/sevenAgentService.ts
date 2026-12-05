@@ -64,6 +64,7 @@ function withSevenAgentStudioAudio(
   };
 }
 import {
+  AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
   dossierLanguageInstruction,
   LIVE_DOSSIER_OUTPUT_SCHEMA,
   parallelRequestForDesk,
@@ -813,9 +814,10 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     '',
     'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadPoints, isnadAnalysis, fiqhSummary, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
     'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
-    'Agent 07 Islamic Bayan (spoken discourse for Listen-to-Full-Bayan TTS): bayanOpening (Bismillah/Alhamdulillah spirit + human hook), bayanAnchor (Qur’an + authentic Hadith + isnad certainty in flowing spoken prose), bayanHikmah (fiqh ruling + maqasid wisdom), bayanNaseehah (modern foresight + moving call to action). executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English).',
+    'Agent 07 Islamic Bayan — Sheikh Yusuf al-Azhari (spoken discourse for Listen-to-Full-Bayan TTS). Four flowing spoken movements: bayanOpening = Opening Hook (Bismillah/Alhamdulillah spirit + human hook); bayanAnchor = Qur’an & Sunnah Anchor (verified verses + authentic Hadith + isnad certainty in flowing spoken prose); bayanHikmah = Practical Fiqh/Aqeedah Balance (fiqh ruling + maqasid wisdom); bayanNaseehah = Heartfelt Naseehah (modern foresight + moving call to action). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English).',
+    language === 'ta' ? AGENT07_TAMIL_SPOKEN_BAYAN_STYLE : '',
     'All prose fields (summaries, analyses, points, science pillars, Bayan, executive text) MUST be in the active UI language with ZERO English leakage when lang is ta or si. Keep quranArabic/hadithArabic in original Arabic.',
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 async function retrieveSevenAgentEvidencePacket(question: string, language: Lang): Promise<string> {

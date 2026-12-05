@@ -45,6 +45,10 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /RATIONAL_CIVILIZATIONAL_PROOF_DNA/);
     assert.match(sevenAgentSource, /LIVE_DOSSIER_OUTPUT_SCHEMA/);
     assert.match(sevenAgentSource, /dossierLanguageInstruction/);
+    assert.match(sevenAgentSource, /AGENT07_TAMIL_SPOKEN_BAYAN_STYLE/);
+    assert.match(sevenAgentSource, /Opening Hook/);
+    assert.match(sevenAgentSource, /Heartfelt Naseehah/);
+    assert.match(sevenAgentSource, /Practical Fiqh\/Aqeedah Balance/);
     assert.match(sevenAgentSource, /confidenceScore: null/);
     assert.match(sevenAgentSource, /sources_only/);
     assert.match(sevenAgentSource, /hydrateRetrievedPassagesFromResearchJobs/);

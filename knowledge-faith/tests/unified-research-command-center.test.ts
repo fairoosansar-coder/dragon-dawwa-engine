@@ -116,6 +116,11 @@ describe('per-agent full report + Bayan narration helpers', () => {
     assert.match(service, /bayanNaseehah/);
     assert.match(service, /Islamic Bayan Master Synthesis/);
     assert.match(service, /islamicBayan: islamicBayanFromGenerated/);
+    assert.match(service, /AGENT07_TAMIL_SPOKEN_BAYAN_STYLE/);
+    assert.match(service, /Opening Hook/);
+    assert.match(service, /Qur’an & Sunnah Anchor|Qur'an & Sunnah Anchor/);
+    assert.match(service, /Practical Fiqh\/Aqeedah Balance/);
+    assert.match(service, /Heartfelt Naseehah/);
     // Empty-string analysis must fall through to summary (not keep "").
     assert.match(service, /String\(raw\.quranAnalysis \?\? ''\)\.trim\(\) \|\| String\(raw\.quransummary/);
   });

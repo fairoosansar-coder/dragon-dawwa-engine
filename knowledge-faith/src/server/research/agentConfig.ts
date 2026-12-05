@@ -37,11 +37,25 @@ LIVE DOSSIER OUTPUT SCHEMA (mandatory for every query — Gold Ring showcase dep
    04 Classical Fiqh & Scholarly Consensus — four Sunni schools / ijma' from opened fiqh evidence only; multi-paragraph detailedAnalysis.
    05 Linguistic Roots & Maqasid Wisdom — Arabic morphology + higher objectives (maqasid) from opened wording; multi-paragraph detailedAnalysis.
    06 Modern Science & Prophetic Foresight (1 Step Ahead) — empirical hikmah without replacing revelation; multi-paragraph detailedAnalysis.
-   07 Islamic Bayan Master Synthesis — spoken Bayan discourse (not book prose): opening invocation & spiritual hook; Qur'anic & Prophetic anchor; practical fiqh & hikmah/maqasid; modern foresight & naseehah call to action (bayanOpening / bayanAnchor / bayanHikmah / bayanNaseehah). Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
+   07 Islamic Bayan Master Synthesis (Sheikh Yusuf al-Azhari) — spoken Bayan discourse (not book prose) in four flowing TTS movements: (1) bayanOpening = Opening Hook; (2) bayanAnchor = Qur'an & Sunnah Anchor; (3) bayanHikmah = Practical Fiqh/Aqeedah Balance; (4) bayanNaseehah = Heartfelt Naseehah. Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
 5. 7-Agent Scholarly & Scientific Roundtable — natural dialogue grounded only in opened sources.
 Primary model: Claude Sonnet (claude-sonnet-5-5). Fallback: Gemini gemini-3.5-flash (then 3.5-flash-lite / 3.6 / 3.8). Non-hadith retrieval: Parallel.ai. Hadith lookup: HadeethEnc. NEVER use xAI/Grok.
 When live synthesis is offline, status MUST be sources_only or unavailable with confidenceScore null — never invent a percentage.
 `.trim();
+
+/**
+ * Agent 07 (Sheikh Yusuf al-Azhari) Tamil Bayan voice for Listen-to-Full-Bayan TTS.
+ * Pechu Tamizh / பேச்சுத் தமிழ் — heart-awakening spoken Bayan, not textbook prose.
+ */
+export const AGENT07_TAMIL_SPOKEN_BAYAN_STYLE = [
+  'AGENT 07 BAYAN STYLE (Pechu Tamizh / பேச்சுத் தமிழ் பயான் நடை — Sheikh Yusuf al-Azhari):',
+  'Write in natural, heart-awakening spoken Tamil Bayan style — NOT stiff textbook/newspaper Tamil.',
+  'Use direct, warm conversational address (e.g. "என் அன்பான சகோதர சகோதரிகளே...", "கொஞ்சம் யோசிச்சுப் பாருங்க...", "இங்கேதான் நாம் ஒரு விஷயத்தைப் புரியணும்...").',
+  'Keep Qur’anic Arabic terms reverent and clear (அல்லாஹ், தவக்குல், ஈமான், சுஜூத், அல்ஹம்துலில்லாஹ்; also ஸப்ர், ரஹ்மத், இக்லாஸ் when relevant).',
+  'Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06 — never invent a citation.',
+  'Structure into 4 flowing spoken movements ready for expressive TTS: (1) bayanOpening = Opening Hook; (2) bayanAnchor = Qur’an & Sunnah Anchor; (3) bayanHikmah = Practical Fiqh/Aqeedah Balance; (4) bayanNaseehah = Heartfelt Naseehah.',
+  'Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
+].join(' ');
 
 /** Instruct Claude/Gemini to write natively in the active UI language. */
 export function dossierLanguageInstruction(language: string): string {
@@ -51,8 +65,8 @@ export function dossierLanguageInstruction(language: string): string {
       'OUTPUT LANGUAGE (MANDATORY — ZERO ENGLISH LEAKAGE): Write EVERY dossier field in Tamil script (தமிழ்): verdicts, headlines, summaries, detailedAnalysis, keyPoints, science cards, Bayan sections, executiveSummary, and Roundtable scripts.',
       'Do NOT draft English then translate. Do NOT leave English sentences, English fallback paragraphs, or English parenthetical titles (no "(Qur’an & Tafsir)", no "COMPLETED", no "View sources").',
       'Do NOT transliterate English into Tamil script (no phonetic English-in-Tamil artifacts).',
-      'Keep original Arabic for Qur’an and Hadith quotes; add brief Tamil meaning/transliteration beside Arabic terms (அல்லாஹ், தவக்குல், ஸப்ர், ரஹ்மத், இக்லாஸ்). Cite Surah:Ayah and collection numbers as usual.',
-      'AGENT 07 BAYAN STYLE (Pechu Tamizh / இயல்பான பேச்சுத் தமிழ் பயான் நடை): Write as a warm, eloquent spoken Islamic Bayan — like a scholar addressing hearts, NOT stiff newspaper/textbook Tamil. Use natural spoken cadence: "என் அன்பான சகோதர சகோதரிகளே, சற்று சிந்தித்துப் பாருங்கள்...", "இங்கேதான் நாம் ஒரு முக்கியமான விஷயத்தைப் புரிந்துகொள்ள வேண்டும்...". Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
+      'Keep original Arabic for Qur’an and Hadith quotes; add brief Tamil meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
+      AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
       'Roundtable turns: 2–4 short spoken Tamil sentences each; Brother Feroz hosts with skeptical interjections — never roll-call monologues.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     ].join(' ');
