@@ -1771,6 +1771,7 @@ function IslamicSevenAgentResearchBoard({
             <>
           <div className="w-full" data-testid="board-studio-pack-slot">
             <UnifiedStudioPack
+              key={`${dossier.id || 'dossier'}:${lang}`}
               dossier={dossier}
               lang={lang}
               disabled={sourcesOnly}

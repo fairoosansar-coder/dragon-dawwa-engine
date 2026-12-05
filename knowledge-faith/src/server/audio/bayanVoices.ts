@@ -298,12 +298,20 @@ async function synthesizeGoogleSi(input: {
  * Synthesize one Bayan segment with language-aware provider routing.
  * SI prefers Google si-LK; falls back to ElevenLabs eleven_v3 and logs provider.
  */
+export function bayanOfflineTtsAllowed(explicit?: boolean): boolean {
+  if (explicit === true) return true;
+  const flag = String(process.env.DD_BAYAN_OFFLINE_TTS || '').trim().toLowerCase();
+  return flag === '1' || flag === 'true' || flag === 'yes';
+}
+
 export async function synthesizeBayanVoice(input: {
   text: string;
   role: BayanVoiceRole;
   lang?: Lang | string;
   speakRate?: number;
   signal?: AbortSignal;
+  /** Verification fixtures only — production mixes must not emit beep tones. */
+  allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
   const cleaned = cleanSpeakableBayanText(input.text).slice(0, 2800);
   if (!cleaned) {
@@ -355,8 +363,14 @@ export async function synthesizeBayanVoice(input: {
     return eleven;
   }
 
+  if (!bayanOfflineTtsAllowed(input.allowOffline)) {
+    throw new Error(
+      'Bayan TTS unavailable (ElevenLabs/Google failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
+    );
+  }
+
   console.warn(
-    `[bayan-tts] provider=offline-synth role=${role} lang=${lang} (ephemeral — not cached)`,
+    `[bayan-tts] provider=offline-synth role=${role} lang=${lang} (ephemeral fixture — not cached)`,
   );
   // Do NOT persist offline tones — a transient outage must not poison the speech cache.
   return {

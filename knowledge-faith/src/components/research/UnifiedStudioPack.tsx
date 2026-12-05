@@ -194,16 +194,20 @@ export function UnifiedStudioPack({
     mimeType: string;
   } | null>(null);
 
-  const stopPlayback = () => {
+  const stopLocalElement = () => {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
-    bindExternalStop(null);
     setPlaying(false);
     setActiveTurn(-1);
     activeCardRef.current = null;
     setActiveCard(null);
+  };
+
+  const stopPlayback = () => {
+    stopLocalElement();
+    bindExternalStop(null);
   };
 
   const revokeUrl = () => {
@@ -213,15 +217,32 @@ export function UnifiedStudioPack({
     }
   };
 
+  const resetPackState = () => {
+    requestGenRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    stopPlayback();
+    revokeUrl();
+    timingsRef.current = [];
+    setBusyCard(null);
+    setDetail(null);
+    setDownloadPayload(null);
+    setChapterLabel('');
+    setSpeakerLabel('');
+  };
+
   useEffect(() => {
     return () => {
-      requestGenRef.current += 1;
-      abortRef.current?.abort();
-      stopPlayback();
-      revokeUrl();
+      resetPackState();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Archive/dossier swaps keep the board mounted — reset audio/download/in-flight mix.
+  useEffect(() => {
+    resetPackState();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dossier.id, lang]);
 
   useEffect(() => {
     if (!audioRef.current || !activeCard) return;
@@ -239,7 +260,10 @@ export function UnifiedStudioPack({
     timings: MixTiming[],
     seekSec = 0,
   ) => {
-    stopPlayback();
+    // Claim ownership while the previous externalStop is still registered, then
+    // tear down our local element (do not clear the callback before claim).
+    claimPlayback();
+    stopLocalElement();
     revokeUrl();
     timingsRef.current = timings;
     const bytes = Uint8Array.from(atob(audioBase64), c => c.charCodeAt(0));
@@ -319,7 +343,7 @@ export function UnifiedStudioPack({
     seekTurnIndex = 0,
     opts?: { chapterSeek?: boolean },
   ) => {
-    if (disabled || busyCard) return;
+    if (disabled) return;
 
     // Chapter pills must seek even when the mix is already loaded / playing.
     if (
@@ -343,9 +367,9 @@ export function UnifiedStudioPack({
       return;
     }
 
-    // Main play/pause toggle — only when this is not a chapter seek.
-    if (!opts?.chapterSeek && playing && activeCard === card) {
-      audioRef.current?.pause();
+    // Allow pause/resume of the loaded card while the other card is still mixing.
+    if (!opts?.chapterSeek && playing && activeCard === card && audioRef.current) {
+      audioRef.current.pause();
       setPlaying(false);
       return;
     }
@@ -353,6 +377,9 @@ export function UnifiedStudioPack({
       resumeMixExclusive(audioRef.current);
       return;
     }
+
+    // Block starting a new mix while any mix request is in flight.
+    if (busyCard) return;
 
     const gen = ++requestGenRef.current;
     abortRef.current?.abort();

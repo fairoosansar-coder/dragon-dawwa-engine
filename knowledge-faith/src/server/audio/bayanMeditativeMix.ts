@@ -68,35 +68,76 @@ function dbToLinear(db: number): number {
   return Math.pow(10, db / 20);
 }
 
-function runFfmpeg(args: string[]): Promise<{ code: number; stderr: string }> {
+function runFfmpeg(
+  args: string[],
+  signal?: AbortSignal,
+): Promise<{ code: number; stderr: string }> {
   return new Promise(resolve => {
+    if (signal?.aborted) {
+      resolve({ code: 1, stderr: 'aborted' });
+      return;
+    }
     const child = spawn('ffmpeg', ['-y', ...args], { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
+    const onAbort = () => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        /* ignore */
+      }
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     child.stderr.on('data', (chunk: Buffer) => {
       stderr += chunk.toString('utf8');
     });
-    child.on('close', code => resolve({ code: code ?? 1, stderr }));
-    child.on('error', err => resolve({ code: 1, stderr: String(err) }));
+    child.on('close', code => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ code: code ?? 1, stderr });
+    });
+    child.on('error', err => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ code: 1, stderr: String(err) });
+    });
   });
 }
 
-function runFfprobeDurationSeconds(file: string): Promise<number> {
+function runFfprobeDurationSeconds(file: string, signal?: AbortSignal): Promise<number> {
   return new Promise(resolve => {
+    if (signal?.aborted) {
+      resolve(0);
+      return;
+    }
     const child = spawn(
       'ffprobe',
       ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file],
       { stdio: ['ignore', 'pipe', 'ignore'] },
     );
     let out = '';
+    const onAbort = () => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        /* ignore */
+      }
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout.on('data', (chunk: Buffer) => {
       out += chunk.toString('utf8');
     });
     child.on('close', () => {
+      signal?.removeEventListener('abort', onAbort);
       const n = Number(out.trim());
       resolve(Number.isFinite(n) && n > 0 ? n : 0);
     });
-    child.on('error', () => resolve(0));
+    child.on('error', () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(0);
+    });
   });
+}
+
+function assertMixNotCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error('Bayan mix cancelled by client.');
 }
 
 function tmpDir(): string {
@@ -117,7 +158,11 @@ function cleanupWork(work: string): void {
   }
 }
 
-async function toPcmWav(inputFile: string, outputFile: string): Promise<boolean> {
+async function toPcmWav(
+  inputFile: string,
+  outputFile: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
   const attempts: string[][] = [
     [
       '-i', inputFile, '-ac', '2', '-ar', String(SAMPLE_RATE),
@@ -130,14 +175,15 @@ async function toPcmWav(inputFile: string, outputFile: string): Promise<boolean>
     ],
   ];
   for (const args of attempts) {
+    assertMixNotCancelled(signal);
     try {
       if (existsSync(outputFile)) rmSync(outputFile, { force: true });
     } catch {
       /* ignore */
     }
-    const result = await runFfmpeg(args);
+    const result = await runFfmpeg(args, signal);
     if (result.code === 0 && existsSync(outputFile)) {
-      const dur = await runFfprobeDurationSeconds(outputFile);
+      const dur = await runFfprobeDurationSeconds(outputFile, signal);
       if (dur > 0.08) return true;
     }
   }
@@ -149,6 +195,7 @@ async function softNormalize(
   inputFile: string,
   outputFile: string,
   lufs = LOUDNESS_TARGET,
+  signal?: AbortSignal,
 ): Promise<{ ok: boolean; filter: string }> {
   const attempts: Array<{ filter: string; args: string[] }> = [
     {
@@ -180,26 +227,35 @@ async function softNormalize(
     },
   ];
   for (const attempt of attempts) {
+    assertMixNotCancelled(signal);
     try {
       if (existsSync(outputFile)) rmSync(outputFile, { force: true });
     } catch {
       /* ignore */
     }
-    const result = await runFfmpeg(attempt.args);
+    const result = await runFfmpeg(attempt.args, signal);
     if (result.code === 0 && existsSync(outputFile)) {
-      const dur = await runFfprobeDurationSeconds(outputFile);
+      const dur = await runFfprobeDurationSeconds(outputFile, signal);
       if (dur > 0.1) return { ok: true, filter: attempt.filter };
     }
   }
   return { ok: false, filter: 'none' };
 }
 
-async function writeSilenceWav(outputFile: string, durationSec: number): Promise<boolean> {
-  const result = await runFfmpeg([
-    '-f', 'lavfi', '-i', `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
-    '-t', String(Math.max(0.05, durationSec)),
-    '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', outputFile,
-  ]);
+async function writeSilenceWav(
+  outputFile: string,
+  durationSec: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  assertMixNotCancelled(signal);
+  const result = await runFfmpeg(
+    [
+      '-f', 'lavfi', '-i', `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
+      '-t', String(Math.max(0.05, durationSec)),
+      '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', outputFile,
+    ],
+    signal,
+  );
   return result.code === 0 && existsSync(outputFile);
 }
 
@@ -211,17 +267,19 @@ async function materializeCueWav(
   kind: 'sfx' | 'music',
   signal?: AbortSignal,
 ): Promise<{ wav: string; engine: string; cached: boolean } | null> {
+  assertMixNotCancelled(signal);
   const generated = await generateStudioSound({
     kind,
     prompt,
     durationSeconds,
     signal,
   });
+  assertMixNotCancelled(signal);
   const rawExt = generated.mimeType.includes('wav') ? 'wav' : 'mp3';
   const raw = path.join(work, `cue-raw-${token}.${rawExt}`);
   const wav = path.join(work, `cue-${token}.wav`);
   writeB64(raw, generated.audioBase64);
-  if (!(await toPcmWav(raw, wav))) return null;
+  if (!(await toPcmWav(raw, wav, signal))) return null;
   return { wav, engine: generated.engine, cached: generated.cached };
 }
 
@@ -251,13 +309,14 @@ export async function mixMeditativeBayanEpisode(input: {
 
   const work = mkdtempSync(path.join(tmpDir(), 'bayan-'));
   try {
+    assertMixNotCancelled(input.signal);
     const speechById = new Map(input.clips.map(c => [c.segmentId, c]));
     const timelineParts: string[] = [];
     const speechTimings: BayanMixTiming[] = [];
     let cursor = INTRO_SEC;
 
     const introSilence = path.join(work, 'intro-pad.wav');
-    if (!(await writeSilenceWav(introSilence, INTRO_SEC))) {
+    if (!(await writeSilenceWav(introSilence, INTRO_SEC, input.signal))) {
       return empty('Failed to create intro pad.');
     }
     timelineParts.push(introSilence);
@@ -307,6 +366,7 @@ export async function mixMeditativeBayanEpisode(input: {
         }));
 
     for (let i = 0; i < ordered.length; i++) {
+      assertMixNotCancelled(input.signal);
       const seg = ordered[i]!;
       const clip = speechById.get(seg.id);
       if (!clip?.audioBase64 || clip.audioBase64.length < 32) continue;
@@ -315,11 +375,11 @@ export async function mixMeditativeBayanEpisode(input: {
       const raw = path.join(work, `speech-raw-${i}.${ext}`);
       const wav = path.join(work, `speech-${i}.wav`);
       writeB64(raw, clip.audioBase64);
-      if (!(await toPcmWav(raw, wav))) continue;
+      if (!(await toPcmWav(raw, wav, input.signal))) continue;
       const norm = path.join(work, `speech-norm-${i}.wav`);
-      const loud = await softNormalize(wav, norm);
+      const loud = await softNormalize(wav, norm, LOUDNESS_TARGET, input.signal);
       const speechClip = loud.ok ? norm : wav;
-      const dur = await runFfprobeDurationSeconds(speechClip);
+      const dur = await runFfprobeDurationSeconds(speechClip, input.signal);
       if (!(dur > 0.1)) continue;
 
       speechTimings.push({
@@ -334,7 +394,7 @@ export async function mixMeditativeBayanEpisode(input: {
 
       if (seg.role === 'presenter' && headingChime) {
         const breath = path.join(work, `breath-${i}.wav`);
-        await writeSilenceWav(breath, HEADING_BREATH_SEC);
+        await writeSilenceWav(breath, HEADING_BREATH_SEC, input.signal);
         timelineParts.push(breath);
         cursor += HEADING_BREATH_SEC;
 
@@ -344,10 +404,10 @@ export async function mixMeditativeBayanEpisode(input: {
           '-i', headingChime.wav,
           '-af', `volume=${dbToLinear(HEADING_CHIME_DB).toFixed(4)}`,
           '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', ducked,
-        ]);
+        ], input.signal);
         if (duck.code === 0 && existsSync(ducked)) {
           timelineParts.push(ducked);
-          cursor += (await runFfprobeDurationSeconds(ducked)) || 1.0;
+          cursor += (await runFfprobeDurationSeconds(ducked, input.signal)) || 1.0;
         }
       }
 
@@ -361,7 +421,7 @@ export async function mixMeditativeBayanEpisode(input: {
           '-af', `volume=${dbToLinear(MOVEMENT_CHIME_DB).toFixed(4)}`,
           '-t', String(MOVEMENT_GAP_CHIME_SEC),
           '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', ducked,
-        ]);
+        ], input.signal);
         if (duck.code === 0 && existsSync(ducked)) {
           timelineParts.push(ducked);
           cursor += MOVEMENT_GAP_CHIME_SEC;
@@ -372,7 +432,7 @@ export async function mixMeditativeBayanEpisode(input: {
     if (!speechTimings.length) return empty('No valid Bayan speech clips after normalize.');
 
     const outroPad = path.join(work, 'outro-pad.wav');
-    await writeSilenceWav(outroPad, OUTRO_FADE_SEC);
+    await writeSilenceWav(outroPad, OUTRO_FADE_SEC, input.signal);
     timelineParts.push(outroPad);
     const totalDuration = cursor + OUTRO_FADE_SEC;
 
@@ -383,15 +443,16 @@ export async function mixMeditativeBayanEpisode(input: {
       'utf8',
     );
     const speechOut = path.join(work, 'speech-timeline.wav');
+    assertMixNotCancelled(input.signal);
     const concat = await runFfmpeg([
       '-f', 'concat', '-safe', '0', '-i', listFile, '-c:a', 'pcm_s16le', speechOut,
-    ]);
+    ], input.signal);
     if (concat.code !== 0 || !existsSync(speechOut)) {
       return empty(`ffmpeg concat failed. ${concat.stderr.slice(0, 180)}`);
     }
 
     const speechNorm = path.join(work, 'speech-loud.wav');
-    const loudness = await softNormalize(speechOut, speechNorm);
+    const loudness = await softNormalize(speechOut, speechNorm, LOUDNESS_TARGET, input.signal);
     const speechForMix = loudness.ok ? speechNorm : speechOut;
 
     const bedSeed = await materializeCueWav(
@@ -428,7 +489,7 @@ export async function mixMeditativeBayanEpisode(input: {
         '-c:a',
         'pcm_s16le',
         bedFull,
-      ]);
+      ], input.signal);
       if (bedExtend.code === 0 && existsSync(bedFull)) {
         bedForMix = bedFull;
       } else {
@@ -486,6 +547,7 @@ export async function mixMeditativeBayanEpisode(input: {
       mapLabel = '[mix]';
     }
 
+    assertMixNotCancelled(input.signal);
     const mix = await runFfmpeg([
       ...inputs,
       '-filter_complex', filterParts.join(';'),
@@ -495,7 +557,7 @@ export async function mixMeditativeBayanEpisode(input: {
       '-c:a', 'libmp3lame',
       '-b:a', '192k',
       mastered,
-    ]);
+    ], input.signal);
 
     if (mix.code !== 0 || !existsSync(mastered)) {
       const wav = readFileSync(speechForMix);
@@ -525,6 +587,11 @@ export async function mixMeditativeBayanEpisode(input: {
       cuesUsed,
       detail: `Meditative Bayan mix: ${speechTimings.length} segment(s), bed ${BED_DB} dB, heading chime ${HEADING_CHIME_DB} dB, loudness=${loudness.filter} @ ${LOUDNESS_TARGET} LUFS.`,
     };
+  } catch (err) {
+    if (input.signal?.aborted || (err instanceof Error && /cancelled/i.test(err.message))) {
+      return empty('Bayan mix cancelled by client.');
+    }
+    throw err;
   } finally {
     cleanupWork(work);
   }

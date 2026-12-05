@@ -146,12 +146,19 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
       'utf8',
     );
     assert.match(bayanVoices, /AbortSignal\.any|signalWithTimeout/);
-    assert.match(bayanVoices, /ephemeral — not cached|Do NOT persist offline/);
+    assert.match(bayanVoices, /DD_BAYAN_OFFLINE_TTS|bayanOfflineTtsAllowed/);
+    assert.match(bayanVoices, /ephemeral fixture — not cached|Do NOT persist offline/);
     const bayanPkg = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanPackage.ts'),
       'utf8',
     );
     assert.equal(/Buffer\.concat\(chunkBuffers\)/.test(bayanPkg), false);
     assert.match(bayanPkg, /\$\{segment\.id\}#\$\{i \+ 1\}|mixSegments/);
+    assert.match(pack, /resetPackState|dossier\.id/);
+    assert.match(pack, /claimPlayback\(\)/);
+    assert.match(mixSrc, /assertMixNotCancelled|signal\?\.aborted/);
+    const serverSrc = readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
+    assert.match(serverSrc, /writableEnded/);
+    assert.equal(/req\.on\('close', onClientGone\)/.test(serverSrc), false);
   });
 });

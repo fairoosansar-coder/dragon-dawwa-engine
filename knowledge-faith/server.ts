@@ -693,9 +693,13 @@ app.post(
     const onClientGone = () => {
       if (!cancel.signal.aborted) cancel.abort();
     };
+    // Do not listen on req 'close' — after body parse it can fire on a healthy request
+    // and cancel synthesis mid-flight. Use aborted + response close before writableEnded.
+    const onResponseClose = () => {
+      if (!res.writableEnded) onClientGone();
+    };
     req.on('aborted', onClientGone);
-    req.on('close', onClientGone);
-    res.on('close', onClientGone);
+    res.on('close', onResponseClose);
     const assertNotCancelled = () => {
       if (cancel.signal.aborted || Boolean((req as { aborted?: boolean }).aborted)) {
         throw new UpstreamError('Studio mix cancelled by client.', 499);
@@ -746,8 +750,7 @@ app.post(
       });
     } finally {
       req.off('aborted', onClientGone);
-      req.off('close', onClientGone);
-      res.off('close', onClientGone);
+      res.off('close', onResponseClose);
     }
   }),
 );
@@ -811,9 +814,12 @@ app.post(
     const onClientGone = () => {
       if (!cancel.signal.aborted) cancel.abort();
     };
+    const onResponseClose = () => {
+      if (!res.writableEnded) onClientGone();
+    };
+    // Do not listen on req 'close' — after body parse it can cancel a healthy Bayan mix.
     req.on('aborted', onClientGone);
-    req.on('close', onClientGone);
-    res.on('close', onClientGone);
+    res.on('close', onResponseClose);
 
     try {
       const pack = await buildMeditativeBayanPackage({
@@ -830,8 +836,7 @@ app.post(
       });
     } finally {
       req.off('aborted', onClientGone);
-      req.off('close', onClientGone);
-      res.off('close', onClientGone);
+      res.off('close', onResponseClose);
     }
   }),
 );

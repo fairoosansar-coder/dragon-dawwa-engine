@@ -245,6 +245,8 @@ export async function synthesizeRoundtableStudioVoice(input: {
   speaker: string;
   lang?: Lang | string;
   signal?: AbortSignal;
+  /** Verification fixtures only — production mixes must not emit beep tones. */
+  allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
   const cleaned = cleanSpeakableBayanText(input.text).slice(0, 2800);
   if (!cleaned) throw new Error('Roundtable text is required for voice synthesis.');
@@ -273,7 +275,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
   });
   if (eleven) return eleven;
 
-  // Last resort: reuse Bayan offline path via narrator synth.
+  // Last resort: reuse Bayan offline path via narrator synth (fixtures only).
   console.warn(
     `[roundtable-tts] provider=fallback-bayan-synth seat=${cast.seat} lang=${lang}`,
   );
@@ -283,6 +285,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
     lang,
     speakRate: 1,
     signal: input.signal,
+    allowOffline: input.allowOffline,
   });
 }
 

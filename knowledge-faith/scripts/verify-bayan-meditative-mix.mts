@@ -37,6 +37,9 @@ function ffprobeStats(file: string): Promise<{ duration: number; meanVolume: str
 const outDir = '/opt/cursor/artifacts';
 if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
 
+// Verification fixture may fall back to offline tones when live keys are absent/401.
+process.env.DD_BAYAN_OFFLINE_TTS = process.env.DD_BAYAN_OFFLINE_TTS || '1';
+
 const taRoute = bayanTtsRouteSummary('ta');
 const siRoute = bayanTtsRouteSummary('si');
 console.log('TTS routes:', { ta: taRoute, si: siRoute });
