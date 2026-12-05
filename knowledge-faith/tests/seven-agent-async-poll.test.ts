@@ -108,7 +108,9 @@ describe('seven-agent async poll — Islamic Deep Research', () => {
     assert.match(countdownSource, /asyncStage/);
     assert.match(countdownSource, /SEVEN_AGENT_ASYNC_STAGE_COPY/);
     assert.match(countdownSource, /data-async-stage/);
-    assert.match(countdownSource, /data-elapsed-seconds/);
+    // Composed with #169 elapsed MM:SS timeline (not remaining-seconds clamp).
+    assert.match(countdownSource, /countdown-elapsed-clock/);
+    assert.match(countdownSource, /data-progress-mode="elapsed-asymptotic"/);
     assert.equal(
       SEVEN_AGENT_ASYNC_STAGE_COPY.opening_quran_tafsir.label.en,
       'Opening Qur’an & Tafsir',
