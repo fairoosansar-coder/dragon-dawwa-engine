@@ -229,6 +229,20 @@ describe('locator parsers recognise reverse-order / chapter-only traps', () => {
   it('ayahHint rejects over-long ayah on bare N:N path', () => {
     assert.equal(ayahHint('Islamic question about 112:99'), null);
   });
+
+  it('does not treat Bible chapter-verse lists as Gita locators', () => {
+    assert.equal(parseGitaLocator('Micah Chapter 6, verse 8, Gita'), null);
+    assert.equal(parseGitaLocator('Acts 2:38, Gita'), null);
+    assert.equal(parseGitaLocator('Psalms 23:1, Gita'), null);
+    assert.equal(parseGitaLocator('James 2:17, Gita'), null);
+  });
+
+  it('still parses a real reverse Gita after a separate Bible cite', () => {
+    const loc = parseGitaLocator('Compare Micah 6:8 with 2.47 of the Bhagavad Gita');
+    assert.ok(loc);
+    assert.equal(loc!.chapter, 2);
+    assert.equal(loc!.verse, 47);
+  });
 });
 
 describe('comparative planner + dossier surface Tamil bounds notice', () => {
