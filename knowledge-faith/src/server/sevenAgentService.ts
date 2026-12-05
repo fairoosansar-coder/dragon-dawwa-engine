@@ -69,12 +69,15 @@ import {
   RATIONAL_CIVILIZATIONAL_PROOF_DNA,
   sevenAgentLiveSynthesisSystemPrompt,
 } from './research/agentConfig.ts';
-import { GEMINI_SYNTHESIS_FALLBACK_MODEL } from './research/finalSynthesis.ts';
 import {
   findSharedResearchJobByQuestion,
   getSharedResearchJob,
 } from './research/jobs.ts';
 import { consultParallel } from './research/parallelTask.ts';
+import {
+  resolveGeminiSynthesisModels,
+  SYNTHESIS_PREFERRED_PER_MODEL_MS,
+} from './synthesisModels.ts';
 import type { EvidencePassage } from '../shared/contracts/v1.ts';
 
 function dossierCachePath(hash: string): string {
@@ -898,13 +901,8 @@ function preferSynthesisFail(
 }
 
 const SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 90_000;
-const GEMINI_SYNTHESIS_MODELS = [
-  // Prefer 2.5 Flash/Pro first (stable production IDs); keep 3.8 + latest as failover.
-  'gemini-2.5-flash',
-  'gemini-2.5-pro',
-  GEMINI_SYNTHESIS_FALLBACK_MODEL,
-  'gemini-flash-latest',
-] as const;
+/** Live Gemini synthesis chain — see resolveGeminiSynthesisModels (3.5/3.6 before retired 2.5). */
+const GEMINI_SYNTHESIS_MODELS = resolveGeminiSynthesisModels();
 
 async function synthesizeDynamicDossierPayload(
   question: string,
@@ -971,13 +969,18 @@ async function synthesizeDynamicDossierPayload(
     try {
       // Overall budget + fresh per-model timeouts inside generateJsonWithModels so a
       // hung flash attempt cannot block pro / 3.8 / latest failover.
+      const geminiModels = [...GEMINI_SYNTHESIS_MODELS];
       const { value, model } = await generateJsonWithModels<GeneratedDossierPayload>(
         prompt,
         geminiDossierSchema,
-        [...GEMINI_SYNTHESIS_MODELS],
+        geminiModels,
         AbortSignal.timeout(SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS),
-        // 22s × 4 models ≈ 88s — fits under the 90s overall budget without aborting mid-failover.
-        { perModelTimeoutMs: 22_000 },
+        // Prefer ~22s per healthy model; remaining-budget clamp keeps later fallbacks usable
+        // after instant 404s without starving a real dossier attempt down to ~12s.
+        {
+          perModelTimeoutMs: SYNTHESIS_PREFERRED_PER_MODEL_MS,
+          overallBudgetMs: SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS,
+        },
       );
       const payload = normalizeGeneratedDossier(value);
       if (dossierPayloadComplete(payload)) {
@@ -1427,7 +1430,7 @@ async function generateRoundtableAfterSynthesis(
       const { value } = await generateJsonWithModels<{ turns: Array<{ speaker: string; text: string }> }>(
         `${system}\n\n${user}`,
         roundtableAfterSynthesisSchema,
-        [GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-flash-latest'],
+        resolveGeminiSynthesisModels(),
       );
       const merged = mergePostSynthesisTurns(fallback, value?.turns,language);
       if (merged) {

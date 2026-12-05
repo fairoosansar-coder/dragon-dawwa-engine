@@ -6,14 +6,14 @@
  */
 
 import { UpstreamError } from './http.ts';
+import {
+  resolveAnthropicSynthesisModel,
+  resolveAnthropicSynthesisModels,
+  sanitizeAnthropicModel,
+} from './synthesisModels.ts';
 
 const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_VERSION = '2023-06-01';
-/**
- * Default Claude Sonnet for final 7-role synthesis (override with ANTHROPIC_SYNTHESIS_MODEL).
- * `claude-sonnet-4-20250514` was retired 2026-06-15 — keep a current Sonnet 4.5 id here.
- */
-const DEFAULT_SYNTHESIS_MODEL = 'claude-sonnet-4-5-20250929';
 
 export function hasAnthropicApiKey(value: string | undefined): value is string {
   const key = value?.trim() ?? '';
@@ -25,8 +25,7 @@ export function anthropicConfigured(env: NodeJS.ProcessEnv = process.env): boole
 }
 
 export function anthropicSynthesisModel(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env.ANTHROPIC_SYNTHESIS_MODEL?.trim();
-  return override || DEFAULT_SYNTHESIS_MODEL;
+  return resolveAnthropicSynthesisModel(env);
 }
 
 export interface AnthropicJsonResult<T> {
@@ -63,8 +62,15 @@ function isTemporary(err: unknown): boolean {
   return /429|529|503|UNAVAILABLE|overloaded|high demand|rate.?limit/i.test(msg);
 }
 
+function isModelNotFound(err: unknown): boolean {
+  const msg = String((err as Error)?.message ?? err ?? '');
+  const status = Number((err as { status?: number })?.status ?? 0);
+  return status === 404 || /404|not found|MODEL_NOT_FOUND|is not found|not supported for/i.test(msg);
+}
+
 /**
  * Messages API JSON completion for synthesis-only callers.
+ * Tries resolved Anthropic model chain on 404/MODEL_NOT_FOUND before failing.
  * Does not replace Parallel evidence gathering or HadeethEnc open.
  */
 export async function completeAnthropicJson<T>(input: {
@@ -75,52 +81,69 @@ export async function completeAnthropicJson<T>(input: {
   fetchImpl?: typeof fetch;
   apiKey?: string | null;
   model?: string;
+  models?: readonly string[];
 }): Promise<AnthropicJsonResult<T>> {
   const apiKey = input.apiKey === undefined ? process.env.ANTHROPIC_API_KEY : input.apiKey;
   if (!hasAnthropicApiKey(apiKey ?? undefined)) {
     throw new UpstreamError('Anthropic synthesis is not configured (ANTHROPIC_API_KEY missing).', 503);
   }
-  const model = input.model?.trim() || anthropicSynthesisModel();
   const fetchImpl = input.fetchImpl ?? fetch;
+  const chain = (
+    input.models?.length
+      ? [...input.models]
+      : input.model?.trim()
+        ? [input.model, ...resolveAnthropicSynthesisModels()]
+        : resolveAnthropicSynthesisModels()
+  )
+    .map(sanitizeAnthropicModel)
+    .filter(Boolean);
+  const models = [...new Set(chain)];
+
   let lastError: unknown;
 
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      if (input.signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-      const response = await fetchImpl(ANTHROPIC_MESSAGES_URL, {
-        method: 'POST',
-        signal: input.signal ?? AbortSignal.timeout(180_000),
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': apiKey!.trim(),
-          'anthropic-version': ANTHROPIC_VERSION,
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: input.maxTokens ?? 8192,
-          temperature: 0.2,
-          system: input.system,
-          messages: [{ role: 'user', content: input.user }],
-        }),
-      });
-      const raw = await response.text();
-      if (!response.ok) {
-        const err = new Error(`Anthropic ${response.status}: ${raw.slice(0, 400)}`);
-        (err as { status?: number }).status = response.status;
-        throw err;
+  modelLoop: for (const model of models) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        if (input.signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        const response = await fetchImpl(ANTHROPIC_MESSAGES_URL, {
+          method: 'POST',
+          signal: input.signal ?? AbortSignal.timeout(180_000),
+          headers: {
+            'content-type': 'application/json',
+            'x-api-key': apiKey!.trim(),
+            'anthropic-version': ANTHROPIC_VERSION,
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: input.maxTokens ?? 8192,
+            temperature: 0.2,
+            system: input.system,
+            messages: [{ role: 'user', content: input.user }],
+          }),
+        });
+        const raw = await response.text();
+        if (!response.ok) {
+          const err = new Error(`Anthropic ${response.status}: ${raw.slice(0, 400)}`);
+          (err as { status?: number }).status = response.status;
+          throw err;
+        }
+        const payload = JSON.parse(raw) as { content?: unknown };
+        const text = extractText(payload.content);
+        if (!text) throw new Error('Anthropic returned an empty synthesis body.');
+        return { value: parseJsonObject<T>(text), model, provider: 'anthropic' };
+      } catch (err) {
+        lastError = err;
+        if (input.signal?.aborted) throw err;
+        if (isModelNotFound(err)) {
+          console.error(`Anthropic model not found (${model}); trying next synthesis model.`);
+          continue modelLoop;
+        }
+        if (isTemporary(err) && attempt < 2) {
+          await new Promise(r => setTimeout(r, 800 * attempt));
+          continue;
+        }
+        break modelLoop;
       }
-      const payload = JSON.parse(raw) as { content?: unknown };
-      const text = extractText(payload.content);
-      if (!text) throw new Error('Anthropic returned an empty synthesis body.');
-      return { value: parseJsonObject<T>(text), model, provider: 'anthropic' };
-    } catch (err) {
-      lastError = err;
-      if (input.signal?.aborted) throw err;
-      if (isTemporary(err) && attempt < 2) {
-        await new Promise(r => setTimeout(r, 800 * attempt));
-        continue;
-      }
-      break;
     }
   }
   const lastMsg = String((lastError as Error)?.message ?? lastError ?? '');

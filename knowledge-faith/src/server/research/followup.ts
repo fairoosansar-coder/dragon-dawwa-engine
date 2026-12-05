@@ -10,7 +10,7 @@ import { LANGUAGE_NAMES } from '../../shared/sources.ts';
 import { anthropicConfigured, completeAnthropicJson } from '../anthropic.ts';
 import { generateJsonWithModels, geminiConfigured } from '../gemini.ts';
 import { followUpRebuttalSystemPrompt } from './agentConfig.ts';
-import { GEMINI_SYNTHESIS_FALLBACK_MODEL } from './finalSynthesis.ts';
+import { resolveGeminiSynthesisModels } from '../synthesisModels.ts';
 import { openHadeethEncForQuestion } from './hadeethOpen.ts';
 import { expandSemanticQuery, mergeExpansionQueries } from './semanticExpansion.ts';
 import {
@@ -128,7 +128,7 @@ async function writeRebuttal(input: {
       const { value, model } = await generateJsonWithModels<{ reply: string }>(
         `${system}\n\n${user}`,
         replySchema,
-        [GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-flash-latest'],
+        resolveGeminiSynthesisModels(),
       );
       const reply = String(value.reply ?? '').trim();
       if (reply) return { reply, model, provider: 'gemini' };

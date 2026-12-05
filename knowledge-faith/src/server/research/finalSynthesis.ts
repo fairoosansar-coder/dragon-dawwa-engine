@@ -14,6 +14,7 @@ import { anthropicConfigured, completeAnthropicJson } from '../anthropic.ts';
 import { generateJsonWithModels, geminiConfigured } from '../gemini.ts';
 import { researchSystemInstructionsForQuestion, userFacingResearchQuestion } from '../../shared/modernWorldBenchmarks.ts';
 import type { Lang } from '../../shared/sources.ts';
+import { DEFAULT_GEMINI_SYNTHESIS_MODELS, resolveGeminiSynthesisModels } from '../synthesisModels.ts';
 import { finalSynthesisSystemPrompt, SPEAKER_LABEL, type DomainAgentConfig } from './agentConfig.ts';
 
 export type SynthesisProvider = 'anthropic' | 'gemini';
@@ -143,9 +144,8 @@ async function viaAnthropic(system: string, user: string, signal?: AbortSignal):
   }
 }
 
-/** Preferred Gemini Flash fallback when Anthropic is missing or fails. */
-/** Preferred Gemini Flash fallback when Anthropic is missing or fails (3.8 first; 2.5 kept in seven-agent chain). */
-export const GEMINI_SYNTHESIS_FALLBACK_MODEL = 'gemini-3.8-flash';
+/** Preferred Gemini Flash fallback when Anthropic is missing or fails (first of current synthesis chain). */
+export const GEMINI_SYNTHESIS_FALLBACK_MODEL = DEFAULT_GEMINI_SYNTHESIS_MODELS[0];
 
 async function viaGemini(system: string, user: string, signal?: AbortSignal): Promise<HostReconciliationResult | null> {
   if (!geminiConfigured()) return null;
@@ -155,7 +155,7 @@ async function viaGemini(system: string, user: string, signal?: AbortSignal): Pr
       consensus_and_disagreements: string;
       executive_report_markdown: string;
       podcast_script: string;
-      }>(`${system}\n\n${user}`, hostReconciliationSchema, [GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-flash-latest'], signal);
+      }>(`${system}\n\n${user}`, hostReconciliationSchema, resolveGeminiSynthesisModels(), signal);
     const podcast = String(value.podcast_script ?? '').trim();
     const report = String(value.executive_report_markdown ?? '').trim();
     if (!podcast || !report) return null;

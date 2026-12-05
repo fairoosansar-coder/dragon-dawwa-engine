@@ -21,7 +21,7 @@ import {
 } from '../../../shared/research/comparative.ts';
 import { anthropicConfigured, completeAnthropicJson } from '../../anthropic.ts';
 import { geminiConfigured, generateJsonWithModels } from '../../gemini.ts';
-import { GEMINI_SYNTHESIS_FALLBACK_MODEL } from '../finalSynthesis.ts';
+import { resolveGeminiSynthesisModels } from '../../synthesisModels.ts';
 import { excerptSupports, type SpokenLineForCheck } from './scriptVerifier.ts';
 
 export interface ComparativeEpisodeDraft {
@@ -1147,7 +1147,7 @@ async function tryLiveSynthesis(input: {
         const { value } = await generateJsonWithModels<LivePayload>(
           `${system}\n\n${user}`,
           liveSchema,
-          [GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-flash-latest'],
+          resolveGeminiSynthesisModels(),
           input.signal,
         );
         payload = value;

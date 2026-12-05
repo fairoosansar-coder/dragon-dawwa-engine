@@ -19,7 +19,7 @@ describe('full upgrade: roles, models, follow-up persona, hub track', () => {
 
   it('uses Claude Sonnet default and Gemini Flash fallback constants', () => {
     assert.equal(anthropicSynthesisModel({}), 'claude-sonnet-4-5-20250929');
-    assert.equal(GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-3.8-flash');
+    assert.equal(GEMINI_SYNTHESIS_FALLBACK_MODEL, 'gemini-3.5-flash');
   });
 
   it('keeps opened hadiths even when the user wording is not verbatim', () => {

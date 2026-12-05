@@ -10,6 +10,7 @@ import type { Lang } from '../shared/sources.ts';
 import { anthropicConfigured, completeAnthropicJson } from './anthropic.ts';
 import { generateJsonWithModels, geminiConfigured } from './gemini.ts';
 import { looksLikeMetaCacheIsolationDialogue } from './modernWorldNativeRoundtables.ts';
+import { resolveGeminiSynthesisModels } from './synthesisModels.ts';
 
 const turnSchema: Schema = {
   type: Type.OBJECT,
@@ -107,12 +108,7 @@ export async function composeNativeRoundtableTurns(
     try {
       const { value } = await generateJsonWithModels<{
         turns: Array<{ speaker: string; text: string }>;
-      }>(`${system}\n\n${user}`, turnSchema, [
-        'gemini-2.5-flash',
-        'gemini-2.5-pro',
-        'gemini-3.8-flash',
-        'gemini-flash-latest',
-      ]);
+      }>(`${system}\n\n${user}`, turnSchema, resolveGeminiSynthesisModels());
       const next = mergeNativeTurns(turns, value?.turns,lang);
       if (next) return next;
     } catch (err) {
