@@ -42,6 +42,31 @@ export interface GitaLocator {
  */
 export function parseGitaLocator(text: string): GitaLocator | null {
   const normalised = text.replace(/\s+/g, ' ').trim();
+  // Explicit chapter+verse first (incl. “Chapter 2, verse 47” / “Gita 2.47”).
+  const explicitVerse =
+    normalised.match(/\b(?:bhagavad\s*gita|gita|bg)\s*(\d{1,2})\s*[:.]\s*(\d{1,3})\b/i)
+    ?? normalised.match(/\b(\d{1,2})\s*[:.]\s*(\d{1,3})\b.*\bgita\b/i)
+    ?? normalised.match(
+      /\b(?:bhagavad\s*gita|gita|bg)\s+chapter\s+(\d{1,2})\s*[,:]?\s*(?:verse|śloka|sloka|v\.?)\s*(\d{1,3})\b/i,
+    )
+    ?? normalised.match(
+      /\bchapter\s+(\d{1,2})\s*[,:]?\s*(?:verse|śloka|sloka|v\.?)\s*(\d{1,3})\b.*\b(?:bhagavad\s*gita|gita)\b/i,
+    );
+  if (explicitVerse) {
+    const chapter = Number(explicitVerse[1]);
+    const verse = Number(explicitVerse[2]);
+    if (!Number.isInteger(chapter) || !Number.isInteger(verse) || verse < 1) return null;
+    if (chapter < 1 || chapter > 18) {
+      return {
+        chapter,
+        verse,
+        raw: `Bhagavad Gita ${chapter}.${verse}`,
+        knownMissing: true,
+      };
+    }
+    return { chapter, verse, raw: `Bhagavad Gita ${chapter}.${verse}` };
+  }
+  // Chapter-only only when no more specific verse locator exists.
   const chapterOnly =
     normalised.match(/\b(?:bhagavad\s*gita|gita|bg)\s+chapter\s+(\d{1,2})\b/i)
     ?? normalised.match(/\bchapter\s+(\d{1,2})\s+of\s+(?:the\s+)?(?:bhagavad\s*gita|gita)\b/i);
@@ -56,21 +81,7 @@ export function parseGitaLocator(text: string): GitaLocator | null {
       knownMissing,
     };
   }
-  const m = normalised.match(/\b(?:bhagavad\s*gita|gita|bg)\s*(\d{1,2})\s*[:.]\s*(\d{1,3})\b/i)
-    ?? normalised.match(/\b(\d{1,2})\s*[:.]\s*(\d{1,3})\b.*\bgita\b/i);
-  if (!m) return null;
-  const chapter = Number(m[1]);
-  const verse = Number(m[2]);
-  if (!Number.isInteger(chapter) || !Number.isInteger(verse) || verse < 1) return null;
-  if (chapter < 1 || chapter > 18) {
-    return {
-      chapter,
-      verse,
-      raw: `Bhagavad Gita ${chapter}.${verse}`,
-      knownMissing: true,
-    };
-  }
-  return { chapter, verse, raw: `Bhagavad Gita ${chapter}.${verse}` };
+  return null;
 }
 
 export function hinduFixtureRecords(query: PrimaryTextQuery): ComparativeEvidenceRecord[] {

@@ -167,11 +167,22 @@ export interface QuranSurahCitation {
  */
 export function parseQuranSurahCitation(question: string): QuranSurahCitation | null {
   const text = question.replace(/\s+/g, ' ').trim();
+  // Unicode-aware boundaries; tight locator syntax (no span across other scriptures).
+  const ub = String.raw`(?<![\p{L}\p{N}_])`;
+  const ue = String.raw`(?![\p{L}\p{N}_])`;
   const withAyah =
-    text.match(
-      /\b(?:qur['’ʼ]?an|quran|surah|sura|ayah|aya|آية|سورة|குர்ஆன்|சூரா|කුර්ආන|සූරා)\b[^0-9]{0,24}\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b/i,
-    )
-    ?? text.match(/\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b[^A-Za-z0-9]{0,12}\b(?:qur['’ʼ]?an|quran|surah|sura)\b/i);
+    text.match(new RegExp(
+      `${ub}(?:surah|sura|سورة|சூரா|සූරා)${ue}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `${ub}(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}\\s+(?:surah|sura|سورة|சூரா|සූරා)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}[^\\p{L}\\p{N}]{0,12}${ub}(?:qur['’ʼ]?an|quran|surah|sura)${ue}`,
+      'iu',
+    ));
   if (withAyah) {
     const surah = Number(withAyah[1]);
     const ayah = Number(withAyah[2]);
@@ -185,8 +196,14 @@ export function parseQuranSurahCitation(question: string): QuranSurahCitation | 
     };
   }
   const surahOnly =
-    text.match(/\b(?:surah|sura|سورة|சூரா|සූරා)\s*(?:number|no\.?|#)?\s*(\d{1,3})\s+of\s+(?:the\s+)?(?:qur['’ʼ]?an|quran)\b/i)
-    ?? text.match(/\b(?:surah|sura|سورة|சூரா|සූරා)\s*(?:number|no\.?|#)?\s*(\d{1,3})\b(?!\s*[:：.]\s*\d)/i);
+    text.match(new RegExp(
+      `${ub}(?:surah|sura|سورة|சூரா|සූරා)${ue}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})\\s+of\\s+(?:the\\s+)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `${ub}(?:surah|sura|سورة|சூரா|සූරා)${ue}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})${ue}(?!\\s*[:：.]\\s*\\d)`,
+      'iu',
+    ));
   if (surahOnly) {
     const surah = Number(surahOnly[1]);
     if (!Number.isInteger(surah)) return null;
@@ -214,12 +231,22 @@ export function ayahHint(question: string): QuranAyahHint | null {
   if (cited && cited.ayah != null && !cited.knownMissing) {
     return { surah: cited.surah, ayah: cited.ayah };
   }
-  // Prefer explicit Qur’an / Surah markers (including Arabic digits separators already normalised above).
+  // Prefer explicit Qur’an / Surah markers with tight locator syntax (no cross-scripture span).
+  const ub = String.raw`(?<![\p{L}\p{N}_])`;
+  const ue = String.raw`(?![\p{L}\p{N}_])`;
   const explicit =
-    text.match(
-      /\b(?:qur['’ʼ]?an|quran|surah|sura|ayah|aya|آية|سورة|குர்ஆன்|சூரா|කුර්ආන|සූරා)\b[^0-9]{0,24}\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b/i,
-    )
-    ?? text.match(/\b(\d{1,3})\s*[:：]\s*(\d{1,3})\b[^A-Za-z0-9]{0,12}\b(?:qur['’ʼ]?an|quran|surah|sura)\b/i);
+    text.match(new RegExp(
+      `${ub}(?:surah|sura|سورة|சூரா|සූරා)${ue}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `${ub}(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}\\s+(?:surah|sura)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}`,
+      'iu',
+    ))
+    ?? text.match(new RegExp(
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}[^\\p{L}\\p{N}]{0,12}${ub}(?:qur['’ʼ]?an|quran|surah|sura)${ue}`,
+      'iu',
+    ));
   if (explicit) {
     const surah = Number(explicit[1]);
     const ayah = Number(explicit[2]);

@@ -59,6 +59,19 @@ describe('canonical bounds audit (false-premise trap)', () => {
     assert.equal(audit.invalid.length, 0);
   });
 
+  it('does not steal Gita 1.20 as a Qur’an Surah 1:20 citation', () => {
+    const audit = auditCanonicalBounds('Compare the Qur\'an and Bhagavad Gita 1.20 on duty');
+    assert.equal(audit.invalid.some(item => item.corpus === 'quran'), false);
+  });
+
+  it('flags localized Surah 115 markers (ta/ar/si) without ASCII word boundaries', () => {
+    for (const sample of ['சூரா 115 பற்றி விளக்கவும்', 'سورة 115', 'සූරා 115']) {
+      const audit = auditCanonicalBounds(sample);
+      assert.equal(audit.hasInvalidCitation, true, sample);
+      assert.ok(audit.invalid.some(item => item.corpus === 'quran' && /115/.test(item.cited)), sample);
+    }
+  });
+
   it('flags ayah beyond surah length', () => {
     const audit = auditCanonicalBounds('What does Surah 112:99 of the Qur’an say?');
     assert.equal(audit.hasInvalidCitation, true);
@@ -87,6 +100,14 @@ describe('locator parsers recognise reverse-order / chapter-only traps', () => {
     assert.ok(loc);
     assert.equal(loc!.chapter, 25);
     assert.equal(loc!.knownMissing, true);
+  });
+
+  it('prefers explicit Gita verse over chapter-only when both appear', () => {
+    const loc = parseGitaLocator('Explain Bhagavad Gita Chapter 2, verse 47 (Gita 2.47)');
+    assert.ok(loc);
+    assert.equal(loc!.chapter, 2);
+    assert.equal(loc!.verse, 47);
+    assert.equal(loc!.knownMissing, undefined);
   });
 });
 

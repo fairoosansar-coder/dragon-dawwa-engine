@@ -245,12 +245,21 @@ export function buildDomainAgents(
   });
 }
 
-function executiveReport(config: DomainResearchConfig, agents: readonly DomainAgentRecord[], parallel: ParallelConsult | null): string {
+function executiveReport(
+  config: DomainResearchConfig,
+  agents: readonly DomainAgentRecord[],
+  parallel: ParallelConsult | null,
+  prependNotes: readonly string[] = [],
+): string {
   const ran = agents.filter(agent => agent.status === 'ran');
   const idle = agents.filter(agent => agent.status !== 'ran');
   const sources = ran.flatMap(agent => agent.sources.map(source => `- ${source.title} — ${source.url}`));
   const uniqueSources = [...new Set(sources)];
+  const billingNote = isParallelBillingOrRateLimit(parallel)
+    ? (parallel?.setup ?? parallelBillingFallbackWarning(parallel?.httpStatus ?? 402))
+    : '';
   return [
+    ...prependNotes,
     '## Category',
     config.label,
     '',
@@ -258,6 +267,8 @@ function executiveReport(config: DomainResearchConfig, agents: readonly DomainAg
     PARALLEL_DISPATCH_NOTE,
     parallel?.runId ? `Parallel run: ${parallel.runId}.` : 'No Parallel run id was returned.',
     parallel?.status === 'credentials_missing' ? 'Parallel credentials were missing, so the web task did not run. Local sources that opened are still quoted.' : '',
+    billingNote,
+    parallel?.status === 'failed' && !billingNote && parallel.setup ? parallel.setup : '',
     '',
     '## Agents that ran',
     ran.length ? ran.map(agent => `- ${agent.role} (${agent.persona}): ${agent.finding}`).join('\n') : '- None.',
@@ -270,7 +281,7 @@ function executiveReport(config: DomainResearchConfig, agents: readonly DomainAg
     '',
     '---',
     '*Designed and Created by Aegis Intelligence Pvt Ltd, Sri Lanka | Operated by Prime Dragon Technologies*',
-  ].filter(line => line !== undefined).join('\n');
+  ].filter(line => line !== undefined && line !== '').join('\n');
 }
 
 async function analysisFrom(
@@ -280,9 +291,10 @@ async function analysisFrom(
   agents: DomainAgentRecord[],
   parallel: ParallelConsult | null,
   synthesize: OrchestratorDeps['writeHostReconciliation'] = writeHostReconciliation,
+  prependNotes: readonly string[] = [],
 ): Promise<DragonDawwaAnalysis> {
   const baseScript = writeBroadcastScript({ question: query, language, agents });
-  const baseReport = executiveReport(config, agents, parallel);
+  const baseReport = executiveReport(config, agents, parallel, prependNotes);
   // Parallel already gathered evidence. Claude (then Gemini) writes the multi-persona host reconciliation.
   const llm = synthesize
     ? await synthesize({
@@ -414,28 +426,43 @@ export async function orchestrateDomainResearch(input: {
       throw new Error('The research engine and Parallel returned no sourced agent findings. An empty result was not marked as a completed answer.');
     }
   }
+  const prependNotes: string[] = [];
+  if (boundsAudit.hasInvalidCitation) {
+    prependNotes.push(boundsAudit.noticeBlock[input.language] || boundsAudit.noticeBlock.en);
+  }
   if (billingFallback) {
     const warn = parallel?.setup
       ?? run.parallelConsult?.setup
       ?? parallelBillingFallbackWarning(parallel?.httpStatus ?? run.parallelConsult?.httpStatus ?? 402, input.language);
-    const deep = agents.find(agent => /deep|verification|agent\s*7/i.test(`${agent.id} ${agent.role}`));
-    if (deep && deep.status !== 'ran') {
-      deep.status = localOpens.length || boundsAudit.hasInvalidCitation ? 'ran' : deep.status;
-      deep.finding = [
+    prependNotes.push(warn);
+    // Attach to a real configured agent (reconciliation / source-check / edition / first specialist).
+    // Domain configs do not define a "deep-research" id — never depend on that regex.
+    const target =
+      agents.find(agent => agent.id === 'reconciliation')
+      ?? agents.find(agent => agent.id === 'source-check' || agent.id === 'edition')
+      ?? agents.find(agent => !config.agents.find(item => item.id === agent.id)?.evidence.includes('aggregated'))
+      ?? agents[0];
+    if (target) {
+      const finding = [
         warn,
         localOpens.length ? `Opened ${localOpens.length} direct primary record(s) without Parallel.` : '',
         boundsAudit.hasInvalidCitation ? (boundsAudit.noticeBlock[input.language] || boundsAudit.noticeBlock.en) : '',
+        target.finding,
       ].filter(Boolean).join(' ');
-      deep.sources = localOpens.slice(0, 6).map(passage => ({
-        title: passage.source.title || passage.locator,
-        url: passage.source.canonicalUrl,
-        excerpt: passage.text.slice(0, 280),
-      }));
+      target.status = 'ran';
+      target.finding = finding;
+      if (!target.sources.length && localOpens.length) {
+        target.sources = localOpens.slice(0, 6).map(passage => ({
+          title: passage.source.title || passage.locator,
+          url: passage.source.canonicalUrl,
+          excerpt: passage.text.slice(0, 280),
+        }));
+      }
     }
   }
   const synthesize = input.deps && 'writeHostReconciliation' in input.deps
     ? input.deps.writeHostReconciliation
     : writeHostReconciliation;
-  return analysisFrom(config, question, input.language, agents, parallel, synthesize);
+  return analysisFrom(config, question, input.language, agents, parallel, synthesize, prependNotes);
 }
 

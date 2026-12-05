@@ -101,70 +101,89 @@ function pushUnique(list: InvalidCitation[], item: InvalidCitation): void {
   list.push(item);
 }
 
+/** Unicode-aware token boundary (ASCII `\b` fails before சூரா / سورة / සූරා). */
+const UB = String.raw`(?<![\p{L}\p{N}_])`;
+const UE = String.raw`(?![\p{L}\p{N}_])`;
+
+function recordInvalidAyah(out: InvalidCitation[], surah: number, ayah: number): void {
+  if (!Number.isInteger(surah) || !Number.isInteger(ayah)) return;
+  if (surah < 1 || surah > QURAN_SURAH_MAX) {
+    pushUnique(out, {
+      corpus: 'quran',
+      cited: `Surah ${surah}:${ayah}`,
+      trueBounds: `surahs 1–${QURAN_SURAH_MAX}`,
+      reason: 'surah_out_of_range',
+    });
+    return;
+  }
+  const maxAyah = QURAN_AYAH_COUNTS[surah - 1] ?? 0;
+  if (ayah < 1 || ayah > maxAyah) {
+    pushUnique(out, {
+      corpus: 'quran',
+      cited: `Surah ${surah}:${ayah}`,
+      trueBounds: `Surah ${surah} has ${maxAyah} ayahs (1–${maxAyah})`,
+      reason: 'ayah_out_of_range',
+    });
+  }
+}
+
+function recordInvalidSurah(out: InvalidCitation[], surah: number): void {
+  if (!Number.isInteger(surah)) return;
+  if (surah < 1 || surah > QURAN_SURAH_MAX) {
+    pushUnique(out, {
+      corpus: 'quran',
+      cited: `Surah ${surah}`,
+      trueBounds: `surahs 1–${QURAN_SURAH_MAX}`,
+      reason: 'surah_out_of_range',
+    });
+  }
+}
+
 /** Extract Qur’an surah / ayah citations that violate canonical bounds. */
 export function findInvalidQuranCitations(text: string): InvalidCitation[] {
   const out: InvalidCitation[] = [];
   const normalised = text.replace(/\s+/g, ' ').trim();
   if (!normalised) return out;
 
-  // Surah N:Ayah or Qur’an N:Ayah (with or without colon forms).
-  const surahAyahRe =
-    /\b(?:qur['’ʼ]?an|quran|surah|sura|ayah|aya|سورة|آية|குர்ஆன்|சூரா|කුර්ආන|සූරා)\b[^0-9]{0,28}\b(\d{1,3})\s*[:：.]\s*(\d{1,3})\b/gi;
+  // Tight locator syntax only — never span across “and Bhagavad Gita 1.20”.
+  const surahAyahPatterns = [
+    new RegExp(
+      `${UB}(?:surah|sura|سورة|சூரா|සූරා)${UE}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${UE}`,
+      'giu',
+    ),
+    new RegExp(
+      `${UB}(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${UE}\\s+(?:surah|sura|سورة|சூரா|සූරා)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${UE}`,
+      'giu',
+    ),
+    new RegExp(
+      `${UB}(?:ayah|aya|آية)${UE}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${UE}`,
+      'giu',
+    ),
+  ];
+  for (const re of surahAyahPatterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(normalised)) !== null) {
+      recordInvalidAyah(out, Number(m[1]), Number(m[2]));
+    }
+  }
+
+  // Bare "Surah 115" / "சூரா 115" / "سورة 115" without ayah.
+  const surahOnlyRe = new RegExp(
+    `${UB}(?:surah|sura|سورة|சூரா|සූරා)${UE}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})${UE}(?!\\s*[:：.]\\s*\\d)`,
+    'giu',
+  );
   let m: RegExpExecArray | null;
-  while ((m = surahAyahRe.exec(normalised)) !== null) {
-    const surah = Number(m[1]);
-    const ayah = Number(m[2]);
-    if (!Number.isInteger(surah) || !Number.isInteger(ayah)) continue;
-    if (surah < 1 || surah > QURAN_SURAH_MAX) {
-      pushUnique(out, {
-        corpus: 'quran',
-        cited: `Surah ${surah}:${ayah}`,
-        trueBounds: `surahs 1–${QURAN_SURAH_MAX}`,
-        reason: 'surah_out_of_range',
-      });
-      continue;
-    }
-    const maxAyah = QURAN_AYAH_COUNTS[surah - 1] ?? 0;
-    if (ayah < 1 || ayah > maxAyah) {
-      pushUnique(out, {
-        corpus: 'quran',
-        cited: `Surah ${surah}:${ayah}`,
-        trueBounds: `Surah ${surah} has ${maxAyah} ayahs (1–${maxAyah})`,
-        reason: 'ayah_out_of_range',
-      });
-    }
-  }
-
-  // Bare "Surah 115" / "சூரா 115" without ayah.
-  const surahOnlyRe =
-    /\b(?:surah|sura|سورة|சூரா|සූරා)\s*(?:number|no\.?|#)?\s*(\d{1,3})\b(?!\s*[:：.]\s*\d)/gi;
   while ((m = surahOnlyRe.exec(normalised)) !== null) {
-    const surah = Number(m[1]);
-    if (!Number.isInteger(surah)) continue;
-    if (surah < 1 || surah > QURAN_SURAH_MAX) {
-      pushUnique(out, {
-        corpus: 'quran',
-        cited: `Surah ${surah}`,
-        trueBounds: `surahs 1–${QURAN_SURAH_MAX}`,
-        reason: 'surah_out_of_range',
-      });
-    }
+    recordInvalidSurah(out, Number(m[1]));
   }
 
-  // "Qur’an Surah 115" / "of the Qur'an" already covered; also "Surah 115 of the Qur'an".
-  const surahOfQuran =
-    /\b(?:surah|sura|سورة|சூரா|සූරා)\s*(?:number|no\.?|#)?\s*(\d{1,3})\s+of\s+(?:the\s+)?(?:qur['’ʼ]?an|quran)\b/gi;
+  // "Surah 115 of the Qur'an"
+  const surahOfQuran = new RegExp(
+    `${UB}(?:surah|sura|سورة|சூரா|සූරා)${UE}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})\\s+of\\s+(?:the\\s+)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${UE}`,
+    'giu',
+  );
   while ((m = surahOfQuran.exec(normalised)) !== null) {
-    const surah = Number(m[1]);
-    if (!Number.isInteger(surah)) continue;
-    if (surah < 1 || surah > QURAN_SURAH_MAX) {
-      pushUnique(out, {
-        corpus: 'quran',
-        cited: `Surah ${surah}`,
-        trueBounds: `surahs 1–${QURAN_SURAH_MAX}`,
-        reason: 'surah_out_of_range',
-      });
-    }
+    recordInvalidSurah(out, Number(m[1]));
   }
 
   return out;
