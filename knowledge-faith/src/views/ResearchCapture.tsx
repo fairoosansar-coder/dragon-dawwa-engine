@@ -31,7 +31,7 @@ export function ResearchCapture({
   researchMode?: ResearchMode;
 }) {
   const { lang, setLang, t } = useApp();
-  const { remainingSeconds } = useResearchCountdown(Boolean(disabled), 12);
+  const { elapsedLabel } = useResearchCountdown(Boolean(disabled), 12);
   const comparative = researchMode === 'comparative';
   const [mode, setMode] = useState<CaptureMode | null>(null);
   const [attachOpen, setAttachOpen] = useState(false);
@@ -496,15 +496,15 @@ export function ResearchCapture({
                 <span style={{ color: '#FFFFFF' }}>
                   {comparative
                     ? lang === 'ta'
-                      ? `ஒப்பீட்டு ஆய்வு · ${remainingSeconds}s…`
+                      ? `ஒப்பீட்டு ஆய்வு · ${elapsedLabel}…`
                       : lang === 'si'
-                        ? `සංසන්දනාත්මක පර්යේෂණ · ${remainingSeconds}s…`
-                        : `Comparative Research · ${remainingSeconds}s…`
+                        ? `සංසන්දනාත්මක පර්යේෂණ · ${elapsedLabel}…`
+                        : `Comparative Research · ${elapsedLabel}…`
                     : lang === 'ta'
-                      ? `7-முகவர் ஆய்வு · ${remainingSeconds}s…`
+                      ? `7-முகவர் ஆய்வு · ${elapsedLabel}…`
                       : lang === 'si'
-                        ? `නියෝජිත 7 පර්යේෂණ · ${remainingSeconds}s…`
-                        : `7-Agent Research · ${remainingSeconds}s…`}
+                        ? `නියෝජිත 7 පර්යේෂණ · ${elapsedLabel}…`
+                        : `7-Agent Research · ${elapsedLabel}…`}
                 </span>
               </>
             ) : (
