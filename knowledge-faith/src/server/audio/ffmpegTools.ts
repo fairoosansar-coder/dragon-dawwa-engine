@@ -249,17 +249,23 @@ function readFilePrefix(file: string, maxBytes: number): Buffer | null {
   }
 }
 
+export interface PcmWavHeaderInfo {
+  durationSec: number;
+  sampleRate: number;
+  channels: number;
+  bitsPerSample: number;
+}
+
 /**
- * Duration from an uncompressed PCM WAV header only (format tag 1).
- * Returns 0 for ADPCM/other encodings so ffprobe/ffmpeg handle them.
- * Reads a bounded header peek — never the full episode buffer.
+ * Parse an uncompressed PCM WAV header (format tag 1) from a bounded peek.
+ * Returns null for ADPCM/other encodings so ffprobe/ffmpeg handle them.
  */
-export function wavHeaderDurationSeconds(file: string): number {
+export function readPcmWavHeader(file: string): PcmWavHeaderInfo | null {
   try {
     const buf = readFilePrefix(file, WAV_HEADER_PEEK_BYTES);
-    if (!buf || buf.length < 44) return 0;
+    if (!buf || buf.length < 44) return null;
     if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
-      return 0;
+      return null;
     }
     let offset = 12;
     let audioFormat = 0;
@@ -274,7 +280,7 @@ export function wavHeaderDurationSeconds(file: string): number {
       if (id === 'fmt ' && size >= 16 && start + 16 <= buf.length) {
         audioFormat = buf.readUInt16LE(start);
         // Only uncompressed PCM (1). Extensible PCM (0xFFFE) and ADPCM need ffprobe.
-        if (audioFormat !== 1) return 0;
+        if (audioFormat !== 1) return null;
         channels = buf.readUInt16LE(start + 2);
         sampleRate = buf.readUInt32LE(start + 4);
         bitsPerSample = buf.readUInt16LE(start + 14);
@@ -289,14 +295,24 @@ export function wavHeaderDurationSeconds(file: string): number {
         break;
       }
     }
-    if (audioFormat !== 1) return 0;
-    if (!(sampleRate > 0 && channels > 0 && bitsPerSample > 0 && dataBytes > 0)) return 0;
+    if (audioFormat !== 1) return null;
+    if (!(sampleRate > 0 && channels > 0 && bitsPerSample > 0 && dataBytes > 0)) return null;
     const bytesPerSec = sampleRate * channels * (bitsPerSample / 8);
-    if (!(bytesPerSec > 0)) return 0;
-    return dataBytes / bytesPerSec;
+    if (!(bytesPerSec > 0)) return null;
+    return {
+      durationSec: dataBytes / bytesPerSec,
+      sampleRate,
+      channels,
+      bitsPerSample,
+    };
   } catch {
-    return 0;
+    return null;
   }
+}
+
+/** Duration from PCM WAV header only; 0 when not PCM or unreadable. */
+export function wavHeaderDurationSeconds(file: string): number {
+  return readPcmWavHeader(file)?.durationSec ?? 0;
 }
 
 /** Pure-Node stereo silence WAV — used when ffmpeg lavfi is unavailable. */
@@ -341,9 +357,10 @@ export function writeSilenceWavNode(outputFile: string, durationSec = 0.35): boo
 }
 
 /**
- * If the input is already a valid PCM RIFF/WAV long enough for the mix loop,
- * stream-copy it to output without decoding. Short clips return false so the
- * ffmpeg pad path can retain them.
+ * If the input is already mix-ready PCM stereo @ SAMPLE_RATE and long enough,
+ * stream-copy it to output without decoding. Mono / odd-rate / short clips
+ * return false so ffmpeg can upmix+resample (or pad) — otherwise stereo
+ * adelay/amix rejects mono cues and the master falls back to speech-only.
  */
 export function copyWavIfValid(
   inputFile: string,
@@ -351,13 +368,20 @@ export function copyWavIfValid(
   minDurationSec = MIX_MIN_SPEECH_SEC,
 ): boolean {
   try {
-    const dur = wavHeaderDurationSeconds(inputFile);
-    // Only bypass decode when the clip already clears the mix keep-threshold.
-    // Shorter PCM WAV must reach the existing apad / silence-pad path.
-    if (!(dur > minDurationSec)) return false;
+    const info = readPcmWavHeader(inputFile);
+    if (!info) return false;
+    // Only bypass decode when already stereo 44.1 kHz PCM above the keep-threshold.
+    if (info.channels !== 2 || info.sampleRate !== SAMPLE_RATE) return false;
+    if (!(info.durationSec > minDurationSec)) return false;
     // Stream/OS copy — avoid buffering the full PCM payload in JS memory.
     copyFileSync(inputFile, outputFile);
-    return wavHeaderDurationSeconds(outputFile) > minDurationSec;
+    const out = readPcmWavHeader(outputFile);
+    return Boolean(
+      out
+      && out.channels === 2
+      && out.sampleRate === SAMPLE_RATE
+      && out.durationSec > minDurationSec,
+    );
   } catch {
     return false;
   }
