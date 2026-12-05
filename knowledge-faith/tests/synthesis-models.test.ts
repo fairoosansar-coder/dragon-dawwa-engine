@@ -49,9 +49,10 @@ describe('synthesisModels registry', () => {
       'gemini-3.5-flash-lite',
       'gemini-3.6-flash',
       'gemini-3.8-flash',
-      'gemini-flash-latest',
     ]);
+    assert.equal(resolveGeminiSynthesisModels({}).includes('gemini-flash-latest'), false);
     assert.equal(resolveGeminiSynthesisModels({}).includes('gemini-2.5-flash'), false);
+    assert.ok(SYNTHESIS_PREFERRED_PER_MODEL_MS * resolveGeminiSynthesisModels({}).length <= 90_000);
     assert.deepEqual(
       resolveGeminiTextModels({ GEMINI_MODEL: 'gemini-1.5-pro' }),
       [

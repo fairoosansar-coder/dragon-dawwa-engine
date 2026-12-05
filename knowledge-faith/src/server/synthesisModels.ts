@@ -9,16 +9,15 @@
 
 /**
  * Primary Gemini synthesis order for new production keys.
- * Keep this short enough that ~22s × N fits under the 90s seven-agent budget.
- * Retired 2.5 IDs 404 instantly for new keys — omit from the hot path; older
- * accounts can still set GEMINI_SYNTHESIS_MODELS / get API-suggested remaps.
+ * Four models × ~22s ≈ 88s under the 90s seven-agent budget (single attempts).
+ * Remaining-budget clamping skips starts that no longer fit; temp retries only
+ * when another preferred window remains. Omit retired 2.5 (404 for new keys).
  */
 export const DEFAULT_GEMINI_SYNTHESIS_MODELS = [
   'gemini-3.5-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.6-flash',
   'gemini-3.8-flash',
-  'gemini-flash-latest',
 ] as const;
 
 /** Preferred per-model attempt window for seven-agent Gemini dossier synthesis. */
