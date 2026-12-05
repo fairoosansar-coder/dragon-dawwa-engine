@@ -829,9 +829,8 @@ async function retrieveSevenAgentEvidencePacket(question: string, language: Lang
       language,
       taskInput: request.taskInput,
       agents: request.agents,
-      // Best-effort retrieval inside the sync seven-agents HTTP handler — keep short so Claude still has room.
-      pollMs: 15_000,
-      processor: 'pro-fast',
+      // Cost control: Search API `fast` only (~$0.001/call). Never Task processors (pro/ultra/core).
+      processor: 'fast',
     });
     if (consult.status !== 'completed' || (!consult.findings.length && !(consult.agentReports ?? []).some(r => r.status === 'ran'))) {
       console.info(
