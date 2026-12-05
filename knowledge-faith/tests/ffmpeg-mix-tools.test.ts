@@ -54,6 +54,21 @@ describe('ffmpeg mix tools', () => {
     }
   });
 
+  it('does not bypass decode for short WAV clips that need padding', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'dd-shortwav-'));
+    const src = path.join(dir, 'src.wav');
+    const dst = path.join(dir, 'dst.wav');
+    try {
+      writeFileSync(src, Buffer.from(toneWavBase64(0.09), 'base64'));
+      assert.equal(copyWavIfValid(src, dst), false);
+      assert.equal(existsSync(dst), false);
+      assert.ok(wavHeaderDurationSeconds(src) > 0.08);
+      assert.ok(wavHeaderDurationSeconds(src) <= 0.1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('mixes six valid WAV clips successfully when ffmpeg is present', async () => {
     assert.equal(ffmpegAvailable(), true, 'local CI/dev must have ffmpeg for this assertion');
     const clips = Array.from({ length: 6 }, (_, i) => ({

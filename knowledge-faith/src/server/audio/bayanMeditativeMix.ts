@@ -252,14 +252,12 @@ export async function mixMeditativeBayanEpisode(input: {
   });
 
   if (!input.clips.length) return empty('No Bayan speech clips to mix.', 'NO_SPEECH');
+  // Intro/outro pads + concat + bed mix still require ffmpeg for every format.
   if (!ffmpegAvailable()) {
-    const needsMp3 = input.clips.some(c => !(c.mimeType || '').includes('wav'));
-    if (needsMp3) {
-      return empty(
-        'ffmpeg unavailable in runtime image (need deploy apt package ffmpeg); cannot decode Bayan MP3 TTS.',
-        'FFMPEG_UNAVAILABLE',
-      );
-    }
+    return empty(
+      'ffmpeg unavailable in runtime image (need deploy apt package ffmpeg); cannot assemble Bayan episode.',
+      'FFMPEG_UNAVAILABLE',
+    );
   }
 
   const work = mkdtempSync(path.join(tmpDir(), 'bayan-'));

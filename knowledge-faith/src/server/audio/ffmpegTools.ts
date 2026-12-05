@@ -1,11 +1,18 @@
 /**
  * Shared ffmpeg/ffprobe helpers for studio mixes.
  * Production Railpack images must include the `ffmpeg` apt package (see railpack.json).
- * When the binary is missing, callers can fall back to Node WAV writers and surface FFMPEG_UNAVAILABLE.
+ * When the binary is missing, callers surface FFMPEG_UNAVAILABLE (gap/concat still need ffmpeg).
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  openSync,
+  readSync,
+  closeSync,
+  writeFileSync,
+} from 'node:fs';
 import { pcmToWav } from '../wav.ts';
 
 export type MixFailCode =
@@ -18,6 +25,10 @@ export type MixFailCode =
   | 'UNKNOWN';
 
 const SAMPLE_RATE = 44100;
+/** Mix loop keeps clips with duration > this (seconds). */
+export const MIX_MIN_SPEECH_SEC = 0.1;
+/** Header peek window — enough for fmt/fact/LIST then data size without loading PCM payload. */
+const WAV_HEADER_PEEK_BYTES = 12 * 1024;
 
 let cachedFfmpeg: string | null | undefined;
 let cachedFfprobe: string | null | undefined;
@@ -124,6 +135,7 @@ export function runFfprobeDurationSeconds(
       resolve(0);
       return;
     }
+    // PCM WAV only — ADPCM/other encodings must fall through to ffprobe.
     const fromHeader = wavHeaderDurationSeconds(file);
     if (fromHeader > 0) {
       resolve(fromHeader);
@@ -172,6 +184,7 @@ export function runFfprobeHasAudioStream(
       resolve(false);
       return;
     }
+    // Valid PCM WAV header implies an audio stream without probing payload.
     if (wavHeaderDurationSeconds(file) > 0) {
       resolve(true);
       return;
@@ -219,16 +232,37 @@ export function runFfprobeHasAudioStream(
   });
 }
 
-/** Read duration from a PCM WAV header without ffprobe. */
+/** Peek a bounded prefix of a file (never loads the full PCM payload). */
+function readFilePrefix(file: string, maxBytes: number): Buffer | null {
+  try {
+    if (!existsSync(file)) return null;
+    const fd = openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(maxBytes);
+      const n = readSync(fd, buf, 0, maxBytes, 0);
+      return n > 0 ? buf.subarray(0, n) : null;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Duration from an uncompressed PCM WAV header only (format tag 1).
+ * Returns 0 for ADPCM/other encodings so ffprobe/ffmpeg handle them.
+ * Reads a bounded header peek — never the full episode buffer.
+ */
 export function wavHeaderDurationSeconds(file: string): number {
   try {
-    if (!existsSync(file)) return 0;
-    const buf = readFileSync(file);
-    if (buf.length < 44) return 0;
+    const buf = readFilePrefix(file, WAV_HEADER_PEEK_BYTES);
+    if (!buf || buf.length < 44) return 0;
     if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
       return 0;
     }
     let offset = 12;
+    let audioFormat = 0;
     let sampleRate = 0;
     let channels = 0;
     let bitsPerSample = 0;
@@ -237,8 +271,10 @@ export function wavHeaderDurationSeconds(file: string): number {
       const id = buf.toString('ascii', offset, offset + 4);
       const size = buf.readUInt32LE(offset + 4);
       const start = offset + 8;
-      if (start + size > buf.length) break;
-      if (id === 'fmt ' && size >= 16) {
+      if (id === 'fmt ' && size >= 16 && start + 16 <= buf.length) {
+        audioFormat = buf.readUInt16LE(start);
+        // Only uncompressed PCM (1). Extensible PCM (0xFFFE) and ADPCM need ffprobe.
+        if (audioFormat !== 1) return 0;
         channels = buf.readUInt16LE(start + 2);
         sampleRate = buf.readUInt32LE(start + 4);
         bitsPerSample = buf.readUInt16LE(start + 14);
@@ -246,8 +282,14 @@ export function wavHeaderDurationSeconds(file: string): number {
         dataBytes = size;
         break;
       }
+      // Skip chunk body in the peek buffer (do not require payload to be present).
       offset = start + size + (size % 2);
+      if (offset > buf.length && id !== 'data') {
+        // Chunk extends past peek — if we already have fmt PCM + data size, still usable.
+        break;
+      }
     }
+    if (audioFormat !== 1) return 0;
     if (!(sampleRate > 0 && channels > 0 && bitsPerSample > 0 && dataBytes > 0)) return 0;
     const bytesPerSec = sampleRate * channels * (bitsPerSample / 8);
     if (!(bytesPerSec > 0)) return 0;
@@ -299,18 +341,23 @@ export function writeSilenceWavNode(outputFile: string, durationSec = 0.35): boo
 }
 
 /**
- * If the input is already a valid RIFF/WAV, copy it to output (optionally as-is).
- * Returns true when the output has audible duration > 0.08s.
+ * If the input is already a valid PCM RIFF/WAV long enough for the mix loop,
+ * stream-copy it to output without decoding. Short clips return false so the
+ * ffmpeg pad path can retain them.
  */
-export function copyWavIfValid(inputFile: string, outputFile: string): boolean {
+export function copyWavIfValid(
+  inputFile: string,
+  outputFile: string,
+  minDurationSec = MIX_MIN_SPEECH_SEC,
+): boolean {
   try {
-    const buf = readFileSync(inputFile);
-    if (buf.length < 44) return false;
-    if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
-      return false;
-    }
-    writeFileSync(outputFile, buf);
-    return wavHeaderDurationSeconds(outputFile) > 0.08;
+    const dur = wavHeaderDurationSeconds(inputFile);
+    // Only bypass decode when the clip already clears the mix keep-threshold.
+    // Shorter PCM WAV must reach the existing apad / silence-pad path.
+    if (!(dur > minDurationSec)) return false;
+    // Stream/OS copy — avoid buffering the full PCM payload in JS memory.
+    copyFileSync(inputFile, outputFile);
+    return wavHeaderDurationSeconds(outputFile) > minDurationSec;
   } catch {
     return false;
   }

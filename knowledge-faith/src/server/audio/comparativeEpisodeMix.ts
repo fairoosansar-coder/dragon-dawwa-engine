@@ -351,21 +351,15 @@ export async function mixComparativeEpisode(input: {
     return emptyReport('No speech clips to mix.', { failCode: 'NO_SPEECH' });
   }
 
+  // Gap generation + concat + loudnorm still require ffmpeg for every format —
+  // do not bypass this guard for WAV-only inputs until a full Node assembly path exists.
   const hasFfmpeg = ffmpegAvailable();
-  const mp3ClipCount = input.clips.filter(c => {
-    const mime = (c.mimeType || '').toLowerCase();
-    const b64 = String(c.audioBase64 || '');
-    if (mime.includes('wav')) return false;
-    // Heuristic: RIFF magic in base64 starts with "UklGR" for "RIFF"
-    if (b64.startsWith('UklGR')) return false;
-    return true;
-  }).length;
-  if (!hasFfmpeg && mp3ClipCount > 0) {
+  if (!hasFfmpeg) {
     console.error(
-      `[studio-mix] FFMPEG_UNAVAILABLE — ${mp3ClipCount}/${input.clips.length} clip(s) need MP3 decode; refusing empty episode.`,
+      `[studio-mix] FFMPEG_UNAVAILABLE — refusing ${input.clips.length} clip(s); gap/concat need ffmpeg.`,
     );
     return emptyReport(
-      `ffmpeg unavailable in runtime image (need deploy apt package ffmpeg); cannot decode ${mp3ClipCount} MP3 TTS clip(s).`,
+      'ffmpeg unavailable in runtime image (need deploy apt package ffmpeg); cannot assemble episode.',
       { failCode: 'FFMPEG_UNAVAILABLE' },
     );
   }
