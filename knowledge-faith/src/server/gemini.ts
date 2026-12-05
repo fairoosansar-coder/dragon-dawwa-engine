@@ -174,6 +174,13 @@ export async function generateJsonWithModels<T>(
   if (lastStatus === 404 || /404|MODEL_NOT_FOUND|is not found|not supported for/i.test(lastMsg)) {
     throw new UpstreamError(`Gemini model not found. ${lastMsg.slice(0, 180)}`, 404);
   }
+  if (
+    lastStatus === 401
+    || lastStatus === 403
+    || /API key not valid|UNAUTHENTICATED|ACCESS_TOKEN|permission|API.?KEY/i.test(lastMsg)
+  ) {
+    throw new UpstreamError(`Gemini credentials rejected. ${lastMsg.slice(0, 180)}`, lastStatus || 401);
+  }
   if (/aborted|timeout|AbortError|ETIMEDOUT|deadline/i.test(lastMsg)) {
     throw new UpstreamError(`Gemini model timed out. ${lastMsg.slice(0, 180)}`, 504);
   }
