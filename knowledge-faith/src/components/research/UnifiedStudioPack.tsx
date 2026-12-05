@@ -115,6 +115,31 @@ function downloadBase64Audio(
   URL.revokeObjectURL(url);
 }
 
+/** Map chunked mix lineIds (`rt:2`, `rt:2#2`) back to the source turn index. */
+function turnIndexForLineId(
+  lineId: string | undefined,
+  turns: SevenAgentResearchDossier['roundtableTurns'],
+): number {
+  if (!lineId || !turns?.length) return 0;
+  const base = lineId.replace(/#\d+$/, '');
+  const idx = turns.findIndex(t => t.id === base || t.id === lineId);
+  return idx >= 0 ? idx : 0;
+}
+
+function offsetForTurn(
+  timings: MixTiming[],
+  turns: SevenAgentResearchDossier['roundtableTurns'],
+  turnIndex: number,
+): number {
+  const turnId = turns?.[turnIndex]?.id;
+  if (!turnId) return 0;
+  const hit = timings.find(t => {
+    const base = (t.lineId || '').replace(/#\d+$/, '');
+    return t.lineId === turnId || base === turnId;
+  });
+  return hit?.offsetSec ?? 0;
+}
+
 export function UnifiedStudioPack({
   dossier,
   lang,
@@ -231,21 +256,23 @@ export function UnifiedStudioPack({
     const onTime = () => {
       const t = audio.currentTime;
       const hits = timingsRef.current;
-      let idx = 0;
+      let clipIdx = 0;
       for (let i = 0; i < hits.length; i++) {
         const hit = hits[i]!;
-        if (t >= hit.offsetSec) idx = i;
+        if (t >= hit.offsetSec) clipIdx = i;
       }
-      setActiveTurn(idx);
-      const hit = hits[idx];
+      const hit = hits[clipIdx];
       if (!hit) return;
       if (card === 'bayan') {
+        setActiveTurn(clipIdx);
         const role = (hit.role || 'narrator') as BayanVoiceRole;
         const movement = (hit.movementId || 'opening') as BayanMovementId;
         setChapterLabel(bayanMovementHeading(movement, lang));
         setSpeakerLabel(bayanSpeakerBadge(role, lang));
       } else {
-        const turn = roundtableTurns[idx];
+        const turnIdx = turnIndexForLineId(hit.lineId, roundtableTurns);
+        setActiveTurn(turnIdx);
+        const turn = roundtableTurns[turnIdx];
         setChapterLabel(turn?.chapter || chapterPills[0]?.label || 'Opening');
         setSpeakerLabel(turn?.speaker || 'Brother Feroz (Host)');
       }
@@ -256,11 +283,14 @@ export function UnifiedStudioPack({
       setPlaying(false);
       setActiveTurn(-1);
     });
-    claimPlayback(audio);
-    bindExternalStop(() => {
-      audio.pause();
-      setPlaying(false);
-    });
+    const bindMixExclusive = () => {
+      claimPlayback(audio);
+      bindExternalStop(() => {
+        audio.pause();
+        setPlaying(false);
+      });
+    };
+    bindMixExclusive();
     const start = () => {
       if (seekSec > 0) {
         try {
@@ -275,15 +305,52 @@ export function UnifiedStudioPack({
     else audio.addEventListener('canplay', start, { once: true });
   };
 
-  const requestMix = async (card: PackCard, seekTurnIndex = 0) => {
+  const resumeMixExclusive = (audio: HTMLAudioElement) => {
+    claimPlayback(audio);
+    bindExternalStop(() => {
+      audio.pause();
+      setPlaying(false);
+    });
+    void audio.play().then(() => setPlaying(true)).catch(() => undefined);
+  };
+
+  const requestMix = async (
+    card: PackCard,
+    seekTurnIndex = 0,
+    opts?: { chapterSeek?: boolean },
+  ) => {
     if (disabled || busyCard) return;
-    if (playing && activeCard === card) {
+
+    // Chapter pills must seek even when the mix is already loaded / playing.
+    if (
+      opts?.chapterSeek
+      && card === 'roundtable'
+      && activeCard === 'roundtable'
+      && audioRef.current
+      && timingsRef.current.length
+    ) {
+      const seekSec = offsetForTurn(timingsRef.current, roundtableTurns, seekTurnIndex);
+      try {
+        audioRef.current.currentTime = seekSec;
+      } catch {
+        /* ignore */
+      }
+      resumeMixExclusive(audioRef.current);
+      setActiveTurn(seekTurnIndex);
+      const turn = roundtableTurns[seekTurnIndex];
+      setChapterLabel(turn?.chapter || chapterPills[0]?.label || 'Opening');
+      setSpeakerLabel(turn?.speaker || 'Brother Feroz (Host)');
+      return;
+    }
+
+    // Main play/pause toggle — only when this is not a chapter seek.
+    if (!opts?.chapterSeek && playing && activeCard === card) {
       audioRef.current?.pause();
       setPlaying(false);
       return;
     }
-    if (!playing && activeCard === card && audioRef.current) {
-      void audioRef.current.play().then(() => setPlaying(true)).catch(() => undefined);
+    if (!opts?.chapterSeek && !playing && activeCard === card && audioRef.current) {
+      resumeMixExclusive(audioRef.current);
       return;
     }
 
@@ -345,15 +412,14 @@ export function UnifiedStudioPack({
       const timings: MixTiming[] =
         card === 'bayan'
           ? (mix.speechTimings || []).map((t: MixTiming) => t)
-          : (mix.speechTimings || []).map((t: MixTiming, i: number) => ({
+          : (mix.speechTimings || []).map((t: MixTiming) => ({
               ...t,
-              lineId: t.lineId || roundtableTurns[i]?.id,
+              lineId: t.lineId,
             }));
       setDetail(mix.detail || null);
       const seekSec =
-        card === 'roundtable' && seekTurnIndex > 0
-          ? timings.find(t => t.lineId === roundtableTurns[seekTurnIndex]?.id)?.offsetSec
-            ?? 0
+        card === 'roundtable' && (opts?.chapterSeek || seekTurnIndex > 0)
+          ? offsetForTurn(timings, roundtableTurns, seekTurnIndex)
           : 0;
       playMixBuffer(card, mix.audioBase64, mix.mimeType || 'audio/mpeg', timings, seekSec);
     } catch (err) {
@@ -574,7 +640,9 @@ export function UnifiedStudioPack({
               type="button"
               data-testid={`roundtable-chapter-${pill.id}`}
               disabled={disabled || !roundtableReady}
-              onClick={() => void requestMix('roundtable', pill.turnIndex)}
+              onClick={() =>
+                void requestMix('roundtable', pill.turnIndex, { chapterSeek: true })
+              }
               className="rounded-full border border-amber-500/40 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-bold text-amber-100 disabled:opacity-40"
             >
               {pill.label}

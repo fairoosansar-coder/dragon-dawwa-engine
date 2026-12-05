@@ -154,6 +154,16 @@ async function synthesizeElevenV3Voice(input: {
   }
 }
 
+const SI_GEMINI_MODEL = 'gemini-2.5-flash-tts';
+
+/** Distinct Gemini-TTS voices for si-LK (no Classic Standard-A/B/C catalog). */
+const SI_GEMINI_VOICE_BY_SEAT: Record<RoundtableSeat, string> = {
+  host: 'Puck',
+  hadith: 'Charon',
+  fiqh: 'Orus',
+  science: 'Kore',
+};
+
 async function synthesizeGoogleSiSeat(input: {
   text: string;
   seat: RoundtableSeat;
@@ -162,48 +172,48 @@ async function synthesizeGoogleSiSeat(input: {
   const apiKey = resolveGoogleTtsApiKey();
   if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) return null;
   const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
-  // Distinct si-LK voices via pitch/rate (Standard-A/B/C when available).
-  const voiceName =
-    input.seat === 'science'
-      ? 'si-LK-Standard-A'
-      : input.seat === 'host'
-        ? 'si-LK-Standard-B'
-        : input.seat === 'hadith'
-          ? 'si-LK-Standard-C'
-          : 'si-LK-Standard-B';
+  const voiceName = SI_GEMINI_VOICE_BY_SEAT[input.seat];
+  const pacePrompt =
+    `Speak natural conversational Sinhala for a scholarly roundtable. `
+    + `Seat=${input.seat}. Relative pace ${cast.siRate}, pitch bias ${cast.siPitch}.`;
   try {
     const res = await fetch(
       `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: input.signal ?? AbortSignal.timeout(30_000),
+        signal: input.signal ?? AbortSignal.timeout(35_000),
         body: JSON.stringify({
-          input: { text: input.text },
-          voice: { languageCode: 'si-LK', name: voiceName },
+          input: {
+            prompt: pacePrompt,
+            text: input.text,
+          },
+          voice: {
+            languageCode: 'si-LK',
+            name: voiceName,
+            model_name: SI_GEMINI_MODEL,
+          },
           audioConfig: {
             audioEncoding: 'MP3',
             sampleRateHertz: 44100,
-            speakingRate: cast.siRate,
-            pitch: cast.siPitch,
           },
         }),
       },
     );
     if (!res.ok) {
-      console.warn(`[roundtable-tts] Google si-LK HTTP ${res.status} seat=${input.seat}`);
+      console.warn(`[roundtable-tts] Google Gemini-TTS HTTP ${res.status} seat=${input.seat} voice=${voiceName}`);
       return null;
     }
     const json = (await res.json()) as { audioContent?: string };
     if (!json.audioContent || json.audioContent.length < 32) return null;
     console.info(
-      `[roundtable-tts] provider=google model=si-LK voice=${voiceName} seat=${input.seat} rate=${cast.siRate} pitch=${cast.siPitch}`,
+      `[roundtable-tts] provider=google model=${SI_GEMINI_MODEL} lang=si-LK voice=${voiceName} seat=${input.seat} rateHint=${cast.siRate} pitchHint=${cast.siPitch}`,
     );
     return {
       audioBase64: json.audioContent,
       mimeType: 'audio/mpeg',
       provider: 'google',
-      modelId: 'si-LK',
+      modelId: SI_GEMINI_MODEL,
       voiceId: voiceName,
       role: 'narrator',
       lang: 'si',
@@ -276,12 +286,12 @@ export function roundtableTtsRouteSummary(lang: Lang): {
     seat,
     voice:
       lang === 'si' && googleTtsConfigured()
-        ? `si-LK:${seat}`
+        ? `gemini-si:${SI_GEMINI_VOICE_BY_SEAT[seat]}`
         : ROUNDTABLE_STUDIO_CAST[seat].elevenLabsName,
   }));
   if (lang === 'si') {
     return googleTtsConfigured()
-      ? { primary: 'google', model: 'si-LK', cast }
+      ? { primary: 'google', model: SI_GEMINI_MODEL, cast }
       : { primary: 'elevenlabs', model: 'eleven_v3', cast };
   }
   return { primary: 'elevenlabs', model: 'eleven_v3', cast };

@@ -394,7 +394,7 @@ export async function mixMeditativeBayanEpisode(input: {
     const loudness = await softNormalize(speechOut, speechNorm);
     const speechForMix = loudness.ok ? speechNorm : speechOut;
 
-    const bed = await materializeCueWav(
+    const bedSeed = await materializeCueWav(
       work,
       'vocal-duff-bed',
       BAYAN_BED_PROMPT,
@@ -402,13 +402,38 @@ export async function mixMeditativeBayanEpisode(input: {
       'music',
       input.signal,
     );
-    if (bed) {
+    let bedForMix: string | null = null;
+    if (bedSeed) {
       cuesUsed.push({
         id: 'bayan:music:vocal-duff-bed',
         type: 'music',
-        engine: bed.engine,
-        cached: bed.cached,
+        engine: bedSeed.engine,
+        cached: bedSeed.cached,
       });
+      // Extend / loop bed across the full episode (sound-gen clips max ~22s).
+      const bedFull = path.join(work, 'bed-full.wav');
+      const bedExtend = await runFfmpeg([
+        '-stream_loop',
+        '-1',
+        '-i',
+        bedSeed.wav,
+        '-t',
+        String(totalDuration),
+        '-af',
+        `volume=${dbToLinear(BED_DB).toFixed(4)},afade=t=in:st=0:d=${INTRO_SEC.toFixed(2)},afade=t=out:st=${Math.max(0, totalDuration - OUTRO_FADE_SEC).toFixed(2)}:d=${OUTRO_FADE_SEC.toFixed(2)}`,
+        '-ac',
+        '2',
+        '-ar',
+        String(SAMPLE_RATE),
+        '-c:a',
+        'pcm_s16le',
+        bedFull,
+      ]);
+      if (bedExtend.code === 0 && existsSync(bedFull)) {
+        bedForMix = bedFull;
+      } else {
+        bedForMix = bedSeed.wav;
+      }
     }
 
     const introChime = await materializeCueWav(
@@ -437,11 +462,10 @@ export async function mixMeditativeBayanEpisode(input: {
     const mixLabels = ['[speech]'];
     let nextInput = 1;
 
-    if (bed) {
-      inputs.push('-i', bed.wav);
-      filterParts.push(
-        `[${nextInput}:a]volume=${dbToLinear(BED_DB).toFixed(4)},afade=t=in:st=0:d=${INTRO_SEC.toFixed(2)},afade=t=out:st=${Math.max(0.5, Math.min(22, totalDuration) - OUTRO_FADE_SEC).toFixed(2)}:d=${OUTRO_FADE_SEC.toFixed(2)},adelay=0|0[bed]`,
-      );
+    if (bedForMix) {
+      inputs.push('-i', bedForMix);
+      // Bed already volume-ducked + faded to full episode length.
+      filterParts.push(`[${nextInput}:a]anull[bed]`);
       mixLabels.push('[bed]');
       nextInput += 1;
     }

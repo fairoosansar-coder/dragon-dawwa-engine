@@ -33,7 +33,10 @@ export interface BayanVoiceClip {
 const DEFAULT_PRESENTER_VOICE = 'iP95p4xoKVk53GoZ742B'; // Chris
 const DEFAULT_NARRATOR_VOICE = 'nPczCjzI2devNBz1zQrb'; // Brian
 const ELEVEN_V3 = 'eleven_v3';
-const SI_VOICE = 'si-LK-Standard-B';
+/** Gemini-TTS voices (si-LK has no Classic Standard-A/B/C catalog entries). */
+const SI_GEMINI_MODEL = 'gemini-2.5-flash-tts';
+const SI_PRESENTER_VOICE = 'Charon';
+const SI_NARRATOR_VOICE = 'Fenrir';
 
 function resolveElevenLabsApiKey(): string {
   return (
@@ -225,43 +228,50 @@ async function synthesizeGoogleSi(input: {
     return null;
   }
   const { speakingRate, pitch } = googleSpeakParams(input.role);
+  const voiceName = input.role === 'presenter' ? SI_PRESENTER_VOICE : SI_NARRATOR_VOICE;
+  const pacePrompt =
+    input.role === 'presenter'
+      ? 'Speak in clear meditative Sinhala at a measured presenter pace, slightly soft and warm.'
+      : 'Speak in warm scholarly Sinhala at a slow contemplative narration pace, deeper and calmer.';
   try {
     const res = await fetch(
       `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: input.signal ?? AbortSignal.timeout(30_000),
+        signal: input.signal ?? AbortSignal.timeout(35_000),
         body: JSON.stringify({
-          input: { text: input.text },
+          input: {
+            prompt: `${pacePrompt} Target relative pace ${speakingRate}, pitch bias ${pitch}.`,
+            text: input.text,
+          },
           voice: {
             languageCode: 'si-LK',
-            name: SI_VOICE,
+            name: voiceName,
+            model_name: SI_GEMINI_MODEL,
           },
           audioConfig: {
             audioEncoding: 'MP3',
             sampleRateHertz: 44100,
-            speakingRate,
-            pitch,
           },
         }),
       },
     );
     if (!res.ok) {
-      console.warn(`[bayan-tts] Google Cloud TTS HTTP ${res.status} role=${input.role}`);
+      console.warn(`[bayan-tts] Google Gemini-TTS HTTP ${res.status} role=${input.role} voice=${voiceName}`);
       return null;
     }
     const json = (await res.json()) as { audioContent?: string };
     if (!json.audioContent || json.audioContent.length < 32) return null;
     console.info(
-      `[bayan-tts] provider=google model=si-LK voice=${SI_VOICE} role=${input.role} rate=${speakingRate} pitch=${pitch}`,
+      `[bayan-tts] provider=google model=${SI_GEMINI_MODEL} lang=si-LK voice=${voiceName} role=${input.role} rateHint=${speakingRate} pitchHint=${pitch}`,
     );
     return {
       audioBase64: json.audioContent,
       mimeType: 'audio/mpeg',
       provider: 'google',
-      modelId: 'si-LK',
-      voiceId: SI_VOICE,
+      modelId: SI_GEMINI_MODEL,
+      voiceId: voiceName,
       role: input.role,
       lang: 'si',
       speakRate: speakingRate,
@@ -296,10 +306,10 @@ export async function synthesizeBayanVoice(input: {
   const speakRate = elevenSpeakRate(role, input.speakRate);
   const voiceKey =
     lang === 'si'
-      ? `google:${SI_VOICE}|eleven:${bayanVoiceIdForRole(role)}`
+      ? `google:${SI_GEMINI_MODEL}:${role === 'presenter' ? SI_PRESENTER_VOICE : SI_NARRATOR_VOICE}|eleven:${bayanVoiceIdForRole(role)}`
       : bayanVoiceIdForRole(role);
   const hash = cacheHash([
-    'bayan-v1',
+    'bayan-v2',
     role,
     lang,
     String(speakRate),
@@ -307,7 +317,8 @@ export async function synthesizeBayanVoice(input: {
     cleaned,
   ]);
   const cached = readCache(hash);
-  if (cached) return cached;
+  // Never treat offline placeholder tones as durable speech cache hits.
+  if (cached && cached.provider !== 'offline-synth') return cached;
 
   if (lang === 'si') {
     const google = await synthesizeGoogleSi({ text: cleaned, role, signal: input.signal });
@@ -316,7 +327,7 @@ export async function synthesizeBayanVoice(input: {
       return google;
     }
     console.warn(
-      '[bayan-tts] Google Cloud TTS absent/failed for si-LK; falling back to ElevenLabs eleven_v3',
+      '[bayan-tts] Google Gemini-TTS absent/failed for si-LK; falling back to ElevenLabs eleven_v3',
     );
   }
 
@@ -336,16 +347,15 @@ export async function synthesizeBayanVoice(input: {
   }
 
   console.warn(
-    `[bayan-tts] provider=offline-synth role=${role} lang=${lang} (no live TTS available)`,
+    `[bayan-tts] provider=offline-synth role=${role} lang=${lang} (ephemeral — not cached)`,
   );
-  const offline = {
+  // Do NOT persist offline tones — a transient outage must not poison the speech cache.
+  return {
     ...offlineSynthWav(role === 'presenter' ? 0.9 : 1.25, role === 'presenter' ? 240 : 170),
     role,
     lang,
     speakRate,
   };
-  writeCache(hash, offline);
-  return offline;
 }
 
 export function googleTtsConfigured(): boolean {
@@ -360,8 +370,14 @@ export function bayanTtsRouteSummary(lang: Lang): {
 } {
   if (lang === 'si') {
     return googleTtsConfigured()
-      ? { primary: 'google', model: 'si-LK', fallback: 'elevenlabs' }
+      ? { primary: 'google', model: SI_GEMINI_MODEL, fallback: 'elevenlabs' }
       : { primary: 'elevenlabs', model: ELEVEN_V3 };
   }
   return { primary: 'elevenlabs', model: ELEVEN_V3 };
 }
+
+export const BAYAN_SI_GEMINI_VOICES = {
+  model: SI_GEMINI_MODEL,
+  presenter: SI_PRESENTER_VOICE,
+  narrator: SI_NARRATOR_VOICE,
+} as const;

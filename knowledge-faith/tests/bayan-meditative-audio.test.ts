@@ -7,7 +7,12 @@ import {
   parseBayanDualVoiceScript,
 } from '../src/shared/research/bayanAudio.ts';
 import { assertDistinctRoundtableVoiceIds, ROUNDTABLE_STUDIO_CAST, roundtableSeatForSpeaker } from '../src/server/audio/roundtableVoices.ts';
-import { bayanNarratorVoiceId, bayanPresenterVoiceId, bayanTtsRouteSummary } from '../src/server/audio/bayanVoices.ts';
+import {
+  BAYAN_SI_GEMINI_VOICES,
+  bayanNarratorVoiceId,
+  bayanPresenterVoiceId,
+  bayanTtsRouteSummary,
+} from '../src/server/audio/bayanVoices.ts';
 import { buildGuaranteedSevenAgentStudioCues } from '../src/shared/research/sevenAgentStudioCues.ts';
 import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
 import { readFileSync } from 'node:fs';
@@ -61,12 +66,26 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(assertDistinctRoundtableVoiceIds().length, 4);
   });
 
-  it('routes EN/TA to eleven_v3 and SI to google-or-eleven', () => {
+  it('routes EN/TA to eleven_v3 and SI to Gemini-TTS or eleven fallback', () => {
     assert.equal(bayanTtsRouteSummary('en').model, 'eleven_v3');
     assert.equal(bayanTtsRouteSummary('ta').model, 'eleven_v3');
-    assert.ok(['si-LK', 'eleven_v3'].includes(bayanTtsRouteSummary('si').model));
+    assert.ok(
+      [BAYAN_SI_GEMINI_VOICES.model, 'eleven_v3'].includes(bayanTtsRouteSummary('si').model),
+    );
+    assert.equal(BAYAN_SI_GEMINI_VOICES.presenter, 'Charon');
+    assert.equal(BAYAN_SI_GEMINI_VOICES.narrator, 'Fenrir');
     assert.ok(bayanPresenterVoiceId().length > 8);
     assert.ok(bayanNarratorVoiceId().length > 8);
+  });
+
+  it('does not treat offline synth as a durable cache provider in source', () => {
+    const voices = readFileSync(
+      path.join(process.cwd(), 'src/server/audio/bayanVoices.ts'),
+      'utf8',
+    );
+    assert.match(voices, /Do NOT persist offline tones|ephemeral — not cached/);
+    assert.match(voices, /provider !== 'offline-synth'/);
+    assert.equal(/writeCache\(hash, offline\)/.test(voices), false);
   });
 });
 
@@ -102,9 +121,23 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(pack, /studio-pack-card-roundtable/);
     assert.match(pack, /bayan-studio-bar/);
     assert.match(pack, /Download Podcast MP3|roundtable-download-mp3/);
+    assert.match(pack, /turnIndexForLineId|chapterSeek/);
+    assert.match(pack, /resumeMixExclusive|claimPlayback/);
     assert.match(server, /\/api\/research\/seven-agents\/bayan-mix/);
     assert.match(server, /synthesizeRoundtableStudioVoice/);
     assert.match(server, /bedDb: -21/);
     assert.match(server, /buildMeditativeBayanPackage/);
+    const mixSrc = readFileSync(
+      path.join(process.cwd(), 'src/server/audio/bayanMeditativeMix.ts'),
+      'utf8',
+    );
+    assert.match(mixSrc, /stream_loop/);
+    assert.match(mixSrc, /bed-full\.wav|bedFull/);
+    const rtVoices = readFileSync(
+      path.join(process.cwd(), 'src/server/audio/roundtableVoices.ts'),
+      'utf8',
+    );
+    assert.match(rtVoices, /gemini-2\.5-flash-tts/);
+    assert.equal(/si-LK-Standard-[ABC]/.test(rtVoices), false);
   });
 });
