@@ -37,6 +37,12 @@ import {
   type FaithTradition,
   type ResearchMode,
 } from '../shared/research/comparative.ts';
+import {
+  SEVEN_AGENT_ASYNC_MAX_POLLS,
+  SEVEN_AGENT_ASYNC_POLL_MS,
+  SEVEN_AGENT_ASYNC_TERMINAL,
+  type SevenAgentAsyncStage,
+} from '../shared/research/sevenAgentAsync.ts';
 
 const DossierWorkbench = lazy(() => import('../engine/DossierWorkbench.tsx'));
 
@@ -150,6 +156,15 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   /** Bumped to ignore late comparative responses after dossier select / mode leave / newer submit. */
   const comparativeSubmitGenerationRef = useRef(0);
   const comparativeAbortRef = useRef<AbortController | null>(null);
+  /** Bumped to ignore late Islamic Deep Research async polls after newer Ask / retry. */
+  const sevenAgentAsyncGenerationRef = useRef(0);
+  const sevenAgentAsyncAbortRef = useRef<AbortController | null>(null);
+  const [sevenAgentAsyncBusy, setSevenAgentAsyncBusy] = useState(false);
+  const [sevenAgentAsyncStage, setSevenAgentAsyncStage] = useState<SevenAgentAsyncStage | null>(null);
+  const [sevenAgentAsyncJobId, setSevenAgentAsyncJobId] = useState<string | null>(null);
+  /** Bumped to (re)start question-based async 7-agent synthesis (Ask / retry / evidence hydrate). */
+  const [sevenAgentAsyncStartToken, setSevenAgentAsyncStartToken] = useState(0);
+  const sevenAgentAsyncStartKeyRef = useRef<string | null>(null);
   // Comparative mode must not poll leftover Islamic research jobs from a stale ?job= URL.
   const remote = useRemote<ResearchJobResponse>(
     researchMode === 'comparative' ? null : jobId ? `/api/research/jobs/${jobId}` : null,
@@ -187,6 +202,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   }, [pendingQuestion, instantDossier?.question, remote.data?.job.question, askedParam]);
 
   // Comparative mode must never kick the Islamic seven-agent pipeline.
+  // Question-based Deep Research uses async create + /api/research/status/:jobId poll
+  // (avoids Railway HTTP timeouts). Sync GET remains only for archived reportId reopen.
   const sevenAgentRemote = useRemote<SevenAgentResearchDossier>(
     researchMode === 'comparative'
       ? null
@@ -194,11 +211,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         ? `/api/research/seven-agents/${encodeURIComponent(reportIdParam)}?lang=${researchLang}${
             jobParam ? `&job=${encodeURIComponent(jobParam)}` : ''
           }`
-        : activeResearchQuery
-          ? `/api/research/seven-agents?q=${encodeURIComponent(activeResearchQuery)}&lang=${researchLang}${
-              jobParam ? `&job=${encodeURIComponent(jobParam)}` : ''
-            }`
-          : null,
+        : null,
   );
   const dossierMatchesActiveQuestion = (dossier: SevenAgentResearchDossier | null | undefined) => {
     if (!dossier || dossier.lang !== researchLang) return false;
@@ -257,9 +270,21 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       if (comparativeBusy) setResearchInFlight(true);
       return;
     }
+    if (sevenAgentAsyncBusy) {
+      setResearchInFlight(true);
+      return;
+    }
     if (sevenAgentDossier) return;
     if (askPending || sevenAgentRemote.loading || jobIsLive) setResearchInFlight(true);
-  }, [researchMode, comparativeBusy, sevenAgentDossier, askPending, sevenAgentRemote.loading, jobIsLive]);
+  }, [
+    researchMode,
+    comparativeBusy,
+    sevenAgentAsyncBusy,
+    sevenAgentDossier,
+    askPending,
+    sevenAgentRemote.loading,
+    jobIsLive,
+  ]);
 
   // Leave sticky countdown when a board arrives, or when the run settled without one.
   // Job / Parallel polling stays independent of board arrival (see jobPollNeeded below).
@@ -271,7 +296,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       }
       return;
     }
-    if (askPending) return;
+    if (askPending || sevenAgentAsyncBusy) return;
     if (sevenAgentDossier) {
       setResearchInFlight(false);
       setPendingQuestion(null);
@@ -292,6 +317,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   }, [
     researchMode,
     comparativeBusy,
+    sevenAgentAsyncBusy,
     sevenAgentDossier,
     researchInFlight,
     askPending,
@@ -317,8 +343,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const isCountdownActive =
     researchMode === 'comparative'
       ? comparativeBusy || askPending
-      : !sevenAgentDossier &&
-        (askPending || researchInFlight || sevenAgentRemote.loading || jobIsLive);
+      : sevenAgentAsyncBusy ||
+        askPending ||
+        (!sevenAgentDossier &&
+          (researchInFlight || sevenAgentRemote.loading || jobIsLive));
 
   // Parallel / job completion poll independently of seven-agent board arrival.
   const parallelPending =
@@ -381,7 +409,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       return;
     }
     // Settlement pending — do not consume until we can act (or decide no refresh).
-    if (sevenAgentRemote.loading) return;
+    if (sevenAgentRemote.loading || sevenAgentAsyncBusy) return;
     priorEvidenceSyncRef.current = {
       job: jobStatus,
       parallel: parallelStatus,
@@ -390,13 +418,19 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       !sevenAgentDossier ||
       isSourcesOnlyOrUnavailable(sevenAgentDossier) ||
       !(sevenAgentDossier.retrievedPassages?.length);
-    if (needsHydrationRefresh) sevenAgentRemote.reload();
+    if (!needsHydrationRefresh) return;
+    // Archived reportId reopen stays on sync GET; live Ask path restarts async poll.
+    if (reportIdParam) sevenAgentRemote.reload();
+    else if (activeResearchQuery) setSevenAgentAsyncStartToken(token => token + 1);
   }, [
     jobStatus,
     parallelStatus,
     sevenAgentDossier,
     sevenAgentRemote.loading,
     sevenAgentRemote.reload,
+    sevenAgentAsyncBusy,
+    reportIdParam,
+    activeResearchQuery,
   ]);
 
   useEffect(() => {
@@ -564,6 +598,151 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       applySuggestedTraditions(traditions, 'sync');
     }
   }
+
+  function invalidateSevenAgentAsyncSubmit() {
+    sevenAgentAsyncGenerationRef.current += 1;
+    sevenAgentAsyncAbortRef.current?.abort();
+    sevenAgentAsyncAbortRef.current = null;
+    setSevenAgentAsyncBusy(false);
+    setSevenAgentAsyncStage(null);
+    setSevenAgentAsyncJobId(null);
+  }
+
+  /**
+   * Islamic Deep Research: create async 7-agent job immediately, poll status every 2s.
+   * Keeps the Unified Command Center alive past Railway HTTP edge timeouts.
+   */
+  async function runSevenAgentAsync(asked: string, opts?: { researchJobId?: string | null; keepBoard?: boolean }) {
+    const trimmed = asked.trim();
+    if (trimmed.length < 3) return;
+    if (!opts?.keepBoard) setInstantDossier(null);
+    setError(null);
+    setResearchInFlight(true);
+    setSevenAgentAsyncBusy(true);
+    setSevenAgentAsyncStage('opening_quran_tafsir');
+    const generation = ++sevenAgentAsyncGenerationRef.current;
+    sevenAgentAsyncAbortRef.current?.abort();
+    const controller = new AbortController();
+    sevenAgentAsyncAbortRef.current = controller;
+    try {
+      const res = await fetch('/api/research/seven-agents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        signal: controller.signal,
+        body: JSON.stringify({
+          question: trimmed,
+          lang: researchLang,
+          jobId: opts?.researchJobId ?? jobParam ?? null,
+          async: true,
+        }),
+      });
+      if (generation !== sevenAgentAsyncGenerationRef.current) return;
+      const body = (await res.json()) as {
+        jobId?: string;
+        asyncStage?: SevenAgentAsyncStage;
+        dossier?: SevenAgentResearchDossier | null;
+        error?: string;
+      };
+      if (generation !== sevenAgentAsyncGenerationRef.current) return;
+      if (!res.ok && res.status !== 202) {
+        throw new Error(body.error || 'Islamic Deep Research failed to start');
+      }
+      const asyncJobId = String(body.jobId ?? '');
+      if (!asyncJobId) throw new Error('Islamic Deep Research did not return a job id');
+      setSevenAgentAsyncJobId(asyncJobId);
+      let stage = (body.asyncStage ?? 'opening_quran_tafsir') as SevenAgentAsyncStage;
+      setSevenAgentAsyncStage(stage);
+
+      let polls = 0;
+      while (!SEVEN_AGENT_ASYNC_TERMINAL.has(stage) && polls < SEVEN_AGENT_ASYNC_MAX_POLLS) {
+        if (generation !== sevenAgentAsyncGenerationRef.current) return;
+        await new Promise(r => setTimeout(r, SEVEN_AGENT_ASYNC_POLL_MS));
+        if (generation !== sevenAgentAsyncGenerationRef.current) return;
+        const poll = await fetch(`/api/research/status/${encodeURIComponent(asyncJobId)}`, {
+          credentials: 'include',
+          signal: controller.signal,
+        });
+        if (generation !== sevenAgentAsyncGenerationRef.current) return;
+        const polled = (await poll.json()) as {
+          asyncStage?: SevenAgentAsyncStage;
+          dossier?: SevenAgentResearchDossier | null;
+          error?: string;
+        };
+        if (generation !== sevenAgentAsyncGenerationRef.current) return;
+        if (!poll.ok) throw new Error(polled.error || 'Islamic Deep Research poll failed');
+        stage = (polled.asyncStage ?? stage) as SevenAgentAsyncStage;
+        setSevenAgentAsyncStage(stage);
+        if (polled.dossier && dossierMatchesActiveQuestion(polled.dossier)) {
+          setInstantDossier(polled.dossier);
+        }
+        polls += 1;
+        if (SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) {
+          if (stage === 'failed') {
+            throw new Error(polled.error || 'Islamic Deep Research failed');
+          }
+          if (polled.dossier) setInstantDossier(polled.dossier);
+          break;
+        }
+      }
+      if (!SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) {
+        setError(
+          `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
+        );
+      }
+    } catch (err) {
+      if (generation !== sevenAgentAsyncGenerationRef.current) return;
+      if (controller.signal.aborted) return;
+      setError(err instanceof Error ? err.message : 'Islamic Deep Research failed');
+    } finally {
+      if (generation !== sevenAgentAsyncGenerationRef.current) return;
+      if (sevenAgentAsyncAbortRef.current === controller) sevenAgentAsyncAbortRef.current = null;
+      setSevenAgentAsyncBusy(false);
+      setResearchInFlight(false);
+      setPendingQuestion(null);
+    }
+  }
+
+  // Question-based Islamic Deep Research: async create + 2s status poll (not sync GET).
+  useEffect(() => {
+    if (researchMode === 'comparative' || reportIdParam) {
+      // Leave Islamic async work when Comparative is armed or an archived reportId is open.
+      if (sevenAgentAsyncAbortRef.current || sevenAgentAsyncJobId) {
+        sevenAgentAsyncGenerationRef.current += 1;
+        sevenAgentAsyncAbortRef.current?.abort();
+        sevenAgentAsyncAbortRef.current = null;
+        setSevenAgentAsyncBusy(false);
+        setSevenAgentAsyncStage(null);
+        setSevenAgentAsyncJobId(null);
+      }
+      sevenAgentAsyncStartKeyRef.current = null;
+      return;
+    }
+    if (askPending) return;
+    const asked = activeResearchQuery.trim();
+    if (asked.length < 3) return;
+    const startKey = `${asked}|${researchLang}|${jobParam ?? ''}|${sevenAgentAsyncStartToken}`;
+    if (sevenAgentAsyncStartKeyRef.current === startKey) return;
+    sevenAgentAsyncStartKeyRef.current = startKey;
+    const keepBoard = Boolean(
+      sevenAgentDossier && isSourcesOnlyOrUnavailable(sevenAgentDossier),
+    );
+    void runSevenAgentAsync(asked, {
+      researchJobId: jobParam,
+      keepBoard,
+    });
+    // runSevenAgentAsync closes over latest desk state; token/query drive restarts.
+  }, [
+    researchMode,
+    reportIdParam,
+    askPending,
+    activeResearchQuery,
+    researchLang,
+    jobParam,
+    sevenAgentAsyncStartToken,
+    sevenAgentAsyncJobId,
+    sevenAgentDossier,
+  ]);
 
   async function submitComparative(asked: string) {
     const trimmed = asked.trim();
@@ -792,10 +971,16 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   );
   const otherQuestions = job ? separateQuestions(job.question).slice(1) : [];
   const offersPodcast = job?.investigation !== 'blocked' && otherQuestions.length === 0 && (dossier?.passages.length ?? savedReport?.response.dossier?.passages.length ?? 0) > 0;
-  /** Pending / sources_only boards must not hide completed research-job passages. */
+  /** Pending / sources_only boards stay inside Unified 7-Agent Command Center — never legacy FullReport. */
   const sourcesOnlyBoard = isSourcesOnlyOrUnavailable(sevenAgentDossier);
+  const awaitingSevenAgentSynthesis =
+    sevenAgentAsyncBusy || sevenAgentRemote.loading || Boolean(sevenAgentAsyncJobId && sevenAgentAsyncBusy);
   const showCompletedJobReport = Boolean(
-    liveModel && finished && !isCountdownActive && (!sevenAgentDossier || sourcesOnlyBoard),
+    liveModel &&
+      finished &&
+      !isCountdownActive &&
+      !awaitingSevenAgentSynthesis &&
+      !sevenAgentDossier,
   );
   /** Keep opened source texts visible on sources_only boards without requiring Expand. */
   const openedPassagesForSourcesOnly =
@@ -817,9 +1002,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
               <PodcastHostChip tone="plate" />
               {/* Idle: input + primary Ask only. Legacy full-report row appears only when
                   a finished desk report exists without a 7-agent board (board owns CTAs).
-                  Hide while countdown/Ask is active — nulling sevenAgentDossier must not
-                  unhide the prior finished report under the new countdown. */}
-              {(!sevenAgentDossier || sourcesOnlyBoard) && !isCountdownActive && liveModel && finished ? (
+                  Hide while countdown/Ask/async synthesis is active — sources_only retry
+                  must stay inside Unified 7-Agent Command Center (no knowledge · quran card). */}
+              {!sevenAgentDossier &&
+              !awaitingSevenAgentSynthesis &&
+              !isCountdownActive &&
+              liveModel &&
+              finished ? (
                 <ResearchActionRow
                   onFullReport={() => {
                     const target =
@@ -990,17 +1179,24 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           lang={lang}
           researchMode={researchMode}
           traditions={comparativeTraditions}
+          // Compose #169 elapsed timeline with #170 async synthesis stages.
           backendStep={
             researchMode === 'comparative'
               ? comparativeResult?.asyncStage ?? null
-              : sevenAgentRemote.loading && (jobStatus === 'done' || jobStatus == null)
-                ? 'composing'
-                : remote.data?.job.progress?.step ?? null
+              : sevenAgentAsyncStage ??
+                (sevenAgentAsyncBusy
+                  ? 'composing_spoken_bayan'
+                  : remote.data?.job.progress?.step ?? null)
           }
+          asyncStage={researchMode === 'comparative' ? null : sevenAgentAsyncStage}
+          totalSeconds={researchMode === 'comparative' ? 12 : 120}
         />
       )}
 
-      {sevenAgentDossier && !isCountdownActive && researchMode !== 'comparative' && (
+      {/* Keep sources_only / partial boards visible during async retry — never drop to legacy card. */}
+      {sevenAgentDossier &&
+        researchMode !== 'comparative' &&
+        (!isCountdownActive || sourcesOnlyBoard || sevenAgentAsyncBusy) && (
         <SevenAgentResearchBoard
           dossier={sevenAgentDossier}
           lang={lang}
@@ -1015,11 +1211,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                     askedParam?.trim() ||
                     '';
                   if (!q) {
-                    sevenAgentRemote.reload();
+                    setSevenAgentAsyncStartToken(token => token + 1);
                     return;
                   }
-                  // Never reload an archived reportId stub — force question-based live synthesis.
-                  setInstantDossier(null);
+                  // Never reopen an archived reportId stub — force question-based async synthesis.
                   const next = new URLSearchParams(params.toString());
                   next.delete('reportId');
                   next.set('q', q);
@@ -1032,7 +1227,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                     window.location.hash = href;
                     return;
                   }
-                  sevenAgentRemote.reload();
+                  setSevenAgentAsyncStartToken(token => token + 1);
                 }
               : undefined
           }

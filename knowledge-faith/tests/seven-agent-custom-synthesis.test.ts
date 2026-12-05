@@ -48,7 +48,7 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /confidenceScore: null/);
     assert.match(sevenAgentSource, /sources_only/);
     assert.match(sevenAgentSource, /hydrateRetrievedPassagesFromResearchJobs/);
-    assert.match(sevenAgentSource, /SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 90_000/);
+    assert.match(sevenAgentSource, /SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 120_000/);
     assert.match(sevenAgentSource, /\[7-agent-synthesis-failed\]/);
     assert.match(sevenAgentSource, /classifySynthesisError/);
     assert.match(sevenAgentSource, /preferSynthesisFail/);
