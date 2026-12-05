@@ -180,7 +180,7 @@ export function parseQuranSurahCitation(question: string): QuranSurahCitation | 
       'iu',
     ))
     ?? text.match(new RegExp(
-      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}[^\\p{L}\\p{N}]{0,12}${ub}(?:qur['’ʼ]?an|quran|surah|sura)${ue}`,
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
       'iu',
     ));
   if (withAyah) {
@@ -245,7 +245,7 @@ export function ayahHint(question: string): QuranAyahHint | null {
       'iu',
     ))
     ?? text.match(new RegExp(
-      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}[^\\p{L}\\p{N}]{0,12}${ub}(?:qur['’ʼ]?an|quran|surah|sura)${ue}`,
+      `(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${ue}\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${ue}`,
       'iu',
     ));
   if (explicit) {

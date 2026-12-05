@@ -84,9 +84,21 @@ describe('canonical bounds audit (false-premise trap)', () => {
     assert.ok(audit.invalid.some(item => item.corpus === 'quran' && /115/.test(item.cited)));
   });
 
+  it('flags reverse-order “115:1 of the Qur’an”', () => {
+    const audit = auditCanonicalBounds('What does 115:1 of the Qur’an say about the end?');
+    assert.equal(audit.hasInvalidCitation, true);
+    assert.ok(audit.invalid.some(item => item.corpus === 'quran' && /115/.test(item.cited)));
+  });
+
   it('does not treat Psalm 119:105 as a Qur’an citation', () => {
     const audit = auditCanonicalBounds('Compare Qur’an with Psalm 119:105 on guidance');
     assert.equal(audit.invalid.some(item => item.corpus === 'quran'), false);
+  });
+
+  it('does not steal a Gita verse before “, Surah …” as a Qur’an ayah', () => {
+    const audit = auditCanonicalBounds('Compare BG 2.47, Surah 21:107 on duty and mercy');
+    assert.equal(audit.invalid.some(item => item.corpus === 'quran'), false);
+    assert.equal(audit.hasInvalidCitation, false);
   });
 });
 
@@ -147,6 +159,39 @@ describe('locator parsers recognise reverse-order / chapter-only traps', () => {
     const cited = parseQuranSurahCitation('What does Surah 112:99 say?');
     assert.ok(cited);
     assert.equal(cited!.knownMissing, true);
+  });
+
+  it('does not steal Gita numbers via reverse-order Surah comma lists', () => {
+    const cited = parseQuranSurahCitation('Compare BG 2.47, Surah 21:107 on duty');
+    assert.ok(cited);
+    assert.equal(cited!.surah, 21);
+    assert.equal(cited!.ayah, 107);
+    assert.equal(cited!.knownMissing, false);
+  });
+
+  it('parses reverse-order “115:1 of the Qur’an” as knownMissing', () => {
+    const cited = parseQuranSurahCitation('What does 115:1 of the Qur’an say?');
+    assert.ok(cited);
+    assert.equal(cited!.surah, 115);
+    assert.equal(cited!.ayah, 1);
+    assert.equal(cited!.knownMissing, true);
+  });
+
+  it('does not prefer earlier Qur’an refs as a Gita locator', () => {
+    const loc = parseGitaLocator(
+      'Compare Surah 21:107 with Bhagavad Gita Chapter 2, verse 47 on mercy and duty',
+    );
+    assert.ok(loc);
+    assert.equal(loc!.chapter, 2);
+    assert.equal(loc!.verse, 47);
+    assert.equal(loc!.knownMissing, undefined);
+  });
+
+  it('does not prefer earlier Bible refs as a Gita locator', () => {
+    const loc = parseGitaLocator('Compare Micah 6:8 and 2.47 of the Bhagavad Gita on justice');
+    assert.ok(loc);
+    assert.equal(loc!.chapter, 2);
+    assert.equal(loc!.verse, 47);
   });
 });
 

@@ -186,9 +186,12 @@ export function findInvalidQuranCitations(text: string): InvalidCitation[] {
     recordInvalidSurah(out, Number(m[1]));
   }
 
-  // Reverse-order: "115:1 Qur’an" / "115:1 of the Qur’an"
+  // Reverse-order: "115:1 Qur’an" / "115:1 of the Qur’an".
+  // Require whitespace + optional "of the" before a Qur’an marker — never a
+  // punctuation-only gap that can steal "2.47, Surah …" from another corpus.
+  // Do not match via bare "Surah" (forward forms already cover Surah N[:A]).
   const reverseOrder = new RegExp(
-    `${UB}(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${UE}[^\\p{L}\\p{N}]{0,12}${UB}(?:qur['’ʼ]?an|quran|surah|sura|குர்ஆன்|කුර්ආන)${UE}`,
+    `${UB}(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${UE}\\s+(?:of\\s+(?:the\\s+)?)?(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${UE}`,
     'giu',
   );
   while ((m = reverseOrder.exec(normalised)) !== null) {
