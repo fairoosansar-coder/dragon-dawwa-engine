@@ -48,6 +48,7 @@ import {
   ComparativeLiveStudioStage,
 } from './ComparativeLiveStudioStage.tsx';
 import { SevenAgentLiveStudioStage } from './SevenAgentLiveStudioStage.tsx';
+import { UnifiedStudioPack } from './UnifiedStudioPack.tsx';
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
 import { buildGuaranteedSevenAgentStudioCues } from '../../shared/research/sevenAgentStudioCues.ts';
 import {
@@ -1489,19 +1490,17 @@ function IslamicSevenAgentResearchBoard({
       : labelLang === 'si'
         ? 'සම්පූර්ණ නියෝජිත 7 විස්තරය විහිදුවන්න →'
         : 'Expand for full 7-agent detail →';
-  const roundtableLabel = isRoundtableLoading
-    ? loadingText
-    : isRoundtablePlaying
-      ? labelLang === 'ta'
-        ? 'வட்டமேசையை இடைநிறுத்து'
-        : labelLang === 'si'
-          ? 'වටමේසය විරාම කරන්න'
-          : 'Pause Roundtable'
-      : labelLang === 'ta'
-        ? 'வட்டமேசை'
-        : labelLang === 'si'
-          ? 'වටමේසය'
-          : 'Open Roundtable';
+  const roundtableLabel = isRoundtableVisible
+    ? labelLang === 'ta'
+      ? 'வட்டமேசை உரையை மறை'
+      : labelLang === 'si'
+        ? 'වටමේස පෙළ සඟවන්න'
+        : 'Hide Roundtable Transcript'
+    : labelLang === 'ta'
+      ? 'வட்டமேசை உரை'
+      : labelLang === 'si'
+        ? 'වටමේස පෙළ'
+        : 'Show Roundtable Transcript';
   const moreLabel = labelLang === 'ta' ? 'மேலும்' : labelLang === 'si' ? 'තවත්' : 'More';
   const shareLabel =
     labelLang === 'ta'
@@ -1770,42 +1769,23 @@ function IslamicSevenAgentResearchBoard({
             </div>
           ) : (
             <>
-          <button
-            type="button"
-            data-testid="board-listen-verdict-btn"
-            onClick={handlePlayVerdict}
-            style={{
-              backgroundColor: isVerdictPlaying || isVerdictLoading ? '#F9E7B9' : 'var(--color-sand)',
-              color: 'var(--color-pine)',
-              borderColor: 'var(--color-gold)',
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-gold/50 bg-sand px-3 py-1.5 text-[13px] font-bold text-pine transition hover:bg-parchment cursor-pointer"
-          >
-            {isVerdictLoading ? (
-              <AudioLoadingSpinner size={14} className="text-[#B45309]" />
-            ) : isVerdictPlaying ? (
-              <Pause className="h-3.5 w-3.5 fill-current text-[#B45309]" aria-hidden />
-            ) : (
-              <Volume2 className="h-3.5 w-3.5 text-[#B45309]" aria-hidden />
-            )}
-            <span>{listenVerdictLabel}</span>
-          </button>
+          <div className="w-full" data-testid="board-studio-pack-slot">
+            <UnifiedStudioPack
+              key={`${dossier.id || 'dossier'}:${lang}`}
+              dossier={dossier}
+              lang={lang}
+              disabled={sourcesOnly}
+            />
+          </div>
 
           <button
             type="button"
             data-testid="board-open-roundtable-btn"
-            onClick={() => {
-              setRoundtableVisible(true);
-              handlePlayRoundtable(0);
-            }}
+            onClick={() => setRoundtableVisible(!isRoundtableVisible)}
             style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
             className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold shadow-sm transition hover:opacity-95 cursor-pointer"
           >
-            {isRoundtableLoading ? (
-              <AudioLoadingSpinner size={14} className="text-[#D4AF37]" />
-            ) : (
-              <Radio className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
-            )}
+            <Radio className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
             <span>{roundtableLabel}</span>
           </button>
             </>
@@ -2099,33 +2079,25 @@ function IslamicSevenAgentResearchBoard({
                   {formatAgentConfidenceLabel(bayanAgent.confidenceScore)}
                 </span>
                 {!sourcesOnly && (
-                  <button
-                    type="button"
+                  <span
                     data-testid="listen-full-bayan-btn"
-                    aria-label={
-                      isBayanLoading
-                        ? loadingText
-                        : isBayanPlaying
-                          ? t.pause
-                          : listenFullBayanLabel
-                    }
-                    onClick={handlePlayBayan}
+                    title={listenFullBayanLabel}
                     style={{
-                      backgroundColor: isBayanPlaying || isBayanLoading ? '#FEF3C7' : '#073C30',
-                      color: isBayanPlaying || isBayanLoading ? '#78350F' : '#F9E7B9',
-                      borderColor: isBayanPlaying || isBayanLoading ? '#F59E0B' : '#073C30',
+                      backgroundColor: '#ECFDF5',
+                      color: '#065F46',
+                      borderColor: '#A7F3D0',
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[12px] font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold"
                   >
-                    {isBayanLoading ? (
-                      <AudioLoadingSpinner size={14} className="text-[#B45309]" />
-                    ) : isBayanPlaying ? (
-                      <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
-                    ) : (
-                      <Headphones className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
-                    )}
-                    <span>{isBayanPlaying ? t.pause : listenFullBayanLabel}</span>
-                  </button>
+                    <Headphones className="h-3.5 w-3.5" aria-hidden />
+                    <span>
+                      {labelLang === 'ta'
+                        ? 'ஸ்டுடியோ பேக் · அட்டை A'
+                        : labelLang === 'si'
+                          ? 'ස්ටුඩියෝ පැකේජය · කාඩ් A'
+                          : 'Studio Pack · Card A'}
+                    </span>
+                  </span>
                 )}
                 {sourcesOnly && onRetrySynthesis && (
                   <button

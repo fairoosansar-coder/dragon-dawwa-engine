@@ -96,9 +96,15 @@ import { synthesizeRoundtableVoice } from './src/engine/server/geminiTtsService.
 import { loadLocalizedAyahStudy } from './src/server/ayahStudyService.ts';
 import { getHadithTtsStatus, synthesizeHadithVoice } from './src/server/elevenlabsTts.ts';
 import { mixComparativeEpisode } from './src/server/audio/comparativeEpisodeMix.ts';
+import { buildMeditativeBayanPackage } from './src/server/audio/bayanPackage.ts';
+import { synthesizeRoundtableStudioVoice } from './src/server/audio/roundtableVoices.ts';
 import { buildGuaranteedSevenAgentStudioCues } from './src/shared/research/sevenAgentStudioCues.ts';
-import { stampRoundtableChapters, type RoundtableTurn } from './src/shared/sevenAgentTypes.ts';
-import { comparativeHadithVoiceProfileForSpeaker } from './src/shared/geminiVoices.ts';
+import {
+  islamicBayanSectionsComplete,
+  stampRoundtableChapters,
+  type IslamicBayanDiscourse,
+  type RoundtableTurn,
+} from './src/shared/sevenAgentTypes.ts';
 import { chunkSpeechForTts } from './src/server/research/comparative/routes.ts';
 import {
   getSevenAgentDossierById,
@@ -154,7 +160,7 @@ if (process.env.CODESPACES === 'true' || process.env.CODESPACE_NAME) {
 }
 app.use(ummahQuranMiddleware);
 app.use(ummahStudyMiddleware);
-app.use(['/api/extract-hadith-media', '/api/transcribe-audio', '/api/research/episodes', '/api/research/seven-agents/save', '/api/research/seven-agents/studio-mix'], express.json({ limit: '20mb' }));
+app.use(['/api/extract-hadith-media', '/api/transcribe-audio', '/api/research/episodes', '/api/research/seven-agents/save', '/api/research/seven-agents/studio-mix', '/api/research/seven-agents/bayan-mix'], express.json({ limit: '20mb' }));
 app.use(express.json({ limit: '64kb' }));
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -687,9 +693,13 @@ app.post(
     const onClientGone = () => {
       if (!cancel.signal.aborted) cancel.abort();
     };
+    // Do not listen on req 'close' — after body parse it can fire on a healthy request
+    // and cancel synthesis mid-flight. Use aborted + response close before writableEnded.
+    const onResponseClose = () => {
+      if (!res.writableEnded) onClientGone();
+    };
     req.on('aborted', onClientGone);
-    req.on('close', onClientGone);
-    res.on('close', onClientGone);
+    res.on('close', onResponseClose);
     const assertNotCancelled = () => {
       if (cancel.signal.aborted || Boolean((req as { aborted?: boolean }).aborted)) {
         throw new UpstreamError('Studio mix cancelled by client.', 499);
@@ -701,19 +711,16 @@ app.post(
       for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
         assertNotCancelled();
         const turn = stamped[turnIdx]!;
-        const profile =
-          turn.voiceProfile
-          || comparativeHadithVoiceProfileForSpeaker(turn.speaker);
         const lineId = turn.id || `rt:${turnIdx}`;
         const chunks = chunkSpeechForTts(turn.text);
         for (let i = 0; i < chunks.length; i++) {
           assertNotCancelled();
-          const voice = await synthesizeHadithVoice({
+          // Classic High-Energy pack: Chris/Daniel/Bill/Sarah via eleven_v3 (SI → Google si-LK).
+          const voice = await synthesizeRoundtableStudioVoice({
             text: chunks[i]!,
             lang,
-            voiceProfile: profile,
             speaker: turn.speaker,
-            modelId: 'eleven_multilingual_v2',
+            signal: cancel.signal,
           });
           clips.push({
             lineId: i === 0 ? lineId : `${lineId}#${i + 1}`,
@@ -729,18 +736,107 @@ app.post(
         clips,
         cues,
         signal: cancel.signal,
+        bedDb: -21,
+        chimeDb: -14,
+        gapMs: 280,
       });
       assertNotCancelled();
       res.json({
         dossierId: dossierId || null,
         voiceCast: clips.map(c => ({ lineId: c.lineId, speaker: c.speaker })),
         cues,
+        pack: 'classic-high-energy-roundtable',
         mix,
       });
     } finally {
       req.off('aborted', onClientGone);
-      req.off('close', onClientGone);
-      res.off('close', onClientGone);
+      res.off('close', onResponseClose);
+    }
+  }),
+);
+
+/**
+ * Agent 07 Meditative Bayan dual-voice package:
+ * presenter headings + scholar narration, vocal/duff bed, heading chimes.
+ */
+app.post(
+  '/api/research/seven-agents/bayan-mix',
+  requireSeekerAuth,
+  aiLimiter,
+  route(async (req, res) => {
+    const lang = toLang(req.body?.lang);
+    const dossierId =
+      typeof req.body?.dossierId === 'string' ? req.body.dossierId.trim() : '';
+
+    let islamicBayan: IslamicBayanDiscourse | null = null;
+    let verdictHeadline = '';
+    let executiveSummary = '';
+    let dossierStatus: string | null = null;
+
+    if (dossierId) {
+      const found = await getSevenAgentDossierById(dossierId, lang).catch(() => null);
+      dossierStatus = found?.status ?? null;
+      if (found) {
+        islamicBayan = found.islamicBayan ?? null;
+        verdictHeadline = found.verdictHeadline ?? '';
+        executiveSummary = found.executiveSummary ?? '';
+      }
+    }
+
+    const bodyBayan = req.body?.islamicBayan;
+    if (!islamicBayanSectionsComplete(islamicBayan) && bodyBayan && typeof bodyBayan === 'object') {
+      islamicBayan = {
+        openingInvocation: String(bodyBayan.openingInvocation ?? '').trim(),
+        quranicPropheticAnchor: String(bodyBayan.quranicPropheticAnchor ?? '').trim(),
+        fiqhHikmah: String(bodyBayan.fiqhHikmah ?? '').trim(),
+        modernForesightNaseehah: String(bodyBayan.modernForesightNaseehah ?? '').trim(),
+      };
+    }
+    if (!verdictHeadline && typeof req.body?.verdictHeadline === 'string') {
+      verdictHeadline = req.body.verdictHeadline.trim();
+    }
+    if (!executiveSummary && typeof req.body?.executiveSummary === 'string') {
+      executiveSummary = req.body.executiveSummary.trim();
+    }
+
+    if (
+      dossierStatus === 'sources_only'
+      || dossierStatus === 'unavailable'
+      || (!islamicBayanSectionsComplete(islamicBayan) && !executiveSummary.trim())
+    ) {
+      throw new UpstreamError(
+        'Meditative Bayan mix disabled while live synthesis is unavailable — retry 7-agent synthesis first.',
+        409,
+      );
+    }
+
+    const cancel = new AbortController();
+    const onClientGone = () => {
+      if (!cancel.signal.aborted) cancel.abort();
+    };
+    const onResponseClose = () => {
+      if (!res.writableEnded) onClientGone();
+    };
+    // Do not listen on req 'close' — after body parse it can cancel a healthy Bayan mix.
+    req.on('aborted', onClientGone);
+    res.on('close', onResponseClose);
+
+    try {
+      const pack = await buildMeditativeBayanPackage({
+        lang,
+        islamicBayan,
+        verdictHeadline,
+        executiveSummary,
+        signal: cancel.signal,
+      });
+      res.json({
+        dossierId: dossierId || null,
+        pack: 'meditative-bayan',
+        ...pack,
+      });
+    } finally {
+      req.off('aborted', onClientGone);
+      res.off('close', onResponseClose);
     }
   }),
 );

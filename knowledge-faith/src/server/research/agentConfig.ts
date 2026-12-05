@@ -67,7 +67,7 @@ export function dossierLanguageInstruction(language: string): string {
       'Do NOT transliterate English into Tamil script (no phonetic English-in-Tamil artifacts).',
       'Keep original Arabic for Qur’an and Hadith quotes; add brief Tamil meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
       AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
-      'Roundtable turns: 2–4 short spoken Tamil sentences each; Brother Feroz hosts with skeptical interjections — never roll-call monologues.',
+      'Classic High-Energy Roundtable (Pechu Tamizh): 2–4 short spoken Tamil sentences each. Brother Feroz interrupts with skepticism; Dr. Tariq cites Hadith/Seerah; Shaykh Farhan answers with Fiqh/Usul/Mantiq; Dr. Zainab brings 1-Step-Ahead science — never roll-call monologues, never English stubs.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     ].join(' ');
   }
@@ -78,14 +78,14 @@ export function dossierLanguageInstruction(language: string): string {
       'Do NOT transliterate English into Sinhala letters (no phonetic English-in-Sinhala artifacts).',
       'Keep original Arabic for Qur’an and Hadith quotes; add brief Sinhala meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
       'AGENT 07 BAYAN STYLE (Kathā Sinhala / ස්වාභාවික කථන සිංහල බයාන් ශෛලිය): Write as a warm, natural spoken Islamic Bayan — engaging conversational Sinhala that moves the heart, NOT stiff academic Likhita grammar. Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
-      'Roundtable turns: 2–4 short spoken Sinhala sentences each; Brother Feroz hosts with skeptical interjections — never roll-call monologues.',
+      'Classic High-Energy Roundtable (Kathā Sinhala): 2–4 short spoken Sinhala sentences each. Brother Feroz interrupts; Tariq cites Hadith; Farhan answers with Fiqh/Usul/Mantiq; Zainab brings 1-Step-Ahead science — never roll-call monologues, never English stubs.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     ].join(' ');
   }
   return [
     'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), Bayan sections, and Roundtable scripts in clear, warm spoken English Bayan cadence — dignified and persuasive, not stiff academic prose.',
     'AGENT 07 BAYAN: Weave Agents 01–06 findings into a continuous spoken Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
-    'Roundtable turns: 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interjections and natural ping-pong — never 6-sentence roll-call monologues. Let Tariq, Farhan, and Zainab answer each other once when evidence warrants it.',
+    'Classic High-Energy Roundtable (crisp EN): 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interruptions; Tariq delivers Hadith citations; Farhan answers with Fiqh/Usul/Mantiq; Zainab brings 1-Step-Ahead science — never 6-sentence roll-call monologues. Let specialists answer each other once when evidence warrants it.',
     'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     'Keep original Arabic for Qur’an and Hadith quotes.',
   ].join(' ');

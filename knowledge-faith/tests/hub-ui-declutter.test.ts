@@ -49,9 +49,10 @@ describe('DD-146 Hub research UI declutter', () => {
     assert.equal(boardSource.includes('aria-haspopup="menu"'), false);
   });
 
-  it('keeps Listen + Roundtable as compact secondary actions; Save/Share live in More menu', () => {
+  it('keeps Studio Pack + Roundtable transcript as compact secondary actions; Save/Share live in More menu', () => {
     assert.match(boardSource, /board-secondary-actions/);
-    assert.match(boardSource, /board-listen-verdict-btn/);
+    assert.match(boardSource, /board-studio-pack-slot/);
+    assert.match(boardSource, /UnifiedStudioPack/);
     assert.match(boardSource, /board-open-roundtable-btn/);
     assert.match(boardSource, /board-more-actions-btn/);
     assert.match(boardSource, /board-more-menu/);
@@ -59,6 +60,8 @@ describe('DD-146 Hub research UI declutter', () => {
     assert.match(boardSource, /board-share-wall-btn/);
     // Duplicate Save removed from roundtable chrome.
     assert.equal(boardSource.includes('roundtable-save-report-btn'), false);
+    // Loose Listen Verdict control removed — owned by Studio Pack Card A/B.
+    assert.equal(boardSource.includes('board-listen-verdict-btn'), false);
   });
 
   it('does not clip the More menu under executive-verdict overflow-hidden', () => {
@@ -84,7 +87,7 @@ describe('DD-146 Hub research UI declutter', () => {
     assert.match(deskSource, /liveModel &&/);
     assert.match(deskSource, /finished \?/);
     assert.match(deskSource, /ResearchActionRow/);
-    assert.match(boardSource, /board-listen-verdict-btn/);
+    assert.match(boardSource, /board-studio-pack-slot/);
     assert.match(boardSource, /board-open-roundtable-btn/);
   });
 
