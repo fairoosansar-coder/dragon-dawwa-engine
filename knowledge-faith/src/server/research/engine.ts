@@ -1859,7 +1859,7 @@ function parallelPassage(finding: { claim: string; excerpt: string; url: string;
       credits: [],
       canonicalUrl: finding.url,
       contentType: 'article',
-      rights: { source: 'Parallel Task API', conditions: 'Cited page text only. Parallel confidence is provider metadata.', generatedWork: false, checkedOn: retrievedAt.slice(0, 10) },
+      rights: { source: 'Parallel Search API', conditions: 'Cited page text only. Parallel confidence is provider metadata.', generatedWork: false, checkedOn: retrievedAt.slice(0, 10) },
       retrievedAt,
       contentHash: hash,
     }),

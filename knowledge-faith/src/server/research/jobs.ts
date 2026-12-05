@@ -206,18 +206,22 @@ export function startSharedResearchJob(
 }
 
 function resumeParallel(id: string, runId: string) {
+  // Search API is synchronous — consultParallel never returns status "running".
+  // Keep this hook as a no-op poll that never re-bills Parallel (no Task retry loops).
   const stored = jobs.get(id);
   if (!stored) return;
   void awaitParallelResult({
     runId,
     signal: stored.controller.signal,
-    attempts: 8,
-    timeoutSec: 20,
+    attempts: 1,
+    timeoutSec: 1,
   })
     .then(consult => {
       const current = jobs.get(id);
       if (!current || current.job.status === 'cancelled' || !current.dossier) return;
       if (consult.status === 'running' || consult.status === 'credentials_missing') return;
+      // Empty findings from the no-op poll must not wipe the first revision.
+      if (!consult.findings.length) return;
       const revised = publishParallelRevision({ job: current.job, dossier: current.dossier }, consult);
       current.job = keepHost(revised.job, current.job.hostName);
       current.dossier = revised.dossier;
