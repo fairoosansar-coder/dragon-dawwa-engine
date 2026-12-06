@@ -199,18 +199,18 @@ export function SeekerAccountPill({ variant = 'sidebar' }: { variant?: 'sidebar'
           aria-haspopup="dialog"
           onClick={() => setMenuOpen(open => !open)}
           title={user ? `${user.name} · Profile & Display Settings` : 'Sign in & Display Settings'}
-          className="inline-flex h-7.5 shrink-0 items-center gap-1.5 rounded-full border border-[#D4AF37]/50 bg-[#073C30] px-2.5 text-[11px] font-medium text-[#F5EEDC] shadow-2xs transition hover:border-[#D4AF37] hover:bg-[#0A2E23] sm:text-xs"
+          className="kf-touch-target inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[#D4AF37]/50 bg-[#073C30] px-2.5 text-[11px] font-medium text-[#F5EEDC] shadow-2xs transition hover:border-[#D4AF37] hover:bg-[#0A2E23] sm:min-h-[1.875rem] sm:text-xs"
         >
-          <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#D4AF37]/45 bg-[#031812]">
+          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#D4AF37]/45 bg-[#031812] sm:h-4 sm:w-4">
             {user ? (
               <SeekerAvatar avatarUrl={user.avatarUrl} name={user.name} emblem={user.emblem} size={11} />
             ) : (
               <LogIn className="h-2.5 w-2.5 text-[#D4AF37]" aria-hidden />
             )}
           </span>
-          <span className="max-w-[6.75rem] truncate sm:max-w-[9.5rem]">{shortName}</span>
-          <Settings className="h-3 w-3 shrink-0 text-[#D4AF37]/90" aria-hidden />
-          <ChevronDown className="h-3 w-3 shrink-0 text-[#F5EEDC]/70" aria-hidden />
+          <span className="hidden max-w-[6.75rem] truncate min-[380px]:inline sm:max-w-[9.5rem]">{shortName}</span>
+          <Settings className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]/90 sm:h-3 sm:w-3" aria-hidden />
+          <ChevronDown className="hidden h-3 w-3 shrink-0 text-[#F5EEDC]/70 min-[380px]:inline" aria-hidden />
         </button>
 
         {menuOpen && (
@@ -218,7 +218,7 @@ export function SeekerAccountPill({ variant = 'sidebar' }: { variant?: 'sidebar'
             role="dialog"
             aria-label="Profile and Display Settings"
             data-profile-settings-popover
-            className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-stone-200 bg-white p-3.5 text-stone-900 shadow-xl ring-1 ring-black/5"
+            className="absolute right-0 top-full z-50 mt-2 max-h-[min(70dvh,calc(100dvh-var(--kf-dock-height,58px)-var(--kf-safe-bottom,0px)-5.5rem))] w-[min(20rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-stone-200 bg-white p-3.5 text-stone-900 shadow-xl ring-1 ring-black/5"
           >
             <div className="flex items-center justify-between gap-2 border-b border-stone-100 pb-3">
               <div className="flex min-w-0 items-center gap-2.5">
@@ -242,7 +242,7 @@ export function SeekerAccountPill({ variant = 'sidebar' }: { variant?: 'sidebar'
                 type="button"
                 onClick={() => setMenuOpen(false)}
                 aria-label="Close settings menu"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                className="kf-touch-target inline-flex h-11 w-11 items-center justify-center rounded-full text-stone-400 hover:bg-stone-100 hover:text-stone-700"
               >
                 <X className="h-3.5 w-3.5" aria-hidden />
               </button>
@@ -253,7 +253,7 @@ export function SeekerAccountPill({ variant = 'sidebar' }: { variant?: 'sidebar'
                 href="#/profile"
                 data-popover-open-profile
                 onClick={() => setMenuOpen(false)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-semibold text-stone-800 transition hover:border-emerald-700/40 hover:bg-emerald-50/50"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800 transition hover:border-emerald-700/40 hover:bg-emerald-50/50"
               >
                 <User className="h-3.5 w-3.5 text-emerald-700" aria-hidden />
                 <span>My Profile</span>
@@ -265,7 +265,7 @@ export function SeekerAccountPill({ variant = 'sidebar' }: { variant?: 'sidebar'
                   setMenuOpen(false);
                   openModal();
                 }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs font-semibold text-stone-800 transition hover:border-emerald-700/40 hover:bg-emerald-50/50"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs font-semibold text-stone-800 transition hover:border-emerald-700/40 hover:bg-emerald-50/50"
               >
                 <Settings className="h-3.5 w-3.5 text-[#C6A15A]" aria-hidden />
                 <span>{user ? 'Edit Identity' : 'Sign In'}</span>
@@ -681,7 +681,7 @@ export function SeekerAuthCard({
               type="button"
               aria-label="Close"
               onClick={dismiss}
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E6DEC8] bg-[#FAF7F0] text-stone-600 transition hover:border-[#0F5132] hover:text-[#18221D]"
+              className="kf-touch-target inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#E6DEC8] bg-[#FAF7F0] text-stone-600 transition hover:border-[#0F5132] hover:text-[#18221D]"
             >
               <X className="h-4 w-4" aria-hidden />
             </button>
@@ -838,20 +838,20 @@ export function SeekerAuthCard({
     <div
       data-seeker-auth-card
       style={{ backgroundColor: '#FFFFFF', color: '#18221D', borderColor: '#E6DEC8' }}
-      className="relative mx-auto w-full max-w-[400px] rounded-2xl border border-[#E6DEC8] bg-[#FFFFFF] p-6 text-[#18221D] shadow-sm sm:p-7"
+      className="relative mx-auto w-full max-w-[400px] rounded-2xl border border-[#E6DEC8] bg-[#FFFFFF] p-5 text-[#18221D] shadow-sm sm:p-7"
       onClick={event => event.stopPropagation()}
     >
       {/* 1. Compact DRAGON DAWWA Brand Mark + Concise 1-Line Subtitle */}
       <div className="flex items-start justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-[#0F5132]">
             <Sparkles className="h-3.5 w-3.5 text-[#C6A15A]" aria-hidden />
             <span>DRAGON DAWWA</span>
           </div>
-          <h1 className="mt-1 font-display text-xl font-bold tracking-tight text-[#18221D]">
+          <h1 className="mt-1 font-display text-lg font-bold tracking-tight text-[#18221D] sm:text-xl">
             {pendingDesk ? `Sign in to ${pendingDesk}` : 'Welcome to Dragon Dawwa'}
           </h1>
-          <p data-auth-modal-subtitle className="mt-0.5 text-xs text-stone-600">
+          <p data-auth-modal-subtitle className="mt-0.5 text-xs leading-relaxed text-stone-600">
             Sign in with your username, email, phone number, or Google.
           </p>
         </div>
@@ -860,7 +860,7 @@ export function SeekerAuthCard({
             type="button"
             aria-label="Close"
             onClick={dismiss}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E6DEC8] bg-[#FAF7F0] text-stone-500 transition hover:border-[#0F5132] hover:text-[#18221D]"
+            className="kf-touch-target inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#E6DEC8] bg-[#FAF7F0] text-stone-500 transition hover:border-[#0F5132] hover:text-[#18221D]"
           >
             <X className="h-4 w-4" aria-hidden />
           </button>
@@ -889,7 +889,7 @@ export function SeekerAuthCard({
               ? { backgroundColor: '#FFFFFF', color: '#18221D' }
               : { backgroundColor: 'transparent', color: '#57534E' }
           }
-          className={`rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+          className={`min-h-11 rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
             tab === 'signin' ? 'bg-white text-[#18221D] shadow-2xs' : 'text-stone-600 hover:text-[#18221D]'
           }`}
         >
@@ -910,7 +910,7 @@ export function SeekerAuthCard({
               ? { backgroundColor: '#FFFFFF', color: '#18221D' }
               : { backgroundColor: 'transparent', color: '#57534E' }
           }
-          className={`rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+          className={`min-h-11 rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
             tab === 'register' ? 'bg-white text-[#18221D] shadow-2xs' : 'text-stone-600 hover:text-[#18221D]'
           }`}
         >
@@ -928,7 +928,7 @@ export function SeekerAuthCard({
             disabled={busy}
             onClick={() => void handleContinueWithGoogle()}
             style={{ backgroundColor: '#FFFFFF', color: '#18221D', borderColor: '#E6DEC8' }}
-            className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-[#E6DEC8] bg-white px-4 py-2.5 text-xs font-semibold text-[#18221D] shadow-2xs transition hover:border-[#0F5132] hover:bg-[#FAF7F0] disabled:opacity-50 cursor-pointer"
+            className="flex min-h-11 w-full items-center justify-center gap-2.5 rounded-xl border border-[#E6DEC8] bg-white px-4 py-2.5 text-xs font-semibold text-[#18221D] shadow-2xs transition hover:border-[#0F5132] hover:bg-[#FAF7F0] disabled:opacity-50 cursor-pointer"
           >
             <GoogleGMark size={18} />
             <span>Continue with Google</span>
@@ -1122,7 +1122,7 @@ export function SeekerAuthModal() {
       aria-label="Seeker Sign In & Account"
       data-seeker-auth-modal
       style={{ backgroundColor: 'rgba(250, 247, 240, 0.88)' }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#FAF7F0]/90 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#FAF7F0]/90 p-4 backdrop-blur-xs"
       onClick={() => {
         if (user) closeModal();
       }}

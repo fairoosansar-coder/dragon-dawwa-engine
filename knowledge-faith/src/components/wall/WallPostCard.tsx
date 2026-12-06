@@ -486,14 +486,14 @@ export function WallPostCard({
               lang="ar"
               dir="rtl"
               style={{ color: '#FFFFFF' }}
-              className="quran-face text-center text-base leading-[1.95] text-[#FFFFFF] sm:text-lg"
+              className="kf-script-wrap quran-face text-center text-base leading-[1.95] text-[#FFFFFF] sm:text-lg"
             >
               {post.arabic}
             </p>
             <p
               lang={post.lang}
               style={{ color: '#E7E5E4' }}
-              className={`${wallFontClass(post.lang, quoted)} mt-1 text-center text-xs leading-relaxed text-stone-200`}
+              className={`${wallFontClass(post.lang, quoted)} kf-script-wrap mt-1 text-center text-xs leading-relaxed text-stone-200`}
             >
               {quoted}
             </p>
@@ -627,7 +627,7 @@ export function WallPostCard({
             lang="ar"
             dir="rtl"
             style={{ textShadow: '0 0 20px rgba(212,175,55,0.22)' }}
-            className="quran-face max-h-28 overflow-y-auto text-lg leading-[2.05] text-[#FFFFFF] sm:max-h-32 sm:text-xl"
+            className="kf-script-wrap quran-face max-h-28 overflow-y-auto text-lg leading-[2.05] text-[#FFFFFF] sm:max-h-32 sm:text-xl"
           >
             {post.arabic}
           </p>

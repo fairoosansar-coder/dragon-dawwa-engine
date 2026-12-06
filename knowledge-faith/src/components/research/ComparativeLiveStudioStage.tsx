@@ -260,7 +260,7 @@ export function ComparativeLiveStudioStage({
 
         <div
           data-testid="studio-voice-orbs"
-          className="relative mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4 sm:gap-5"
+          className="relative mt-5 grid grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4 sm:gap-5"
         >
           {seatsPresent.map(({ id, present, meta }) => {
             const speaking = playing && activeSeat === id;
@@ -271,14 +271,14 @@ export function ComparativeLiveStudioStage({
                 key={id}
                 data-testid={`studio-orb-${id}`}
                 data-speaking={speaking ? 'true' : 'false'}
-                className="flex flex-col items-center gap-2 text-center"
+                className="flex min-w-0 flex-col items-center gap-1.5 text-center sm:gap-2"
                 style={{ opacity }}
               >
-                <div className="relative flex h-24 w-24 items-center justify-center sm:h-28 sm:w-28">
+                <div className="relative flex aspect-square w-full max-w-[6.5rem] items-center justify-center sm:max-w-[7rem]">
                   {speaking && (
                     <>
                       <span
-                        className="absolute inset-0 rounded-full"
+                        className="absolute inset-[8%] rounded-full"
                         style={{
                           boxShadow: `0 0 ${18 + amplitude * 36}px ${meta.glow}`,
                           transform: `scale(${1.05 + amplitude * 0.35})`,
@@ -287,7 +287,7 @@ export function ComparativeLiveStudioStage({
                         }}
                       />
                       <span
-                        className={`absolute inset-[-6px] rounded-full border ${meta.border} opacity-40`}
+                        className={`absolute inset-[4%] rounded-full border ${meta.border} opacity-40`}
                         style={{
                           transform: `scale(${1.08 + amplitude * 0.25})`,
                           transition: 'transform 80ms linear',
@@ -296,10 +296,10 @@ export function ComparativeLiveStudioStage({
                     </>
                   )}
                   {!speaking && present && (
-                    <span className={`absolute inset-[-4px] rounded-full border ${meta.border} opacity-25`} />
+                    <span className={`absolute inset-[6%] rounded-full border ${meta.border} opacity-25`} />
                   )}
                   <div
-                    className={`relative h-16 w-16 rounded-full bg-gradient-to-br ${meta.orb} sm:h-[4.5rem] sm:w-[4.5rem]`}
+                    className={`relative h-[58%] w-[58%] max-h-[4.5rem] max-w-[4.5rem] rounded-full bg-gradient-to-br ${meta.orb}`}
                     style={{
                       transform: `scale(${scale})`,
                       transition: speaking ? 'transform 50ms linear' : 'transform 220ms ease',
@@ -309,11 +309,11 @@ export function ComparativeLiveStudioStage({
                     }}
                   />
                 </div>
-                <div>
-                  <p className="text-[11px] font-extrabold tracking-wide text-[#F9E7B9] sm:text-[12px]">
+                <div className="min-w-0 px-0.5">
+                  <p className="truncate text-[10px] font-extrabold tracking-wide text-[#F9E7B9] sm:text-[12px]">
                     {meta.short}
                   </p>
-                  <p className="mt-0.5 line-clamp-2 text-[10px] text-emerald-100/70 sm:text-[11px]">
+                  <p className="mt-0.5 line-clamp-2 text-[9px] text-emerald-100/70 sm:text-[11px]">
                     {meta.label}
                   </p>
                 </div>

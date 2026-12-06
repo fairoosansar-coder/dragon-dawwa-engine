@@ -754,54 +754,58 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
               <div
                 role="group"
                 aria-label="Faith Wall view"
-                className="inline-flex items-center rounded-xl bg-stone-100 p-0.5"
+                className="inline-flex w-full min-w-0 items-center rounded-xl bg-stone-100 p-0.5 sm:w-auto"
               >
                 <button
                   type="button"
                   data-wall-view="community"
                   aria-pressed={wallView === 'community'}
                   onClick={() => setWallView('community')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-medium transition sm:min-h-0 sm:flex-none sm:px-2.5 sm:py-1.5 sm:text-xs ${
                     wallView === 'community'
                       ? 'bg-white font-semibold text-stone-900 shadow-2xs'
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  <span>Community ({posts.length})</span>
+                  <span className="truncate">Community ({posts.length})</span>
                 </button>
                 <button
                   type="button"
                   data-wall-view="mine"
                   aria-pressed={wallView === 'mine'}
                   onClick={() => setWallView('mine')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-medium transition sm:min-h-0 sm:flex-none sm:px-2.5 sm:py-1.5 sm:text-xs ${
                     wallView === 'mine'
                       ? 'bg-white font-semibold text-stone-900 shadow-2xs'
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  <User className="h-3 w-3 text-emerald-700" aria-hidden />
-                  <span>My Wall ({myPosts.length})</span>
+                  <User className="h-3 w-3 shrink-0 text-emerald-700" aria-hidden />
+                  <span className="truncate">My Wall ({myPosts.length})</span>
                 </button>
                 <button
                   type="button"
                   data-wall-view="saved"
                   aria-pressed={wallView === 'saved'}
                   onClick={() => setWallView('saved')}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                  className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-medium transition sm:min-h-0 sm:flex-none sm:px-2.5 sm:py-1.5 sm:text-xs ${
                     wallView === 'saved'
                       ? 'bg-white font-semibold text-stone-900 shadow-2xs'
                       : 'text-stone-600 hover:text-stone-900'
                   }`}
                 >
-                  <Bookmark className="h-3 w-3 text-emerald-700" aria-hidden />
-                  <span>Saved ({savedPosts.length})</span>
+                  <Bookmark className="h-3 w-3 shrink-0 text-emerald-700" aria-hidden />
+                  <span className="truncate">Saved ({savedPosts.length})</span>
                 </button>
               </div>
 
               {/* Compact Language Pills + Search */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <div role="group" aria-label="Filter Faith Wall by language" className="inline-flex items-center gap-1">
+              <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5 sm:w-auto">
+                <div
+                  role="group"
+                  aria-label="Filter Faith Wall by language"
+                  className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-x-auto no-scrollbar sm:flex-none"
+                >
                   {(
                     [
                       { id: 'all', label: 'All' },
@@ -818,7 +822,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                         data-wall-lang-filter={tab.id}
                         aria-pressed={active}
                         onClick={() => setLangFilter(tab.id)}
-                        className={`rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                        className={`min-h-11 shrink-0 rounded-lg px-2.5 py-2 text-[11px] font-medium transition sm:min-h-0 sm:py-1 ${
                           active
                             ? 'bg-[#073C30] font-semibold text-white'
                             : 'bg-stone-100 text-stone-600 hover:bg-stone-200/75'
@@ -830,7 +834,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                   })}
                 </div>
 
-                <label className="relative block w-36 sm:w-44">
+                <label className="relative block w-full min-w-0 sm:w-44">
                   <span className="sr-only">Search Faith Wall</span>
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" aria-hidden />
                   <input
@@ -838,7 +842,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                     value={searchQuery}
                     onChange={event => setSearchQuery(event.target.value)}
                     placeholder="Search surah or note…"
-                    className="w-full rounded-lg border border-stone-200 bg-stone-50 py-1 pl-7 pr-2.5 text-xs text-stone-800 placeholder:text-stone-400 focus:border-emerald-700 focus:bg-white focus:outline-none"
+                    className="min-h-11 w-full rounded-lg border border-stone-200 bg-stone-50 py-2 pl-7 pr-2.5 text-xs text-stone-800 placeholder:text-stone-400 focus:border-emerald-700 focus:bg-white focus:outline-none sm:min-h-0 sm:py-1.5"
                   />
                 </label>
               </div>
@@ -985,10 +989,10 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
           </div>
         </div>
 
-        {/* TABLE 3 (Right Rail on Desktop LG+): Weekly Community Reading Circle + Asma-ul-Husna + Verified Contributors */}
+        {/* TABLE 3: Right rail on lg+; stacks under the feed on phones so the 3-column wall collapses sensibly */}
         <aside
           data-faith-wall-right-rail
-          className="hidden space-y-4 lg:sticky lg:top-[70px] lg:block"
+          className="space-y-4 lg:sticky lg:top-[70px]"
         >
           {/* 1. Weekly Community Reading Circle Card */}
           <div
@@ -1052,7 +1056,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                 backgroundColor: circle.userCompleted ? '#E8F2EC' : '#073C30',
                 color: circle.userCompleted ? '#073C30' : '#FFFFFF',
               }}
-              className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#073C30]/30 px-3 py-2 text-xs font-bold shadow-2xs transition cursor-pointer"
+              className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-[#073C30]/30 px-3 py-2.5 text-xs font-bold shadow-2xs transition cursor-pointer"
             >
               {circle.userCompleted ? (
                 <>
@@ -1097,7 +1101,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                     key={item.id}
                     type="button"
                     onClick={() => setSearchQuery(active ? '' : item.query)}
-                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                    className={`flex min-h-11 w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition ${
                       active
                         ? 'border-amber-400 bg-amber-50/90 text-amber-950'
                         : 'border-stone-200/80 bg-stone-50/60 hover:border-amber-300 hover:bg-amber-50/40'

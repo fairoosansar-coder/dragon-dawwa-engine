@@ -71,7 +71,7 @@ export function ProfileSettingsPanel({ compact = false }: { compact?: boolean })
                 aria-checked={active}
                 data-settings-lang={code}
                 onClick={() => setLang(code)}
-                className={`flex flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-center transition ${
+                className={`flex min-h-11 flex-col items-center justify-center rounded-xl border px-2 py-2 text-center transition ${
                   active
                     ? 'border-[#073C30] bg-[#073C30] text-[#F5EEDC] shadow-2xs'
                     : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300 hover:bg-white'
@@ -116,7 +116,7 @@ export function ProfileSettingsPanel({ compact = false }: { compact?: boolean })
                 aria-checked={active}
                 data-settings-theme={id}
                 onClick={() => setUiTheme(id)}
-                className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-left transition ${
+                className={`flex min-h-11 items-center justify-between rounded-xl border px-2.5 py-2 text-left transition ${
                   active
                     ? 'border-[#073C30] bg-emerald-50/70 text-stone-900 ring-1 ring-[#073C30]/20'
                     : 'border-stone-200 bg-stone-50/70 text-stone-700 hover:border-stone-300 hover:bg-white'
@@ -172,7 +172,7 @@ export function ProfileSettingsPanel({ compact = false }: { compact?: boolean })
                 aria-label={spec.label}
                 data-settings-fontsize={item.id}
                 onClick={() => setFontScale(item.id)}
-                className={`flex h-9 items-center justify-center rounded-xl border transition ${
+                className={`flex h-11 items-center justify-center rounded-xl border transition ${
                   active
                     ? 'border-[#073C30] bg-[#073C30] text-[#F5EEDC] shadow-2xs'
                     : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-300 hover:bg-white'
