@@ -53,7 +53,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v3-google-chirp-bed21-ids';
+const PREMIX_CACHE_VERSION = 'rt-premix-v4-full-bed-radio';
 
 /** Google Cloud TTS sync input budget is 5,000 bytes — leave headroom for UTF-8. */
 export const GOOGLE_TTS_MAX_INPUT_BYTES = 4500;

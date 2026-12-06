@@ -311,12 +311,14 @@ async function normalizeSpeechLoudness(
  * Mix speech clips with optional SFX/music cues.
  * Music/ambient is ducked under speech and emphasized at opening/closing.
  * Optional bedDb / chimeDb / gapMs let classic roundtable match Bayan (−20.5 / −15).
+ * Opening music beds are stream_loop'd across the full speech duration so the
+ * ambient channel never cuts mid-episode (radio continuity under turns + gaps).
  */
 export async function mixComparativeEpisode(input: {
   clips: MixSpeechClip[];
   cues?: readonly ComparativeStudioCue[];
   signal?: AbortSignal;
-  /** Ambient / vocal-duff bed level in dB (default ≈ −19). Classic roundtable uses −20.5. */
+  /** Ambient / vocal-duff bed level in dB (default ≈ −19). Classic roundtable uses −21. */
   bedDb?: number;
   /** Transition chime / foley level in dB (default ≈ −14). Classic roundtable uses −15. */
   chimeDb?: number;
@@ -525,12 +527,22 @@ export async function mixComparativeEpisode(input: {
     }
 
     // Generate and place every non-pause cue (opening + closing + mid-scene).
+    // Full-episode music beds are stream_loop'd so the radio bed never dies mid-show
+    // (sound-gen clips max ~22s; Bayan uses the same pattern).
     type PlacedCue = {
       file: string;
       delayMs: number;
       type: 'sfx' | 'music';
       volume: number;
       durationSec: number;
+      /** Continuous under-speech bed spanning the whole episode (radio channel feel). */
+      fullBed?: boolean;
+    };
+    const isFullEpisodeBed = (cue: ComparativeStudioCue): boolean => {
+      if (cue.type !== 'music') return false;
+      if (cue.actId === 'closing') return false;
+      if (/closing/i.test(cue.id)) return false;
+      return true;
     };
     const placed: PlacedCue[] = [];
     const cueList = input.cues ?? [];
@@ -555,10 +567,39 @@ export async function mixComparativeEpisode(input: {
       const wav = path.join(work, `cue-${fileToken}.wav`);
       writeB64(raw, generated.audioBase64);
       if (!(await toPcmWav(raw, wav))) continue;
-      const cueDur = (await runFfprobeDurationSeconds(wav)) || cue.durationSeconds || 3;
+      let cueDur = (await runFfprobeDurationSeconds(wav)) || cue.durationSeconds || 3;
+      const fullBed = isFullEpisodeBed(cue);
+      let placedFile = wav;
+
+      if (fullBed && speechDuration > cueDur + 0.25) {
+        // Loop seed bed across the full speech timeline (radio continuity under every turn).
+        const bedFull = path.join(work, `cue-bed-full-${fileToken}.wav`);
+        const bedExtend = await runFfmpeg([
+          '-stream_loop',
+          '-1',
+          '-i',
+          wav,
+          '-t',
+          String(speechDuration),
+          '-ac',
+          '2',
+          '-ar',
+          String(SAMPLE_RATE),
+          '-c:a',
+          'pcm_s16le',
+          bedFull,
+        ]);
+        if (bedExtend.code === 0 && existsSync(bedFull)) {
+          placedFile = bedFull;
+          cueDur = speechDuration;
+        }
+      }
 
       let delaySec = 0;
-      if (cue.beforeLineId && lineIdToOffset.has(cue.beforeLineId)) {
+      if (fullBed) {
+        // Continuous bed starts with the episode (covers gaps between turns).
+        delaySec = 0;
+      } else if (cue.beforeLineId && lineIdToOffset.has(cue.beforeLineId)) {
         delaySec = lineIdToOffset.get(cue.beforeLineId)!;
       } else if (cue.actId === 'closing') {
         delaySec = Math.max(0, speechDuration - Math.min(cueDur, 4));
@@ -569,12 +610,13 @@ export async function mixComparativeEpisode(input: {
       }
 
       placed.push({
-        file: wav,
+        file: placedFile,
         delayMs: Math.round(delaySec * 1000),
         type: cue.type,
-        // Ambient bed / transition chime levels (classic roundtable: −21 / ~−14).
+        // Ambient bed / transition chime levels (classic roundtable: −21 / −15).
         volume: cue.type === 'music' ? bedVolume : chimeVolume,
         durationSec: cueDur,
+        fullBed,
       });
     }
 
@@ -593,13 +635,23 @@ export async function mixComparativeEpisode(input: {
       inputs.push('-i', cue.file);
       const inputIdx = i + 1;
       const label = `cue${i}`;
-      // Fade the dry cue first, then adelay — so fades apply to audible audio, not silence.
-      const fadeIn = Math.min(0.8, Math.max(0.2, cue.durationSec * 0.15));
-      const fadeOut = Math.min(1.5, Math.max(0.4, cue.durationSec * 0.25));
-      const fadeOutStart = Math.max(fadeIn + 0.1, cue.durationSec - fadeOut);
-      filterParts.push(
-        `[${inputIdx}:a]volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs}[${label}]`,
-      );
+      if (cue.fullBed) {
+        // Episode-length fade so bed never cuts mid-speech (radio channel under dialogue).
+        const fadeIn = Math.min(3.5, Math.max(1.2, cue.durationSec * 0.04));
+        const fadeOut = Math.min(4, Math.max(1.5, cue.durationSec * 0.05));
+        const fadeOutStart = Math.max(fadeIn + 0.1, cue.durationSec - fadeOut);
+        filterParts.push(
+          `[${inputIdx}:a]volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)}[${label}]`,
+        );
+      } else {
+        // Fade the dry cue first, then adelay — so fades apply to audible audio, not silence.
+        const fadeIn = Math.min(0.8, Math.max(0.2, cue.durationSec * 0.15));
+        const fadeOut = Math.min(1.5, Math.max(0.4, cue.durationSec * 0.25));
+        const fadeOutStart = Math.max(fadeIn + 0.1, cue.durationSec - fadeOut);
+        filterParts.push(
+          `[${inputIdx}:a]volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs}[${label}]`,
+        );
+      }
       mixLabels.push(`[${label}]`);
     }
 

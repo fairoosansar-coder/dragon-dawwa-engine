@@ -91,8 +91,10 @@ export function buildGuaranteedSevenAgentStudioCues(
       makeCue(
         'seven:music:opening-hum',
         'music',
-        'soft a cappella human vocal humming drone with gentle slow heart-like frame drum duff pulse under high-energy scholarly dialogue, sparse atmosphere under speech at about minus twenty-one decibels, strictly no strings no winds no melodic instruments',
-        8,
+        // Seed clip (~12–22s) is stream_loop'd across the full episode in mixComparativeEpisode
+        // so the radio bed never dies between turns (halal duff + vocal hum only).
+        'soft a cappella human vocal humming drone with gentle slow heart-like frame drum duff pulse under high-energy scholarly dialogue, continuous radio-channel atmosphere under speech at about minus twenty-one decibels, strictly no strings no winds no melodic instruments',
+        12,
         firstId,
         '🕌 Vocal & Duff Bed',
         'opening_scene',

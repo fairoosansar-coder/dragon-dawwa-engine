@@ -1,12 +1,15 @@
 /**
  * Two-card Studio Pack for Islamic Knowledge Hub:
- * Card A — Meditative Bayan (dual-voice)
- * Card B — Classic High-Energy Live 7-Agent + Host Roundtable
+ * Card B first — Live Acoustic Stage orbs + Classic High-Energy 7-Agent Roundtable
+ * Card A after — Meditative Bayan (dual-voice / Agent 07)
+ * Both cards independently minimize without affecting the other.
  * Removes loose/duplicate Listen controls by owning play/pause/speed/download here.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronUp,
   Download,
   Headphones,
   Mic,
@@ -193,6 +196,9 @@ export function UnifiedStudioPack({
   const [detail, setDetail] = useState<string | null>(null);
   const [bayanSpeed, setBayanSpeed] = useState<BayanSpeed>(1);
   const [rtSpeed, setRtSpeed] = useState<RoundtableSpeed>(1);
+  /** Independent collapse — minimizing one card never hides the other. */
+  const [roundtableExpanded, setRoundtableExpanded] = useState(true);
+  const [bayanExpanded, setBayanExpanded] = useState(true);
   const [chapterLabel, setChapterLabel] = useState('');
   const [speakerLabel, setSpeakerLabel] = useState('');
   const [activeTurn, setActiveTurn] = useState(-1);
@@ -596,7 +602,181 @@ export function UnifiedStudioPack({
         )}
       </div>
 
-      {/* Card A — Meditative Bayan */}
+      {/* Card B first — Live Acoustic Stage orbs, then Roundtable controls under them */}
+      <article
+        data-testid="studio-pack-card-roundtable"
+        style={{
+          backgroundColor: '#0B3B2E',
+          borderColor: '#14532D',
+          color: '#F9E7B9',
+        }}
+        className={cardShell}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
+              <Radio className="h-3 w-3" aria-hidden />
+              {label === 'ta'
+                ? 'அட்டை B · நேரடி 7-முகவர் வட்டமேசை'
+                : label === 'si'
+                  ? 'කාඩ් B · සජීවී නියෝජිත 7 වටමේසය'
+                  : 'Card B · Live 7-Agent Roundtable'}
+            </p>
+            <h4 className="mt-0.5 text-sm font-extrabold text-amber-50">
+              {label === 'ta'
+                ? 'உயர் ஆற்றல் அறிஞர் வட்டம்'
+                : label === 'si'
+                  ? 'උසස් ශාස්ත්‍රීය වටමේසය'
+                  : 'Classic High-Energy Scholarly Roundtable'}
+            </h4>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className="rounded-full border border-amber-500/40 bg-emerald-950/50 px-2 py-0.5 text-[10px] font-bold text-amber-100"
+              data-testid="roundtable-ambient-pill"
+            >
+              {bayanAmbientPillLabel(lang)}
+            </span>
+            <button
+              type="button"
+              data-testid="roundtable-minimize-btn"
+              aria-expanded={roundtableExpanded}
+              aria-controls="studio-pack-roundtable-body"
+              onClick={() => setRoundtableExpanded(v => !v)}
+              className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-emerald-950/40 px-2 py-1 text-[10px] font-bold text-amber-100"
+            >
+              {roundtableExpanded ? (
+                <ChevronUp className="h-3 w-3" aria-hidden />
+              ) : (
+                <ChevronDown className="h-3 w-3" aria-hidden />
+              )}
+              {roundtableExpanded
+                ? label === 'ta'
+                  ? 'சுருக்கு'
+                  : label === 'si'
+                    ? 'හකුළන්න'
+                    : 'Minimize'
+                : label === 'ta'
+                  ? 'விரி'
+                  : label === 'si'
+                    ? 'විහිදුවන්න'
+                    : 'Expand'}
+            </button>
+          </div>
+        </div>
+
+        {roundtableExpanded && (
+          <div id="studio-pack-roundtable-body" data-testid="studio-pack-roundtable-body">
+            {roundtableTurns.length > 0 && (
+              <div className="mt-2">
+                <SevenAgentLiveStudioStage
+                  lang={lang}
+                  turns={roundtableTurns}
+                  studioCues={studioCues}
+                  activeTurnIndex={activeCard === 'roundtable' ? activeTurn : -1}
+                  playing={activeCard === 'roundtable' && playing}
+                />
+              </div>
+            )}
+
+            <div className="mt-2 flex flex-wrap gap-1" data-testid="roundtable-chapter-pills">
+              {chapterPills.map(pill => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  data-testid={`roundtable-chapter-${pill.id}`}
+                  disabled={disabled || !roundtableReady}
+                  onClick={() =>
+                    void requestMix('roundtable', pill.turnIndex, { chapterSeek: true })
+                  }
+                  className="rounded-full border border-amber-500/40 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-bold text-amber-100 disabled:opacity-40"
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            <div
+              data-testid="roundtable-studio-bar"
+              className="mt-2.5 flex flex-wrap items-center gap-1.5"
+            >
+              <span
+                data-testid="roundtable-speaker-badge"
+                className="rounded-md border border-amber-500/30 bg-emerald-950/50 px-2 py-1 text-[10px] font-bold text-amber-50"
+              >
+                <Headphones className="mr-1 inline h-3 w-3" aria-hidden />
+                {activeCard === 'roundtable'
+                  ? speakerLabel || 'Brother Feroz (Host)'
+                  : '7-Agent + Host'}
+              </span>
+              <button
+                type="button"
+                data-testid="roundtable-studio-play-btn"
+                disabled={disabled || !roundtableReady || busyCard === 'roundtable'}
+                onClick={() => void requestMix('roundtable')}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-100 px-2.5 py-1.5 text-[11px] font-bold text-emerald-950 disabled:opacity-50"
+              >
+                {busyCard === 'roundtable' ? (
+                  <AudioLoadingSpinner size={12} className="text-emerald-800" />
+                ) : activeCard === 'roundtable' && playing ? (
+                  <Pause className="h-3 w-3 fill-current" aria-hidden />
+                ) : (
+                  <Play className="h-3 w-3 fill-current" aria-hidden />
+                )}
+                {activeCard === 'roundtable' && playing
+                  ? label === 'ta'
+                    ? 'இடைநிறுத்து'
+                    : label === 'si'
+                      ? 'විරාමය'
+                      : 'Pause'
+                  : label === 'ta'
+                    ? 'இயக்கு'
+                    : label === 'si'
+                      ? 'වාදනය'
+                      : 'Play'}
+              </button>
+              {([1, 1.15] as const).map(rate => (
+                <button
+                  key={rate}
+                  type="button"
+                  data-testid={`roundtable-speed-${rate}`}
+                  onClick={() => setRtSpeed(rate)}
+                  className={`rounded-md border px-2 py-1 text-[10px] font-bold ${
+                    rtSpeed === rate
+                      ? 'border-amber-300 bg-amber-200 text-emerald-950'
+                      : 'border-amber-500/30 bg-emerald-950/40 text-amber-100'
+                  }`}
+                >
+                  {rate === 1 ? '1.0×' : '1.15×'}
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="roundtable-download-mp3"
+                disabled={!downloadPayload || downloadPayload.card !== 'roundtable'}
+                onClick={() => {
+                  if (!downloadPayload || downloadPayload.card !== 'roundtable') return;
+                  downloadBase64Audio(
+                    downloadPayload.audioBase64,
+                    downloadPayload.mimeType,
+                    `classic-roundtable-${dossier.id || 'episode'}.mp3`,
+                  );
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-emerald-950/40 px-2 py-1.5 text-[11px] font-bold text-amber-50 disabled:opacity-40"
+              >
+                <Download className="h-3 w-3" aria-hidden />
+                {label === 'ta'
+                  ? 'பாட்காஸ்ட் MP3'
+                  : label === 'si'
+                    ? 'පොඩ්කාස්ට් MP3'
+                    : 'Download Podcast MP3'}
+              </button>
+            </div>
+          </div>
+        )}
+      </article>
+
+      {/* Card A after Roundtable — Meditative Bayan (Agent 07) */}
       <article
         data-testid="studio-pack-card-bayan"
         style={{
@@ -625,244 +805,136 @@ export function UnifiedStudioPack({
                   : 'Dual-voice Bayan'}
             </h4>
           </div>
-          <span
-            className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800"
-            data-testid="bayan-ambient-pill"
-          >
-            {bayanAmbientPillLabel(lang)}
-          </span>
-        </div>
-
-        <div
-          data-testid="bayan-studio-bar"
-          className="mt-2.5 flex flex-wrap items-center gap-1.5"
-        >
-          <span
-            data-testid="bayan-chapter-indicator"
-            className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-900"
-          >
-            {activeCard === 'bayan'
-              ? chapterLabel
-                || (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))
-              : (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))}
-          </span>
-          <span
-            data-testid="bayan-speaker-badge"
-            className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[10px] font-bold text-stone-700"
-          >
-            <Mic className="mr-1 inline h-3 w-3" aria-hidden />
-            {activeCard === 'bayan'
-              ? speakerLabel || bayanSpeakerBadge('narrator', lang)
-              : bayanSpeakerBadge('narrator', lang)}
-          </span>
-          <button
-            type="button"
-            data-testid="bayan-studio-play-btn"
-            disabled={disabled || !bayanReady || busyCard === 'bayan'}
-            onClick={() => void requestMix('bayan')}
-            style={{
-              backgroundColor:
-                activeCard === 'bayan' && playing ? '#FEF3C7' : '#073C30',
-              color: activeCard === 'bayan' && playing ? '#78350F' : '#F9E7B9',
-            }}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#073C30] px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
-          >
-            {busyCard === 'bayan' ? (
-              <AudioLoadingSpinner size={12} className="text-[#B45309]" />
-            ) : activeCard === 'bayan' && playing ? (
-              <Pause className="h-3 w-3 fill-current" aria-hidden />
-            ) : (
-              <Play className="h-3 w-3 fill-current" aria-hidden />
-            )}
-            {activeCard === 'bayan' && playing
-              ? label === 'ta'
-                ? 'இடைநிறுத்து'
-                : label === 'si'
-                  ? 'විරාමය'
-                  : 'Pause'
-              : label === 'ta'
-                ? 'இயக்கு'
-                : label === 'si'
-                  ? 'වාදනය'
-                  : 'Play'}
-          </button>
-          {([0.9, 1] as const).map(rate => (
-            <button
-              key={rate}
-              type="button"
-              data-testid={`bayan-speed-${rate}`}
-              onClick={() => setBayanSpeed(rate)}
-              className={`rounded-md border px-2 py-1 text-[10px] font-bold ${
-                bayanSpeed === rate
-                  ? 'border-emerald-700 bg-emerald-700 text-amber-50'
-                  : 'border-stone-300 bg-white text-stone-700'
-              }`}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800"
+              data-testid="bayan-ambient-pill"
             >
-              {rate.toFixed(1)}×
+              {bayanAmbientPillLabel(lang)}
+            </span>
+            <button
+              type="button"
+              data-testid="bayan-minimize-btn"
+              aria-expanded={bayanExpanded}
+              aria-controls="studio-pack-bayan-body"
+              onClick={() => setBayanExpanded(v => !v)}
+              className="inline-flex items-center gap-1 rounded-md border border-stone-300 bg-white px-2 py-1 text-[10px] font-bold text-stone-700"
+            >
+              {bayanExpanded ? (
+                <ChevronUp className="h-3 w-3" aria-hidden />
+              ) : (
+                <ChevronDown className="h-3 w-3" aria-hidden />
+              )}
+              {bayanExpanded
+                ? label === 'ta'
+                  ? 'சுருக்கு'
+                  : label === 'si'
+                    ? 'හකුළන්න'
+                    : 'Minimize'
+                : label === 'ta'
+                  ? 'விரி'
+                  : label === 'si'
+                    ? 'විහිදුවන්න'
+                    : 'Expand'}
             </button>
-          ))}
-          <button
-            type="button"
-            data-testid="bayan-download-mp3"
-            disabled={!downloadPayload || downloadPayload.card !== 'bayan'}
-            onClick={() => {
-              if (!downloadPayload || downloadPayload.card !== 'bayan') return;
-              downloadBase64Audio(
-                downloadPayload.audioBase64,
-                downloadPayload.mimeType,
-                `meditative-bayan-${dossier.id || 'episode'}.mp3`,
-              );
-            }}
-            className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-[11px] font-bold text-stone-800 disabled:opacity-40"
-          >
-            <Download className="h-3 w-3" aria-hidden />
-            MP3
-          </button>
-        </div>
-      </article>
-
-      {/* Card B — Classic High-Energy Roundtable */}
-      <article
-        data-testid="studio-pack-card-roundtable"
-        style={{
-          backgroundColor: '#0B3B2E',
-          borderColor: '#14532D',
-          color: '#F9E7B9',
-        }}
-        className={cardShell}
-      >
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
-              <Radio className="h-3 w-3" aria-hidden />
-              {label === 'ta'
-                ? 'அட்டை B · நேரடி 7-முகவர் வட்டமேசை'
-                : label === 'si'
-                  ? 'කාඩ් B · සජීවී නියෝජිත 7 වටමේසය'
-                  : 'Card B · Live 7-Agent Roundtable'}
-            </p>
-            <h4 className="mt-0.5 text-sm font-extrabold text-amber-50">
-              {label === 'ta'
-                ? 'உயர் ஆற்றல் அறிஞர் வட்டம்'
-                : label === 'si'
-                  ? 'උසස් ශාස්ත්‍රීය වටමේසය'
-                  : 'Classic High-Energy Scholarly Roundtable'}
-            </h4>
           </div>
-          <span
-            className="rounded-full border border-amber-500/40 bg-emerald-950/50 px-2 py-0.5 text-[10px] font-bold text-amber-100"
-            data-testid="roundtable-ambient-pill"
-          >
-            {bayanAmbientPillLabel(lang)}
-          </span>
         </div>
 
-        {roundtableTurns.length > 0 && (
-          <div className="mt-2">
-            <SevenAgentLiveStudioStage
-              lang={lang}
-              turns={roundtableTurns}
-              studioCues={studioCues}
-              activeTurnIndex={activeCard === 'roundtable' ? activeTurn : -1}
-              playing={activeCard === 'roundtable' && playing}
-            />
+        {bayanExpanded && (
+          <div
+            id="studio-pack-bayan-body"
+            data-testid="studio-pack-bayan-body"
+          >
+            <div
+              data-testid="bayan-studio-bar"
+              className="mt-2.5 flex flex-wrap items-center gap-1.5"
+            >
+              <span
+                data-testid="bayan-chapter-indicator"
+                className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-900"
+              >
+                {activeCard === 'bayan'
+                  ? chapterLabel
+                    || (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))
+                  : (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))}
+              </span>
+              <span
+                data-testid="bayan-speaker-badge"
+                className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[10px] font-bold text-stone-700"
+              >
+                <Mic className="mr-1 inline h-3 w-3" aria-hidden />
+                {activeCard === 'bayan'
+                  ? speakerLabel || bayanSpeakerBadge('narrator', lang)
+                  : bayanSpeakerBadge('narrator', lang)}
+              </span>
+              <button
+                type="button"
+                data-testid="bayan-studio-play-btn"
+                disabled={disabled || !bayanReady || busyCard === 'bayan'}
+                onClick={() => void requestMix('bayan')}
+                style={{
+                  backgroundColor:
+                    activeCard === 'bayan' && playing ? '#FEF3C7' : '#073C30',
+                  color: activeCard === 'bayan' && playing ? '#78350F' : '#F9E7B9',
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#073C30] px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
+              >
+                {busyCard === 'bayan' ? (
+                  <AudioLoadingSpinner size={12} className="text-[#B45309]" />
+                ) : activeCard === 'bayan' && playing ? (
+                  <Pause className="h-3 w-3 fill-current" aria-hidden />
+                ) : (
+                  <Play className="h-3 w-3 fill-current" aria-hidden />
+                )}
+                {activeCard === 'bayan' && playing
+                  ? label === 'ta'
+                    ? 'இடைநிறுத்து'
+                    : label === 'si'
+                      ? 'විරාමය'
+                      : 'Pause'
+                  : label === 'ta'
+                    ? 'இயக்கு'
+                    : label === 'si'
+                      ? 'වාදනය'
+                      : 'Play'}
+              </button>
+              {([0.9, 1] as const).map(rate => (
+                <button
+                  key={rate}
+                  type="button"
+                  data-testid={`bayan-speed-${rate}`}
+                  onClick={() => setBayanSpeed(rate)}
+                  className={`rounded-md border px-2 py-1 text-[10px] font-bold ${
+                    bayanSpeed === rate
+                      ? 'border-emerald-700 bg-emerald-700 text-amber-50'
+                      : 'border-stone-300 bg-white text-stone-700'
+                  }`}
+                >
+                  {rate.toFixed(1)}×
+                </button>
+              ))}
+              <button
+                type="button"
+                data-testid="bayan-download-mp3"
+                disabled={!downloadPayload || downloadPayload.card !== 'bayan'}
+                onClick={() => {
+                  if (!downloadPayload || downloadPayload.card !== 'bayan') return;
+                  downloadBase64Audio(
+                    downloadPayload.audioBase64,
+                    downloadPayload.mimeType,
+                    `meditative-bayan-${dossier.id || 'episode'}.mp3`,
+                  );
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-[11px] font-bold text-stone-800 disabled:opacity-40"
+              >
+                <Download className="h-3 w-3" aria-hidden />
+                MP3
+              </button>
+            </div>
           </div>
         )}
-
-        <div className="mt-2 flex flex-wrap gap-1" data-testid="roundtable-chapter-pills">
-          {chapterPills.map(pill => (
-            <button
-              key={pill.id}
-              type="button"
-              data-testid={`roundtable-chapter-${pill.id}`}
-              disabled={disabled || !roundtableReady}
-              onClick={() =>
-                void requestMix('roundtable', pill.turnIndex, { chapterSeek: true })
-              }
-              className="rounded-full border border-amber-500/40 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-bold text-amber-100 disabled:opacity-40"
-            >
-              {pill.label}
-            </button>
-          ))}
-        </div>
-
-        <div
-          data-testid="roundtable-studio-bar"
-          className="mt-2.5 flex flex-wrap items-center gap-1.5"
-        >
-          <span
-            data-testid="roundtable-speaker-badge"
-            className="rounded-md border border-amber-500/30 bg-emerald-950/50 px-2 py-1 text-[10px] font-bold text-amber-50"
-          >
-            <Headphones className="mr-1 inline h-3 w-3" aria-hidden />
-            {activeCard === 'roundtable'
-              ? speakerLabel || 'Brother Feroz (Host)'
-              : '7-Agent + Host'}
-          </span>
-          <button
-            type="button"
-            data-testid="roundtable-studio-play-btn"
-            disabled={disabled || !roundtableReady || busyCard === 'roundtable'}
-            onClick={() => void requestMix('roundtable')}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-100 px-2.5 py-1.5 text-[11px] font-bold text-emerald-950 disabled:opacity-50"
-          >
-            {busyCard === 'roundtable' ? (
-              <AudioLoadingSpinner size={12} className="text-emerald-800" />
-            ) : activeCard === 'roundtable' && playing ? (
-              <Pause className="h-3 w-3 fill-current" aria-hidden />
-            ) : (
-              <Play className="h-3 w-3 fill-current" aria-hidden />
-            )}
-            {activeCard === 'roundtable' && playing
-              ? label === 'ta'
-                ? 'இடைநிறுத்து'
-                : label === 'si'
-                  ? 'විරාමය'
-                  : 'Pause'
-              : label === 'ta'
-                ? 'இயக்கு'
-                : label === 'si'
-                  ? 'වාදනය'
-                  : 'Play'}
-          </button>
-          {([1, 1.15] as const).map(rate => (
-            <button
-              key={rate}
-              type="button"
-              data-testid={`roundtable-speed-${rate}`}
-              onClick={() => setRtSpeed(rate)}
-              className={`rounded-md border px-2 py-1 text-[10px] font-bold ${
-                rtSpeed === rate
-                  ? 'border-amber-300 bg-amber-200 text-emerald-950'
-                  : 'border-amber-500/30 bg-emerald-950/40 text-amber-100'
-              }`}
-            >
-              {rate === 1 ? '1.0×' : '1.15×'}
-            </button>
-          ))}
-          <button
-            type="button"
-            data-testid="roundtable-download-mp3"
-            disabled={!downloadPayload || downloadPayload.card !== 'roundtable'}
-            onClick={() => {
-              if (!downloadPayload || downloadPayload.card !== 'roundtable') return;
-              downloadBase64Audio(
-                downloadPayload.audioBase64,
-                downloadPayload.mimeType,
-                `classic-roundtable-${dossier.id || 'episode'}.mp3`,
-              );
-            }}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-emerald-950/40 px-2 py-1.5 text-[11px] font-bold text-amber-50 disabled:opacity-40"
-          >
-            <Download className="h-3 w-3" aria-hidden />
-            {label === 'ta'
-              ? 'பாட்காஸ்ட் MP3'
-              : label === 'si'
-                ? 'පොඩ්කාස්ට් MP3'
-                : 'Download Podcast MP3'}
-          </button>
-        </div>
       </article>
+
     </section>
   );
 }

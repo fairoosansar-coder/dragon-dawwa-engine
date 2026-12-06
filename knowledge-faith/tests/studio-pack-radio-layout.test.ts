@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
+
+describe('Studio Pack radio layout (DD-245)', () => {
+  const pack = read('src/components/research/UnifiedStudioPack.tsx');
+  const board = read('src/components/research/SevenAgentResearchBoard.tsx');
+  const mix = read('src/server/audio/comparativeEpisodeMix.ts');
+  const premix = read('src/server/audio/roundtablePremix.ts');
+
+  it('places Card B (orbs + Roundtable) before Card A Bayan', () => {
+    const rt = pack.indexOf('data-testid="studio-pack-card-roundtable"');
+    const bayan = pack.indexOf('data-testid="studio-pack-card-bayan"');
+    assert.ok(rt >= 0 && bayan >= 0);
+    assert.ok(rt < bayan, 'Roundtable Card B must render above Bayan Card A');
+    assert.match(pack, /SevenAgentLiveStudioStage/);
+    // Stage lives inside Card B body (under header, with controls beneath orbs).
+    const stage = pack.indexOf('<SevenAgentLiveStudioStage');
+    const rtBody = pack.indexOf('studio-pack-roundtable-body');
+    const rtPlay = pack.indexOf('roundtable-studio-play-btn');
+    assert.ok(stage > rtBody && stage < rtPlay);
+  });
+
+  it('lets users independently minimize Roundtable and Bayan', () => {
+    assert.match(pack, /roundtable-minimize-btn/);
+    assert.match(pack, /bayan-minimize-btn/);
+    assert.match(pack, /roundtableExpanded/);
+    assert.match(pack, /bayanExpanded/);
+    assert.match(pack, /setRoundtableExpanded/);
+    assert.match(pack, /setBayanExpanded/);
+    assert.match(pack, /aria-expanded=\{roundtableExpanded\}/);
+    assert.match(pack, /aria-expanded=\{bayanExpanded\}/);
+  });
+
+  it('keeps Agent 07 Bayan hero after Roundtable transcript on the board', () => {
+    const rt = board.indexOf('data-testid="seven-agent-roundtable-studio"');
+    const bayan = board.indexOf('data-islamic-bayan="true"');
+    const science = board.indexOf('data-testid="modern-science-foresight-card"');
+    assert.ok(rt >= 0 && bayan >= 0 && science >= 0);
+    assert.ok(rt < bayan, 'Roundtable transcript before Bayan hero');
+    assert.ok(bayan < science, 'Bayan hero before science foresight');
+  });
+
+  it('loops Roundtable vocal/duff bed for the full premix duration', () => {
+    assert.match(mix, /stream_loop/);
+    assert.match(mix, /isFullEpisodeBed/);
+    assert.match(mix, /fullBed/);
+    assert.match(mix, /cue-bed-full-/);
+    assert.match(premix, /bedDb:\s*-21/);
+    assert.match(premix, /chimeDb:\s*-15/);
+    assert.match(premix, /rt-premix-v4-full-bed-radio/);
+  });
+});

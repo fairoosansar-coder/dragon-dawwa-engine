@@ -95,6 +95,10 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     assert.match(mix, /bedVolume/);
     assert.match(mix, /chimeVolume/);
     assert.match(mix, /Math\.pow\(10, bedDb \/ 20\)/);
+    // Radio continuity: stream_loop opening music beds across full speech duration.
+    assert.match(mix, /stream_loop/);
+    assert.match(mix, /fullBed/);
+    assert.match(mix, /isFullEpisodeBed/);
   });
 
   it('builds a non-silent procedural atmosphere WAV when ElevenLabs is unavailable', () => {
