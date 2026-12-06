@@ -114,8 +114,9 @@ describe('Classic roundtable voice cast', () => {
   it('routes Card B Roundtable cast to Google Cloud voice names', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.ta.voiceName, 'ta-IN-Wavenet-B');
     assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.ta.voiceName, 'ta-IN-Wavenet-A');
-    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'si-LK-Standard-B');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'si-LK-Standard-A');
+    // SI Classic Standard voices do not exist — Card B uses Gemini-TTS prebuilts.
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'Puck');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'Kore');
     assert.match(ROUNDTABLE_STUDIO_CAST.host.google.en.voiceName, /Chirp3-HD|Neural2/);
     assert.ok(
       ['google', 'elevenlabs'].includes(roundtableTtsRouteSummary('ta').primary),
@@ -191,7 +192,8 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     );
     assert.match(registry, /ta-IN-Wavenet-B/);
     assert.match(registry, /ta-IN-Wavenet-A/);
-    assert.match(registry, /si-LK-Standard-[AB]/);
+    assert.match(registry, /Gemini-TTS si-LK|voiceName: 'Puck'/);
+    assert.equal(/si-LK-Standard-[AB]/.test(registry), false);
     assert.match(registry, /en-US-Chirp3-HD-/);
     const premix = readFileSync(
       path.join(process.cwd(), 'src/server/audio/roundtablePremix.ts'),

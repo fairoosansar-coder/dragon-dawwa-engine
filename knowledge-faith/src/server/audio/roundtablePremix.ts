@@ -297,26 +297,45 @@ async function buildClassicRoundtablePremixUncached(input: {
 
   assertNotCancelled();
   const synthStarted = Date.now();
-  const clips = await mapWithConcurrency(
-    jobs,
-    ROUNDTABLE_TTS_CONCURRENCY,
-    async (job): Promise<SynthClip> => {
-      assertNotCancelled();
-      const voice = await synthesizeRoundtableStudioVoice({
-        text: job.text,
-        lang,
-        speaker: job.speaker,
-        signal: input.signal,
-      });
-      return {
-        lineId: job.lineId,
-        speaker: job.speaker,
-        audioBase64: voice.audioBase64,
-        mimeType: voice.mimeType,
-        provider: voice.provider,
-      };
-    },
-  );
+  // Abort remaining TTS when one worker fails so we stop paying for a doomed mix.
+  const poolAbort = new AbortController();
+  const onOuterAbort = () => {
+    if (!poolAbort.signal.aborted) poolAbort.abort();
+  };
+  input.signal?.addEventListener('abort', onOuterAbort, { once: true });
+  const poolSignal =
+    typeof AbortSignal.any === 'function' && input.signal
+      ? AbortSignal.any([input.signal, poolAbort.signal])
+      : poolAbort.signal;
+  let clips: SynthClip[];
+  try {
+    clips = await mapWithConcurrency(
+      jobs,
+      ROUNDTABLE_TTS_CONCURRENCY,
+      async (job): Promise<SynthClip> => {
+        assertNotCancelled();
+        if (poolAbort.signal.aborted) throw new RoundtableMixCancelledError();
+        const voice = await synthesizeRoundtableStudioVoice({
+          text: job.text,
+          lang,
+          speaker: job.speaker,
+          signal: poolSignal,
+        });
+        return {
+          lineId: job.lineId,
+          speaker: job.speaker,
+          audioBase64: voice.audioBase64,
+          mimeType: voice.mimeType,
+          provider: voice.provider,
+        };
+      },
+    );
+  } catch (err) {
+    if (!poolAbort.signal.aborted) poolAbort.abort();
+    throw err;
+  } finally {
+    input.signal?.removeEventListener('abort', onOuterAbort);
+  }
   const synthMs = Date.now() - synthStarted;
   console.info(
     `[roundtable-premix] parallel-tts clips=${clips.length} concurrency=${ROUNDTABLE_TTS_CONCURRENCY} synthMs=${synthMs}`,
@@ -352,12 +371,16 @@ async function buildClassicRoundtablePremixUncached(input: {
   };
 
   const usedOffline = clips.some(c => c.provider === 'offline-synth');
-  // Never durable-cache fixture tones or bypassCache benches.
-  if (!input.bypassCache && !usedOffline) {
+  // Soft-skipped / silence-padded mixes can still be ok:true — do not durable-cache incomplete speech.
+  const speechComplete =
+    mix.ok
+    && mix.speechTimings.length === jobs.length
+    && !/soft-skipped|silence pad/i.test(mix.detail || '');
+  if (!input.bypassCache && !usedOffline && speechComplete) {
     writePremixCache(dossierId, lang, digest, result);
-  } else if (usedOffline) {
+  } else if (usedOffline || !speechComplete) {
     console.warn(
-      '[roundtable-premix] skipping durable cache — offline-synth fixture clips present',
+      `[roundtable-premix] skipping durable cache — offline=${usedOffline} complete=${speechComplete} timings=${mix.speechTimings.length}/${jobs.length}`,
     );
   }
 

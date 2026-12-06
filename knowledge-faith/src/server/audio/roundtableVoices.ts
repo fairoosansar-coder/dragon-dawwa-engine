@@ -1,7 +1,8 @@
 /**
  * Card B — 8-Voice Roundtable cast TTS.
- * Primary: Google Cloud TTS (en Chirp3-HD/Neural2, ta Wavenet/Standard, si Standard)
- * with distinct pitch/rate per seat. ElevenLabs eleven_v3 is fallback only.
+ * Primary: Google Cloud TTS (en Chirp3-HD/Neural2, ta Wavenet/Standard,
+ * si Gemini-TTS gemini-2.5-flash-tts) with distinct pitch/rate per seat.
+ * ElevenLabs eleven_v3 is fallback only.
  * Card A Meditative Bayan stays on ElevenLabs (see bayanVoices.ts).
  */
 
@@ -221,6 +222,82 @@ function buildGoogleAttempts(profile: RoundtableGoogleLangVoice): GoogleAttempt[
   return attempts;
 }
 
+const SI_GEMINI_MODEL = 'gemini-2.5-flash-tts';
+
+/**
+ * Sinhala has no Classic Standard/Wavenet catalog — use Gemini-TTS si-LK
+ * with distinct prebuilt voices + rate/pitch hints (same path as prior production).
+ */
+async function synthesizeGoogleGeminiSiSeat(input: {
+  text: string;
+  seat: StudioCastId;
+  signal?: AbortSignal;
+}): Promise<BayanVoiceClip | null> {
+  const apiKey = resolveGoogleTtsApiKey();
+  if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) return null;
+  throwIfAborted(input.signal);
+  const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
+  const profile = cast.google.si;
+  const pacePrompt =
+    `Speak natural conversational Sinhala for a scholarly roundtable. `
+    + `Seat=${input.seat}. Relative pace ${profile.rate}, pitch bias ${profile.pitch}.`;
+  try {
+    const res = await fetch(
+      `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: signalWithTimeout(input.signal, 35_000),
+        body: JSON.stringify({
+          input: {
+            prompt: pacePrompt,
+            text: input.text,
+          },
+          voice: {
+            languageCode: 'si-LK',
+            name: profile.voiceName,
+            model_name: SI_GEMINI_MODEL,
+          },
+          audioConfig: {
+            audioEncoding: 'MP3',
+            sampleRateHertz: 44100,
+          },
+        }),
+      },
+    );
+    if (!res.ok) {
+      console.warn(
+        `[roundtable-tts] Google Gemini-TTS HTTP ${res.status} seat=${input.seat} voice=${profile.voiceName}`,
+      );
+      return null;
+    }
+    const json = (await res.json()) as { audioContent?: string };
+    if (!json.audioContent || json.audioContent.length < 32) return null;
+    console.info(
+      `[roundtable-tts] provider=google model=${SI_GEMINI_MODEL} lang=si-LK voice=${profile.voiceName} seat=${input.seat} rateHint=${profile.rate} pitchHint=${profile.pitch}`,
+    );
+    return {
+      audioBase64: json.audioContent,
+      mimeType: 'audio/mpeg',
+      provider: 'google',
+      modelId: SI_GEMINI_MODEL,
+      voiceId: profile.voiceName,
+      role: 'narrator',
+      lang: 'si',
+      speakRate: profile.rate,
+      cached: false,
+    };
+  } catch (err) {
+    if (isAbortError(err) || input.signal?.aborted) {
+      throw new RoundtableMixCancelledError();
+    }
+    console.warn(
+      `[roundtable-tts] Google Gemini-TTS error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+    );
+    return null;
+  }
+}
+
 async function synthesizeGoogleCloudSeat(input: {
   text: string;
   seat: StudioCastId;
@@ -230,6 +307,16 @@ async function synthesizeGoogleCloudSeat(input: {
   const apiKey = resolveGoogleTtsApiKey();
   if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) return null;
   throwIfAborted(input.signal);
+
+  // SI: Gemini-TTS only (no Classic Standard-A/B catalog entries).
+  if (input.lang === 'si') {
+    return synthesizeGoogleGeminiSiSeat({
+      text: input.text,
+      seat: input.seat,
+      signal: input.signal,
+    });
+  }
+
   const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
   const profile = cast.google[input.lang];
   const languageCode = languageCodeFor(input.lang);
@@ -377,7 +464,11 @@ export function assertDistinctRoundtableVoiceIds(): string[] {
   return assertDistinctElevenLabsVoiceIds();
 }
 
-/** Bounded parallel map — keeps Google TTS fan-out ~5 concurrent. */
+/**
+ * Bounded parallel map — keeps Google TTS fan-out ~5 concurrent.
+ * On the first worker failure, stop dequeuing further jobs (in-flight workers
+ * may still finish; callers should also abort their AbortSignal when possible).
+ */
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   concurrency: number,
@@ -386,14 +477,22 @@ export async function mapWithConcurrency<T, R>(
   const limit = Math.max(1, Math.min(concurrency, items.length || 1));
   const results = new Array<R>(items.length);
   let cursor = 0;
+  let failed: unknown = null;
   await Promise.all(
     Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (cursor < items.length) {
+      while (!failed && cursor < items.length) {
         const idx = cursor++;
-        results[idx] = await worker(items[idx]!, idx);
+        if (failed) return;
+        try {
+          results[idx] = await worker(items[idx]!, idx);
+        } catch (err) {
+          failed = err;
+          return;
+        }
       }
     }),
   );
+  if (failed) throw failed;
   return results;
 }
 

@@ -97,7 +97,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Charon', fallbackVoiceName: 'en-US-Neural2-D', rate: 1.0, pitch: -0.5 },
       ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 1.0, pitch: -0.5 },
-      si: { voiceName: 'si-LK-Standard-B', rate: 1.0, pitch: -0.5 },
+      si: { voiceName: 'Puck', rate: 1.0, pitch: -0.5 },  // Gemini-TTS si-LK (no Classic Standard catalog)
     },
     matchTokens: ['feroz', 'host', 'anchor', 'moderator', 'brother'],
   },
@@ -136,7 +136,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Kore', fallbackVoiceName: 'en-US-Neural2-C', rate: 1.02, pitch: 0.8 },
       ta: { voiceName: 'ta-IN-Wavenet-A', fallbackVoiceName: 'ta-IN-Standard-A', rate: 1.02, pitch: 0.8 },
-      si: { voiceName: 'si-LK-Standard-A', rate: 1.02, pitch: 0.8 },
+      si: { voiceName: 'Kore', rate: 1.02, pitch: 0.8 },  // Gemini-TTS si-LK
     },
     matchTokens: ['layla', 'kasimi', 'qasimi', 'quran', 'tafsir'],
   },
@@ -175,7 +175,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Fenrir', fallbackVoiceName: 'en-US-Neural2-J', rate: 0.98, pitch: -1.5 },
       ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.98, pitch: -1.5 },
-      si: { voiceName: 'si-LK-Standard-B', rate: 0.98, pitch: -1.5 },
+      si: { voiceName: 'Fenrir', rate: 0.98, pitch: -1.5 },  // Gemini-TTS si-LK
     },
     matchTokens: ['tariq', 'mansoor', 'hadith', 'sunnah', 'takhrij', 'seerah'],
   },
@@ -214,7 +214,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Orus', fallbackVoiceName: 'en-US-Neural2-I', rate: 0.96, pitch: -1.0 },
       ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.96, pitch: -1.0 },
-      si: { voiceName: 'si-LK-Standard-B', rate: 0.96, pitch: -1.0 },
+      si: { voiceName: 'Orus', rate: 0.96, pitch: -1.0 },  // Gemini-TTS si-LK
     },
     matchTokens: ['imran', 'hasani', 'isnad', 'rijal', 'jarh', 'sheikh imran', 'shaykh imran'],
   },
@@ -253,7 +253,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Puck', fallbackVoiceName: 'en-US-Neural2-D', rate: 0.94, pitch: -2.5 },
       ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.94, pitch: -2.5 },
-      si: { voiceName: 'si-LK-Standard-B', rate: 0.94, pitch: -2.0 },
+      si: { voiceName: 'Charon', rate: 0.94, pitch: -2.0 },  // Gemini-TTS si-LK
     },
     matchTokens: ['farhan', 'rashed', 'fiqh', 'usul', 'consensus', 'mantiq'],
   },
@@ -292,7 +292,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Aoede', fallbackVoiceName: 'en-US-Neural2-F', rate: 1.04, pitch: 1.0 },
       ta: { voiceName: 'ta-IN-Wavenet-A', fallbackVoiceName: 'ta-IN-Standard-A', rate: 1.04, pitch: 1.0 },
-      si: { voiceName: 'si-LK-Standard-A', rate: 1.04, pitch: 1.0 },
+      si: { voiceName: 'Aoede', rate: 1.04, pitch: 1.0 },  // Gemini-TTS si-LK
     },
     matchTokens: ['amina', 'kindi', 'maqasid', 'linguistic', 'morphology'],
   },
@@ -331,7 +331,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Zephyr', fallbackVoiceName: 'en-US-Neural2-E', rate: 1.0, pitch: 0.3 },
       ta: { voiceName: 'ta-IN-Wavenet-A', fallbackVoiceName: 'ta-IN-Standard-A', rate: 1.0, pitch: 0.3 },
-      si: { voiceName: 'si-LK-Standard-A', rate: 1.0, pitch: 0.3 },
+      si: { voiceName: 'Zephyr', rate: 1.0, pitch: 0.3 },  // Gemini-TTS si-LK
     },
     matchTokens: ['zainab', 'mubarak', 'science', 'foresight', 'empirical'],
   },
@@ -370,7 +370,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Schedar', fallbackVoiceName: 'en-US-Neural2-J', rate: 0.95, pitch: -2.0 },
       ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.95, pitch: -2.0 },
-      si: { voiceName: 'si-LK-Standard-B', rate: 0.95, pitch: -1.2 },
+      si: { voiceName: 'Leda', rate: 0.95, pitch: -1.2 },  // Gemini-TTS si-LK
     },
     matchTokens: ['yusuf', 'azhari', 'bayan', 'synthesis', 'sheikh yusuf', 'shaykh yusuf'],
   },

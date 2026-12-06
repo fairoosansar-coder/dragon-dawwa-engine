@@ -27,7 +27,10 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.equal(bayanTtsRouteSummary('si').primary, 'elevenlabs');
     assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-B');
     assert.equal(ROUNDTABLE_STUDIO_CAST['05'].google.ta.voiceName, 'ta-IN-Wavenet-A');
-    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'si-LK-Standard-B');
+    // SI has no Classic Standard catalog — Card B uses Gemini-TTS prebuilt names.
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'Puck');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'Kore');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.si.voiceName, 'Leda');
     assert.match(ROUNDTABLE_STUDIO_CAST['01'].google.en.voiceName, /Chirp3-HD/);
     assert.equal(ROUNDTABLE_TTS_CONCURRENCY, 5);
     assert.ok(['google', 'elevenlabs'].includes(roundtableTtsRouteSummary('en').primary));
@@ -43,6 +46,24 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     });
     assert.deepEqual(results, items.map(n => n * 2));
     assert.equal(started.length, 12);
+  });
+
+  it('mapWithConcurrency stops dequeuing after the first worker failure', async () => {
+    const items = Array.from({ length: 20 }, (_, i) => i);
+    const started: number[] = [];
+    await assert.rejects(
+      () =>
+        mapWithConcurrency(items, 5, async (n) => {
+          started.push(n);
+          await new Promise(r => setTimeout(r, 15));
+          if (n === 2) throw new Error('boom-seat-2');
+          return n;
+        }),
+      /boom-seat-2/,
+    );
+    // At most the first wave (~5) plus a few already-dequeued jobs — never all 20.
+    assert.ok(started.length < items.length, `started=${started.length}`);
+    assert.ok(started.includes(2));
   });
 
   it('wires Stage-2 schedule + studio-mix parallel premix + Card B player cache', () => {
@@ -70,6 +91,11 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     // Chirp3 attempts must omit speakingRate/pitch so primary EN voices are not rejected.
     assert.match(rtVoices, /Chirp3-HD rejects speakingRate\/pitch|buildGoogleAttempts/);
     assert.match(rtVoices, /RoundtableMixCancelledError/);
+    // Card B SI routes through Gemini-TTS (not Classic Standard-A/B).
+    assert.match(rtVoices, /synthesizeGoogleGeminiSiSeat|gemini-2\.5-flash-tts/);
+    assert.match(rtVoices, /SI: Gemini-TTS only/);
+    assert.match(premix, /speechComplete|soft-skipped\|silence pad/);
+    assert.match(premix, /poolAbort|AbortSignal\.any/);
     assert.match(jobs, /sources_only|unavailable/);
   });
 
