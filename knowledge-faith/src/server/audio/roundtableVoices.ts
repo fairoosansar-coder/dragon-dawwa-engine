@@ -11,7 +11,7 @@ import {
   studioCastIdForSpeaker,
   type StudioCastId,
 } from '../../shared/agentRegistry.ts';
-import { cleanSpeakableBayanText } from '../../shared/research/bayanAudio.ts';
+import { prepSpokenBroadcastProsody } from '../../shared/research/bayanAudio.ts';
 import {
   googleTtsConfigured,
   synthesizeBayanVoice,
@@ -227,7 +227,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
   /** Verification fixtures only — production mixes must not emit beep tones. */
   allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
-  const cleaned = cleanSpeakableBayanText(input.text).slice(0, 2800);
+  const cleaned = prepSpokenBroadcastProsody(input.text).slice(0, 2800);
   if (!cleaned) throw new Error('Roundtable text is required for voice synthesis.');
   const langRaw = String(input.lang || 'en').toLowerCase();
   const lang: Lang = langRaw === 'ta' ? 'ta' : langRaw === 'si' ? 'si' : 'en';

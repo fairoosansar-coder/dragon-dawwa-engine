@@ -43,6 +43,34 @@ export function separateQuestions(raw: string): string[] {
  * A field that still begins with the loaded question does not submit both as one string.
  * Clarifying replaces the question; it does not glue the previous wording on.
  */
+/**
+ * Outline every distinct seeker sub-question inside one research submission
+ * so Stage-1 dossiers must answer each clause (not only the first).
+ * Prefer numbered lists; otherwise split on `?` when two+ ask-shaped clauses appear.
+ */
+export function seekerSubQuestionOutline(raw: string): string[] {
+  const normalized = raw.replace(/\r/g, '\n').trim();
+  if (!normalized) return [];
+  const numbered = [...normalized.matchAll(/(?:^|\n)\s*(?:\d+[.)]|[-•])\s+([^\n]+)/g)]
+    .map(match => tidy(match[1] ?? ''))
+    .filter(Boolean);
+  if (numbered.length >= 2) {
+    const unique: string[] = [];
+    for (const item of numbered) {
+      if (unique.some(existing => canonical(existing) === canonical(item))) continue;
+      unique.push(item);
+    }
+    return unique;
+  }
+  const askParts = normalized
+    .split(/\?\s+/)
+    .map(part => tidy(part))
+    .filter(part => part.length >= 8);
+  if (askParts.length >= 2) return askParts;
+  const single = tidy(normalized);
+  return single ? [single] : [];
+}
+
 export function questionsToResearch(field: string, loadedQuestion: string | null, clarifying: boolean): string[] {
   if (clarifying) {
     const text = field.replace(/\s+/g, ' ').trim();

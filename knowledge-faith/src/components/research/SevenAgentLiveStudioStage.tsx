@@ -130,10 +130,10 @@ export function SevenAgentLiveStudioStage({
           <div>
             <p className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-200/80">
               <Radio className="h-3.5 w-3.5" aria-hidden />
-              Live Acoustic Studio Stage
+              LIVE ACOUSTIC STUDIO STAGE
             </p>
             <p className="mt-1 text-sm font-bold text-[#F9E7B9]">
-              7-Agent Scholarly Roundtable
+              Brother Feroz · Dr. Layla al-Kasimi → Shaykh Yusuf al-Azhari
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

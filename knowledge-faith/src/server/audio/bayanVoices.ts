@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Lang } from '../../shared/sources.ts';
 import {
-  cleanSpeakableBayanText,
+  prepSpokenBroadcastProsody,
   type BayanVoiceRole,
 } from '../../shared/research/bayanAudio.ts';
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
@@ -313,7 +313,7 @@ export async function synthesizeBayanVoice(input: {
   /** Verification fixtures only — production mixes must not emit beep tones. */
   allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
-  const cleaned = cleanSpeakableBayanText(input.text).slice(0, 2800);
+  const cleaned = prepSpokenBroadcastProsody(input.text).slice(0, 2800);
   if (!cleaned) {
     throw new Error('Bayan text is required for voice synthesis.');
   }

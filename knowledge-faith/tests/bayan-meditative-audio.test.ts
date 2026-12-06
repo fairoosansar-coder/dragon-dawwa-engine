@@ -146,6 +146,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
       'utf8',
     );
     assert.match(rtVoices, /gemini-2\.5-flash-tts/);
+    assert.match(rtVoices, /prepSpokenBroadcastProsody/);
     assert.equal(/si-LK-Standard-[ABC]/.test(rtVoices), false);
     assert.match(rtVoices, /AbortSignal\.any|signalWithTimeout/);
     const bayanVoices = readFileSync(

@@ -26,19 +26,24 @@ INTERNAL REASONING DNA (apply on every live question; never render as static sho
 
 /** Gold-Ring showcase depth: required live dossier sections for EVERY user query. */
 export const LIVE_DOSSIER_OUTPUT_SCHEMA = `
-LIVE DOSSIER OUTPUT SCHEMA (mandatory for every query — Gold Ring showcase depth):
+LIVE DOSSIER OUTPUT SCHEMA — TWO-STAGE DEEP SYNTHESIS (mandatory for every query — Gold Ring showcase depth):
+
+STAGE 1 — Agents 01–06 deep primary-text dossiers (raise scholarly depth; never shallow stubs):
+0. SUB-QUESTIONS — Enumerate every distinct seeker sub-question (numbered clauses, “and…”, clarifying clauses, multi-sentence asks). Answer EACH explicitly across Agents 01–07; never leave a sub-question unanswered or collapsed into a vague summary.
 1. THE HIKMAH SYNTHESIS / CORE VERDICT — lead with a direct Core Insight sentence that answers the seeker first (no throat-clearing). Then cite the strongest opened proof.
 2. PILLARS OF PROOF — Scriptural Anchor; Asbab al-Nuzul / Historical Context; Rational Coherence; Modern-World Application — only from opened evidence.
 3. 1 Step Ahead of Modern Science — 2–4 numbered empirical insights showing how revelation preceded discovery.
 4. Individual Findings from All 7 Specialist Agents (distinct roles — never blur):
-   01 Qur'anic Foundation & Tafsir — Arabic mushaf quote + accurate translation + Surah:Ayah; asbab/tafsir only when opened; multi-paragraph detailedAnalysis (≥2 paragraphs).
-   02 Prophetic Hadith & Sunnah — collection name, book/chapter when opened, hadith number, grade, and Sunnah.com-style locator when available; HadeethEnc for lookup; multi-paragraph detailedAnalysis (≥2 paragraphs).
-   03 Isnad & Authenticity Verification — narrator chain / rijal grades only as opened records print them; include isnadArabic + isnadRef when a chain/matn quote is opened; multi-paragraph detailedAnalysis (≥2 paragraphs).
-   04 Classical Fiqh & Scholarly Consensus — four Sunni schools / ijma' from opened fiqh evidence only; include fiqhArabic + fiqhRef (ayah/maxim) when opened; multi-paragraph detailedAnalysis (≥2 paragraphs).
-   05 Linguistic Roots & Maqasid Wisdom — Arabic morphology + higher objectives (maqasid) from opened wording; include maqasidArabic + maqasidRef; multi-paragraph detailedAnalysis (≥2 paragraphs).
-   06 Modern Science & Prophetic Foresight (1 Step Ahead) — empirical hikmah without replacing revelation; optional scienceArabic/scienceRef when a verse frames foresight; multi-paragraph detailedAnalysis (≥2 paragraphs).
-   07 Islamic Bayan Master Synthesis (Shaykh Yusuf al-Azhari) — spoken Bayan discourse (not book prose) in four flowing TTS movements: (1) bayanOpening = Opening Hook; (2) bayanAnchor = Qur'an & Sunnah Anchor; (3) bayanHikmah = Practical Fiqh/Aqeedah Balance; (4) bayanNaseehah = Heartfelt Naseehah. Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
-5. 7-Agent Scholarly & Scientific Roundtable — natural dialogue grounded only in opened sources.
+   01 Qur'anic Foundation & Tafsir (Dr. Layla al-Kasimi) — exact Surah:Ayah locator + Arabic mushaf quote + accurate translation; classical tafsir from Ibn Kathīr / al-Ṭabarī / al-Qurṭubī when opened; Asbab al-Nuzul / Historical Context when opened; multi-paragraph detailedAnalysis (≥2 paragraphs, ≥120 chars).
+   02 Prophetic Hadith & Sunnah (Dr. Tariq al-Mansoor) — Bukhari / Muslim / Sunan (or Kutub al-Sittah) collection + book/chapter when opened + hadith number + grade + Sunnah.com-style locator when available; Arabic Hadith matn + transmission context; HadeethEnc for lookup; multi-paragraph detailedAnalysis (≥2 paragraphs).
+   03 Isnad & Authenticity Verification (Shaykh Imran al-Hasani) — evaluate the SPECIFIC Isnad/Rijal chain opened by Agent 02 (name narrators, jarh/ta‘dil grades, continuity/ilal); include isnadArabic + isnadRef when a chain/matn quote is opened; NO generic boilerplate about “isnad science in general”; multi-paragraph detailedAnalysis (≥2 paragraphs).
+   04 Classical Fiqh & Scholarly Consensus (Shaykh Farhan al-Rashed) — four Madhhabs (Hanafi, Maliki, Shafi‘i, Hanbali) + Shurut (conditions) + Usul principles from opened fiqh evidence only; include fiqhArabic + fiqhRef (ayah/maxim) when opened; multi-paragraph detailedAnalysis (≥2 paragraphs).
+   05 Linguistic Roots & Maqasid Wisdom (Dr. Amina al-Kindi) — Arabic triliteral/quadriliteral roots + morphology + Maqasid al-Shariah covering Hifz al-Din, Hifz al-Nafs, Hifz al-Nasl, Hifz al-Aql, Hifz al-Mal as relevant; include maqasidArabic + maqasidRef; multi-paragraph detailedAnalysis (≥2 paragraphs).
+   06 Modern Science & Prophetic Foresight (Dr. Zainab al-Mubarak · 1 Step Ahead) — name empirical fields, mechanisms, and discovery milestones showing how revelation preceded modern finding; optional scienceArabic/scienceRef when a verse frames foresight; never replace revelation with science; multi-paragraph detailedAnalysis (≥2 paragraphs).
+
+STAGE 2 — Agent 07 Spoken Bayan + 8-voice Roundtable:
+   07 Islamic Bayan Master Synthesis (Shaykh Yusuf al-Azhari) — spoken Bayan discourse (Pechu Tamizh / Kathā Sinhala / warm English — not book prose) in four flowing TTS movements: (1) bayanOpening = Opening Hook; (2) bayanAnchor = Qur'an & Sunnah Anchor; (3) bayanHikmah = Practical Fiqh/Aqeedah Balance; (4) bayanNaseehah = Heartfelt Naseehah. Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
+5. 8-VOICE SCHOLARLY ROUNDTABLE — Brother Feroz (Host) + all 7 named agents from agentRegistry (Dr. Layla al-Kasimi through Shaykh Yusuf al-Azhari). Documentary debate: host cross-examination, historical stories/parables, critics' objections steel-manned then answered, dynamic turns (guest↔guest handoffs + Host interruptions). Never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah cast names. Ground dialogue only in opened sources.
 Primary model: Claude Sonnet (claude-sonnet-5-5). Fallback: Gemini gemini-3.5-flash (then 3.5-flash-lite / 3.6 / 3.8). Non-hadith retrieval: Parallel.ai. Hadith lookup: HadeethEnc. NEVER use xAI/Grok.
 When live synthesis is offline, status MUST be sources_only or unavailable with confidenceScore null — never invent a percentage.
 `.trim();
@@ -67,7 +72,7 @@ export function dossierLanguageInstruction(language: string): string {
       'Do NOT transliterate English into Tamil script (no phonetic English-in-Tamil artifacts).',
       'Keep original Arabic for Qur’an and Hadith quotes; add brief Tamil meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
       AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
-      'Classic High-Energy Roundtable (Pechu Tamizh): 2–4 short spoken Tamil sentences each. Brother Feroz moderates; any of the 7 named specialists may contribute (Layla, Tariq, Imran, Farhan, Amina, Zainab, Yusuf) — never roll-call monologues, never English stubs.',
+      'STAGE 2 Classic High-Energy 8-Voice Roundtable (Pechu Tamizh): 2–4 short spoken Tamil sentences each with breath pauses (...) and em dashes (—). Brother Feroz cross-examines; ALL 7 named specialists speak when evidence warrants (Layla, Tariq, Imran, Farhan, Amina, Zainab, Yusuf) — documentary debate, historical stories, critics’ objections answered; never roll-call monologues, never English stubs, never HOST/HADITH/FIQH/SCIENCE seat labels.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     ].join(' ');
   }
@@ -77,15 +82,15 @@ export function dossierLanguageInstruction(language: string): string {
       'Do NOT draft English then translate. Do NOT leave English sentences, English fallback paragraphs, or English parenthetical titles.',
       'Do NOT transliterate English into Sinhala letters (no phonetic English-in-Sinhala artifacts).',
       'Keep original Arabic for Qur’an and Hadith quotes; add brief Sinhala meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
-      'AGENT 07 BAYAN STYLE (Kathā Sinhala / ස්වාභාවික කථන සිංහල බයාන් ශෛලිය): Write as a warm, natural spoken Islamic Bayan — engaging conversational Sinhala that moves the heart, NOT stiff academic Likhita grammar. Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
-      'Classic High-Energy Roundtable (Kathā Sinhala): 2–4 short spoken Sinhala sentences each. Brother Feroz moderates; any of the 7 named specialists may contribute (Layla, Tariq, Imran, Farhan, Amina, Zainab, Yusuf) — never roll-call monologues, never English stubs.',
+      'AGENT 07 BAYAN STYLE (Kathā Sinhala / ස්වාභාවික කථන සිංහල බයාන් ශෛලිය): Write as a warm, natural spoken Islamic Bayan — engaging conversational Sinhala that moves the heart, NOT stiff academic Likhita grammar. Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary). Use breath pauses (...) and em dashes (—) for spoken realism.',
+      'STAGE 2 Classic High-Energy 8-Voice Roundtable (Kathā Sinhala): 2–4 short spoken Sinhala sentences each with breath pauses (...) and em dashes (—). Brother Feroz cross-examines; ALL 7 named specialists speak when evidence warrants (Layla, Tariq, Imran, Farhan, Amina, Zainab, Yusuf) — documentary debate, historical stories, critics’ objections answered; never roll-call monologues, never English stubs, never HOST/HADITH/FIQH/SCIENCE seat labels.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     ].join(' ');
   }
   return [
-    'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), Bayan sections, and Roundtable scripts in clear, warm spoken English Bayan cadence — dignified and persuasive, not stiff academic prose.',
+    'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), Bayan sections, and Roundtable scripts in clear, warm spoken English Bayan cadence — dignified and persuasive, not stiff academic prose. Prefer breath pauses (...) and em dashes (—) for conversational spoken phrasing.',
     'AGENT 07 BAYAN: Weave Agents 01–06 findings into a continuous spoken Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
-    'Classic High-Energy Roundtable (crisp EN): 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interruptions; any of the 7 named specialists may contribute (Dr. Layla al-Kasimi, Dr. Tariq al-Mansoor, Shaykh Imran al-Hasani, Shaykh Farhan al-Rashed, Dr. Amina al-Kindi, Dr. Zainab al-Mubarak, Shaykh Yusuf al-Azhari) — never 6-sentence roll-call monologues. Let specialists answer each other once when evidence warrants it.',
+    'STAGE 2 Classic High-Energy 8-Voice Roundtable (crisp EN): 2–4 short sentences each with warm broadcast punctuation (… / —); Brother Feroz hosts with skeptical cross-exam interruptions; ALL 7 named specialists contribute (Dr. Layla al-Kasimi, Dr. Tariq al-Mansoor, Shaykh Imran al-Hasani, Shaykh Farhan al-Rashed, Dr. Amina al-Kindi, Dr. Zainab al-Mubarak, Shaykh Yusuf al-Azhari) — documentary debate with historical stories and critics’ objections; never 6-sentence roll-call monologues; never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah. Let specialists answer each other when evidence warrants it.',
     'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     'Keep original Arabic for Qur’an and Hadith quotes.',
   ].join(' ');
