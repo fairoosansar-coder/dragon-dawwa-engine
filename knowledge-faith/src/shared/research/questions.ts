@@ -43,39 +43,76 @@ export function separateQuestions(raw: string): string[] {
  * A field that still begins with the loaded question does not submit both as one string.
  * Clarifying replaces the question; it does not glue the previous wording on.
  */
+/** Labels that mark citation numbers (Surah 18.) — not ordinary words like “ayah” ending a list item. */
+const CITATION_LABEL_BEFORE_NUMBER =
+  /(?:surah|sūrah|chapter|hadith|ḥadīth|bukhari|bukhārī|muslim|sunan|tirmidh[iī]|nasai|nasā'?ī|abu\s*dawud|abū\s*dāwūd|ibn\s*maj[ae]h)$/i;
+
+/** True when `N.` is a citation (Surah 18.) rather than a list marker. */
+function isCitationNumberAt(text: string, at: number): boolean {
+  if (at <= 0) return false;
+  if (/[A-Za-z\u0B80-\u0BFF\u0D80-\u0DFF\u0600-\u06FF]/.test(text[at - 1] ?? '')) return true;
+  return CITATION_LABEL_BEFORE_NUMBER.test(text.slice(0, at).trimEnd());
+}
+
+function isListStartBoundary(text: string, at: number): boolean {
+  if (at === 0) return true;
+  if (isCitationNumberAt(text, at)) return false;
+  const before = text.slice(0, at).trimEnd();
+  if (!before) return true;
+  // Preamble is fine: "Please answer: 1. …" / "Two asks. 1. …"
+  return /[.!?؟۔:;)\]]/.test(before.slice(-1));
+}
+
+function isListContinuationBoundary(text: string, at: number): boolean {
+  if (at <= 0) return false;
+  if (isCitationNumberAt(text, at)) return false;
+  // Require whitespace (or quote) immediately before the digit.
+  if (!/[\s"'“”]/.test(text[at - 1] ?? '')) return false;
+  const before = text.slice(0, at).trimEnd();
+  const last = before.slice(-1);
+  // Sentence/colon boundary, or space-separated items ("1. Foo 2. Bar").
+  return /[.!?؟۔:;)\]]/.test(last) || /[A-Za-z0-9\u0B80-\u0BFF\u0D80-\u0DFF\u0600-\u06FF]/.test(last);
+}
+
 /**
  * Flattened "1. … 2. …" lists after whitespace collapse.
- * Only accepts a sequential prefix starting at 1, and only at string-start or
- * after a sentence terminator — never citation forms like "Surah 18. … Surah 2.".
+ * Allows a short preamble before `1.` and space-separated items; skips citation
+ * numbers like "Surah 18." while still finding a later sequential `2.`.
  */
 function extractFlattenedSequentialList(text: string): string[] {
   const trimmed = text.trim();
-  if (!/^1[.)]\s+/.test(trimmed)) return [];
-  const markerRe = /(\d+)[.)]\s+/g;
-  const markers: Array<{ n: number; index: number; markerLen: number }> = [];
+  const markerRe = /(\d{1,2})[.)]\s+/g;
+  const candidates: Array<{ n: number; index: number; markerLen: number }> = [];
   let match: RegExpExecArray | null;
   while ((match = markerRe.exec(trimmed)) !== null) {
-    const n = Number(match[1]);
-    const at = match.index;
-    if (at > 0) {
-      const before = trimmed.slice(0, at).trimEnd();
-      const boundary = before.slice(-1);
-      // List items resume after sentence end — not after a word like "Surah".
-      if (!/[.!?؟।]/.test(boundary)) continue;
+    candidates.push({ n: Number(match[1]), index: match.index, markerLen: match[0].length });
+  }
+  for (let startIdx = 0; startIdx < candidates.length; startIdx++) {
+    const first = candidates[startIdx]!;
+    if (first.n !== 1 || !isListStartBoundary(trimmed, first.index)) continue;
+    const sequential = [first];
+    let expected = 2;
+    for (let j = startIdx + 1; j < candidates.length; j++) {
+      const next = candidates[j]!;
+      if (isCitationNumberAt(trimmed, next.index)) continue;
+      if (next.n !== expected) {
+        // Wrong number at a real list boundary ends the run; otherwise skip noise.
+        if (isListContinuationBoundary(trimmed, next.index)) break;
+        continue;
+      }
+      if (!isListContinuationBoundary(trimmed, next.index)) continue;
+      sequential.push(next);
+      expected += 1;
     }
-    markers.push({ n, index: at, markerLen: match[0].length });
+    if (sequential.length >= 2) {
+      return sequential.map((marker, i) => {
+        const start = marker.index + marker.markerLen;
+        const end = i + 1 < sequential.length ? sequential[i + 1]!.index : trimmed.length;
+        return tidy(trimmed.slice(start, end));
+      });
+    }
   }
-  const sequential: Array<{ n: number; index: number; markerLen: number }> = [];
-  for (let i = 0; i < markers.length; i++) {
-    if (markers[i]!.n !== i + 1) break;
-    sequential.push(markers[i]!);
-  }
-  if (sequential.length < 2) return [];
-  return sequential.map((marker, i) => {
-    const start = marker.index + marker.markerLen;
-    const end = i + 1 < sequential.length ? sequential[i + 1]!.index : trimmed.length;
-    return tidy(trimmed.slice(start, end));
-  });
+  return [];
 }
 
 /**

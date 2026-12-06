@@ -67,12 +67,30 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.equal(flattened.length, 2);
     assert.match(flattened[0]!, /ayah/i);
     assert.match(flattened[1]!, /madhhab/i);
+    // Preamble before the first marker must still yield the list.
+    const preamble = seekerSubQuestionOutline(
+      'Please answer both: 1. Explain the ayah. 2. Compare the madhhabs.'.replace(/\s+/g, ' '),
+    );
+    assert.equal(preamble.length, 2);
+    assert.match(preamble[0]!, /ayah/i);
+    // Space-separated items without sentence terminators between markers.
+    const spaced = seekerSubQuestionOutline(
+      '1. Explain the ayah 2. Compare the madhhabs 3. Note the science caution'.replace(/\s+/g, ' '),
+    );
+    assert.equal(spaced.length, 3);
+    assert.match(spaced[1]!, /madhhab/i);
     // Citation numbers must never be treated as a flattened list.
     const citations = seekerSubQuestionOutline(
       'What does Surah 18. teach beside Surah 2. on patience?',
     );
     assert.equal(citations.length, 1);
     assert.match(citations[0]!, /Surah 18/i);
+    // Citation noise before a real sequential list must not block the list.
+    const afterCitation = seekerSubQuestionOutline(
+      'On Surah 18. please cover: 1. The ayah meaning. 2. The patience lesson.'.replace(/\s+/g, ' '),
+    );
+    assert.equal(afterCitation.length, 2);
+    assert.match(afterCitation[0]!, /ayah/i);
     // Short nonempty asks (e.g. Why?) must not be dropped.
     const shortAsk = seekerSubQuestionOutline(
       'What does the ayah mean? Why? Where is the evidence?',
@@ -114,6 +132,21 @@ describe('two-stage deep synthesis + podcast realism', () => {
     // Prior Isnad stub → Farhan must not credit an audit that never happened.
     assert.doesNotMatch(farhan.text, /Imran just audited|இம்ரான் சரிபார்த்த/i);
     assert.doesNotMatch(amina.text, /Arabic wording adds|Arabic root/i);
+    // Mid-sentence / short explicit denials are stubs (not only ^-anchored openers).
+    const midDenial = citedRoundtableFromAgents(
+      'Is a gift really a loan?',
+      {
+        ...fixture,
+        isnadSummary: 'For this narration the chain was not opened in the source set.',
+        maqasidSummary: 'No Arabic root dossier was opened for this ask.',
+      } as Payload,
+      [],
+      'en',
+    );
+    const imranDenied = midDenial.find(t => t.speaker === 'Shaykh Imran al-Hasani')!;
+    const aminaDenied = midDenial.find(t => t.speaker === 'Dr. Amina al-Kindi')!;
+    assert.doesNotMatch(imranDenied.text, /chain Dr\. Tariq just opened/i);
+    assert.doesNotMatch(aminaDenied.text, /Arabic wording adds/i);
     // Incidental “no chain” inside a real finding is not a stub.
     const realIsnad = citedRoundtableFromAgents(
       'Is a gift really a loan?',

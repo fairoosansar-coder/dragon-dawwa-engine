@@ -1227,15 +1227,41 @@ export function citedRoundtableFromAgents(
     return body;
   };
   /**
-   * True only for clear limitation stubs (empty / studioCopy.limit / known unavailable openers).
-   * Do NOT treat incidental words like “limitation” or “no chain” inside real findings as stubs.
+   * True for limitation / unavailability lines (empty, studioCopy.limit, or clear denial).
+   * Allows positive findings that happen to mention “no chain break” etc.
    */
   const isLimitationStub=(body:string):boolean=>{
     const t=body.trim();
     if(!t || t===c.limit) return true;
-    return /^(?:a short spoken version|short spoken version|not available from the opened|குறுகிய தமிழ் பேச்சு|කෙටි කථන|no opened|none was opened|no chain was opened|classical fiqh rulings are not asserted|modern science foresight is deferred)/i.test(
-      t,
-    );
+    if (
+      /short spoken version|குறுகிய தமிழ் பேச்சு|பேச்சு வடிவம் இப்போது இல்லை|කෙටි කථන|දැනට නැහැ/i.test(t)
+      && t.length < 200
+    ) {
+      return true;
+    }
+    if (
+      /^(?:no |not |none |classical fiqh rulings are not|modern science foresight is deferred)/i.test(t)
+    ) {
+      return true;
+    }
+    // Explicit denial that evidence/chain/dossier was opened (including mid-sentence short lines).
+    if (
+      t.length < 220
+      && /(?:chain|isnad|evidence|record|source|dossier|root|finding)s?\s+(?:was|were|is|are)\s+not\s+opened|(?:not|never)\s+opened\s+(?:a\s+)?(?:chain|isnad|evidence|record|dossier|root)|(?:no|none)\s+(?:chain|isnad|dossier|root).{0,40}(?:was|were)\s+(?:not\s+)?opened|not available from the opened|திறந்த\s+(?:தொடர்|ஆதாரம்).{0,40}இல்லை|விவர(?:ம்|ங்கள்).{0,40}இல்லை|විවෘත\s+(?:දාමය|සාක්ෂි).{0,40}නැහැ|ලබා\s*ගත\s*නොහැක/i.test(
+        t,
+      )
+    ) {
+      // Positive attestation wins over incidental “no chain break” wording.
+      if (
+        /(?:continuous|thiqah|muttasil|muttaṣil|opened chain|authentic report|jarh|ta'?dil)/i.test(t)
+        && !/^(?:no |not |none )/i.test(t)
+        && !/\b(?:was|were|is|are)\s+not\s+opened\b/i.test(t)
+      ) {
+        return false;
+      }
+      return true;
+    }
+    return false;
   };
   const evidenceReady=(body:string):boolean=>!isLimitationStub(body);
   /** Credit a prior scholar only when BOTH this turn and that prior turn have real evidence. */
