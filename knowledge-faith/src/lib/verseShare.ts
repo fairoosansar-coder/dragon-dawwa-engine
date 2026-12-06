@@ -1758,7 +1758,10 @@ export function resolveUserProfilePortfolio(targetIdOrHandle?: string | null): U
   const allPosts = listAllFaithWallPosts(true);
   const settings = readAdminSettings();
 
-  const cleanTarget = (targetIdOrHandle ?? '').replace(/^@/, '').trim().toLowerCase();
+  const cleanTargetRaw = (targetIdOrHandle ?? '').replace(/^@/, '').trim().toLowerCase();
+  // Legacy profile slug from al-Qasimi rename — keep old deep-links resolving.
+  const cleanTarget =
+    cleanTargetRaw === 'drlaylaalqasimi' ? 'drlaylaalkasimi' : cleanTargetRaw;
   const isSelf =
     !cleanTarget ||
     cleanTarget === 'me' ||

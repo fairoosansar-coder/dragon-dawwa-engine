@@ -59,7 +59,7 @@ const SPOTLIGHT_ASMA = [
 
 const FEATURED_CONTRIBUTORS = [
   {
-    id: 'drlaylaalqasimi',
+    id: 'drlaylaalkasimi',
     name: 'Dr. Layla al-Kasimi',
     role: 'Qur’anic Studies Fellow',
     emblem: 'rub-el-hizb' as const,
