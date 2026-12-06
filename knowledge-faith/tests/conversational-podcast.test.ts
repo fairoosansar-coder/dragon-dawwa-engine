@@ -81,7 +81,20 @@ test('Feroz can challenge a science claim and let the same guest narrow it befor
     {speaker:'Dr. Amina al-Kindi',role:'Maqasid',voiceProfile:'noor' as const,text:'The Arabic root clarifies the ethical aim.'},
     host,
   ];
-  assert.equal(mergePostSynthesisTurns(base,withImran,'en')?.length,4);
+  const flexible=mergePostSynthesisTurns(base,withImran,'en');
+  assert.equal(flexible?.length,4);
+  assert.equal(flexible?.[0]?.chapter,undefined);
+  assert.equal(flexible?.[0]?.actId,undefined);
+  // Ajwa poison-safety templates stay exact-only — a short flexible cast must not drop the warning.
+  const ajwa=citedRoundtableFromAgents('அஜ்வா பேரீச்சம்பழம் சாப்பிட்டால் விஷம் பாதிக்காதா?',fixture,[],'en');
+  assert.match(ajwa.map(t=>t.text).join(' '),/poison center/i);
+  const shortReplace=[
+    host,
+    {speaker:'Dr. Tariq al-Mansoor',role:'Hadith',voiceProfile:'tariq' as const,text:'Ajwa dates are mentioned in authentic reports.'},
+    host,
+  ];
+  assert.equal(mergePostSynthesisTurns(ajwa,shortReplace,'en'),null);
+  assert.deepEqual(mergePostSynthesisTurns(ajwa,ajwa,'en'),ajwa);
   assert.match(listenerProbe('ta','ஆறு மடங்கு','source'),/கணக்கு யாரை/);
   assert.match(studioDirection('ta'),/உம்மா and வாப்பா/);
   assert.match(studioDirection('ta'),/Pechu Tamizh|பேச்சுத் தமிழ்/);

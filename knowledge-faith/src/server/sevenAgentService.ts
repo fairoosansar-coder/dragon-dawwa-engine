@@ -1367,10 +1367,19 @@ function roundtableVoiceProfileForCast(
   return 'tariq';
 }
 
+/** Deterministic Ajwa poison-safety templates must not be replaced by a shorter flexible cast. */
+function templateLooksLikeAjwaSafety(template: readonly RoundtableTurn[]): boolean {
+  const joined = template.map(t => t.text).join('\n');
+  return /poison center|emergency medical|I’ll try it myself|invitation to test|நஞ்சு|விஷத்தைச் சோதித்து|විෂ තොරතුරු|විෂ අරගෙන/i.test(
+    joined,
+  );
+}
+
 /**
  * Merge LLM post-synthesis turns onto the citation template.
  * Accepts the exact template (or the classic Host-probe +2 extension), and also
- * expanded sequences that stay within the Host + Agents 01–07 cast.
+ * expanded sequences that stay within the Host + Agents 01–07 cast — except
+ * Ajwa poison-safety templates, which stay exact-only so the warning beats remain.
  */
 export function mergePostSynthesisTurns(
   template: readonly RoundtableTurn[],
@@ -1384,9 +1393,12 @@ export function mergePostSynthesisTurns(
     ...STUDIO_CAST_ORDER.map(id => AGENT_REGISTRY[id].name),
     ...template.map(t => t.speaker),
   ]);
-  const templateBySpeaker = new Map(template.map(t => [t.speaker, t]));
+  const roleBySpeaker = new Map(
+    template.map(t => [t.speaker, { role: t.role, voiceProfile: t.voiceProfile }] as const),
+  );
   const last = template[template.length - 1]!;
   const guest = template[template.length - 2]!;
+  const safetyLocked = templateLooksLikeAjwaSafety(template);
 
   const exactOrder: RoundtableTurn[] | null =
     generated.length === template.length + 2
@@ -1413,6 +1425,8 @@ export function mergePostSynthesisTurns(
   };
 
   const tryFlexible = (): RoundtableTurn[] | null => {
+    // Never let a shorter/rewritten cast drop poison-center safety beats.
+    if (safetyLocked) return null;
     if (generated.length < 3 || generated.length > 16) return null;
     const speakers = generated.map(g => String(g?.speaker ?? '').trim());
     if (speakers[0] !== hostName || speakers[speakers.length - 1] !== hostName) return null;
@@ -1423,15 +1437,15 @@ export function mergePostSynthesisTurns(
       if (!permitted.has(speaker) || !speakableTurn(text, language)) return null;
       if (i > 0 && i < generated.length - 1 && speaker === hostName && !/[?؟]/u.test(text)) return null;
       if (/awaiting live synthesis|opened sources only|retry when the live/i.test(text)) return null;
-      const fromTemplate = templateBySpeaker.get(speaker);
+      const fromTemplate = roleBySpeaker.get(speaker);
       const cast = AGENT_REGISTRY[studioCastIdForSpeaker(speaker)];
       out.push({
         speaker,
         role: fromTemplate?.role ?? (cast.id === 'host' ? cast.titles.en : cast.cardTitles.en),
         voiceProfile: fromTemplate?.voiceProfile ?? roundtableVoiceProfileForCast(cast.id),
         text,
-        chapter: fromTemplate?.chapter,
-        actId: fromTemplate?.actId,
+        // Leave chapter/actId unset so stampRoundtableChapters can assign by position
+        // (speaker-keyed lookup would pin every Host line to the closing chapter).
       });
     }
     return out;
