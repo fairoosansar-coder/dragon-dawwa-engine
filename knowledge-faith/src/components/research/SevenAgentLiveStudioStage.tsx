@@ -3,9 +3,8 @@
  * Host + Agents 01–07 named orbs with discipline badges + Ambience / Vocal-Duff telemetry pill.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { Radio } from 'lucide-react';
-import { useAudioState } from '../../lib/audio.ts';
 import { profileFontClass } from '../../lib/typography.ts';
 import {
   AGENT_REGISTRY,
@@ -17,47 +16,12 @@ import {
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
 import type { RoundtableTurn } from '../../shared/sevenAgentTypes.ts';
 import type { Lang } from '../../shared/sources.ts';
+import {
+  LiveOrbSparkleField,
+  useAggressiveVocalAmplitude,
+} from './LiveOrbSparkleField.tsx';
 
 export type HubSeatId = StudioCastId;
-
-function useVocalAmplitude(active: boolean): number {
-  const audioState = useAudioState();
-  const [level, setLevel] = useState(0.18);
-  const rafRef = useRef<number | null>(null);
-  const phaseRef = useRef(0);
-
-  useEffect(() => {
-    if (!active) {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-      setLevel(0.16);
-      return;
-    }
-
-    let cancelled = false;
-    const tick = () => {
-      if (cancelled) return;
-      phaseRef.current += 0.085;
-      const p = phaseRef.current;
-      const pulse =
-        0.28 +
-        Math.sin(p) * 0.16 +
-        Math.sin(p * 2.15) * 0.08 +
-        Math.sin(p * 5.1) * 0.04;
-      setLevel(Math.max(0.14, Math.min(0.94, pulse)));
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-
-    return () => {
-      cancelled = true;
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    };
-  }, [active, audioState.status, audioState.id]);
-
-  return level;
-}
 
 export function SevenAgentLiveStudioStage({
   lang,
@@ -74,7 +38,7 @@ export function SevenAgentLiveStudioStage({
   playing: boolean;
   atmosphereDetail?: string | null;
 }) {
-  const amplitude = useVocalAmplitude(playing);
+  const amplitude = useAggressiveVocalAmplitude(playing);
   const activeTurn = activeTurnIndex >= 0 ? turns[activeTurnIndex] : null;
   const activeSeat = activeTurn ? studioCastIdForSpeaker(activeTurn.speaker) : null;
 
@@ -125,8 +89,9 @@ export function SevenAgentLiveStudioStage({
               'radial-gradient(ellipse at 20% 0%, rgba(16,185,129,0.18), transparent 55%), radial-gradient(ellipse at 80% 100%, rgba(245,158,11,0.12), transparent 50%)',
           }}
         />
+        <LiveOrbSparkleField active={playing} amplitude={amplitude} />
 
-        <div className="relative flex flex-wrap items-start justify-between gap-3">
+        <div className="relative z-[2] flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-200/80">
               <Radio className="h-3.5 w-3.5" aria-hidden />
@@ -153,12 +118,12 @@ export function SevenAgentLiveStudioStage({
           </div>
         </div>
 
-        <div className="relative mt-5 grid grid-cols-2 gap-3 min-[400px]:grid-cols-4 min-[400px]:gap-3 sm:gap-4 lg:grid-cols-8">
+        <div className="relative z-[2] mt-5 grid grid-cols-2 gap-3 min-[400px]:grid-cols-4 min-[400px]:gap-3 sm:gap-4 lg:grid-cols-8">
           {seats.map(({ id, meta }) => {
             const isActive = playing && activeSeat === id;
-            const scale = isActive ? 1 + amplitude * 0.35 : 1;
+            const scale = isActive ? 1 + amplitude * 0.62 : 1;
             const glow = isActive
-              ? `0 0 ${18 + amplitude * 28}px ${meta.orb.glow}`
+              ? `0 0 ${22 + amplitude * 48}px ${meta.orb.glow}, 0 0 ${8 + amplitude * 18}px rgba(255,255,255,0.25)`
               : '0 0 0 transparent';
             return (
               <div
@@ -170,10 +135,13 @@ export function SevenAgentLiveStudioStage({
               >
                 <div className="flex w-full max-w-[4.5rem] items-center justify-center aspect-square sm:h-16 sm:w-16 sm:max-w-none">
                   <div
-                    className={`h-[72%] w-[72%] max-h-16 max-w-16 rounded-full bg-gradient-to-br ${meta.orb.gradient} shadow-lg transition-transform duration-150 sm:h-16 sm:w-16 sm:max-h-none sm:max-w-none`}
+                    className={`h-[72%] w-[72%] max-h-16 max-w-16 rounded-full bg-gradient-to-br ${meta.orb.gradient} shadow-lg sm:h-16 sm:w-16 sm:max-h-none sm:max-w-none`}
                     style={{
                       transform: `scale(${scale})`,
                       boxShadow: glow,
+                      transition: isActive
+                        ? 'transform 45ms linear, box-shadow 45ms linear'
+                        : 'transform 200ms ease, box-shadow 200ms ease',
                     }}
                   />
                 </div>

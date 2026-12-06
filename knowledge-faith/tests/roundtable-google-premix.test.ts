@@ -94,8 +94,11 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     // Card B SI routes through Gemini-TTS (not Classic Standard-A/B).
     assert.match(rtVoices, /synthesizeGoogleGeminiSiSeat|gemini-2\.5-flash-tts/);
     assert.match(rtVoices, /SI: Gemini-TTS only/);
+    // SI rescue: Gemini AI narrate when Cloud TTS + ElevenLabs fail.
+    assert.match(rtVoices, /synthesizeGeminiAiSeat|Gemini AI narrate/);
     assert.match(premix, /speechComplete|soft-skipped\|silence pad/);
     assert.match(premix, /poolAbort|AbortSignal\.any/);
+    assert.match(premix, /GEMINI_CLOUD_TTS_MAX_INPUT_BYTES|lang === 'si'/);
     assert.match(jobs, /sources_only|unavailable/);
   });
 
@@ -108,6 +111,22 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     for (const chunk of chunks) {
       assert.ok(enc.encode(chunk).byteLength <= GOOGLE_TTS_MAX_INPUT_BYTES);
     }
+  });
+
+  it('chunks Sinhala under the tighter Gemini-TTS UTF-8 byte budget', async () => {
+    const { GEMINI_CLOUD_TTS_MAX_INPUT_BYTES, truncateUtf8Bytes } = await import(
+      '../src/server/audio/ttsUtf8.ts'
+    );
+    const sinhalaUnit = 'අස්සලාමු අලෙයිකුම් ';
+    const long = sinhalaUnit.repeat(600);
+    const chunks = chunkSpeechForGoogleTts(long, GEMINI_CLOUD_TTS_MAX_INPUT_BYTES);
+    assert.ok(chunks.length > 1);
+    const enc = new TextEncoder();
+    for (const chunk of chunks) {
+      assert.ok(enc.encode(chunk).byteLength <= GEMINI_CLOUD_TTS_MAX_INPUT_BYTES);
+    }
+    const trimmed = truncateUtf8Bytes(long, GEMINI_CLOUD_TTS_MAX_INPUT_BYTES);
+    assert.ok(enc.encode(trimmed).byteLength <= GEMINI_CLOUD_TTS_MAX_INPUT_BYTES);
   });
 
   it('offline parallel premix returns continuous mix timings under soft budget', async () => {

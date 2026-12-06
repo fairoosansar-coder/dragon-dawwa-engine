@@ -62,6 +62,20 @@ function normalizeHadithSpeechLang(raw: unknown): HadithSpeechLang {
   if (raw === 'ar' || raw === 'arabic') return 'ar';
   if (raw === 'ta' || raw === 'tamil') return 'ta';
   if (raw === 'si' || raw === 'sinhala') return 'si';
+  const normalized = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, '-');
+  if (normalized === 'ar' || normalized.startsWith('ar-') || normalized === 'arabic') return 'ar';
+  if (normalized === 'ta' || normalized.startsWith('ta-') || normalized === 'tamil') return 'ta';
+  if (
+    normalized === 'si'
+    || normalized.startsWith('si-')
+    || normalized === 'sinhala'
+    || normalized === 'sin'
+  ) {
+    return 'si';
+  }
   return 'en';
 }
 

@@ -8,13 +8,19 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Lang } from '../../shared/sources.ts';
+import { toLang, type Lang } from '../../shared/sources.ts';
 import {
   prepBayanElevenV3Speech,
   type BayanVoiceRole,
 } from '../../shared/research/bayanAudio.ts';
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
+import { geminiConfigured, narrate } from '../gemini.ts';
 import { persistRoot } from '../persist.ts';
+import {
+  GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  STUDIO_TTS_MAX_CHARS,
+  truncateUtf8Bytes,
+} from './ttsUtf8.ts';
 
 export type BayanTtsProvider = 'elevenlabs' | 'google' | 'offline-synth';
 
@@ -245,6 +251,51 @@ export function bayanOfflineTtsAllowed(explicit?: boolean): boolean {
   return flag === '1' || flag === 'true' || flag === 'yes';
 }
 
+async function synthesizeBayanGeminiAiFallback(input: {
+  text: string;
+  role: BayanVoiceRole;
+  lang: Lang;
+  speakRate: number;
+}): Promise<BayanVoiceClip | null> {
+  if (!geminiConfigured()) return null;
+  // Keep Card A primary on ElevenLabs; Gemini AI is SI (and general) rescue only.
+  const voiceName = input.role === 'presenter' ? 'Puck' : 'Leda';
+  const spoken = truncateUtf8Bytes(
+    input.text.slice(0, STUDIO_TTS_MAX_CHARS),
+    GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  );
+  if (!spoken) return null;
+  const style =
+    input.lang === 'si'
+      ? 'Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent, unhurried scholarly cadence.'
+      : input.lang === 'ta'
+        ? 'Speak a warm meditative Tamil Bayan. Reverent, unhurried scholarly cadence.'
+        : 'Speak a warm meditative Islamic Bayan. Reverent, unhurried scholarly cadence.';
+  try {
+    const generated = await narrate(spoken, voiceName, style, input.lang);
+    if (!generated?.audioBase64 || generated.audioBase64.length < 32) return null;
+    console.info(
+      `[bayan-tts] provider=gemini-ai model=${generated.model || 'gemini-tts'} role=${input.role} lang=${input.lang} voice=${voiceName}`,
+    );
+    return {
+      audioBase64: generated.audioBase64,
+      mimeType: generated.mimeType || 'audio/wav',
+      provider: 'google',
+      modelId: generated.model || 'gemini-ai-tts',
+      voiceId: voiceName,
+      role: input.role,
+      lang: input.lang,
+      speakRate: input.speakRate,
+      cached: false,
+    };
+  } catch (err) {
+    console.warn(
+      `[bayan-tts] Gemini AI fallback error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+    );
+    return null;
+  }
+}
+
 export async function synthesizeBayanVoice(input: {
   text: string;
   role: BayanVoiceRole;
@@ -254,12 +305,15 @@ export async function synthesizeBayanVoice(input: {
   /** Verification fixtures only — production mixes must not emit beep tones. */
   allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
-  const cleaned = prepBayanElevenV3Speech(input.text, input.role).slice(0, 2800);
+  const lang = toLang(input.lang);
+  const prepared = prepBayanElevenV3Speech(input.text, input.role).slice(0, STUDIO_TTS_MAX_CHARS);
+  const cleaned =
+    lang === 'si' || lang === 'ta'
+      ? truncateUtf8Bytes(prepared, GEMINI_CLOUD_TTS_MAX_INPUT_BYTES)
+      : prepared;
   if (!cleaned) {
     throw new Error('Bayan text is required for voice synthesis.');
   }
-  const langRaw = String(input.lang || 'en').toLowerCase();
-  const lang: Lang = langRaw === 'ta' ? 'ta' : langRaw === 'si' ? 'si' : 'en';
   const role = input.role;
   const speakRate = elevenSpeakRate(role, input.speakRate);
   const modelId = bayanModelId();
@@ -288,9 +342,22 @@ export async function synthesizeBayanVoice(input: {
     return eleven;
   }
 
+  // Card A stays ElevenLabs-primary; Gemini AI rescues SI (and other langs) when EL fails.
+  const gemini = await synthesizeBayanGeminiAiFallback({
+    text: cleaned,
+    role,
+    lang,
+    speakRate,
+  });
+  if (gemini) {
+    // Cache real speech so a transient ElevenLabs outage does not re-pay Gemini every hit.
+    writeCache(hash, gemini);
+    return gemini;
+  }
+
   if (!bayanOfflineTtsAllowed(input.allowOffline)) {
     throw new Error(
-      'Bayan TTS unavailable (ElevenLabs failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
+      'Bayan TTS unavailable (ElevenLabs + Gemini AI failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
     );
   }
 

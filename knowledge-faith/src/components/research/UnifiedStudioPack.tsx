@@ -712,16 +712,19 @@ export function UnifiedStudioPack({
               <button
                 type="button"
                 data-testid="roundtable-studio-play-btn"
+                aria-label={
+                  activeCard === 'roundtable' && playing ? 'Pause roundtable' : 'Play roundtable'
+                }
                 disabled={disabled || !roundtableReady || busyCard === 'roundtable'}
                 onClick={() => void requestMix('roundtable')}
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-100 px-2.5 py-1.5 text-[11px] font-bold text-emerald-950 disabled:opacity-50"
+                className="inline-flex min-h-9 min-w-9 items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-emerald-950 disabled:opacity-50"
               >
                 {busyCard === 'roundtable' ? (
-                  <AudioLoadingSpinner size={12} className="text-emerald-800" />
+                  <AudioLoadingSpinner size={14} className="text-emerald-800" />
                 ) : activeCard === 'roundtable' && playing ? (
-                  <Pause className="h-3 w-3 fill-current" aria-hidden />
+                  <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
                 ) : (
-                  <Play className="h-3 w-3 fill-current" aria-hidden />
+                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
                 )}
                 {activeCard === 'roundtable' && playing
                   ? label === 'ta'
@@ -870,6 +873,9 @@ export function UnifiedStudioPack({
               <button
                 type="button"
                 data-testid="bayan-studio-play-btn"
+                aria-label={
+                  activeCard === 'bayan' && playing ? 'Pause bayan' : 'Play bayan'
+                }
                 disabled={disabled || !bayanReady || busyCard === 'bayan'}
                 onClick={() => void requestMix('bayan')}
                 style={{
@@ -877,14 +883,14 @@ export function UnifiedStudioPack({
                     activeCard === 'bayan' && playing ? '#FEF3C7' : '#073C30',
                   color: activeCard === 'bayan' && playing ? '#78350F' : '#F9E7B9',
                 }}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#073C30] px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                className="inline-flex min-h-9 min-w-9 items-center gap-1.5 rounded-lg border border-[#073C30] px-3 py-1.5 text-[11px] font-bold disabled:opacity-50"
               >
                 {busyCard === 'bayan' ? (
-                  <AudioLoadingSpinner size={12} className="text-[#B45309]" />
+                  <AudioLoadingSpinner size={14} className="text-[#B45309]" />
                 ) : activeCard === 'bayan' && playing ? (
-                  <Pause className="h-3 w-3 fill-current" aria-hidden />
+                  <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
                 ) : (
-                  <Play className="h-3 w-3 fill-current" aria-hidden />
+                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
                 )}
                 {activeCard === 'bayan' && playing
                   ? label === 'ta'

@@ -22,7 +22,6 @@ import {
   SkipForward,
   Sparkles,
   Square,
-  Volume2,
 } from 'lucide-react';
 import {
   bindExternalStop,
@@ -2513,14 +2512,14 @@ function IslamicSevenAgentResearchBoard({
               backgroundColor: isSciencePlaying || isScienceLoading ? '#D4AF37' : '#073C30',
               color: isSciencePlaying || isScienceLoading ? '#031812' : '#FFFFFF',
             }}
-            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold shadow-2xs cursor-pointer"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold shadow-2xs cursor-pointer"
           >
             {isScienceLoading ? (
               <AudioLoadingSpinner size={14} />
             ) : isSciencePlaying ? (
               <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
             ) : (
-              <Volume2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+              <Play className="h-3.5 w-3.5 fill-current text-[#D4AF37]" aria-hidden />
             )}
             <span>
               {isScienceLoading
@@ -2780,14 +2779,14 @@ function IslamicSevenAgentResearchBoard({
                             color: isAgentPlaying || isAgentLoading ? '#78350F' : '#073C30',
                             borderColor: isAgentPlaying || isAgentLoading ? '#F59E0B' : '#D6C8A9',
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                          className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer"
                         >
                           {isAgentLoading ? (
                             <AudioLoadingSpinner size={12} className="text-[#B45309]" />
                           ) : isAgentPlaying ? (
-                            <Pause className="h-3 w-3 fill-current" aria-hidden />
+                            <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
                           ) : (
-                            <Volume2 className="h-3 w-3 text-[#B45309]" aria-hidden />
+                            <Play className="h-3.5 w-3.5 fill-current text-[#B45309]" aria-hidden />
                           )}
                           <span>{isAgentPlaying ? t.pause : listenThisAgentLabel}</span>
                         </button>
