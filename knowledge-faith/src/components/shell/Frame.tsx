@@ -263,7 +263,7 @@ export function AppFrame({
       {!focus && (
         <header
           data-top-header-bar
-          className="sticky top-0 z-40 w-full shrink-0 border-b border-stone-200/80 bg-sand/95 px-3 backdrop-blur-xs sm:px-5 lg:px-6"
+          className="sticky top-0 z-40 w-full shrink-0 border-b border-stone-200/80 bg-sand/95 backdrop-blur-xs"
         >
           {/* Row 1: 3-zone grid on md+ (Far-Left Brand+Section | Center Desk Switcher | Far-Right Actions) */}
           <div className="flex min-h-14 h-14 w-full min-w-0 items-center justify-between gap-1.5 sm:gap-2 md:grid md:grid-cols-[minmax(200px,1fr)_auto_minmax(200px,1fr)]">

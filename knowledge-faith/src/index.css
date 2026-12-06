@@ -973,9 +973,12 @@ body {
   --kf-safe-left: env(safe-area-inset-left, 0px);
 }
 
-.kf-touch-target {
-  min-height: var(--kf-touch-min);
-  min-width: var(--kf-touch-min);
+/* Phone-only: do not fight sm:/md: compact desktop size utilities. */
+@media (max-width: 767px) {
+  .kf-touch-target {
+    min-height: var(--kf-touch-min);
+    min-width: var(--kf-touch-min);
+  }
 }
 
 .kf-script-wrap,
@@ -997,6 +1000,20 @@ body {
   padding-top: max(0px, var(--kf-safe-top));
   padding-left: max(0.75rem, var(--kf-safe-left));
   padding-right: max(0.75rem, var(--kf-safe-right));
+}
+
+@media (min-width: 640px) {
+  [data-top-header-bar] {
+    padding-left: max(1.25rem, var(--kf-safe-left));
+    padding-right: max(1.25rem, var(--kf-safe-right));
+  }
+}
+
+@media (min-width: 1024px) {
+  [data-top-header-bar] {
+    padding-left: max(1.5rem, var(--kf-safe-left));
+    padding-right: max(1.5rem, var(--kf-safe-right));
+  }
 }
 
 .ms-public-header {

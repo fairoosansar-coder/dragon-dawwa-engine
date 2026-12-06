@@ -31,6 +31,12 @@ describe('phone-friendly UI shell', () => {
     assert.match(css, /--kf-safe-bottom:\s*env\(safe-area-inset-bottom/);
     assert.match(css, /@media \(max-width: 429px\)/);
     assert.match(css, /@media \(max-width: 767px\)/);
+    // Touch min only on phones so sm: compact desktop sizes still win.
+    assert.match(
+      css,
+      /@media \(max-width: 767px\) \{\s*\.kf-touch-target \{\s*min-height: var\(--kf-touch-min\);/,
+    );
+    assert.match(css, /\[data-top-header-bar\][\s\S]{0,220}?@media \(min-width: 640px\)/);
     assert.match(css, /\[data-mini-player-shell\]/);
     assert.match(css, /\[data-bottom-primary-nav\]/);
     assert.match(css, /\.kf-script-wrap/);
