@@ -113,6 +113,7 @@ export async function buildMeditativeBayanPackage(input: {
         ...segment,
         id: segmentId,
         text: parts[i]!,
+        displayText: segment.displayText || parts[i]!,
       });
       voiceCast.push({
         segmentId,

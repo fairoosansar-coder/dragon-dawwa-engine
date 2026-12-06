@@ -178,6 +178,14 @@ export function UnifiedStudioPack({
   const abortRef = useRef<AbortController | null>(null);
   const timingsRef = useRef<MixTiming[]>([]);
   const activeCardRef = useRef<PackCard | null>(null);
+  /** Server/client premix payload for Card B — enables zero-delay Play after Stage-2. */
+  const roundtablePremixRef = useRef<{
+    audioBase64: string;
+    mimeType: string;
+    timings: MixTiming[];
+    detail: string | null;
+  } | null>(null);
+  const prefetchGenRef = useRef(0);
 
   const [activeCard, setActiveCard] = useState<PackCard | null>(null);
   const [busyCard, setBusyCard] = useState<PackCard | null>(null);
@@ -219,11 +227,13 @@ export function UnifiedStudioPack({
 
   const resetPackState = () => {
     requestGenRef.current += 1;
+    prefetchGenRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     stopPlayback();
     revokeUrl();
     timingsRef.current = [];
+    roundtablePremixRef.current = null;
     setBusyCard(null);
     setDetail(null);
     setDownloadPayload(null);
@@ -243,6 +253,57 @@ export function UnifiedStudioPack({
     resetPackState();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dossier.id, lang]);
+
+  // After Stage-2 / when turns land: soft-prefetch Card B premix (does not toggle busy UI).
+  useEffect(() => {
+    if (disabled) return;
+    if (!roundtableTurns.some(t => t.text.trim())) return;
+    const gen = ++prefetchGenRef.current;
+    // Invalidate any previous episode immediately so Play never uses a stale premix.
+    roundtablePremixRef.current = null;
+    const abort = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch('/api/research/seven-agents/studio-mix', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          signal: abort.signal,
+          body: JSON.stringify({
+            lang,
+            dossierId: dossier.id,
+            turns: roundtableTurns,
+          }),
+        });
+        if (!res.ok || gen !== prefetchGenRef.current) return;
+        const json = await res.json();
+        const mix = json.mix;
+        if (!mix?.ok || !mix.audioBase64) return;
+        if (gen !== prefetchGenRef.current) return;
+        roundtablePremixRef.current = {
+          audioBase64: mix.audioBase64,
+          mimeType: mix.mimeType || 'audio/mpeg',
+          timings: (mix.speechTimings || []).map((t: MixTiming) => ({
+            ...t,
+            lineId: t.lineId,
+          })),
+          detail: mix.detail || null,
+        };
+      } catch {
+        /* soft prefetch — Play path still requests on demand */
+        if (gen === prefetchGenRef.current) {
+          roundtablePremixRef.current = null;
+        }
+      }
+    })();
+    return () => {
+      abort.abort();
+      // Cleanup for turn/script changes — do not leave the old buffer playable.
+      if (prefetchGenRef.current === gen) {
+        roundtablePremixRef.current = null;
+      }
+    };
+  }, [disabled, dossier.id, lang, roundtableTurns]);
 
   useEffect(() => {
     if (!audioRef.current || !activeCard) return;
@@ -381,6 +442,24 @@ export function UnifiedStudioPack({
     // Block starting a new mix while any mix request is in flight.
     if (busyCard) return;
 
+    // Card B: play continuous premix immediately when Stage-2 prefetch already landed.
+    if (card === 'roundtable' && roundtablePremixRef.current) {
+      const cached = roundtablePremixRef.current;
+      setDetail(cached.detail);
+      const seekSec =
+        opts?.chapterSeek || seekTurnIndex > 0
+          ? offsetForTurn(cached.timings, roundtableTurns, seekTurnIndex)
+          : 0;
+      playMixBuffer(
+        'roundtable',
+        cached.audioBase64,
+        cached.mimeType,
+        cached.timings,
+        seekSec,
+      );
+      return;
+    }
+
     const gen = ++requestGenRef.current;
     abortRef.current?.abort();
     const abort = new AbortController();
@@ -461,6 +540,14 @@ export function UnifiedStudioPack({
               ...t,
               lineId: t.lineId,
             }));
+      if (card === 'roundtable') {
+        roundtablePremixRef.current = {
+          audioBase64: mix.audioBase64,
+          mimeType: mix.mimeType || 'audio/mpeg',
+          timings,
+          detail: mix.detail || null,
+        };
+      }
       setDetail(mix.detail || null);
       const seekSec =
         card === 'roundtable' && (opts?.chapterSeek || seekTurnIndex > 0)

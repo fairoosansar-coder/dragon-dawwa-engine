@@ -95,17 +95,14 @@ import { getResearchJob, seedResearchJob, startResearchJob } from './src/engine/
 import { synthesizeRoundtableVoice } from './src/engine/server/geminiTtsService.ts';
 import { loadLocalizedAyahStudy } from './src/server/ayahStudyService.ts';
 import { getHadithTtsStatus, synthesizeHadithVoice } from './src/server/elevenlabsTts.ts';
-import { mixComparativeEpisode } from './src/server/audio/comparativeEpisodeMix.ts';
 import { buildMeditativeBayanPackage } from './src/server/audio/bayanPackage.ts';
-import { synthesizeRoundtableStudioVoice } from './src/server/audio/roundtableVoices.ts';
-import { buildGuaranteedSevenAgentStudioCues } from './src/shared/research/sevenAgentStudioCues.ts';
+import { buildClassicRoundtablePremix } from './src/server/audio/roundtablePremix.ts';
+import { RoundtableMixCancelledError } from './src/server/audio/roundtableVoices.ts';
 import {
   islamicBayanSectionsComplete,
-  stampRoundtableChapters,
   type IslamicBayanDiscourse,
   type RoundtableTurn,
 } from './src/shared/sevenAgentTypes.ts';
-import { chunkSpeechForTts } from './src/server/research/comparative/routes.ts';
 import {
   getSevenAgentDossierById,
   listSevenAgentHistory,
@@ -683,11 +680,6 @@ app.post(
         400,
       );
     }
-    // Never trust client cue prompts/ids for sound generation — server guarantees
-    // the documentary beds/chimes (also avoids path-injection via cue.id).
-    const stamped = stampRoundtableChapters(turns);
-    const cues = buildGuaranteedSevenAgentStudioCues(stamped);
-
     // Stop paid synthesis when the browser aborts (seek / navigation / new Play).
     const cancel = new AbortController();
     const onClientGone = () => {
@@ -700,56 +692,39 @@ app.post(
     };
     req.on('aborted', onClientGone);
     res.on('close', onResponseClose);
-    const assertNotCancelled = () => {
+
+    try {
+      // Card B: parallel Google Cloud TTS (concurrency ~5) + one continuous premixed MP3
+      // (−16 LUFS / −21 dB bed / −15 dB chimes). Cache hits return with zero start delay.
+      const premix = await buildClassicRoundtablePremix({
+        turns,
+        lang,
+        dossierId,
+        signal: cancel.signal,
+      });
       if (cancel.signal.aborted || Boolean((req as { aborted?: boolean }).aborted)) {
         throw new UpstreamError('Studio mix cancelled by client.', 499);
       }
-    };
-
-    const clips = [];
-    try {
-      for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
-        assertNotCancelled();
-        const turn = stamped[turnIdx]!;
-        const lineId = turn.id || `rt:${turnIdx}`;
-        const chunks = chunkSpeechForTts(turn.text);
-        for (let i = 0; i < chunks.length; i++) {
-          assertNotCancelled();
-          // Classic High-Energy pack: Host + Agents 01–07 via eleven_v3 (SI → Google si-LK).
-          const voice = await synthesizeRoundtableStudioVoice({
-            text: chunks[i]!,
-            lang,
-            speaker: turn.speaker,
-            signal: cancel.signal,
-          });
-          clips.push({
-            lineId: i === 0 ? lineId : `${lineId}#${i + 1}`,
-            speaker: turn.speaker,
-            audioBase64: voice.audioBase64,
-            mimeType: voice.mimeType,
-          });
-        }
-      }
-
-      assertNotCancelled();
-      // Match Card A Meditative Bayan mastering: −16 LUFS speech,
-      // −20.5 dB vocal/duff bed, −15 dB chapter chimes.
-      const mix = await mixComparativeEpisode({
-        clips,
-        cues,
-        signal: cancel.signal,
-        bedDb: -20.5,
-        chimeDb: -15,
-        gapMs: 280,
-      });
-      assertNotCancelled();
       res.json({
-        dossierId: dossierId || null,
-        voiceCast: clips.map(c => ({ lineId: c.lineId, speaker: c.speaker })),
-        cues,
-        pack: 'classic-high-energy-roundtable',
-        mix,
+        dossierId: premix.dossierId,
+        voiceCast: premix.voiceCast,
+        cues: premix.cues,
+        pack: premix.pack,
+        mix: premix.mix,
+        timingMs: premix.timingMs,
+        cached: premix.cached,
+        ttsConcurrency: premix.ttsConcurrency,
+        route: premix.route,
       });
+    } catch (err) {
+      if (
+        err instanceof RoundtableMixCancelledError
+        || cancel.signal.aborted
+        || Boolean((req as { aborted?: boolean }).aborted)
+      ) {
+        throw new UpstreamError('Studio mix cancelled by client.', 499);
+      }
+      throw err;
     } finally {
       req.off('aborted', onClientGone);
       res.off('close', onResponseClose);

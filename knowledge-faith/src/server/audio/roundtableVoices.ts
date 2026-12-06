@@ -1,6 +1,9 @@
 /**
- * 7-Agent + Host Roundtable cast — voices from the canonical agentRegistry.
- * EN/TA: ElevenLabs eleven_v3. SI: Google Gemini-TTS si-LK with distinct pitch/rate + ElevenLabs fallback.
+ * Card B — 8-Voice Roundtable cast TTS.
+ * Primary: Google Cloud TTS (en Chirp3-HD/Neural2, ta Wavenet/Standard,
+ * si Gemini-TTS gemini-2.5-flash-tts) with distinct pitch/rate per seat.
+ * ElevenLabs eleven_v3 is fallback only.
+ * Card A Meditative Bayan stays on ElevenLabs (see bayanVoices.ts).
  */
 
 import type { Lang } from '../../shared/sources.ts';
@@ -32,16 +35,44 @@ function signalWithTimeout(signal: AbortSignal | undefined, ms: number): AbortSi
     : timeout;
 }
 
+export class RoundtableMixCancelledError extends Error {
+  readonly code = 'CANCELLED' as const;
+  constructor(message = 'Studio mix cancelled by client.') {
+    super(message);
+    this.name = 'RoundtableMixCancelledError';
+  }
+}
+
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = String((err as { name?: string }).name || '');
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  if (err instanceof RoundtableMixCancelledError) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /aborted|cancelled by client|The operation was aborted/i.test(msg);
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new RoundtableMixCancelledError();
+}
+
+export interface RoundtableGoogleLangVoice {
+  voiceName: string;
+  fallbackVoiceName?: string;
+  rate: number;
+  pitch: number;
+}
+
 export interface RoundtableStudioVoice {
   seat: StudioCastId;
   label: string;
   elevenLabsVoiceId: string;
   elevenLabsName: string;
-  /** Google si-LK speaking rate */
-  siRate: number;
-  /** Google si-LK pitch */
-  siPitch: number;
-  siVoiceName: string;
+  google: {
+    en: RoundtableGoogleLangVoice;
+    ta: RoundtableGoogleLangVoice;
+    si: RoundtableGoogleLangVoice;
+  };
 }
 
 function voiceFromRegistry(id: StudioCastId): RoundtableStudioVoice {
@@ -51,9 +82,11 @@ function voiceFromRegistry(id: StudioCastId): RoundtableStudioVoice {
     label: entry.name,
     elevenLabsVoiceId: entry.elevenLabsVoiceId,
     elevenLabsName: entry.elevenLabsName,
-    siRate: entry.siGoogle.rate,
-    siPitch: entry.siGoogle.pitch,
-    siVoiceName: entry.siGoogle.voiceName,
+    google: {
+      en: { ...entry.googleCloud.en },
+      ta: { ...entry.googleCloud.ta },
+      si: { ...entry.googleCloud.si },
+    },
   };
 }
 
@@ -86,6 +119,12 @@ function resolveGoogleTtsApiKey(): string {
     ?? process.env.GOOGLE_API_KEY
     ?? ''
   ).trim();
+}
+
+function languageCodeFor(lang: Lang): string {
+  if (lang === 'ta') return 'ta-IN';
+  if (lang === 'si') return 'si-LK';
+  return 'en-US';
 }
 
 async function synthesizeElevenV3Voice(input: {
@@ -143,6 +182,9 @@ async function synthesizeElevenV3Voice(input: {
       cached: false,
     };
   } catch (err) {
+    if (isAbortError(err) || input.signal?.aborted) {
+      throw new RoundtableMixCancelledError();
+    }
     console.warn(
       `[roundtable-tts] ElevenLabs error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
     );
@@ -150,20 +192,55 @@ async function synthesizeElevenV3Voice(input: {
   }
 }
 
+type GoogleAttempt = {
+  voiceName: string;
+  /** Chirp3-HD rejects speakingRate/pitch — omit both for those voices. */
+  speakingRate?: number;
+  pitch?: number;
+};
+
+function buildGoogleAttempts(profile: RoundtableGoogleLangVoice): GoogleAttempt[] {
+  const isChirp = /Chirp3/i.test(profile.voiceName);
+  const attempts: GoogleAttempt[] = [];
+  if (isChirp) {
+    // Chirp3-HD: voice only (no speakingRate / pitch) so the primary cast actually lands.
+    attempts.push({ voiceName: profile.voiceName });
+  } else {
+    attempts.push({
+      voiceName: profile.voiceName,
+      speakingRate: profile.rate,
+      pitch: profile.pitch,
+    });
+  }
+  if (profile.fallbackVoiceName && profile.fallbackVoiceName !== profile.voiceName) {
+    attempts.push({
+      voiceName: profile.fallbackVoiceName,
+      speakingRate: profile.rate,
+      pitch: profile.pitch,
+    });
+  }
+  return attempts;
+}
+
 const SI_GEMINI_MODEL = 'gemini-2.5-flash-tts';
 
-async function synthesizeGoogleSiSeat(input: {
+/**
+ * Sinhala has no Classic Standard/Wavenet catalog — use Gemini-TTS si-LK
+ * with distinct prebuilt voices + rate/pitch hints (same path as prior production).
+ */
+async function synthesizeGoogleGeminiSiSeat(input: {
   text: string;
   seat: StudioCastId;
   signal?: AbortSignal;
 }): Promise<BayanVoiceClip | null> {
   const apiKey = resolveGoogleTtsApiKey();
   if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) return null;
+  throwIfAborted(input.signal);
   const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
-  const voiceName = cast.siVoiceName;
+  const profile = cast.google.si;
   const pacePrompt =
     `Speak natural conversational Sinhala for a scholarly roundtable. `
-    + `Seat=${input.seat}. Relative pace ${cast.siRate}, pitch bias ${cast.siPitch}.`;
+    + `Seat=${input.seat}. Relative pace ${profile.rate}, pitch bias ${profile.pitch}.`;
   try {
     const res = await fetch(
       `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
@@ -178,7 +255,7 @@ async function synthesizeGoogleSiSeat(input: {
           },
           voice: {
             languageCode: 'si-LK',
-            name: voiceName,
+            name: profile.voiceName,
             model_name: SI_GEMINI_MODEL,
           },
           audioConfig: {
@@ -189,35 +266,127 @@ async function synthesizeGoogleSiSeat(input: {
       },
     );
     if (!res.ok) {
-      console.warn(`[roundtable-tts] Google Gemini-TTS HTTP ${res.status} seat=${input.seat} voice=${voiceName}`);
+      console.warn(
+        `[roundtable-tts] Google Gemini-TTS HTTP ${res.status} seat=${input.seat} voice=${profile.voiceName}`,
+      );
       return null;
     }
     const json = (await res.json()) as { audioContent?: string };
     if (!json.audioContent || json.audioContent.length < 32) return null;
     console.info(
-      `[roundtable-tts] provider=google model=${SI_GEMINI_MODEL} lang=si-LK voice=${voiceName} seat=${input.seat} rateHint=${cast.siRate} pitchHint=${cast.siPitch}`,
+      `[roundtable-tts] provider=google model=${SI_GEMINI_MODEL} lang=si-LK voice=${profile.voiceName} seat=${input.seat} rateHint=${profile.rate} pitchHint=${profile.pitch}`,
     );
     return {
       audioBase64: json.audioContent,
       mimeType: 'audio/mpeg',
       provider: 'google',
       modelId: SI_GEMINI_MODEL,
-      voiceId: voiceName,
+      voiceId: profile.voiceName,
       role: 'narrator',
       lang: 'si',
-      speakRate: cast.siRate,
+      speakRate: profile.rate,
       cached: false,
     };
   } catch (err) {
+    if (isAbortError(err) || input.signal?.aborted) {
+      throw new RoundtableMixCancelledError();
+    }
     console.warn(
-      `[roundtable-tts] Google error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+      `[roundtable-tts] Google Gemini-TTS error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
     );
     return null;
   }
 }
 
+async function synthesizeGoogleCloudSeat(input: {
+  text: string;
+  seat: StudioCastId;
+  lang: Lang;
+  signal?: AbortSignal;
+}): Promise<BayanVoiceClip | null> {
+  const apiKey = resolveGoogleTtsApiKey();
+  if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) return null;
+  throwIfAborted(input.signal);
+
+  // SI: Gemini-TTS only (no Classic Standard-A/B catalog entries).
+  if (input.lang === 'si') {
+    return synthesizeGoogleGeminiSiSeat({
+      text: input.text,
+      seat: input.seat,
+      signal: input.signal,
+    });
+  }
+
+  const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
+  const profile = cast.google[input.lang];
+  const languageCode = languageCodeFor(input.lang);
+  const attempts = buildGoogleAttempts(profile);
+
+  for (const attempt of attempts) {
+    throwIfAborted(input.signal);
+    const audioConfig: Record<string, unknown> = {
+      audioEncoding: 'MP3',
+      sampleRateHertz: 44100,
+    };
+    if (typeof attempt.speakingRate === 'number') {
+      audioConfig.speakingRate = attempt.speakingRate;
+    }
+    if (typeof attempt.pitch === 'number') {
+      audioConfig.pitch = attempt.pitch;
+    }
+    try {
+      const res = await fetch(
+        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: signalWithTimeout(input.signal, 35_000),
+          body: JSON.stringify({
+            input: { text: input.text },
+            voice: {
+              languageCode,
+              name: attempt.voiceName,
+            },
+            audioConfig,
+          }),
+        },
+      );
+      if (!res.ok) {
+        console.warn(
+          `[roundtable-tts] Google Cloud TTS HTTP ${res.status} seat=${input.seat} lang=${input.lang} voice=${attempt.voiceName}`,
+        );
+        continue;
+      }
+      const json = (await res.json()) as { audioContent?: string };
+      if (!json.audioContent || json.audioContent.length < 32) continue;
+      console.info(
+        `[roundtable-tts] provider=google lang=${languageCode} voice=${attempt.voiceName} seat=${input.seat} rate=${attempt.speakingRate ?? 'default'} pitch=${attempt.pitch ?? 'default'}`,
+      );
+      return {
+        audioBase64: json.audioContent,
+        mimeType: 'audio/mpeg',
+        provider: 'google',
+        modelId: attempt.voiceName,
+        voiceId: attempt.voiceName,
+        role: 'narrator',
+        lang: input.lang,
+        speakRate: attempt.speakingRate ?? profile.rate,
+        cached: false,
+      };
+    } catch (err) {
+      if (isAbortError(err) || input.signal?.aborted) {
+        throw new RoundtableMixCancelledError();
+      }
+      console.warn(
+        `[roundtable-tts] Google error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+      );
+    }
+  }
+  return null;
+}
+
 /**
- * Synthesize one roundtable turn with language-aware routing for Host + Agents 01–07.
+ * Synthesize one roundtable turn — Google Cloud TTS primary for Host + Agents 01–07.
  */
 export async function synthesizeRoundtableStudioVoice(input: {
   text: string;
@@ -227,23 +396,25 @@ export async function synthesizeRoundtableStudioVoice(input: {
   /** Verification fixtures only — production mixes must not emit beep tones. */
   allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
+  throwIfAborted(input.signal);
   const cleaned = prepSpokenBroadcastProsody(input.text).slice(0, 2800);
   if (!cleaned) throw new Error('Roundtable text is required for voice synthesis.');
   const langRaw = String(input.lang || 'en').toLowerCase();
   const lang: Lang = langRaw === 'ta' ? 'ta' : langRaw === 'si' ? 'si' : 'en';
   const cast = roundtableVoiceForSpeaker(input.speaker);
 
-  if (lang === 'si') {
-    const google = await synthesizeGoogleSiSeat({
-      text: cleaned,
-      seat: cast.seat,
-      signal: input.signal,
-    });
-    if (google) return google;
-    console.warn(
-      `[roundtable-tts] Google Cloud TTS absent/failed for si-LK seat=${cast.seat}; falling back to ElevenLabs eleven_v3 (${cast.elevenLabsName})`,
-    );
-  }
+  const google = await synthesizeGoogleCloudSeat({
+    text: cleaned,
+    seat: cast.seat,
+    lang,
+    signal: input.signal,
+  });
+  if (google) return google;
+  throwIfAborted(input.signal);
+
+  console.warn(
+    `[roundtable-tts] Google Cloud TTS absent/failed seat=${cast.seat} lang=${lang}; falling back to ElevenLabs eleven_v3 (${cast.elevenLabsName})`,
+  );
 
   const eleven = await synthesizeElevenV3Voice({
     text: cleaned,
@@ -253,8 +424,8 @@ export async function synthesizeRoundtableStudioVoice(input: {
     signal: input.signal,
   });
   if (eleven) return eleven;
+  throwIfAborted(input.signal);
 
-  // Last resort: reuse Bayan offline path via narrator synth (fixtures only).
   console.warn(
     `[roundtable-tts] provider=fallback-bayan-synth seat=${cast.seat} lang=${lang}`,
   );
@@ -273,17 +444,18 @@ export function roundtableTtsRouteSummary(lang: Lang): {
   model: string;
   cast: Array<{ seat: StudioCastId; voice: string }>;
 } {
-  const cast = STUDIO_CAST_ORDER.map(seat => ({
-    seat,
-    voice:
-      lang === 'si' && googleTtsConfigured()
-        ? `gemini-si:${ROUNDTABLE_STUDIO_CAST[seat].siVoiceName}`
+  const cast = STUDIO_CAST_ORDER.map(seat => {
+    const profile = ROUNDTABLE_STUDIO_CAST[seat].google[lang];
+    return {
+      seat,
+      voice: googleTtsConfigured()
+        ? profile.voiceName
         : ROUNDTABLE_STUDIO_CAST[seat].elevenLabsName,
-  }));
-  if (lang === 'si') {
-    return googleTtsConfigured()
-      ? { primary: 'google', model: SI_GEMINI_MODEL, cast }
-      : { primary: 'elevenlabs', model: 'eleven_v3', cast };
+    };
+  });
+  if (googleTtsConfigured()) {
+    const sample = ROUNDTABLE_STUDIO_CAST.host.google[lang].voiceName;
+    return { primary: 'google', model: sample, cast };
   }
   return { primary: 'elevenlabs', model: 'eleven_v3', cast };
 }
@@ -291,3 +463,37 @@ export function roundtableTtsRouteSummary(lang: Lang): {
 export function assertDistinctRoundtableVoiceIds(): string[] {
   return assertDistinctElevenLabsVoiceIds();
 }
+
+/**
+ * Bounded parallel map — keeps Google TTS fan-out ~5 concurrent.
+ * On the first worker failure, stop dequeuing further jobs (in-flight workers
+ * may still finish; callers should also abort their AbortSignal when possible).
+ */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const limit = Math.max(1, Math.min(concurrency, items.length || 1));
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  let failed: unknown = null;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (!failed && cursor < items.length) {
+        const idx = cursor++;
+        if (failed) return;
+        try {
+          results[idx] = await worker(items[idx]!, idx);
+        } catch (err) {
+          failed = err;
+          return;
+        }
+      }
+    }),
+  );
+  if (failed) throw failed;
+  return results;
+}
+
+export const ROUNDTABLE_TTS_CONCURRENCY = 5;

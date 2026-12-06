@@ -46,12 +46,15 @@ describe('Card B studio cleanup (DD-240)', () => {
     assert.equal(pack.includes('Chris · Daniel · Bill · Sarah'), false);
   });
 
-  it('aligns Card B studio-mix mastering with Bayan (−20.5 / −15 / −16 LUFS path)', () => {
-    assert.match(server, /bedDb:\s*-20\.5/);
-    assert.match(server, /chimeDb:\s*-15/);
-    assert.match(server, /synthesizeRoundtableStudioVoice/);
+  it('aligns Card B studio-mix mastering with Google parallel premix (−21 / −15 / −16 LUFS)', () => {
+    assert.match(server, /buildClassicRoundtablePremix/);
+    const premix = read('src/server/audio/roundtablePremix.ts');
+    assert.match(premix, /bedDb:\s*-21/);
+    assert.match(premix, /chimeDb:\s*-15/);
+    assert.match(premix, /ROUNDTABLE_TTS_CONCURRENCY/);
     assert.match(pack, /\/api\/research\/seven-agents\/studio-mix/);
     assert.match(pack, /mix\?\.failCode/);
+    assert.match(pack, /roundtablePremixRef/);
     assert.match(board, /falling back to voice-only playback/);
     assert.equal(board.includes('Studio mix unavailable — using voice-only playback'), false);
     assert.equal(pack.includes("'Mix unavailable'"), false);
