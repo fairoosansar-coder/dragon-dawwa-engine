@@ -24,10 +24,12 @@ import {
 import {
   GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
   STUDIO_TTS_MAX_CHARS,
+  chunkSpeechForGoogleTts,
   truncateUtf8Bytes,
 } from './ttsUtf8.ts';
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
+import { stitchMonoWavBase64 } from '../wav.ts';
 
 /** @deprecated Prefer StudioCastId — kept for older 4-seat call sites. */
 export type RoundtableSeat = StudioCastId;
@@ -313,7 +315,8 @@ async function synthesizeGoogleGeminiSiSeat(input: {
 /**
  * Gemini AI neural speech (GEMINI_API_KEY) — reliable Sinhala fallback when
  * Cloud TTS Gemini-TTS rejects API keys / exceeds byte limits, and when ElevenLabs fails.
- * Seat voice names (Puck/Kore/…) are the same Gemini prebuilts.
+ * Seat voice names (Puck/Kore/Leda/…) are the same Gemini prebuilts.
+ * Oversized text is split + WAV-stitched — never silently truncated.
  */
 async function synthesizeGeminiAiSeat(input: {
   text: string;
@@ -324,12 +327,13 @@ async function synthesizeGeminiAiSeat(input: {
   if (!geminiConfigured()) return null;
   throwIfAborted(input.signal);
   const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
+  // Registry SI prebuilts are the Gemini neural cast (Puck/Kore/…/Leda) for every seat.
   const voiceName = cast.google.si.voiceName || 'Puck';
-  const spoken = truncateUtf8Bytes(
+  const pieces = chunkSpeechForGoogleTts(
     input.text.slice(0, STUDIO_TTS_MAX_CHARS),
     GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
   );
-  if (!spoken) return null;
+  if (!pieces.length) return null;
   const style =
     input.lang === 'si'
       ? 'Speak natural conversational Sinhala (Kathā Sinhala) for a scholarly Islamic roundtable. Short clauses; clear diction.'
@@ -337,16 +341,25 @@ async function synthesizeGeminiAiSeat(input: {
         ? 'Speak natural conversational Tamil for a scholarly Islamic roundtable.'
         : 'Speak clearly for a scholarly Islamic roundtable.';
   try {
-    const generated = await narrate(spoken, voiceName, style, input.lang);
-    if (!generated?.audioBase64 || generated.audioBase64.length < 32) return null;
+    const wavParts: string[] = [];
+    let modelUsed = 'gemini-ai-tts';
+    for (const piece of pieces) {
+      throwIfAborted(input.signal);
+      const generated = await narrate(piece, voiceName, style, input.lang, input.signal);
+      if (!generated?.audioBase64 || generated.audioBase64.length < 32) return null;
+      wavParts.push(generated.audioBase64);
+      modelUsed = generated.model || modelUsed;
+    }
+    const audioBase64 =
+      wavParts.length === 1 ? wavParts[0]! : stitchMonoWavBase64(wavParts);
     console.info(
-      `[roundtable-tts] provider=gemini-ai model=${generated.model || 'gemini-tts'} lang=${input.lang} voice=${voiceName} seat=${input.seat}`,
+      `[roundtable-tts] provider=gemini-ai model=${modelUsed} lang=${input.lang} voice=${voiceName} seat=${input.seat} pieces=${wavParts.length}`,
     );
     return {
-      audioBase64: generated.audioBase64,
-      mimeType: generated.mimeType || 'audio/wav',
+      audioBase64,
+      mimeType: 'audio/wav',
       provider: 'google',
-      modelId: generated.model || 'gemini-ai-tts',
+      modelId: modelUsed,
       voiceId: voiceName,
       role: 'narrator',
       lang: input.lang,
@@ -464,12 +477,9 @@ export async function synthesizeRoundtableStudioVoice(input: {
 }): Promise<BayanVoiceClip> {
   throwIfAborted(input.signal);
   const lang = toLang(input.lang);
-  const prosody = prepSpokenBroadcastProsody(input.text).slice(0, STUDIO_TTS_MAX_CHARS);
-  // SI/TA: enforce Gemini-TTS UTF-8 byte ceiling (3 bytes/char can blow past 4k).
-  const cleaned =
-    lang === 'si' || lang === 'ta'
-      ? truncateUtf8Bytes(prosody, GEMINI_CLOUD_TTS_MAX_INPUT_BYTES)
-      : prosody;
+  // Do not byte-truncate here — upstream premix already splits; Gemini Cloud/AI
+  // paths enforce their own budgets without discarding sibling chunks.
+  const cleaned = prepSpokenBroadcastProsody(input.text).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!cleaned) throw new Error('Roundtable text is required for voice synthesis.');
   const cast = roundtableVoiceForSpeaker(input.speaker);
 

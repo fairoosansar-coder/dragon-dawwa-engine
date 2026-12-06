@@ -32,7 +32,17 @@ const TTS_MODELS = (process.env.GEMINI_TTS_MODELS ?? 'gemini-3.8-flash-tts,gemin
   .map(s => s.trim())
   .filter(Boolean);
 
-export const VOICES = ['Kore', 'Puck', 'Charon', 'Aoede', 'Zephyr', 'Fenrir', 'Orus'] as const;
+/** Prebuilt Gemini TTS voices — includes Leda (Agent 07 / Bayan narrator cast). */
+export const VOICES = [
+  'Kore',
+  'Puck',
+  'Charon',
+  'Aoede',
+  'Zephyr',
+  'Fenrir',
+  'Orus',
+  'Leda',
+] as const;
 
 export function geminiConfigured(): boolean {
   return hasGeminiApiKey(process.env.GEMINI_API_KEY);
@@ -519,16 +529,33 @@ export async function writePodcast(
   };
 }
 
-async function generateSpeech(contents: string, speechConfig: Record<string, unknown>): Promise<TtsResult> {
+function speechAbortSignal(signal?: AbortSignal, timeoutMs = 35_000): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  if (!signal) return timeout;
+  return typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function generateSpeech(
+  contents: string,
+  speechConfig: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<TtsResult> {
   const ai = client();
   let lastError: unknown;
   for (const model of TTS_MODELS) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
+        if (signal?.aborted) {
+          throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        }
         const res = await ai.models.generateContent({
           model,
           contents,
-          config: { responseModalities: ['AUDIO'], speechConfig },
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig,
+            abortSignal: speechAbortSignal(signal),
+          },
         });
         const part = res.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
         if (part?.inlineData?.data) {
@@ -538,6 +565,10 @@ async function generateSpeech(contents: string, speechConfig: Record<string, unk
         break;
       } catch (err) {
         lastError = err;
+        const name = String((err as { name?: string })?.name || '');
+        if (name === 'AbortError' || signal?.aborted) {
+          throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        }
         if (isTemporary(err) && attempt < 2) {
           await new Promise(r => setTimeout(r, 800 * attempt));
           continue;
@@ -554,27 +585,42 @@ function voice(name: unknown, fallback: (typeof VOICES)[number]) {
   return VOICES.includes(name as (typeof VOICES)[number]) ? (name as string) : fallback;
 }
 
-export async function narrate(text: string, voiceName: unknown, style: string, lang: Lang = 'en'): Promise<TtsResult> {
+export async function narrate(
+  text: string,
+  voiceName: unknown,
+  style: string,
+  lang: Lang = 'en',
+  signal?: AbortSignal,
+): Promise<TtsResult> {
+  if (signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
   const spoken = spokenTranscript(text, style);
   const name = voice(voiceName, 'Kore');
   const direction = narrationDirection(style, lang);
   if (direction) {
-    const directed = await speakWithDirection(spoken, name, direction);
+    const directed = await speakWithDirection(spoken, name, direction, signal);
     if (directed) return directed;
   }
-  return generateSpeech(spoken, { voiceConfig: { prebuiltVoiceConfig: { voiceName: name } } });
+  return generateSpeech(spoken, { voiceConfig: { prebuiltVoiceConfig: { voiceName: name } } }, signal);
 }
 
 /** Style is a speech_metadata annotation. It is never written into the spoken transcript. */
-async function speakWithDirection(text: string, voiceName: string, style: string): Promise<TtsResult | null> {
+async function speakWithDirection(
+  text: string,
+  voiceName: string,
+  style: string,
+  signal?: AbortSignal,
+): Promise<TtsResult | null> {
   const apiKey = process.env.GEMINI_API_KEY;
   const model = TTS_MODELS[0];
   if (!text || !model || !hasGeminiApiKey(apiKey)) return null;
   try {
+    if (signal?.aborted) return null;
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
-      signal: AbortSignal.timeout(20_000),
+      signal: speechAbortSignal(signal, 20_000),
       body: JSON.stringify({
         model,
         input: [{
@@ -596,7 +642,11 @@ async function speakWithDirection(text: string, voiceName: string, style: string
       .at(-1)?.data;
     if (!audio) return null;
     return { audioBase64: toWavBase64(audio, 'audio/wav'), mimeType: 'audio/wav', model };
-  } catch {
+  } catch (err) {
+    const name = String((err as { name?: string })?.name || '');
+    if (name === 'AbortError' || signal?.aborted) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
     return null;
   }
 }

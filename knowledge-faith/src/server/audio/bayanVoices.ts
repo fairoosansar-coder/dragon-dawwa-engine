@@ -19,8 +19,9 @@ import { persistRoot } from '../persist.ts';
 import {
   GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
   STUDIO_TTS_MAX_CHARS,
-  truncateUtf8Bytes,
+  chunkSpeechForGoogleTts,
 } from './ttsUtf8.ts';
+import { stitchMonoWavBase64 } from '../wav.ts';
 
 export type BayanTtsProvider = 'elevenlabs' | 'google' | 'offline-synth';
 
@@ -235,6 +236,15 @@ async function synthesizeElevenV3(input: {
       cached: false,
     };
   } catch (err) {
+    const name = String((err as { name?: string })?.name || '');
+    if (
+      name === 'AbortError'
+      || name === 'TimeoutError'
+      || input.signal?.aborted
+      || /aborted|The operation was aborted/i.test(err instanceof Error ? err.message : String(err))
+    ) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
     console.warn(
       `[bayan-tts] ElevenLabs error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
     );
@@ -256,15 +266,20 @@ async function synthesizeBayanGeminiAiFallback(input: {
   role: BayanVoiceRole;
   lang: Lang;
   speakRate: number;
+  signal?: AbortSignal;
 }): Promise<BayanVoiceClip | null> {
   if (!geminiConfigured()) return null;
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
   // Keep Card A primary on ElevenLabs; Gemini AI is SI (and general) rescue only.
+  // Leda is in gemini VOICES — narrator stays distinct from Kore (Agent 01).
   const voiceName = input.role === 'presenter' ? 'Puck' : 'Leda';
-  const spoken = truncateUtf8Bytes(
+  const pieces = chunkSpeechForGoogleTts(
     input.text.slice(0, STUDIO_TTS_MAX_CHARS),
     GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
   );
-  if (!spoken) return null;
+  if (!pieces.length) return null;
   const style =
     input.lang === 'si'
       ? 'Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent, unhurried scholarly cadence.'
@@ -272,16 +287,27 @@ async function synthesizeBayanGeminiAiFallback(input: {
         ? 'Speak a warm meditative Tamil Bayan. Reverent, unhurried scholarly cadence.'
         : 'Speak a warm meditative Islamic Bayan. Reverent, unhurried scholarly cadence.';
   try {
-    const generated = await narrate(spoken, voiceName, style, input.lang);
-    if (!generated?.audioBase64 || generated.audioBase64.length < 32) return null;
+    const wavParts: string[] = [];
+    let modelUsed = 'gemini-ai-tts';
+    for (const piece of pieces) {
+      if (input.signal?.aborted) {
+        throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      }
+      const generated = await narrate(piece, voiceName, style, input.lang, input.signal);
+      if (!generated?.audioBase64 || generated.audioBase64.length < 32) return null;
+      wavParts.push(generated.audioBase64);
+      modelUsed = generated.model || modelUsed;
+    }
+    const audioBase64 =
+      wavParts.length === 1 ? wavParts[0]! : stitchMonoWavBase64(wavParts);
     console.info(
-      `[bayan-tts] provider=gemini-ai model=${generated.model || 'gemini-tts'} role=${input.role} lang=${input.lang} voice=${voiceName}`,
+      `[bayan-tts] provider=gemini-ai model=${modelUsed} role=${input.role} lang=${input.lang} voice=${voiceName} pieces=${wavParts.length}`,
     );
     return {
-      audioBase64: generated.audioBase64,
-      mimeType: generated.mimeType || 'audio/wav',
+      audioBase64,
+      mimeType: 'audio/wav',
       provider: 'google',
-      modelId: generated.model || 'gemini-ai-tts',
+      modelId: modelUsed,
       voiceId: voiceName,
       role: input.role,
       lang: input.lang,
@@ -289,6 +315,10 @@ async function synthesizeBayanGeminiAiFallback(input: {
       cached: false,
     };
   } catch (err) {
+    const name = String((err as { name?: string })?.name || '');
+    if (name === 'AbortError' || input.signal?.aborted) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
     console.warn(
       `[bayan-tts] Gemini AI fallback error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
     );
@@ -306,11 +336,9 @@ export async function synthesizeBayanVoice(input: {
   allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
   const lang = toLang(input.lang);
-  const prepared = prepBayanElevenV3Speech(input.text, input.role).slice(0, STUDIO_TTS_MAX_CHARS);
-  const cleaned =
-    lang === 'si' || lang === 'ta'
-      ? truncateUtf8Bytes(prepared, GEMINI_CLOUD_TTS_MAX_INPUT_BYTES)
-      : prepared;
+  // Do not byte-truncate here — upstream bayanPackage already splits by chars;
+  // Gemini AI rescue splits+stitches on its own UTF-8 budget without dropping tails.
+  const cleaned = prepBayanElevenV3Speech(input.text, input.role).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!cleaned) {
     throw new Error('Bayan text is required for voice synthesis.');
   }
@@ -342,14 +370,23 @@ export async function synthesizeBayanVoice(input: {
     return eleven;
   }
 
+  // If ElevenLabs aborted, do not start a paid Gemini rescue.
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+
   // Card A stays ElevenLabs-primary; Gemini AI rescues SI (and other langs) when EL fails.
   const gemini = await synthesizeBayanGeminiAiFallback({
     text: cleaned,
     role,
     lang,
     speakRate,
+    signal: input.signal,
   });
   if (gemini) {
+    if (input.signal?.aborted) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
     // Cache real speech so a transient ElevenLabs outage does not re-pay Gemini every hit.
     writeCache(hash, gemini);
     return gemini;
