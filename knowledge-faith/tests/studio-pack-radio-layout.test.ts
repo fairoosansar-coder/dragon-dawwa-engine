@@ -46,11 +46,14 @@ describe('Studio Pack radio layout (DD-245)', () => {
     assert.ok(bayan < science, 'Bayan hero before science foresight');
   });
 
-  it('loops Roundtable vocal/duff bed for the full premix duration', () => {
+  it('loops only the designated opening vocal/duff bed for the full premix duration', () => {
     assert.match(mix, /stream_loop/);
     assert.match(mix, /isFullEpisodeBed/);
+    assert.match(mix, /opening-hum\|music:opening/);
     assert.match(mix, /fullBed/);
     assert.match(mix, /cue-bed-full-/);
+    // Must not treat every non-closing music cue as a full-episode bed.
+    assert.equal(/actId === 'closing'[\s\S]*return true/.test(mix), false);
     assert.match(premix, /bedDb:\s*-21/);
     assert.match(premix, /chimeDb:\s*-15/);
     assert.match(premix, /rt-premix-v4-full-bed-radio/);

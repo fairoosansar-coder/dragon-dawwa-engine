@@ -538,11 +538,11 @@ export async function mixComparativeEpisode(input: {
       /** Continuous under-speech bed spanning the whole episode (radio channel feel). */
       fullBed?: boolean;
     };
+    // Only the designated opening vocal/duff bed loops full-episode.
+    // Scene-anchored music cues (comparative acts, mid-show beds) keep placement/duration.
     const isFullEpisodeBed = (cue: ComparativeStudioCue): boolean => {
       if (cue.type !== 'music') return false;
-      if (cue.actId === 'closing') return false;
-      if (/closing/i.test(cue.id)) return false;
-      return true;
+      return /opening-hum|music:opening(?:-hum)?\b/i.test(cue.id);
     };
     const placed: PlacedCue[] = [];
     const cueList = input.cues ?? [];
