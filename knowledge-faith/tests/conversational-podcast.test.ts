@@ -95,6 +95,13 @@ test('Feroz can challenge a science claim and let the same guest narrow it befor
   ];
   assert.equal(mergePostSynthesisTurns(ajwa,shortReplace,'en'),null);
   assert.deepEqual(mergePostSynthesisTurns(ajwa,ajwa,'en'),ajwa);
+  // Mere medical wording is not enough to lock flexible merge (ordinary dossiers stay expandable).
+  const medicalOnly=[
+    {...host,text:'Assalamu alaikum. Today we ask about emergency medical care after an accident.'},
+    {speaker:'Dr. Zainab al-Mubarak',role:'Science',voiceProfile:'noor' as const,text:'Opened sources mention seeking a poison center when exposure is suspected.'},
+    {...host,text:'That is the takeaway for tonight.'},
+  ];
+  assert.equal(mergePostSynthesisTurns(base,medicalOnly,'en')?.length,3);
   assert.match(listenerProbe('ta','ஆறு மடங்கு','source'),/கணக்கு யாரை/);
   assert.match(studioDirection('ta'),/உம்மா and வாப்பா/);
   assert.match(studioDirection('ta'),/Pechu Tamizh|பேச்சுத் தமிழ்/);

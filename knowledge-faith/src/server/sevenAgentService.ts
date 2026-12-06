@@ -1367,12 +1367,22 @@ function roundtableVoiceProfileForCast(
   return 'tariq';
 }
 
-/** Deterministic Ajwa poison-safety templates must not be replaced by a shorter flexible cast. */
+/**
+ * Deterministic Ajwa poison-safety templates must not be replaced by a shorter flexible cast.
+ * Require the distinctive self-test challenge PLUS the emergency-care directive (not mere
+ * medical/poison wording in ordinary dossiers).
+ */
 function templateLooksLikeAjwaSafety(template: readonly RoundtableTurn[]): boolean {
   const joined = template.map(t => t.text).join('\n');
-  return /poison center|emergency medical|I’ll try it myself|invitation to test|நஞ்சு|விஷத்தைச் சோதித்து|විෂ තොරතුරු|විෂ අරගෙන/i.test(
-    joined,
-  );
+  const selfTestChallenge =
+    /I’ll try it myself|invitation to test|நானே சோதித்துப் பார்க்கலாம்|சோதித்துப் பார்க்கச் சொல்வதும் ஒன்றா|තමන්ම අත්හදා බලන්න|ආරක්ෂාව ගැන සඳහන් කිරීම ඒක අත්හදා බලන්න/i.test(
+      joined,
+    );
+  const emergencyDirective =
+    /poison center|emergency medical|நஞ்சு குறித்த அவசர|மருத்துவச் சேவை|විෂ තොරතුරු මධ්‍යස්ථාන|හදිසි වෛද්‍ය/i.test(
+      joined,
+    );
+  return selfTestChallenge && emergencyDirective;
 }
 
 /**
