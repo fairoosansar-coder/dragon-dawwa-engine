@@ -135,7 +135,7 @@ describe('shared research plan', () => {
     });
     assert.equal(review.wrongLanguage, true);
     assert.equal(review.parts.every(part => part.status === 'unresolved'), true);
-    assert.match(review.unresolved.join(' '), /not in the selected language/);
+    assert.match(review.unresolved.join(' '), /திறந்த உரை தேர்ந்தெடுத்த மொழியில்|not in the selected language/);
     const arabicOnly = reviewMaterialCoverage({
       question: 'இந்த ஹதீஸ் என்ன சொல்கிறது, அதன் அர்த்தம் என்ன?',
       language: 'ta',
@@ -440,7 +440,7 @@ describe('shared engine against the current desks', () => {
     });
     assert.equal(wrong.dossier.passages.length, 0);
     assert.equal(wrong.job.materialParts?.every(part => part.status === 'unresolved'), true);
-    assert.match(wrong.dossier.answer?.paragraphs.map(paragraph => paragraph.text).join(' ') ?? '', /selected language/);
+    assert.match(wrong.dossier.answer?.paragraphs.map(paragraph => paragraph.text).join(' ') ?? '', /திறந்த உரை தேர்ந்தெடுத்த மொழியில்|selected language/);
   });
 
   it('blocks a failed Qur’an source, searches science from the question, and cites a Parallel finding', async () => {

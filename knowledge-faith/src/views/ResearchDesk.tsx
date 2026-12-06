@@ -40,6 +40,7 @@ import {
 import {
   SEVEN_AGENT_ASYNC_MAX_POLLS,
   SEVEN_AGENT_ASYNC_POLL_MS,
+  SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS,
   SEVEN_AGENT_ASYNC_TERMINAL,
   type SevenAgentAsyncStage,
 } from '../shared/research/sevenAgentAsync.ts';
@@ -668,6 +669,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           asyncStage?: SevenAgentAsyncStage;
           dossier?: SevenAgentResearchDossier | null;
           error?: string;
+          synthesisFailCode?: string | null;
         };
         if (generation !== sevenAgentAsyncGenerationRef.current) return;
         if (!poll.ok) throw new Error(polled.error || 'Islamic Deep Research poll failed');
@@ -677,17 +679,35 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           setInstantDossier(polled.dossier);
         }
         polls += 1;
+        // Soft notice only — keep polling through Anthropic→Gemini failover + Stage-2 roundtable.
+        if (
+          polls === SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS
+          && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage)
+        ) {
+          setError(
+            `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
+          );
+        }
         if (SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) {
           if (stage === 'failed') {
-            throw new Error(polled.error || 'Islamic Deep Research failed');
+            const failCode =
+              polled.dossier?.synthesisFailCode
+              || polled.synthesisFailCode
+              || null;
+            throw new Error(
+              failCode
+                ? `Islamic Deep Research failed (${failCode})${polled.error ? `: ${polled.error}` : ''}`
+                : polled.error || 'Islamic Deep Research failed',
+            );
           }
+          setError(null);
           if (polled.dossier) setInstantDossier(polled.dossier);
           break;
         }
       }
       if (!SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) {
         setError(
-          `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
+          `Timed out waiting for synthesis (job ${asyncJobId}). Use Retry Synthesis, or refresh this page — the server may still finish.`,
         );
       }
     } catch (err) {

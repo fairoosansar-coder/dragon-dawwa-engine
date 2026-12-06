@@ -1,5 +1,6 @@
 import type { Lang } from '../../shared/sources.ts';
 import { worshipTopicForQuestion } from '../../shared/research/themes.ts';
+import { passageMatchesLanguage } from '../../shared/research/materialCoverage.ts';
 import { assessRelevance, geminiConfigured, generateJson, listWordings, suggestSearchPlan, writeAnswer as writeGroundedAnswer } from '../gemini.ts';
 import type { Evidence } from '../../shared/types.ts';
 import { findStudyHadiths } from '../hadith.ts';
@@ -9,11 +10,26 @@ import { readLibraryItem } from '../libraryRead.ts';
 import { loadBookShelf } from '../bookShelf.ts';
 import { getVerses, searchQuranAyahs } from '../quran.ts';
 import { loadMukhtasar } from '../quranenc.ts';
+import { translateTextToLanguage } from '../ayahStudyService.ts';
 import type { BookRead, ResearchPorts } from './engine.ts';
 import { searchOpenAlex } from './science.ts';
 
 function aborted(signal: AbortSignal) {
   return Object.assign(new Error('aborted'), { name: 'AbortError' });
+}
+
+function mapHadith(hadith: Awaited<ReturnType<typeof loadHadeeth>>) {
+  return {
+    id: hadith.id,
+    title: hadith.title,
+    text: hadith.text,
+    arabic: hadith.arabic,
+    grade: hadith.grade,
+    attribution: hadith.attribution,
+    explanation: hadith.explanation,
+    url: hadith.sourceUrl,
+    version: hadith.sourceVersion ?? null,
+  };
 }
 
 export function defaultResearchPorts(): ResearchPorts {
@@ -22,23 +38,63 @@ export function defaultResearchPorts(): ResearchPorts {
       if (signal.aborted) throw aborted(signal);
       const found = await searchHadeeth(lang, phrase, page);
       if (signal.aborted) throw aborted(signal);
+      // English seeker phrasing against a ta/si catalogue often returns empty —
+      // fall back to the English catalogue; loadHadeeth + localizeText will render it.
+      if ((lang === 'ta' || lang === 'si') && found.items.length === 0) {
+        const en = await searchHadeeth('en', phrase, page);
+        if (signal.aborted) throw aborted(signal);
+        return en.items;
+      }
       return found.items;
     },
     async loadHadeeth(lang: Lang, id: string, signal: AbortSignal) {
       if (signal.aborted) throw aborted(signal);
-      const hadith = await loadHadeeth(lang, id);
-      if (signal.aborted) throw aborted(signal);
-      return {
-        id: hadith.id,
-        title: hadith.title,
-        text: hadith.text,
-        arabic: hadith.arabic,
-        grade: hadith.grade,
-        attribution: hadith.attribution,
-        explanation: hadith.explanation,
-        url: hadith.sourceUrl,
-        version: hadith.sourceVersion ?? null,
-      };
+      try {
+        const hadith = await loadHadeeth(lang, id);
+        if (signal.aborted) throw aborted(signal);
+        const mapped = mapHadith(hadith);
+        if (
+          (lang === 'ta' || lang === 'si')
+          && !passageMatchesLanguage({ text: mapped.text, role: 'source_text' }, lang)
+        ) {
+          // Native catalogue returned Latin prose — translate into the selected script.
+          const [text, title, explanation] = await Promise.all([
+            translateTextToLanguage(mapped.text, lang, 'en'),
+            mapped.title ? translateTextToLanguage(mapped.title, lang, 'en') : Promise.resolve(mapped.title),
+            mapped.explanation
+              ? translateTextToLanguage(mapped.explanation, lang, 'en')
+              : Promise.resolve(mapped.explanation),
+          ]);
+          if (signal.aborted) throw aborted(signal);
+          if (passageMatchesLanguage({ text, role: 'source_text' }, lang)) {
+            return { ...mapped, text, title: title || mapped.title, explanation: explanation || mapped.explanation };
+          }
+        }
+        return mapped;
+      } catch (err) {
+        if (signal.aborted) throw err;
+        if (lang !== 'ta' && lang !== 'si') throw err;
+        // Missing ta/si edition: open English and localize (engine gate still verifies script).
+        const en = await loadHadeeth('en', id);
+        if (signal.aborted) throw aborted(signal);
+        const mapped = mapHadith(en);
+        const [text, title, explanation] = await Promise.all([
+          translateTextToLanguage(mapped.text, lang, 'en'),
+          mapped.title ? translateTextToLanguage(mapped.title, lang, 'en') : Promise.resolve(mapped.title),
+          mapped.explanation
+            ? translateTextToLanguage(mapped.explanation, lang, 'en')
+            : Promise.resolve(mapped.explanation),
+        ]);
+        if (signal.aborted) throw aborted(signal);
+        return { ...mapped, text, title: title || mapped.title, explanation: explanation || mapped.explanation };
+      }
+    },
+    async localizeText(text: string, targetLang: Lang, sourceLang = 'en', signal?: AbortSignal) {
+      if (signal?.aborted) throw aborted(signal);
+      if (!text.trim() || targetLang === 'en') return text;
+      const translated = await translateTextToLanguage(text, targetLang, sourceLang);
+      if (signal?.aborted) throw aborted(signal);
+      return translated || text;
     },
     async searchStudyHadith(lang, question, phrases, collectionIds, signal) {
       if (signal.aborted) throw aborted(signal);

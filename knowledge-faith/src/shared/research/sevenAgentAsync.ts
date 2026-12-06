@@ -26,11 +26,26 @@ export const SEVEN_AGENT_ASYNC_TERMINAL = new Set<SevenAgentAsyncStage>(['ready'
 /** Soft client poll cadence — Comparative uses 1s; Islamic Deep Research uses 2s. */
 export const SEVEN_AGENT_ASYNC_POLL_MS = 2_000;
 
-/** Backend synthesis budget for multi-verse ta/si queries (avoids Railway edge cutoffs via async poll). */
-export const SEVEN_AGENT_SYNTHESIS_BUDGET_MS = 120_000;
+/**
+ * Shared Stage-1 synthesis deadline (Anthropic first attempt + Gemini failover share this).
+ * Previously each provider got a fresh 120s → Anthropic timeout alone burned the client soft wait.
+ */
+export const SEVEN_AGENT_SYNTHESIS_BUDGET_MS = 150_000;
 
-/** Client soft wait: budget + buffer for post-synthesis localize / hydrate. */
-export const SEVEN_AGENT_ASYNC_MAX_POLLS = 90; // 90 × 2s ≈ 3 minutes
+/** Anthropic first-pass cap so Gemini still has budget after a slow/failed Claude call. */
+export const SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS = 75_000;
+
+/**
+ * Show the “Still synthesizing…” notice after this many polls, but keep polling.
+ * 90 × 2s ≈ 3 minutes — matches the old hard soft-timeout that abandoned jobs mid-failover.
+ */
+export const SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS = 90;
+
+/**
+ * Hard client wait: Stage-1 shared budget + Stage-2 roundtable + localize headroom.
+ * 180 × 2s ≈ 6 minutes. Do not stop polling at the soft-message threshold.
+ */
+export const SEVEN_AGENT_ASYNC_MAX_POLLS = 180;
 
 export type SevenAgentAsyncStageCopy = {
   label: Record<Lang, string>;

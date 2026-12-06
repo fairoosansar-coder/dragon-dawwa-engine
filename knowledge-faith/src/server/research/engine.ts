@@ -44,7 +44,7 @@ import { contentHash, createContentIndex, type ContentIndex } from './contentInd
 import { buildAgentContributions, type OpenedBook, type TafsirAttempt } from './contributions.ts';
 import { openHadeethEncForQuestion } from './hadeethOpen.ts';
 import { dedupePassages } from '../../shared/research/corroboration.ts';
-import { asksWhen, commentaryAccompaniesOpenedAyah, discussesApplication, isOpenedAyah, materialParts, passageMatchesLanguage, recordsPractice, retainRelevantPassages, reviewMaterialCoverage, timingClause } from '../../shared/research/materialCoverage.ts';
+import { asksWhen, commentaryAccompaniesOpenedAyah, discussesApplication, isOpenedAyah, materialParts, passageMatchesLanguage, recordsPractice, retainRelevantPassages, reviewMaterialCoverage, timingClause, wrongLanguageCoverageNote } from '../../shared/research/materialCoverage.ts';
 import { auditCanonicalBounds } from '../../shared/research/canonicalBounds.ts';
 import {
   CONFIDENCE_NOTE,
@@ -212,6 +212,11 @@ export interface ResearchPorts {
   ): Promise<{ ok: true; spans: { locator: string; text: string; url: string }[] } | { ok: false; detail: string }>;
   searchBooks?(lang: Lang, question: string, signal: AbortSignal): Promise<{ id: number; title: string }[]>;
   readBook?(lang: Lang, id: number, signal: AbortSignal): Promise<BookRead>;
+  /**
+   * When a catalogue opens English/Arabic prose for ta/si, localize into the selected
+   * script before the language gate discards it. Missing/failed localization stays honest.
+   */
+  localizeText?(text: string, targetLang: Lang, sourceLang?: string, signal?: AbortSignal): Promise<string>;
 }
 
 export interface BookRead {
@@ -718,26 +723,32 @@ export async function executeResearch(input: {
           });
         }
         for (const record of opened.records) {
-          if (!passageMatchesLanguage({ text: record.text, role: 'source_text' }, input.language)) {
-            pushCoverage({
-              kind: 'language_unavailable',
-              provider: 'HadeethEnc',
-              detail: `HadeethEnc ${record.id} was opened in another language. The ${input.language} translation is missing. That is not a finding that the subject is absent.`,
-            });
-            continue;
+          let localized = record;
+          if (!passageMatchesLanguage({ text: localized.text, role: 'source_text' }, input.language)) {
+            const next = await localizeHadithRecordForLanguage(localized, input.language, input.ports, signal);
+            if (!next || !passageMatchesLanguage({ text: next.text, role: 'source_text' }, input.language)) {
+              pushCoverage({
+                kind: 'language_unavailable',
+                provider: 'HadeethEnc',
+                detail: `HadeethEnc ${record.id} was opened in another language. The ${input.language} translation is missing. That is not a finding that the subject is absent.`,
+              });
+              continue;
+            }
+            localized = { ...record, ...next };
           }
-          const blob = `${record.text}\n${record.arabic ?? ''}`;
+          // Relevance uses original + localized wording so EN seeker phrasing still matches after ta/si MT.
+          const blob = `${localized.text}\n${record.text}\n${localized.arabic ?? ''}`;
           const supported = supportsNarration(input.question, blob) || plan.subquestions.some(sub => supportsNarration(sub.text, blob));
           if (!supported) {
             pushCoverage({
               kind: 'no_relevant_evidence',
               provider: 'HadeethEnc',
-              detail: `HadeethEnc ${record.id} was opened. Its text did not contain a content term from the question, so it is not cited.`,
+              detail: `HadeethEnc ${localized.id} was opened. Its text did not contain a content term from the question, so it is not cited.`,
             });
             continue;
           }
-          const hash = remember('HadeethEnc', record.id, contentHash(record.text), record.text);
-          passages.push(hadithPassage(record, input.language, clock().toISOString(), hash, 'source_text'));
+          const hash = remember('HadeethEnc', localized.id, contentHash(localized.text), localized.text);
+          passages.push(hadithPassage(localized, input.language, clock().toISOString(), hash, 'source_text'));
         }
         if (!opened.records.length && !opened.providerFailed) {
           pushCoverage({
@@ -1561,13 +1572,26 @@ export async function executeResearch(input: {
           const found = await timed('HadeethEnc', () => attempt(() => input.ports.searchHadeeth(input.language, unused, 1, signal), signal));
           const candidate = found.find(item => !passages.some(passage => passage.source.id === item.id));
           if (candidate && allow('HadeethEnc')) {
-            const record = await timed('HadeethEnc', () => attempt(() => input.ports.loadHadeeth(input.language, candidate.id, signal), signal));
-            const blob = `${record.text}\n${record.arabic ?? ''}`;
-            if (supportsNarration(input.question, blob) || plan.subquestions.some(sub => supportsNarration(sub.text, blob))) {
-              const hash = remember('HadeethEnc', record.id, contentHash(record.text), record.text);
-              const passage = hadithPassage(record, input.language, clock().toISOString(), hash, 'source_text');
-              passage.context = `${passage.context ?? ''} Follow-up retrieval for an unresolved part. A recorded practice is not a new ruling.`.trim();
-              passages.push(passage);
+            const opened = await timed('HadeethEnc', () => attempt(() => input.ports.loadHadeeth(input.language, candidate.id, signal), signal));
+            let record: HadithRecord | null = opened;
+            if (!passageMatchesLanguage({ text: opened.text, role: 'source_text' }, input.language)) {
+              record = await localizeHadithRecordForLanguage(opened, input.language, input.ports, signal);
+              if (!record) {
+                pushCoverage({
+                  kind: 'language_unavailable',
+                  provider: 'HadeethEnc',
+                  detail: `HadeethEnc ${opened.id} was opened in another language. The ${input.language} translation is missing. That is not a finding that the subject is absent.`,
+                });
+              }
+            }
+            if (record) {
+              const blob = `${record.text}\n${record.arabic ?? ''}`;
+              if (supportsNarration(input.question, blob) || plan.subquestions.some(sub => supportsNarration(sub.text, blob))) {
+                const hash = remember('HadeethEnc', record.id, contentHash(record.text), record.text);
+                const passage = hadithPassage(record, input.language, clock().toISOString(), hash, 'source_text');
+                passage.context = `${passage.context ?? ''} Follow-up retrieval for an unresolved part. A recorded practice is not a new ruling.`.trim();
+                passages.push(passage);
+              }
             }
           }
         } catch (err) {
@@ -1608,7 +1632,7 @@ export async function executeResearch(input: {
         researchAnswer = {
           paragraphs: [{
             text: missingTranslation
-              ? `The opened text is not in the selected language (${input.language}). A missing translation is not a finding that the subject is absent. This is not a completed answer.`
+              ? `${wrongLanguageCoverageNote(input.language)} This is not a completed answer.`
               : 'A passage that answers the question was not opened. This is not a completed answer.',
             citations: [],
           }],
@@ -1872,6 +1896,41 @@ function parallelPassage(finding: { claim: string; excerpt: string; url: string;
     role: 'commentary',
     publishedGrade: null,
   };
+}
+
+/**
+ * Translate opened HadeethEnc prose into ta/si when the catalogue only has English
+ * (or another script). Returns null when localization is unavailable or failed.
+ */
+async function localizeHadithRecordForLanguage(
+  record: HadithRecord,
+  language: Lang,
+  ports: ResearchPorts,
+  signal: AbortSignal,
+): Promise<HadithRecord | null> {
+  if (language !== 'ta' && language !== 'si') return null;
+  if (!ports.localizeText) return null;
+  if (signal.aborted) throw abortError();
+  try {
+    const [text, title, explanation] = await Promise.all([
+      ports.localizeText(record.text, language, 'en', signal),
+      record.title ? ports.localizeText(record.title, language, 'en', signal) : Promise.resolve(record.title),
+      record.explanation
+        ? ports.localizeText(record.explanation, language, 'en', signal)
+        : Promise.resolve(record.explanation),
+    ]);
+    if (signal.aborted) throw abortError();
+    if (!passageMatchesLanguage({ text, role: 'source_text' }, language)) return null;
+    return {
+      ...record,
+      text,
+      title: title || record.title,
+      explanation: explanation || record.explanation,
+    };
+  } catch (err) {
+    if (isAbort(err, signal)) throw err;
+    return null;
+  }
 }
 
 function hadithPassage(

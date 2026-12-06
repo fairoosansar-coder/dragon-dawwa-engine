@@ -50,7 +50,11 @@ import {
   buildGuaranteedSevenAgentStudioCues,
 } from '../shared/research/sevenAgentStudioCues.ts';
 import type { ComparativeStudioCue } from '../shared/research/comparative.ts';
-import type { SevenAgentAsyncStage } from '../shared/research/sevenAgentAsync.ts';
+import {
+  SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS,
+  SEVEN_AGENT_SYNTHESIS_BUDGET_MS,
+  type SevenAgentAsyncStage,
+} from '../shared/research/sevenAgentAsync.ts';
 
 /** Stamp ids/chapters and guarantee documentary studio cues on any dossier. */
 function withSevenAgentStudioAudio(
@@ -870,8 +874,11 @@ function preferSynthesisFail(
   return nextRank >= curRank ? next : current;
 }
 
-/** ~120s budget so complex multi-verse ta/si queries finish under async poll (not Railway HTTP). */
-const SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 120_000;
+/**
+ * Shared Stage-1 deadline for Anthropic→Gemini failover (see SEVEN_AGENT_SYNTHESIS_BUDGET_MS).
+ * Do not give each provider a fresh full budget — that burned past the client soft wait on ta/si.
+ */
+const SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = SEVEN_AGENT_SYNTHESIS_BUDGET_MS;
 /** Live Gemini synthesis chain — see resolveGeminiSynthesisModels (3.5/3.6 before retired 2.5). */
 const GEMINI_SYNTHESIS_MODELS = resolveGeminiSynthesisModels();
 
@@ -886,6 +893,8 @@ async function synthesizeDynamicDossierPayload(
   ].join('\n\n');
   const user = dossierSynthesisUserPrompt(question, evidencePacket, language);
   const prompt = `${system}\n\n${user}`;
+  const deadlineMs = Date.now() + SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS;
+  const remainingMs = () => Math.max(8_000, deadlineMs - Date.now());
 
   // null until a provider actually fails — never seed MISSING_KEY while Gemini may still run.
   let lastFail: Extract<SynthesisAttempt, { ok: false }> | null = null;
@@ -896,12 +905,13 @@ async function synthesizeDynamicDossierPayload(
       return null;
     }
     try {
+      const anthBudget = Math.min(SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS, remainingMs());
       const { value, model } = await completeAnthropicJson<Partial<GeneratedDossierPayload>>({
         system,
         user,
         // Stage 1 deep dossiers (01–06) + Stage 2 Bayan need headroom beyond shallow stubs.
         maxTokens: 16384,
-        signal: AbortSignal.timeout(SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS),
+        signal: AbortSignal.timeout(anthBudget),
       });
       const payload = normalizeGeneratedDossier(value);
       if (dossierPayloadComplete(payload)) {
@@ -939,19 +949,19 @@ async function synthesizeDynamicDossierPayload(
       return null;
     }
     try {
-      // Overall budget + fresh per-model timeouts inside generateJsonWithModels so a
-      // hung flash attempt cannot block pro / 3.8 / latest failover.
+      // Remaining shared budget only — never a fresh 150s after Anthropic already ran.
+      const gemBudget = remainingMs();
       const geminiModels = [...GEMINI_SYNTHESIS_MODELS];
       const { value, model } = await generateJsonWithModels<GeneratedDossierPayload>(
         prompt,
         geminiDossierSchema,
         geminiModels,
-        AbortSignal.timeout(SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS),
+        AbortSignal.timeout(gemBudget),
         // Prefer ~22s per healthy model; remaining-budget clamp keeps later fallbacks usable
         // after instant 404s without starving a real dossier attempt down to ~12s.
         {
           perModelTimeoutMs: SYNTHESIS_PREFERRED_PER_MODEL_MS,
-          overallBudgetMs: SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS,
+          overallBudgetMs: gemBudget,
         },
       );
       const payload = normalizeGeneratedDossier(value);
@@ -2352,7 +2362,8 @@ export async function runSevenAgentResearch(
   // v9: two-stage deep synthesis (01–06 primary-text depth + 8-voice documentary Roundtable).
   // Tamil-only Bayan revision: invalidate disk-cached ta dossiers so Pechu Tamizh style regenerates
   // without busting en/si cache entries.
-  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v2' : '';
+  // v3: bust pre-translate-on-miss / pre-shared-budget ta boards that hung or leaked EN stubs.
+  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v3' : '';
   const hash = createHash('sha256')
     .update(`seven-agent-v9|${lang}|${cacheIdentity}${taBayanRevision}`)
     .digest('hex')

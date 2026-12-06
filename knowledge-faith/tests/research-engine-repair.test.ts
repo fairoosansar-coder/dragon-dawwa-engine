@@ -129,8 +129,8 @@ describe('shared engine repair', () => {
     });
     assert.equal(missing.dossier.passages.length, 0);
     assert.equal(missing.job.coverage.some(note => note.kind === 'language_unavailable'), true);
-    assert.match(missing.dossier.answer?.paragraphs.map(paragraph => paragraph.text).join(' ') ?? '', /selected language/);
-    assert.match(missing.dossier.answer?.paragraphs.map(paragraph => paragraph.text).join(' ') ?? '', /not a finding that the subject is absent/);
+    assert.match(missing.dossier.answer?.paragraphs.map(paragraph => paragraph.text).join(' ') ?? '', /විවෘත පෙළ තෝරාගත් භාෂාවෙන්|selected language/);
+    assert.match(missing.dossier.answer?.paragraphs.map(paragraph => paragraph.text).join(' ') ?? '', /විෂය නොමැති බවක් නොවේ|not a finding that the subject is absent/);
     assert.equal(missing.job.investigation === 'complete', false);
   });
 

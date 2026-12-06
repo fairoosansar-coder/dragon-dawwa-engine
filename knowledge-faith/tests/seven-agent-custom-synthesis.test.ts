@@ -42,7 +42,7 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /sevenAgentLiveSynthesisEnabled/);
     assert.match(sevenAgentSource, /Anthropic→Gemini roundtable fallback reason/);
     assert.match(sevenAgentSource, /seven-agent-v9/);
-    assert.match(sevenAgentSource, /ta-bayan-pechu-v2/);
+    assert.match(sevenAgentSource, /ta-bayan-pechu-v3/);
     assert.match(sevenAgentSource, /maxTokens:\s*16384/);
     assert.match(sevenAgentSource, /seekerSubQuestionOutline/);
     assert.match(sevenAgentSource, /Ibn Kath/);
@@ -58,7 +58,7 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /confidenceScore: null/);
     assert.match(sevenAgentSource, /sources_only/);
     assert.match(sevenAgentSource, /hydrateRetrievedPassagesFromResearchJobs/);
-    assert.match(sevenAgentSource, /SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 120_000/);
+    assert.match(sevenAgentSource, /SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = SEVEN_AGENT_SYNTHESIS_BUDGET_MS/);
     assert.match(sevenAgentSource, /\[7-agent-synthesis-failed\]/);
     assert.match(sevenAgentSource, /classifySynthesisError/);
     assert.match(sevenAgentSource, /preferSynthesisFail/);
