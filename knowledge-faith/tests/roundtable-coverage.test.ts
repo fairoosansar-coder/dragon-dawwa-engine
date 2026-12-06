@@ -64,9 +64,9 @@ describe('roundtable coverage', () => {
       ],
       passages: [{ locator: 'Surah 2, ayah 238', text: 'Guard the prayers, and the middle prayer, and stand before Allah with devotion.', provider: 'QuranEnc', role: 'translation' }],
     });
-    assert.equal(quran.script.lines.some(line => line.speaker === 'Dr. Layla al-Qasimi'), true);
+    assert.equal(quran.script.lines.some(line => line.speaker === 'Dr. Layla al-Kasimi'), true);
     assert.equal(quran.script.lines.some(line => line.speaker === 'Dr. Zainab al-Mubarak'), true);
-    assert.equal(quran.script.lines.some(line => line.speaker === 'Sheikh Yusuf al-Azhari'), false);
+    assert.equal(quran.script.lines.some(line => line.speaker === 'Shaykh Yusuf al-Azhari'), false);
     assert.equal(quran.script.lines.some(line => line.speaker === 'Dr. Amina al-Kindi'), false);
     assert.match(quran.spoken, /Guard the prayers/);
     assert.match(quran.spoken, /stays open/);
@@ -104,7 +104,7 @@ describe('roundtable coverage', () => {
       passages: [{ locator: 'The Battle of Badr', text: 'The Battle of Badr is a named campaign in the second year after the Hijrah.', provider: 'IslamHouse', role: 'source_text' }],
     });
     assert.match(history.spoken, /named campaign/);
-    assert.equal(history.script.lines.some(line => line.speaker === 'Dr. Layla al-Qasimi'), true);
+    assert.equal(history.script.lines.some(line => line.speaker === 'Dr. Layla al-Kasimi'), true);
     assert.equal(history.script.lines.some(line => line.speaker === 'Dr. Tariq al-Mansoor'), true);
     assert.doesNotMatch(history.spoken, /disagreement/i);
 
@@ -118,7 +118,7 @@ describe('roundtable coverage', () => {
     });
     assert.match(compared.spoken, /disagreement/i);
     assert.match(compared.spoken, /did not choose a side|will not invent a side/i);
-    assert.equal(compared.script.lines.some(line => line.speaker === 'Sheikh Yusuf al-Azhari'), true);
+    assert.equal(compared.script.lines.some(line => line.speaker === 'Shaykh Yusuf al-Azhari'), true);
 
     const counted = spokenOf({
       question: 'What is the difference between zakat and sadaqah?',
@@ -327,7 +327,7 @@ describe('roundtable coverage', () => {
         role: 'source_text',
       }],
     });
-    assert.equal(weakened.script.lines.some(line => line.speaker === 'Sheikh Imran al-Hasani'), false);
+    assert.equal(weakened.script.lines.some(line => line.speaker === 'Shaykh Imran al-Hasani'), false);
     assert.match(weakened.spoken, /one year and one month/);
   });
 });

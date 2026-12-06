@@ -1,10 +1,16 @@
 /**
- * Classic High-Energy 7-Agent Roundtable cast:
- * Feroz→Chris, Tariq→Daniel, Farhan→Bill, Zainab→Sarah.
+ * 7-Agent + Host Roundtable cast — voices from the canonical agentRegistry.
  * EN/TA: ElevenLabs eleven_v3. SI: Google Gemini-TTS si-LK with distinct pitch/rate + ElevenLabs fallback.
  */
 
 import type { Lang } from '../../shared/sources.ts';
+import {
+  AGENT_REGISTRY,
+  STUDIO_CAST_ORDER,
+  assertDistinctElevenLabsVoiceIds,
+  studioCastIdForSpeaker,
+  type StudioCastId,
+} from '../../shared/agentRegistry.ts';
 import { cleanSpeakableBayanText } from '../../shared/research/bayanAudio.ts';
 import {
   googleTtsConfigured,
@@ -14,7 +20,8 @@ import {
 } from './bayanVoices.ts';
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
 
-export type RoundtableSeat = 'host' | 'hadith' | 'fiqh' | 'science';
+/** @deprecated Prefer StudioCastId — kept for older 4-seat call sites. */
+export type RoundtableSeat = StudioCastId;
 
 /** Honor client cancel AND a hard upstream timeout (routes always pass cancel.signal). */
 function signalWithTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
@@ -26,7 +33,7 @@ function signalWithTimeout(signal: AbortSignal | undefined, ms: number): AbortSi
 }
 
 export interface RoundtableStudioVoice {
-  seat: RoundtableSeat;
+  seat: StudioCastId;
   label: string;
   elevenLabsVoiceId: string;
   elevenLabsName: string;
@@ -34,54 +41,30 @@ export interface RoundtableStudioVoice {
   siRate: number;
   /** Google si-LK pitch */
   siPitch: number;
+  siVoiceName: string;
 }
 
-/** Chris / Daniel / Bill / Sarah — classic 4-voice scholarly cast. */
-export const ROUNDTABLE_STUDIO_CAST: Record<RoundtableSeat, RoundtableStudioVoice> = {
-  host: {
-    seat: 'host',
-    label: 'Brother Feroz (Host)',
-    elevenLabsVoiceId: 'iP95p4xoKVk53GoZ742B', // Chris
-    elevenLabsName: 'Chris',
-    siRate: 1.0,
-    siPitch: -0.5,
-  },
-  hadith: {
-    seat: 'hadith',
-    label: 'Dr. Tariq al-Mansoor',
-    elevenLabsVoiceId: 'onwK4e9ZLuTAKqWW03F9', // Daniel
-    elevenLabsName: 'Daniel',
-    siRate: 0.95,
-    siPitch: -1.5,
-  },
-  fiqh: {
-    seat: 'fiqh',
-    label: 'Shaykh Farhan al-Rashed',
-    elevenLabsVoiceId: 'pqHfZKP75CvOlQylNhV4', // Bill
-    elevenLabsName: 'Bill',
-    siRate: 0.92,
-    siPitch: -2.0,
-  },
-  science: {
-    seat: 'science',
-    label: 'Dr. Zainab al-Mubarak',
-    // Premade "Sarah" (EXAVITQu4A2F3k1lPXUK) returns HTTP 404 on this account's eleven_v3 path.
-    // Use Rachel (widely available premade) unless overridden.
-    elevenLabsVoiceId: (
-      process.env.ELEVENLABS_SCIENCE_VOICE_ID || '21m00Tcm4TlvDq8ikWAM'
-    ).trim(), // Rachel
-    elevenLabsName: 'Sarah',
-    siRate: 0.96,
-    siPitch: 0.5,
-  },
-};
+function voiceFromRegistry(id: StudioCastId): RoundtableStudioVoice {
+  const entry = AGENT_REGISTRY[id];
+  return {
+    seat: id,
+    label: entry.name,
+    elevenLabsVoiceId: entry.elevenLabsVoiceId,
+    elevenLabsName: entry.elevenLabsName,
+    siRate: entry.siGoogle.rate,
+    siPitch: entry.siGoogle.pitch,
+    siVoiceName: entry.siGoogle.voiceName,
+  };
+}
 
-export function roundtableSeatForSpeaker(speaker: string): RoundtableSeat {
-  const s = speaker.toLowerCase();
-  if (/zainab|amina|kindi|science|foresight|mubarak/.test(s)) return 'science';
-  if (/farhan|fiqh|consensus|rashed|usul|mantiq/.test(s)) return 'fiqh';
-  if (/tariq|hadith|seerah|mansoor|layla|imran|qasimi/.test(s)) return 'hadith';
-  return 'host';
+/** Host + Agents 01–07 — canonical scholarly cast (no Chris/Daniel/Bill/Sarah labels). */
+export const ROUNDTABLE_STUDIO_CAST: Record<StudioCastId, RoundtableStudioVoice> =
+  Object.fromEntries(
+    STUDIO_CAST_ORDER.map(id => [id, voiceFromRegistry(id)]),
+  ) as Record<StudioCastId, RoundtableStudioVoice>;
+
+export function roundtableSeatForSpeaker(speaker: string): StudioCastId {
+  return studioCastIdForSpeaker(speaker);
 }
 
 export function roundtableVoiceForSpeaker(speaker: string): RoundtableStudioVoice {
@@ -169,23 +152,15 @@ async function synthesizeElevenV3Voice(input: {
 
 const SI_GEMINI_MODEL = 'gemini-2.5-flash-tts';
 
-/** Distinct Gemini-TTS voices for si-LK (no Classic Standard-A/B/C catalog). */
-const SI_GEMINI_VOICE_BY_SEAT: Record<RoundtableSeat, string> = {
-  host: 'Puck',
-  hadith: 'Charon',
-  fiqh: 'Orus',
-  science: 'Kore',
-};
-
 async function synthesizeGoogleSiSeat(input: {
   text: string;
-  seat: RoundtableSeat;
+  seat: StudioCastId;
   signal?: AbortSignal;
 }): Promise<BayanVoiceClip | null> {
   const apiKey = resolveGoogleTtsApiKey();
   if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) return null;
   const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
-  const voiceName = SI_GEMINI_VOICE_BY_SEAT[input.seat];
+  const voiceName = cast.siVoiceName;
   const pacePrompt =
     `Speak natural conversational Sinhala for a scholarly roundtable. `
     + `Seat=${input.seat}. Relative pace ${cast.siRate}, pitch bias ${cast.siPitch}.`;
@@ -242,7 +217,7 @@ async function synthesizeGoogleSiSeat(input: {
 }
 
 /**
- * Synthesize one classic roundtable turn with language-aware routing.
+ * Synthesize one roundtable turn with language-aware routing for Host + Agents 01–07.
  */
 export async function synthesizeRoundtableStudioVoice(input: {
   text: string;
@@ -296,13 +271,13 @@ export async function synthesizeRoundtableStudioVoice(input: {
 export function roundtableTtsRouteSummary(lang: Lang): {
   primary: BayanTtsProvider;
   model: string;
-  cast: Array<{ seat: RoundtableSeat; voice: string }>;
+  cast: Array<{ seat: StudioCastId; voice: string }>;
 } {
-  const cast = (Object.keys(ROUNDTABLE_STUDIO_CAST) as RoundtableSeat[]).map(seat => ({
+  const cast = STUDIO_CAST_ORDER.map(seat => ({
     seat,
     voice:
       lang === 'si' && googleTtsConfigured()
-        ? `gemini-si:${SI_GEMINI_VOICE_BY_SEAT[seat]}`
+        ? `gemini-si:${ROUNDTABLE_STUDIO_CAST[seat].siVoiceName}`
         : ROUNDTABLE_STUDIO_CAST[seat].elevenLabsName,
   }));
   if (lang === 'si') {
@@ -314,9 +289,5 @@ export function roundtableTtsRouteSummary(lang: Lang): {
 }
 
 export function assertDistinctRoundtableVoiceIds(): string[] {
-  const ids = Object.values(ROUNDTABLE_STUDIO_CAST).map(v => v.elevenLabsVoiceId);
-  if (new Set(ids).size !== ids.length) {
-    throw new Error('Roundtable studio cast has duplicate ElevenLabs voiceIds');
-  }
-  return ids;
+  return assertDistinctElevenLabsVoiceIds();
 }

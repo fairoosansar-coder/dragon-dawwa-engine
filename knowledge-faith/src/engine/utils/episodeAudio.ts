@@ -1,8 +1,22 @@
+import {
+  agentRegistryEntryForSpeaker,
+  type AgentRegistryEntry,
+} from '../../shared/agentRegistry.ts';
+
 const DB_NAME = 'dragon-dawwa';
 const STORE = 'episode-audio';
 
 export function episodeAudioKey(language: string, revision: string, question: string): string {
   return `${language}:${revision}:${question.trim().slice(0, 180)}`;
+}
+
+/** Resolve a roundtable speaker to the canonical Host/01–07 registry entry (voices 1:1). */
+export function episodeSpeakerCast(speaker: string): AgentRegistryEntry {
+  return agentRegistryEntryForSpeaker(speaker);
+}
+
+export function episodeSpeakerElevenLabsVoiceId(speaker: string): string {
+  return episodeSpeakerCast(speaker).elevenLabsVoiceId;
 }
 
 function openDb(): Promise<IDBDatabase | null> {

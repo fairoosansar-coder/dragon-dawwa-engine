@@ -54,18 +54,22 @@ describe('Meditative Bayan dual-voice script', () => {
 });
 
 describe('Classic roundtable voice cast', () => {
-  it('maps Feroz/Tariq/Farhan/Zainab to Chris/Daniel/Bill/Sarah with distinct IDs', () => {
-    assert.equal(ROUNDTABLE_STUDIO_CAST.host.elevenLabsName, 'Chris');
-    assert.equal(ROUNDTABLE_STUDIO_CAST.hadith.elevenLabsName, 'Daniel');
-    assert.equal(ROUNDTABLE_STUDIO_CAST.fiqh.elevenLabsName, 'Bill');
-    assert.equal(ROUNDTABLE_STUDIO_CAST.science.elevenLabsName, 'Sarah');
-    // Premade Sarah UUID 404s on eleven_v3 for this account — default to Rachel.
-    assert.notEqual(ROUNDTABLE_STUDIO_CAST.science.elevenLabsVoiceId, 'EXAVITQu4A2F3k1lPXUK');
+  it('maps Host + Agents 01–07 to canonical ElevenLabs voice_ids', () => {
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.elevenLabsVoiceId, 'iP95p4xoKVk53GoZ742B');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].elevenLabsVoiceId, 'pFZP5JQG7iQjIQuC4Bku');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['02'].elevenLabsVoiceId, 'onwK4e9ZLuTAKqWW03F9');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['03'].elevenLabsVoiceId, 'JBFqnCBsd6RMkjVDRZzb');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['04'].elevenLabsVoiceId, 'pqHfZKP75CvOlQylNhV4');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['05'].elevenLabsVoiceId, 'Xb7hH8MSUJpSbSDYk0k2');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['06'].elevenLabsVoiceId, 'EXAVITQu4vr4xnSDxMaL');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId, 'nPczCjzI2devNBz1zQrb');
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.elevenLabsName, 'Brother Feroz');
     assert.equal(roundtableSeatForSpeaker('Brother Feroz (Host)'), 'host');
-    assert.equal(roundtableSeatForSpeaker('Dr. Tariq al-Mansoor'), 'hadith');
-    assert.equal(roundtableSeatForSpeaker('Shaykh Farhan al-Rashed'), 'fiqh');
-    assert.equal(roundtableSeatForSpeaker('Dr. Zainab al-Mubarak'), 'science');
-    assert.equal(assertDistinctRoundtableVoiceIds().length, 4);
+    assert.equal(roundtableSeatForSpeaker('Dr. Layla al-Kasimi'), '01');
+    assert.equal(roundtableSeatForSpeaker('Dr. Tariq al-Mansoor'), '02');
+    assert.equal(roundtableSeatForSpeaker('Shaykh Farhan al-Rashed'), '04');
+    assert.equal(roundtableSeatForSpeaker('Dr. Zainab al-Mubarak'), '06');
+    assert.equal(assertDistinctRoundtableVoiceIds().length, 8);
   });
 
   it('routes EN/TA to eleven_v3 and SI to Gemini-TTS or eleven fallback', () => {

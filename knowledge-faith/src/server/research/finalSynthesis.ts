@@ -82,7 +82,7 @@ export function hostReconciliationUserPrompt(input: {
     input.language === 'ta'
       ? [
           'Compose podcast_script DIRECTLY in Pechu Tamizh / பேச்சுத் தமிழ் பயான் நடை — natural, heart-awakening spoken Tamil Bayan, not stiff textbook/newspaper Tamil. Do not draft English then translate.',
-          'Use warm conversational address when Sheikh Yusuf / host speaks to listeners (e.g. "என் அன்பான சகோதர சகோதரிகளே...", "கொஞ்சம் யோசிச்சுப் பாருங்க...", "இங்கேதான் நாம் ஒரு விஷயத்தைப் புரியணும்...").',
+          'Use warm conversational address when Shaykh Yusuf / host speaks to listeners (e.g. "என் அன்பான சகோதர சகோதரிகளே...", "கொஞ்சம் யோசிச்சுப் பாருங்க...", "இங்கேதான் நாம் ஒரு விஷயத்தைப் புரியணும்...").',
           'Keep Qur’anic Arabic terms reverent and clear (அல்லாஹ், தவக்குல், ஈமான், சுஜூத், அல்ஹம்துலில்லாஹ்).',
           'Anchor every moral takeaway to verified verses and Hadiths in OPENED AGENT FINDINGS — never invent citations.',
           'Never transliterate English into Tamil script (ban: "டீசிங் புக் அண்ட் விஸ்டம்", Latin "Wahy", "முகவர்").',

@@ -70,9 +70,9 @@ test('splitTextIntoSpeechLines keeps the full Tamil / English / Sinhala turn acr
 
 test('expandSpeakerTurnsToSpeechLines queues same-speaker chunks before the next speaker', () => {
   const expanded = expandSpeakerTurnsToSpeechLines([
-    { text: LONG_TAMIL_TURN, speaker: 'Dr. Layla al-Qasimi' },
+    { text: LONG_TAMIL_TURN, speaker: 'Dr. Layla al-Kasimi' },
     { text: 'குறுகிய அடுத்த திருப்பம்.', speaker: 'Brother Feroz' },
-    { text: LONG_SINHALA_TURN, speaker: 'Sheikh Yusuf al-Azhari' },
+    { text: LONG_SINHALA_TURN, speaker: 'Shaykh Yusuf al-Azhari' },
   ]);
 
   assert.ok(expanded.lines.length >= 4);
@@ -85,11 +85,11 @@ test('expandSpeakerTurnsToSpeechLines queues same-speaker chunks before the next
   const laylaChunks = expanded.lineTurnIndices.filter(i => i === 0).length;
   assert.ok(laylaChunks >= 2);
   assert.equal(
-    expanded.lineSpeakers.slice(0, laylaChunks).every(s => s === 'Dr. Layla al-Qasimi'),
+    expanded.lineSpeakers.slice(0, laylaChunks).every(s => s === 'Dr. Layla al-Kasimi'),
     true,
   );
   assert.equal(expanded.lineSpeakers[expanded.turnStartLineIndices[1]], 'Brother Feroz');
-  assert.equal(expanded.lineSpeakers[expanded.turnStartLineIndices[2]], 'Sheikh Yusuf al-Azhari');
+  assert.equal(expanded.lineSpeakers[expanded.turnStartLineIndices[2]], 'Shaykh Yusuf al-Azhari');
   // No turn advances until its own chunks are exhausted in order.
   let prev = -1;
   for (const turnIdx of expanded.lineTurnIndices) {
@@ -123,13 +123,13 @@ test('LineByLineTtsController plays every chunk of a long Tamil turn before the 
   await controller.startSession({
     sessionId: 'roundtable-long-ta',
     lines: [LONG_TAMIL_TURN, 'அடுத்த பேச்சாளர் சுருக்கம்.'],
-    lineSpeakers: ['Dr. Layla al-Qasimi', 'Brother Feroz'],
+    lineSpeakers: ['Dr. Layla al-Kasimi', 'Brother Feroz'],
     lang: 'ta',
   });
 
   await new Promise(r => setTimeout(r, 15));
   assert.equal(played.length, 1);
-  assert.equal(fetched[0]?.speaker, 'Dr. Layla al-Qasimi');
+  assert.equal(fetched[0]?.speaker, 'Dr. Layla al-Kasimi');
 
   // Drain all Layla chunks; Feroz must not appear until Layla is done.
   const expectedLayla = splitTextIntoSpeechLines(LONG_TAMIL_TURN).length;
@@ -139,7 +139,7 @@ test('LineByLineTtsController plays every chunk of a long Tamil turn before the 
   }
   assert.equal(played.length, expectedLayla);
   assert.equal(
-    fetched.slice(0, expectedLayla).every(f => f.speaker === 'Dr. Layla al-Qasimi'),
+    fetched.slice(0, expectedLayla).every(f => f.speaker === 'Dr. Layla al-Kasimi'),
     true,
   );
   assert.equal(
@@ -200,13 +200,13 @@ test('resolveSpeechStartChunkIndex skips empty turns and never treats source ind
     { text: 'First speakable turn.', speaker: 'Host' },
     { text: '   ', speaker: 'Silent' },
     { text: '', speaker: 'AlsoSilent' },
-    { text: 'After the gap.', speaker: 'Dr. Layla al-Qasimi' },
+    { text: 'After the gap.', speaker: 'Dr. Layla al-Kasimi' },
   ]);
   assert.deepEqual(expanded.turnStartLineIndices[0], 0);
   assert.equal(expanded.turnStartLineIndices[1], -1);
   assert.equal(expanded.turnStartLineIndices[2], -1);
   assert.equal(expanded.turnStartLineIndices[3], 1);
-  assert.equal(expanded.lineSpeakers[1], 'Dr. Layla al-Qasimi');
+  assert.equal(expanded.lineSpeakers[1], 'Dr. Layla al-Kasimi');
 
   // Clicking an empty turn jumps forward to the next speakable chunk (not chunk index 1/2).
   assert.equal(resolveSpeechStartChunkIndex(expanded.turnStartLineIndices, 1, expanded.lines.length), 1);
@@ -234,7 +234,7 @@ test('startSession click-to-play on empty turn starts the next speakable speaker
   await controller.startSession({
     sessionId: 'empty-turn-click',
     lines: ['Assalamu alaikum.', '', '   ', 'Closing from Yusuf.'],
-    lineSpeakers: ['Host', 'Ghost', 'AlsoGhost', 'Sheikh Yusuf al-Azhari'],
+    lineSpeakers: ['Host', 'Ghost', 'AlsoGhost', 'Shaykh Yusuf al-Azhari'],
     startIndex: 2, // unspeakable — must not start mid-queue as chunk index 2
     lang: 'en',
   });
@@ -243,7 +243,7 @@ test('startSession click-to-play on empty turn starts the next speakable speaker
   assert.equal(controller.getSnapshot().currentIndex, 1);
   assert.equal(controller.getSnapshot().lineSourceIndices[1], 3);
   assert.equal(fetched[0]?.text, 'Closing from Yusuf.');
-  assert.equal(fetched[0]?.speaker, 'Sheikh Yusuf al-Azhari');
+  assert.equal(fetched[0]?.speaker, 'Shaykh Yusuf al-Azhari');
 });
 
 test('currentSourceIndex stays on the original paragraph while multi-sentence chunks play', async () => {

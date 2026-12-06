@@ -59,8 +59,8 @@ const SPOTLIGHT_ASMA = [
 
 const FEATURED_CONTRIBUTORS = [
   {
-    id: 'drlaylaalqasimi',
-    name: 'Dr. Layla al-Qasimi',
+    id: 'drlaylaalkasimi',
+    name: 'Dr. Layla al-Kasimi',
     role: 'Qur’anic Studies Fellow',
     emblem: 'rub-el-hizb' as const,
     topic: 'Surah Al-Baqara 2:255',

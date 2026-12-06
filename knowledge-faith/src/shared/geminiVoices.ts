@@ -12,22 +12,22 @@ export const GEMINI_PREBUILT_VOICES = [
   'Zephyr',
   'Aoede',
   'Orus',
+  'Leda',
 ] as const;
 
 export type GeminiPrebuiltVoiceName = (typeof GEMINI_PREBUILT_VOICES)[number];
 
-/** Distinct voice per primary roundtable speaker. Yusuf must not share Fenrir with Tariq. */
+/** Distinct voice per Host + Agents 01–07 (aligned with agentRegistry si-LK profiles). */
 export const SEVEN_AGENT_GEMINI_VOICES = {
   host: 'Puck',
   feroz: 'Puck',
   layla: 'Kore',
   tariq: 'Fenrir',
   imran: 'Orus',
-  zainab: 'Zephyr',
-  /** Charon — distinct from Tariq (Fenrir). Amina keeps Aoede. */
-  yusuf: 'Charon',
-  amina: 'Aoede',
   farhan: 'Charon',
+  amina: 'Aoede',
+  zainab: 'Zephyr',
+  yusuf: 'Leda',
 } as const satisfies Record<string, GeminiPrebuiltVoiceName>;
 
 export function isGeminiPrebuiltVoiceName(value: unknown): value is GeminiPrebuiltVoiceName {
@@ -46,6 +46,7 @@ export function geminiVoiceNameForSpeaker(speaker: string): GeminiPrebuiltVoiceN
 
   if (
     s.includes('layla') ||
+    s.includes('kasimi') ||
     s.includes('qasimi') ||
     s.includes('agent 2') ||
     s.includes('isnad agent') ||
@@ -146,7 +147,7 @@ export function geminiVoiceNameForSpeaker(speaker: string): GeminiPrebuiltVoiceN
     || s.includes('buddhist')
     || (s.includes('buddh') && s.includes('desk'))
   ) {
-    return SEVEN_AGENT_GEMINI_VOICES.yusuf; // Charon — calm measured contrast
+    return 'Charon'; // calm measured contrast (keep distinct from Host/Islamic)
   }
 
   if (
@@ -186,7 +187,7 @@ export function comparativeHadithVoiceProfileForSpeaker(
 ): 'tariq' | 'yusuf' | 'noor' {
   const voice = geminiVoiceNameForSpeaker(speaker);
   if (voice === 'Kore' || voice === 'Zephyr' || voice === 'Aoede') return 'noor';
-  if (voice === 'Charon' || voice === 'Orus') return 'yusuf';
+  if (voice === 'Charon' || voice === 'Orus' || voice === 'Leda') return 'yusuf';
   return 'tariq';
 }
 
@@ -213,11 +214,12 @@ export function expectedSevenAgentVoiceCast(): ReadonlyArray<{
 }> {
   return [
     { speaker: 'Brother Feroz (Host)', voice: 'Puck' },
-    { speaker: 'Dr. Layla al-Qasimi', voice: 'Kore' },
+    { speaker: 'Dr. Layla al-Kasimi', voice: 'Kore' },
     { speaker: 'Dr. Tariq al-Mansoor', voice: 'Fenrir' },
-    { speaker: 'Sheikh Imran al-Hasani', voice: 'Orus' },
-    { speaker: 'Dr. Zainab al-Mubarak', voice: 'Zephyr' },
-    { speaker: 'Sheikh Yusuf al-Azhari', voice: 'Charon' },
+    { speaker: 'Shaykh Imran al-Hasani', voice: 'Orus' },
+    { speaker: 'Shaykh Farhan al-Rashed', voice: 'Charon' },
     { speaker: 'Dr. Amina al-Kindi', voice: 'Aoede' },
+    { speaker: 'Dr. Zainab al-Mubarak', voice: 'Zephyr' },
+    { speaker: 'Shaykh Yusuf al-Azhari', voice: 'Leda' },
   ];
 }

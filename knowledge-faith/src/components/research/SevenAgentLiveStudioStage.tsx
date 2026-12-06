@@ -1,55 +1,24 @@
 /**
  * Live studio atmosphere for the Islamic 7-Agent Roundtable:
- * Host / Tariq / Farhan / Zainab voice orbs + Ambience / Vocal-Duff telemetry pill.
+ * Host + Agents 01–07 named orbs with discipline badges + Ambience / Vocal-Duff telemetry pill.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Radio } from 'lucide-react';
 import { useAudioState } from '../../lib/audio.ts';
 import { profileFontClass } from '../../lib/typography.ts';
+import {
+  AGENT_REGISTRY,
+  STUDIO_CAST_ORDER,
+  sevenAgentCastPillLabel,
+  studioCastIdForSpeaker,
+  type StudioCastId,
+} from '../../shared/agentRegistry.ts';
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
 import type { RoundtableTurn } from '../../shared/sevenAgentTypes.ts';
 import type { Lang } from '../../shared/sources.ts';
 
-export type HubSeatId = 'host' | 'hadith' | 'fiqh' | 'science';
-
-const SEAT_META: Record<
-  HubSeatId,
-  { label: string; short: string; orb: string; glow: string }
-> = {
-  host: {
-    label: 'Brother Feroz (Host)',
-    short: 'Host',
-    orb: 'from-amber-300 via-amber-500 to-yellow-700',
-    glow: 'rgba(245, 158, 11, 0.55)',
-  },
-  hadith: {
-    label: 'Dr. Tariq al-Mansoor',
-    short: 'Hadith',
-    orb: 'from-emerald-300 via-teal-500 to-emerald-800',
-    glow: 'rgba(16, 185, 129, 0.55)',
-  },
-  fiqh: {
-    label: 'Shaykh Farhan al-Rashed',
-    short: 'Fiqh',
-    orb: 'from-orange-300 via-amber-500 to-stone-700',
-    glow: 'rgba(245, 158, 11, 0.45)',
-  },
-  science: {
-    label: 'Dr. Zainab al-Mubarak',
-    short: 'Science',
-    orb: 'from-cyan-200 via-teal-400 to-slate-600',
-    glow: 'rgba(45, 212, 191, 0.5)',
-  },
-};
-
-function seatForSpeaker(speaker: string): HubSeatId {
-  const s = speaker.toLowerCase();
-  if (/zainab|amina|kindi|science|foresight/.test(s)) return 'science';
-  if (/farhan|yusuf|fiqh|consensus|azhari/.test(s)) return 'fiqh';
-  if (/tariq|layla|hadith|seerah|mansoor|qasimi|imran/.test(s)) return 'hadith';
-  return 'host';
-}
+export type HubSeatId = StudioCastId;
 
 function useVocalAmplitude(active: boolean): number {
   const audioState = useAudioState();
@@ -58,9 +27,6 @@ function useVocalAmplitude(active: boolean): number {
   const phaseRef = useRef(0);
 
   useEffect(() => {
-    if (!active || (audioState.status !== 'playing' && !active)) {
-      // Still pulse when mix-only playback flags active without shared audio id.
-    }
     if (!active) {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -110,12 +76,12 @@ export function SevenAgentLiveStudioStage({
 }) {
   const amplitude = useVocalAmplitude(playing);
   const activeTurn = activeTurnIndex >= 0 ? turns[activeTurnIndex] : null;
-  const activeSeat = activeTurn ? seatForSpeaker(activeTurn.speaker) : null;
+  const activeSeat = activeTurn ? studioCastIdForSpeaker(activeTurn.speaker) : null;
 
-  const seats = useMemo(() => {
-    const order: HubSeatId[] = ['host', 'hadith', 'fiqh', 'science'];
-    return order.map(id => ({ id, meta: SEAT_META[id] }));
-  }, []);
+  const seats = useMemo(
+    () => STUDIO_CAST_ORDER.map(id => ({ id, meta: AGENT_REGISTRY[id] })),
+    [],
+  );
 
   const actId =
     activeTurn?.actId
@@ -170,37 +136,50 @@ export function SevenAgentLiveStudioStage({
               7-Agent Scholarly Roundtable
             </p>
           </div>
-          <div
-            data-testid="seven-agent-atmosphere-pill"
-            className="inline-flex max-w-full items-center gap-2 rounded-full border border-amber-400/40 bg-amber-950/40 px-3 py-1.5 text-[11px] font-bold text-amber-100"
-          >
-            <span className="truncate">{atmosphere}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              data-testid="seven-agent-cast-pill"
+              className="inline-flex max-w-full items-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-950/50 px-3 py-1.5 text-[11px] font-bold text-emerald-100"
+              title={seats.map(s => s.meta.name).join(' · ')}
+            >
+              <span className="truncate">{sevenAgentCastPillLabel(lang)}</span>
+            </div>
+            <div
+              data-testid="seven-agent-atmosphere-pill"
+              className="inline-flex max-w-full items-center gap-2 rounded-full border border-amber-400/40 bg-amber-950/40 px-3 py-1.5 text-[11px] font-bold text-amber-100"
+            >
+              <span className="truncate">{atmosphere}</span>
+            </div>
           </div>
         </div>
 
-        <div className="relative mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="relative mt-5 grid grid-cols-2 gap-3 xs:grid-cols-4 sm:grid-cols-4 lg:grid-cols-8">
           {seats.map(({ id, meta }) => {
             const isActive = playing && activeSeat === id;
             const scale = isActive ? 1 + amplitude * 0.35 : 1;
             const glow = isActive
-              ? `0 0 ${18 + amplitude * 28}px ${meta.glow}`
+              ? `0 0 ${18 + amplitude * 28}px ${meta.orb.glow}`
               : '0 0 0 transparent';
             return (
               <div
                 key={id}
                 data-testid={`seven-agent-orb-${id}`}
+                data-orb-name={meta.name}
                 data-orb-active={isActive ? 'true' : undefined}
-                className="flex flex-col items-center gap-2"
+                className="flex flex-col items-center gap-1.5 text-center"
               >
                 <div
-                  className={`h-14 w-14 rounded-full bg-gradient-to-br ${meta.orb} shadow-lg transition-transform duration-150 sm:h-16 sm:w-16`}
+                  className={`h-12 w-12 rounded-full bg-gradient-to-br ${meta.orb.gradient} shadow-lg transition-transform duration-150 sm:h-14 sm:w-14`}
                   style={{
                     transform: `scale(${scale})`,
                     boxShadow: glow,
                   }}
                 />
-                <span className="text-[10px] font-extrabold uppercase tracking-wide text-emerald-100/90">
-                  {meta.short}
+                <span className="max-w-[7.5rem] text-[10px] font-extrabold leading-tight text-emerald-50">
+                  {meta.name.replace(' (Host)', '')}
+                </span>
+                <span className="max-w-[7.5rem] text-[9px] font-semibold uppercase tracking-wide text-emerald-200/75">
+                  {meta.titles[lang] || meta.titles.en}
                 </span>
               </div>
             );

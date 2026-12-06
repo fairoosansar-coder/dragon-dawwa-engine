@@ -715,7 +715,7 @@ app.post(
         const chunks = chunkSpeechForTts(turn.text);
         for (let i = 0; i < chunks.length; i++) {
           assertNotCancelled();
-          // Classic High-Energy pack: Chris/Daniel/Bill/Sarah via eleven_v3 (SI → Google si-LK).
+          // Classic High-Energy pack: Host + Agents 01–07 via eleven_v3 (SI → Google si-LK).
           const voice = await synthesizeRoundtableStudioVoice({
             text: chunks[i]!,
             lang,

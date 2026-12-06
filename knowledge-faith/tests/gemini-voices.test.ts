@@ -16,11 +16,13 @@ import {
 } from '../src/shared/modernWorldBenchmarks.ts';
 
 describe('seven-agent Gemini voice mapping', () => {
-  it('assigns a distinct prebuilt voice to each of the seven speakers', () => {
+  it('assigns a distinct prebuilt voice to Host + Agents 01–07', () => {
     const cast = expectedSevenAgentVoiceCast();
     const voices = cast.map(item => item.voice);
-    assert.equal(new Set(voices).size, 7);
-    assert.equal(SEVEN_AGENT_GEMINI_VOICES.yusuf, 'Charon');
+    assert.equal(cast.length, 8);
+    assert.equal(new Set(voices).size, 8);
+    assert.equal(SEVEN_AGENT_GEMINI_VOICES.yusuf, 'Leda');
+    assert.equal(SEVEN_AGENT_GEMINI_VOICES.farhan, 'Charon');
     assert.equal(SEVEN_AGENT_GEMINI_VOICES.tariq, 'Fenrir');
     assert.notEqual(SEVEN_AGENT_GEMINI_VOICES.yusuf, SEVEN_AGENT_GEMINI_VOICES.tariq);
     assert.equal(SEVEN_AGENT_GEMINI_VOICES.amina, 'Aoede');
@@ -36,9 +38,9 @@ describe('seven-agent Gemini voice mapping', () => {
   });
 
   it('keeps Yusuf off Fenrir even for short labels', () => {
-    assert.equal(geminiVoiceNameForSpeaker('SHEIKH YUSUF'), 'Charon');
+    assert.equal(geminiVoiceNameForSpeaker('SHEIKH YUSUF'), 'Leda');
     assert.equal(geminiVoiceNameForSpeaker('DR. TARIQ'), 'Fenrir');
-    assert.equal(getGeminiVoiceForSpeaker('Yusuf al-Azhari').voiceName, 'Charon');
+    assert.equal(getGeminiVoiceForSpeaker('Yusuf al-Azhari').voiceName, 'Leda');
   });
 
   it('assigns distinct Gemini voices to Comparative roundtable speakers', () => {

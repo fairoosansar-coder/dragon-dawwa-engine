@@ -1157,7 +1157,7 @@ function IslamicSevenAgentResearchBoard({
     playLines(
       verdictSessionId,
       lines,
-      lines.map(() => 'Sheikh Yusuf al-Azhari'),
+      lines.map(() => 'Shaykh Yusuf al-Azhari'),
     );
   };
 
@@ -1167,7 +1167,7 @@ function IslamicSevenAgentResearchBoard({
     playLines(
       bayanSessionId,
       lines,
-      lines.map(() => 'Sheikh Yusuf al-Azhari'),
+      lines.map(() => 'Shaykh Yusuf al-Azhari'),
     );
   };
 

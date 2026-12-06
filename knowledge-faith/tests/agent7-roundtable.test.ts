@@ -101,7 +101,7 @@ describe('7-Agent Hadith Research & Roundtable with HadeethEnc (Agent 7)', () =>
     assert.equal(amina.personaName, 'Dr. Amina al-Kindi');
     assert.equal(amina.voiceName, 'Aoede');
     const yusuf = getGeminiVoiceForSpeaker('SHEIKH YUSUF');
-    assert.equal(yusuf.voiceName, 'Charon');
+    assert.equal(yusuf.voiceName, 'Leda');
     const tariq = getGeminiVoiceForSpeaker('DR. TARIQ');
     assert.equal(tariq.voiceName, 'Fenrir');
     assert.notEqual(yusuf.voiceName, tariq.voiceName);

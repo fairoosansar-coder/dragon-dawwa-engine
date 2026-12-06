@@ -197,14 +197,21 @@ export function parsePodcastLines(script: string): PodcastLine[] {
     } else if (
       upper.startsWith('DR. LAYLA:') ||
       upper.startsWith('DR. LAYLA (') ||
+      upper.startsWith('DR. LAYLA AL-KASIMI:') ||
       upper.startsWith('DR. LAYLA AL-QASIMI:') ||
       upper.startsWith('LAYLA:')
     ) {
-      speaker = 'Dr. Layla al-Qasimi';
-      text = speechAfterLabel(line, /^((DR\.\s*)?LAYLA(\s+AL-QASIMI)?(\s*\([^)]*\))?):\s*/i);
-    } else if (upper.startsWith('SHEIKH IMRAN:') || upper.startsWith('SHEIKH IMRAN AL-HASANI:') || upper.startsWith('IMRAN:')) {
-      speaker = 'Sheikh Imran al-Hasani';
-      text = speechAfterLabel(line, /^((SHEIKH\s*)?IMRAN(\s+AL-HASANI)?):\s*/i);
+      speaker = 'Dr. Layla al-Kasimi';
+      text = speechAfterLabel(line, /^((DR\.\s*)?LAYLA(\s+AL-KASIMI|\s+AL-QASIMI)?(\s*\([^)]*\))?):\s*/i);
+    } else if (
+      upper.startsWith('SHAYKH IMRAN:') ||
+      upper.startsWith('SHAYKH IMRAN AL-HASANI:') ||
+      upper.startsWith('SHEIKH IMRAN:') ||
+      upper.startsWith('SHEIKH IMRAN AL-HASANI:') ||
+      upper.startsWith('IMRAN:')
+    ) {
+      speaker = 'Shaykh Imran al-Hasani';
+      text = speechAfterLabel(line, /^((SHAYKH\s*|SHEIKH\s*)?IMRAN(\s+AL-HASANI)?):\s*/i);
     } else if (
       upper.startsWith('DR. ZAINAB:') ||
       upper.startsWith('DR. ZAINAB (') ||
@@ -213,9 +220,15 @@ export function parsePodcastLines(script: string): PodcastLine[] {
     ) {
       speaker = 'Dr. Zainab al-Mubarak';
       text = speechAfterLabel(line, /^((DR\.\s*)?ZAINAB(\s+AL-MUBARAK)?(\s*\([^)]*\))?):\s*/i);
-    } else if (upper.startsWith('SHEIKH YUSUF:') || upper.startsWith('SHEIKH YUSUF AL-AZHARI:') || upper.startsWith('YUSUF:')) {
-      speaker = 'Sheikh Yusuf al-Azhari';
-      text = speechAfterLabel(line, /^((SHEIKH\s*)?YUSUF(\s+AL-AZHARI)?):\s*/i);
+    } else if (
+      upper.startsWith('SHAYKH YUSUF:') ||
+      upper.startsWith('SHAYKH YUSUF AL-AZHARI:') ||
+      upper.startsWith('SHEIKH YUSUF:') ||
+      upper.startsWith('SHEIKH YUSUF AL-AZHARI:') ||
+      upper.startsWith('YUSUF:')
+    ) {
+      speaker = 'Shaykh Yusuf al-Azhari';
+      text = speechAfterLabel(line, /^((SHAYKH\s*|SHEIKH\s*)?YUSUF(\s+AL-AZHARI)?):\s*/i);
     } else if (
       upper.startsWith('SHAYKH FARHAN:') ||
       upper.startsWith('SHAYKH FARHAN (') ||

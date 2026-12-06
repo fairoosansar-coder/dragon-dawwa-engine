@@ -241,13 +241,13 @@ DR. TARIQ: Assalamu alaikum, listeners! I am Dr. Tariq al-Mansoor, head of the T
 
 [AUDIO CUE: SOFT PENCIL TAP / DESK PAPERS]
 
-DR. LAYLA: Greetings, everyone! I am Dr. Layla al-Qasimi, Senior Transmission Specialist at the Isnad Table. My job is mapping the chain of transmission. I verify direct hearing indicators like Sami'tu ('I heard') and Haddathana ('he narrated to us') versus ambiguous modes, checking historical meeting dates to detect broken links or hidden anomalies.
+DR. LAYLA: Greetings, everyone! I am Dr. Layla al-Kasimi, Senior Transmission Specialist at the Isnad Table. My job is mapping the chain of transmission. I verify direct hearing indicators like Sami'tu ('I heard') and Haddathana ('he narrated to us') versus ambiguous modes, checking historical meeting dates to detect broken links or hidden anomalies.
 
-SHEIKH IMRAN: Peace be upon you all. I am Sheikh Imran al-Hasani, Biographical Critic at the Rijal Table. When the transmission chain arrives at my table, I open the biographical dictionaries of Jarh wa Ta'dil—such as Tahdhib al-Tahdhib and Mizan al-I'tidal—to scrutinize each transmitter's character, truthfulness, and memory retention.
+SHEIKH IMRAN: Peace be upon you all. I am Shaykh Imran al-Hasani, Biographical Critic at the Rijal Table. When the transmission chain arrives at my table, I open the biographical dictionaries of Jarh wa Ta'dil—such as Tahdhib al-Tahdhib and Mizan al-I'tidal—to scrutinize each transmitter's character, truthfulness, and memory retention.
 
 DR. ZAINAB: Hello, listeners! I am Dr. Zainab al-Mubarak, Lead Investigator at the Shawahid and Matn Table. My table screens the actual text for hidden defects ('Ilal) and irregular deviations (Shudhudh). I check parallel corroborating paths and verify that the text does not clash with the Holy Quran or mass-transmitted Sunnah.
 
-SHEIKH YUSUF: Assalamu alaikum. I am Sheikh Yusuf al-Azhari, Comparative Grading Jurist. Once data from all tables is gathered, I synthesize historical rulings across schools of thought—from the early classical jurists down to contemporary scholars.
+SHEIKH YUSUF: Assalamu alaikum. I am Shaykh Yusuf al-Azhari, Comparative Grading Jurist. Once data from all tables is gathered, I synthesize historical rulings across schools of thought—from the early classical jurists down to contemporary scholars.
 
 [AUDIO CUE: DRAMATIC DRUM THUD]
 
@@ -259,7 +259,7 @@ DR. LAYLA: And from the Isnad table, Brother Feroz, this chain looks deceptively
 
 SHEIKH IMRAN: Brother Feroz, every individual narrator in this Syrian chain is formally Thiqah (trustworthy)—Yahya was a respected Qadi of Damascus and Thawran is dependable. That is why Shaykh al-Albani initially authenticated the chain on paper. But as Rijal critics know, individual trustworthiness cannot salvage a chain suffering from internal confusion!
 
-DR. ZAINAB: [Interjecting with urgency] Exactly, Sheikh Imran and Brother Feroz! This is where the hidden defect—the 'Illa Qadihah—explodes the text!
+DR. ZAINAB: [Interjecting with urgency] Exactly, Shaykh Imran and Brother Feroz! This is where the hidden defect—the 'Illa Qadihah—explodes the text!
 
 BROTHER FEROZ (HOST): Dr. Zainab, go right ahead. What text abnormality did your table uncover?
 
@@ -267,7 +267,7 @@ DR. ZAINAB: Brother Feroz, this absolute prohibition crashes squarely into mass-
 
 SHEIKH YUSUF: Spot on, Dr. Zainab and Brother Feroz! That is why Imam Malik declared this narration rejected, and Imam Abu Dawud classified it as defective or abrogated. Ibn Hajar agreed: an authentic-looking chain cannot validate an abnormal matn!
 
-BROTHER FEROZ (HOST): Masterful synthesis across all tables! The Dragon Dawwa Engine calculates a PURITY CONFIDENCE SCORE of 54.5% — WEAKENED BY SHUDHUDH & IDTIRAB. Thank you Dr. Tariq, Dr. Layla, Sheikh Imran, Dr. Zainab, and Sheikh Yusuf! Join us next time on Dragon Dawwa Live, I am Brother Feroz signing off.
+BROTHER FEROZ (HOST): Masterful synthesis across all tables! The Dragon Dawwa Engine calculates a PURITY CONFIDENCE SCORE of 54.5% — WEAKENED BY SHUDHUDH & IDTIRAB. Thank you Dr. Tariq, Dr. Layla, Shaykh Imran, Dr. Zainab, and Shaykh Yusuf! Join us next time on Dragon Dawwa Live, I am Brother Feroz signing off.
 
 [AUDIO CUE: OUTRO THEME RISES AND FADES OUT]`
       },
@@ -542,7 +542,7 @@ BROTHER FEROZ (HOST): Masterful synthesis across all tables! The Dragon Dawwa En
         final_status: "Sahih Lizatihi (Authentic in and of itself)",
         purity_confidence_score: 100.0,
         consensus_and_disagreements: "100% Universal consensus among classical and contemporary scholars. Zero scholarly disagreement regarding its authenticity or legal authority.",
-        executive_report_markdown: "# Academic Deep Research Dossier\n\n## Agent 1: Takhrij & Source Analysis\n**Author:** Dr. Tariq al-Mansoor\nThe narration *'Innamā al-a'mālu bi-n-niyyāt'* represents one of the most meticulously documented texts in Islamic Hadith literature, serving as the opening tradition of Imam al-Bukhari’s *Sahih*.\n\n## Agent 2: Isnad & Chain Transmission Analysis\n**Author:** Dr. Layla al-Qasimi\nWhile the transmission fan expands into hundreds of chains in the 2nd and 3rd centuries, the foundational chain is strictly singular (*Gharib Mutlaq*) across the first four generations. Every link utilizes explicit direct-hearing terminology.\n\n## Agent 3: Rijal Critical Evaluation\n**Author:** Sheikh Imran al-Hasani\nEvery authority in this single path belongs to the highest tier of biographical reliability (*Thiqah Thiqah*).\n\n## Agent 4: Shawahid & Matn Defect Analysis\n**Author:** Dr. Zainab al-Mubarak\nZero hidden defects (*'Ilal*). Zero abnormality (*Shudhudh*). Aligns perfectly with Qur'anic principles.\n\n## Agent 5: Scholar Gradings & Consensus\n**Author:** Sheikh Yusuf al-Azhari\nUniversal consensus across centuries. Formulates one-third of all Islamic legal jurisprudence.\n\n---\n*Designed and Created by Aegis Intelligence Pvt Ltd, Sri Lanka | Operated by Prime Dragon Technologies*",
+        executive_report_markdown: "# Academic Deep Research Dossier\n\n## Agent 1: Takhrij & Source Analysis\n**Author:** Dr. Tariq al-Mansoor\nThe narration *'Innamā al-a'mālu bi-n-niyyāt'* represents one of the most meticulously documented texts in Islamic Hadith literature, serving as the opening tradition of Imam al-Bukhari’s *Sahih*.\n\n## Agent 2: Isnad & Chain Transmission Analysis\n**Author:** Dr. Layla al-Kasimi\nWhile the transmission fan expands into hundreds of chains in the 2nd and 3rd centuries, the foundational chain is strictly singular (*Gharib Mutlaq*) across the first four generations. Every link utilizes explicit direct-hearing terminology.\n\n## Agent 3: Rijal Critical Evaluation\n**Author:** Shaykh Imran al-Hasani\nEvery authority in this single path belongs to the highest tier of biographical reliability (*Thiqah Thiqah*).\n\n## Agent 4: Shawahid & Matn Defect Analysis\n**Author:** Dr. Zainab al-Mubarak\nZero hidden defects (*'Ilal*). Zero abnormality (*Shudhudh*). Aligns perfectly with Qur'anic principles.\n\n## Agent 5: Scholar Gradings & Consensus\n**Author:** Shaykh Yusuf al-Azhari\nUniversal consensus across centuries. Formulates one-third of all Islamic legal jurisprudence.\n\n---\n*Designed and Created by Aegis Intelligence Pvt Ltd, Sri Lanka | Operated by Prime Dragon Technologies*",
         podcast_script: `[AUDIO CUE: INTRO UP - POLISHED RADIO BEAT (4 SECONDS) THEN FADE UNDER]
 
 BROTHER FEROZ (HOST): Welcome to Dragon Dawwa Live, broadcasting from Prime Dragon Studios! I am your host, Brother Feroz. Today we execute a complete multi-agent deep dive into one of the most famous Hadiths in history: Actions are judged solely by intentions. Before we examine the text, let us meet the world-class scholars on our panel and understand how a Hadith is processed at each table.
@@ -551,13 +551,13 @@ DR. TARIQ: Assalamu alaikum, listeners! I am Dr. Tariq al-Mansoor, head of the T
 
 [AUDIO CUE: SOFT PENCIL TAP / DESK PAPERS]
 
-DR. LAYLA: Greetings, everyone! I am Dr. Layla al-Qasimi, Senior Transmission Specialist at the Isnad Table. Once Dr. Tariq identifies the sources, I trace the chain of narrators back to the Prophet, peace be upon him. I evaluate the exact connection terms—checking whether a narrator says Sami'tu, 'I heard', or Haddathana, 'he narrated to us', versus ambiguous terms like 'An, 'from'. I verify historical birth and death dates to ensure no broken links exist.
+DR. LAYLA: Greetings, everyone! I am Dr. Layla al-Kasimi, Senior Transmission Specialist at the Isnad Table. Once Dr. Tariq identifies the sources, I trace the chain of narrators back to the Prophet, peace be upon him. I evaluate the exact connection terms—checking whether a narrator says Sami'tu, 'I heard', or Haddathana, 'he narrated to us', versus ambiguous terms like 'An, 'from'. I verify historical birth and death dates to ensure no broken links exist.
 
-SHEIKH IMRAN: Peace be upon you all. I am Sheikh Imran al-Hasani, Biographical Critic at the Rijal Table. When Dr. Layla gives me the list of narrators, my table evaluates their personal integrity, memory retention, and moral standing. I consult biographical reference books like Ibn Hibban's Al-Thiqat and Ibn Hajar's Tahdhib al-Tahdhib to read what the master critics said about each narrator.
+SHEIKH IMRAN: Peace be upon you all. I am Shaykh Imran al-Hasani, Biographical Critic at the Rijal Table. When Dr. Layla gives me the list of narrators, my table evaluates their personal integrity, memory retention, and moral standing. I consult biographical reference books like Ibn Hibban's Al-Thiqat and Ibn Hajar's Tahdhib al-Tahdhib to read what the master critics said about each narrator.
 
 DR. ZAINAB: Hello, listeners! I am Dr. Zainab al-Mubarak, lead investigator at the Shawahid and Matn Table. My table screens the actual text for hidden defects, known as 'Ilal, and irregularities, known as Shudhudh. I look for parallel supporting chains and verify if the text aligns perfectly with the Holy Quran.
 
-SHEIKH YUSUF: Assalamu alaikum. I am Sheikh Yusuf al-Azhari, Comparative Grading Collector. Once the scientific data from Tables 1 through 4 is compiled, I examine how the classical and contemporary jurists graded the Hadith—from Imam al-Shafi'i down to modern scholars like Sheikh al-Albani.
+SHEIKH YUSUF: Assalamu alaikum. I am Shaykh Yusuf al-Azhari, Comparative Grading Collector. Once the scientific data from Tables 1 through 4 is compiled, I examine how the classical and contemporary jurists graded the Hadith—from Imam al-Shafi'i down to modern scholars like Sheikh al-Albani.
 
 [AUDIO CUE: DRAMATIC DRUM THUD]
 
@@ -823,13 +823,13 @@ DR. TARIQ: Assalamu alaikum, listeners! I am Dr. Tariq al-Mansoor, head of the T
 
 [AUDIO CUE: SOFT PENCIL TAP / DESK PAPERS]
 
-DR. LAYLA: Greetings, everyone! I am Dr. Layla al-Qasimi, Senior Transmission Specialist at the Isnad Table. My task is rigorously analyzing the chain of transmitters. I verify direct audition, scrutinize transmission terminology, and cross-reference geographic timelines to identify severed chains or isolated transmitters.
+DR. LAYLA: Greetings, everyone! I am Dr. Layla al-Kasimi, Senior Transmission Specialist at the Isnad Table. My task is rigorously analyzing the chain of transmitters. I verify direct audition, scrutinize transmission terminology, and cross-reference geographic timelines to identify severed chains or isolated transmitters.
 
-SHEIKH IMRAN: Peace be upon you all. I am Sheikh Imran al-Hasani, Biographical Critic at the Rijal Table. At my table, we open the grand registers of Jarh wa Ta'dil. We examine whether a narrator was praised for veracity or condemned for weakness, delusion, or active fabrication.
+SHEIKH IMRAN: Peace be upon you all. I am Shaykh Imran al-Hasani, Biographical Critic at the Rijal Table. At my table, we open the grand registers of Jarh wa Ta'dil. We examine whether a narrator was praised for veracity or condemned for weakness, delusion, or active fabrication.
 
 DR. ZAINAB: Hello, listeners! I am Dr. Zainab al-Mubarak, Lead Investigator at the Shawahid and Matn Table. My table examines the internal coherence of the text, screening for hidden defects ('Ilal), checking whether parallel authentic chains exist, and ensuring harmony with established Islamic tenets.
 
-SHEIKH YUSUF: Assalamu alaikum. I am Sheikh Yusuf al-Azhari, Comparative Grading Jurist. My table gathers verdicts across centuries—from the early Hadith masters through medieval encyclopedists down to modern specialists.
+SHEIKH YUSUF: Assalamu alaikum. I am Shaykh Yusuf al-Azhari, Comparative Grading Jurist. My table gathers verdicts across centuries—from the early Hadith masters through medieval encyclopedists down to modern specialists.
 
 [AUDIO CUE: DRAMATIC DRUM THUD]
 
@@ -845,7 +845,7 @@ DR. ZAINAB: And Brother Feroz, our Matn and Shawahid inspection reveals that the
 
 SHEIKH YUSUF: Precisely, Brother Feroz and Dr. Zainab! That is why Imam Ibn al-Jawzi categorized it in Al-Mawdu'at as an outright forgery; Imam al-Bayhaqi labeled it false; and Shaykh al-Albani confirmed that the China addition is Mawdu' (Fabricated).
 
-BROTHER FEROZ (HOST): A crucial distinction between true prophetic guidance and later folk fabrications! The Dragon Dawwa Engine calculates a PURITY CONFIDENCE SCORE of 11.2% — FABRICATED / DEFECTIVE ADDITION. Thank you to our brilliant panel—Dr. Tariq, Dr. Layla, Sheikh Imran, Dr. Zainab, and Sheikh Yusuf! Thank you listeners for tuning into Dragon Dawwa Live!
+BROTHER FEROZ (HOST): A crucial distinction between true prophetic guidance and later folk fabrications! The Dragon Dawwa Engine calculates a PURITY CONFIDENCE SCORE of 11.2% — FABRICATED / DEFECTIVE ADDITION. Thank you to our brilliant panel—Dr. Tariq, Dr. Layla, Shaykh Imran, Dr. Zainab, and Shaykh Yusuf! Thank you listeners for tuning into Dragon Dawwa Live!
 
 [AUDIO CUE: OUTRO THEME RISES AND FADES OUT]`
       }
