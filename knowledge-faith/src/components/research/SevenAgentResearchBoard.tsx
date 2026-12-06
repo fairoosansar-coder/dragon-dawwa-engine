@@ -2005,26 +2005,26 @@ function IslamicSevenAgentResearchBoard({
                 aria-label="Previous line"
                 disabled={lineTts.currentIndex <= 0}
                 onClick={() => void lineTts.jumpToLine(lineTts.currentIndex - 1)}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-amber-400 bg-white text-amber-900 disabled:opacity-40 cursor-pointer"
+                className="kf-touch-target inline-flex h-11 w-11 items-center justify-center rounded-lg border border-amber-400 bg-white text-amber-900 disabled:opacity-40 cursor-pointer sm:h-8 sm:w-8"
               >
-                <SkipBack className="h-3 w-3" aria-hidden />
+                <SkipBack className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden />
               </button>
               <button
                 type="button"
                 aria-label="Next line"
                 disabled={lineTts.currentIndex + 1 >= lineTts.lines.length}
                 onClick={() => void lineTts.jumpToLine(lineTts.currentIndex + 1)}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-amber-400 bg-white text-amber-900 disabled:opacity-40 cursor-pointer"
+                className="kf-touch-target inline-flex h-11 w-11 items-center justify-center rounded-lg border border-amber-400 bg-white text-amber-900 disabled:opacity-40 cursor-pointer sm:h-8 sm:w-8"
               >
-                <SkipForward className="h-3 w-3" aria-hidden />
+                <SkipForward className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden />
               </button>
               <button
                 type="button"
                 aria-label="Stop"
                 onClick={() => lineTts.stop()}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-red-300 bg-white text-red-700 cursor-pointer"
+                className="kf-touch-target inline-flex h-11 w-11 items-center justify-center rounded-lg border border-red-300 bg-white text-red-700 cursor-pointer sm:h-8 sm:w-8"
               >
-                <Square className="h-3 w-3 fill-current" aria-hidden />
+                <Square className="h-3.5 w-3.5 fill-current sm:h-3 sm:w-3" aria-hidden />
               </button>
             </div>
           </div>

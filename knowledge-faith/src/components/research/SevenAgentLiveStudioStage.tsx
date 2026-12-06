@@ -153,7 +153,7 @@ export function SevenAgentLiveStudioStage({
           </div>
         </div>
 
-        <div className="relative mt-5 grid grid-cols-2 gap-3 xs:grid-cols-4 sm:grid-cols-4 lg:grid-cols-8">
+        <div className="relative mt-5 grid grid-cols-2 gap-3 min-[400px]:grid-cols-4 min-[400px]:gap-3 sm:gap-4 lg:grid-cols-8">
           {seats.map(({ id, meta }) => {
             const isActive = playing && activeSeat === id;
             const scale = isActive ? 1 + amplitude * 0.35 : 1;
@@ -166,19 +166,21 @@ export function SevenAgentLiveStudioStage({
                 data-testid={`seven-agent-orb-${id}`}
                 data-orb-name={meta.name}
                 data-orb-active={isActive ? 'true' : undefined}
-                className="flex flex-col items-center gap-1.5 text-center"
+                className="flex min-w-0 flex-col items-center gap-1.5 text-center sm:gap-2"
               >
-                <div
-                  className={`h-12 w-12 rounded-full bg-gradient-to-br ${meta.orb.gradient} shadow-lg transition-transform duration-150 sm:h-14 sm:w-14`}
-                  style={{
-                    transform: `scale(${scale})`,
-                    boxShadow: glow,
-                  }}
-                />
-                <span className="max-w-[7.5rem] text-[10px] font-extrabold leading-tight text-emerald-50">
+                <div className="flex w-full max-w-[4.5rem] items-center justify-center aspect-square sm:max-w-[4rem]">
+                  <div
+                    className={`h-[72%] w-[72%] max-h-16 max-w-16 rounded-full bg-gradient-to-br ${meta.orb.gradient} shadow-lg transition-transform duration-150`}
+                    style={{
+                      transform: `scale(${scale})`,
+                      boxShadow: glow,
+                    }}
+                  />
+                </div>
+                <span className="max-w-full truncate text-[9px] font-extrabold leading-tight text-emerald-50 min-[400px]:text-[10px]">
                   {meta.name.replace(' (Host)', '')}
                 </span>
-                <span className="max-w-[7.5rem] text-[9px] font-semibold uppercase tracking-wide text-emerald-200/75">
+                <span className="max-w-full truncate text-[9px] font-semibold uppercase tracking-wide text-emerald-200/75">
                   {meta.titles[lang] || meta.titles.en}
                 </span>
               </div>

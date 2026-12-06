@@ -958,3 +958,140 @@ body {
 .dd-folio-arabic {
   background-image: linear-gradient(180deg, rgba(250,246,236,0.9), rgba(255,253,249,0.95));
 }
+
+/* --------------------------------------------------------------------------
+ * Phone-friendly shell (~320–430px+): touch targets, safe areas, script wrap.
+ * Desktop 3-column centered shell (lg+) is preserved by media queries below.
+ * Breakpoints used elsewhere: sm 640, md 768, lg 1024, xl 1280.
+ * -------------------------------------------------------------------------- */
+:root {
+  --kf-touch-min: 44px;
+  --kf-dock-height: 58px;
+  --kf-safe-top: env(safe-area-inset-top, 0px);
+  --kf-safe-right: env(safe-area-inset-right, 0px);
+  --kf-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --kf-safe-left: env(safe-area-inset-left, 0px);
+}
+
+.kf-touch-target {
+  min-height: var(--kf-touch-min);
+  min-width: var(--kf-touch-min);
+}
+
+.kf-script-wrap,
+[lang='ar'],
+[lang='ta'],
+[lang='si'],
+.arabic,
+.quran-face,
+.font-wall-ta,
+.font-wall-si,
+.font-profile-ta,
+.font-profile-si {
+  overflow-wrap: anywhere;
+  word-break: normal;
+  hyphens: manual;
+}
+
+[data-top-header-bar] {
+  padding-top: max(0px, var(--kf-safe-top));
+  padding-left: max(0.75rem, var(--kf-safe-left));
+  padding-right: max(0.75rem, var(--kf-safe-right));
+}
+
+[data-bottom-primary-nav] {
+  padding-bottom: max(0px, var(--kf-safe-bottom));
+  padding-left: max(0px, var(--kf-safe-left));
+  padding-right: max(0px, var(--kf-safe-right));
+}
+
+[data-mini-player-shell] {
+  bottom: calc(var(--kf-dock-height) + var(--kf-safe-bottom));
+}
+
+[data-mini-player-shell][data-safe='true'] {
+  bottom: calc(0.75rem + var(--kf-safe-bottom));
+}
+
+[data-mobile-footer-settings-sheet] > div {
+  padding-bottom: max(1rem, var(--kf-safe-bottom));
+  max-height: min(92dvh, 40rem);
+  overflow-y: auto;
+}
+
+[data-seeker-auth-modal] {
+  padding-top: max(1rem, var(--kf-safe-top));
+  padding-bottom: max(1rem, var(--kf-safe-bottom));
+  padding-left: max(1rem, var(--kf-safe-left));
+  padding-right: max(1rem, var(--kf-safe-right));
+  align-items: flex-start;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+[data-seeker-auth-modal] [data-seeker-auth-card] {
+  margin-block: auto;
+  max-height: none;
+}
+
+/* Narrow phones: keep chrome compact without clipping desk tabs / dock labels */
+@media (max-width: 429px) {
+  [data-header-section-title] {
+    max-width: 7.5rem;
+  }
+
+  [data-desk-context-tabs] a[data-desk-tab] {
+    padding-inline: 0.65rem;
+  }
+
+  [data-bottom-primary-nav] [data-dock-nav] span {
+    font-size: 9px;
+    letter-spacing: -0.02em;
+  }
+
+  [data-faith-wall-toolbar] {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  [data-faith-wall-toolbar] [role='group'][aria-label='Faith Wall view'] {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  [data-faith-wall-toolbar] [role='group'][aria-label='Faith Wall view'] button {
+    justify-content: center;
+    min-height: var(--kf-touch-min);
+  }
+}
+
+/* Phone + large phone: never let fixed chrome create horizontal scroll */
+@media (max-width: 767px) {
+  [data-workspace-container],
+  [data-faith-wall],
+  [data-faith-wall-center],
+  [data-testid='seven-agent-orb-stage'],
+  [data-testid='studio-voice-orbs'] {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  [data-header-account-pill],
+  [data-testid='header-notification-bell'],
+  [data-testid='display-settings-btn'] {
+    min-height: var(--kf-touch-min);
+    min-width: var(--kf-touch-min);
+  }
+
+  [data-desk-context-tabs] a[data-desk-tab] {
+    min-height: var(--kf-touch-min);
+    padding-block: 0.55rem;
+  }
+
+  [data-profile-settings-panel] [data-settings-lang],
+  [data-profile-settings-panel] [data-settings-theme],
+  [data-profile-settings-panel] [data-settings-fontsize] {
+    min-height: var(--kf-touch-min);
+  }
+}

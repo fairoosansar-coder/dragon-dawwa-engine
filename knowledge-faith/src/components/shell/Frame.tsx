@@ -23,7 +23,7 @@ import { LANGUAGE_NAMES } from '../../shared/sources.ts';
 import { openedResearchDesk, type RouteRoot } from '../../lib/route.ts';
 import { useShell } from '../../lib/shell.tsx';
 import { ReadingBrand, ReadingNav } from './ReadingMasthead.tsx';
-import { UI_FONT_SCALES, UI_THEMES, useApp } from '../../lib/store.tsx';
+import { UI_THEMES, useApp } from '../../lib/store.tsx';
 import { profileFontClass } from '../../lib/typography.ts';
 import { useAudioState } from '../../lib/audio.ts';
 import { NavGlyph, type NavIconName } from './navIcons.tsx';
@@ -97,7 +97,7 @@ function buildNav(t: { navKnowledge: string; quranFaithWall: string; navPodcast:
 function navLinkClass(place: 'side' | 'dock') {
   return place === 'side'
     ? 'kf-nav-side flex min-h-9 items-center gap-2.5 rounded-xl border-l-2 px-2.5 py-1.5 text-xs font-medium'
-    : 'kf-nav-dock flex h-12 w-full flex-col items-center justify-center gap-0.5 border-t-2 px-1 py-1 text-center text-[10px] font-medium leading-none tracking-tight sm:h-12.5 sm:flex-row sm:gap-2 sm:text-xs';
+    : 'kf-nav-dock flex min-h-12 h-12 w-full flex-col items-center justify-center gap-0.5 border-t-2 px-0.5 py-1 text-center text-[10px] font-medium leading-none tracking-tight sm:h-12.5 sm:px-1 sm:flex-row sm:gap-2 sm:text-xs';
 }
 
 export function AppFrame({
@@ -111,7 +111,7 @@ export function AppFrame({
   segments?: string[];
   children: ReactNode;
 }) {
-  const { t, lang, setLang, uiTheme, fontScale, saved } = useApp();
+  const { t, lang, uiTheme, saved } = useApp();
   const nav = useMemo(() => buildNav(t), [t]);
   const onResearchDesk = Boolean(openedResearchDesk(path, segments));
   const { focus, setFocus } = useShell();
@@ -266,16 +266,16 @@ export function AppFrame({
           className="sticky top-0 z-40 w-full shrink-0 border-b border-stone-200/80 bg-sand/95 px-3 backdrop-blur-xs sm:px-5 lg:px-6"
         >
           {/* Row 1: 3-zone grid on md+ (Far-Left Brand+Section | Center Desk Switcher | Far-Right Actions) */}
-          <div className="flex h-14 w-full min-w-0 items-center justify-between gap-2 md:grid md:grid-cols-[minmax(200px,1fr)_auto_minmax(200px,1fr)]">
+          <div className="flex min-h-14 h-14 w-full min-w-0 items-center justify-between gap-1.5 sm:gap-2 md:grid md:grid-cols-[minmax(200px,1fr)_auto_minmax(200px,1fr)]">
             {/* Far-Left Zone: Brand Emblem + DRAGON DAWWA + Current Section Label */}
             <div
               data-header-left-zone
-              className="flex min-w-0 items-center gap-2.5 justify-self-start"
+              className="flex min-w-0 items-center gap-2 justify-self-start sm:gap-2.5"
             >
               <a
                 href="#/quran/wall"
                 data-header-brand
-                className="inline-flex shrink-0 items-center gap-2 rounded-xl"
+                className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl"
               >
                 <span
                   className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#073C30] shadow-2xs"
@@ -317,49 +317,18 @@ export function AppFrame({
             {/* Far-Right Zone: Library Settings + Mobile Customize + Notification Bell + Seeker Account Pill */}
             <div
               data-header-right-zone
-              className="flex shrink-0 items-center justify-end gap-2 justify-self-end"
+              className="flex shrink-0 items-center justify-end gap-1.5 justify-self-end sm:gap-2"
             >
               {quranSettings && <div id="kf-library-settings" className="hidden lg:block" />}
               {quranSettings && <div id="kf-library-settings-mobile" className="lg:hidden" />}
               {onResearchDesk && (
-                <>
-                  <a
-                    href="#/hub/saved"
-                    data-testid="research-desk-saved-archive"
-                    className="hidden items-center rounded-full border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800 shadow-2xs hover:border-[#073C30]/40 sm:inline-flex"
-                  >
-                    {t.savedArchive}
-                  </a>
-                  <div
-                    data-testid="research-desk-lang-switcher"
-                    className="inline-flex items-center overflow-hidden rounded-full border border-stone-300 bg-white text-[11px] font-semibold shadow-2xs"
-                    role="group"
-                    aria-label={t.language}
-                  >
-                    {(
-                      [
-                        { code: 'en' as const, label: 'EN' },
-                        { code: 'ta' as const, label: 'தமிழ்' },
-                        { code: 'si' as const, label: 'සිංහල' },
-                      ] as const
-                    ).map(opt => (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        data-lang-chip={opt.code}
-                        aria-pressed={lang === opt.code}
-                        onClick={() => setLang(opt.code)}
-                        className={`px-2 py-1 transition ${
-                          lang === opt.code
-                            ? 'bg-[#073C30] text-[#F9E7B9]'
-                            : 'text-stone-700 hover:bg-stone-50'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </>
+                <a
+                  href="#/hub/saved"
+                  data-testid="research-desk-saved-archive"
+                  className="hidden min-h-11 items-center rounded-full border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800 shadow-2xs hover:border-[#073C30]/40 sm:inline-flex"
+                >
+                  {t.savedArchive}
+                </a>
               )}
               <button
                 type="button"
@@ -368,12 +337,12 @@ export function AppFrame({
                 onClick={() => setFooterSettingsOpen(open => !open)}
                 title={t.displaySettings}
                 aria-label={t.displaySettings}
-                className={`inline-flex h-7.5 items-center gap-1 rounded-full border border-stone-300 bg-white px-2 text-[11px] font-semibold text-stone-800 shadow-2xs transition hover:border-[#073C30]/40 ${
+                className={`kf-touch-target inline-flex min-h-11 items-center gap-1 rounded-full border border-stone-300 bg-white px-2.5 text-[11px] font-semibold text-stone-800 shadow-2xs transition hover:border-[#073C30]/40 ${
                   onResearchDesk ? '' : 'lg:hidden'
                 }`}
               >
-                <Settings className="h-3 w-3 text-[#073C30]" aria-hidden />
-                <span className={onResearchDesk ? 'hidden sm:inline' : ''}>
+                <Settings className="h-3.5 w-3.5 text-[#073C30]" aria-hidden />
+                <span className={onResearchDesk ? 'hidden sm:inline' : 'max-w-[4.5rem] truncate sm:max-w-none'}>
                   {onResearchDesk ? t.displaySettings : LANGUAGE_NAMES[lang].native}
                 </span>
                 {!onResearchDesk && (
@@ -393,7 +362,7 @@ export function AppFrame({
                   aria-label="Community notifications"
                   aria-expanded={notifOpen}
                   onClick={() => setNotifOpen(open => !open)}
-                  className="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-stone-300/90 bg-white text-[#073C30] shadow-2xs transition hover:border-[#073C30]/50 hover:bg-emerald-50/40"
+                  className="kf-touch-target relative inline-flex h-11 w-11 items-center justify-center rounded-full border border-stone-300/90 bg-white text-[#073C30] shadow-2xs transition hover:border-[#073C30]/50 hover:bg-emerald-50/40"
                 >
                   <Bell className="h-3.5 w-3.5" aria-hidden />
                   {unreadNotifCount > 0 && (
@@ -412,7 +381,7 @@ export function AppFrame({
                     role="dialog"
                     aria-label="Community Notifications"
                     data-testid="header-notifications-popover"
-                    className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-stone-200 bg-white p-3 text-stone-900 shadow-2xl ring-1 ring-black/5"
+                    className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] rounded-2xl border border-stone-200 bg-white p-3 text-stone-900 shadow-2xl ring-1 ring-black/5"
                   >
                     <div className="mb-2 flex items-center justify-between border-b border-stone-100 pb-2">
                       <span className="text-xs font-bold text-stone-900">
@@ -467,16 +436,15 @@ export function AppFrame({
             </div>
           </div>
 
-          {/* Row 2 on Mobile/Small screens: context-only desk tabs */}
+          {/* Row 2 on Mobile/Small screens: context-only desk tabs (desk switcher stays in left rail + bottom dock) */}
           {isKnowledgeDomainPath(path, segments) && (
             <DeskHeaderTabs
               path={path}
               segments={segments}
               hash={hashStr}
-              className="border-t border-stone-200/60 py-1 md:hidden"
+              className="border-t border-stone-200/60 py-1.5 md:hidden"
             />
           )}
-          <ReadingNav path={path} sub={segments[0]} signed={isAuthenticated} />
         </header>
       )}
 
@@ -801,13 +769,13 @@ export function AppFrame({
           onClick={() => setFooterSettingsOpen(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-stone-200 bg-white p-4 text-stone-900 shadow-2xl"
+            className="w-full max-w-md rounded-t-2xl rounded-b-2xl border border-stone-200 bg-white p-4 text-stone-900 shadow-2xl sm:rounded-2xl"
             onClick={event => event.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between border-b border-stone-100 pb-2.5">
               <div className="flex items-center gap-2">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#073C30] text-[#D4AF37]">
-                  <Settings className="h-3.5 w-3.5" aria-hidden />
+                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#073C30] text-[#D4AF37]">
+                  <Settings className="h-4 w-4" aria-hidden />
                 </span>
                 <div>
                   <p className="text-xs font-bold text-stone-900">Platform Customization</p>
@@ -820,7 +788,7 @@ export function AppFrame({
                 type="button"
                 onClick={() => setFooterSettingsOpen(false)}
                 aria-label="Close settings"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                className="kf-touch-target inline-flex h-11 w-11 items-center justify-center rounded-full text-stone-400 hover:bg-stone-100 hover:text-stone-700"
               >
                 <X className="h-4 w-4" aria-hidden />
               </button>
@@ -840,9 +808,9 @@ export function AppFrame({
         <nav
           aria-label="Sections"
           data-bottom-primary-nav
-          className="fixed bottom-0 left-0 right-0 z-40 shrink-0 border-t border-gold/40 bg-[#073C30] pb-[env(safe-area-inset-bottom)] text-[#F5EEDC] shadow-[0_-4px_20px_rgba(3,24,18,0.18)]"
+          className="fixed bottom-0 left-0 right-0 z-40 shrink-0 border-t border-gold/40 bg-[#073C30] text-[#F5EEDC] shadow-[0_-4px_20px_rgba(3,24,18,0.18)]"
         >
-          <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-2 px-2 sm:px-5 lg:px-6 md:grid md:grid-cols-[minmax(230px,1fr)_minmax(0,680px)_minmax(230px,1fr)]">
+          <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between gap-1 px-1.5 sm:gap-2 sm:px-5 lg:px-6 md:grid md:grid-cols-[minmax(230px,1fr)_minmax(0,680px)_minmax(230px,1fr)]">
             {/* Left Zone (Desktop/Tablet md+): Dedicated Settings & Customize Button + Upward Popover Drawer */}
             <div
               ref={footerRef}
@@ -983,19 +951,9 @@ export function AppFrame({
               </div>
             )}
 
-            {/* Right Zone / Mobile Compact Settings Trigger */}
-            <div className="flex shrink-0 items-center justify-end md:justify-self-end">
-              <button
-                type="button"
-                data-testid="mobile-footer-settings-btn"
-                aria-label={t.settingsCustomize}
-                aria-expanded={footerSettingsOpen}
-                onClick={() => setFooterSettingsOpen(open => !open)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#D4AF37]/45 bg-[#04241C] text-[#D4AF37] shadow-2xs transition hover:border-[#D4AF37] md:hidden"
-              >
-                <Settings className="h-4 w-4" aria-hidden />
-              </button>
-            </div>
+            {/* Right Zone: desktop spacer so the 5-link dock stays centered under the center column.
+                Phone settings open from the header customize control / account pill (full-width 5-link dock). */}
+            <div className="hidden shrink-0 md:block md:justify-self-end" aria-hidden />
           </div>
         </nav>
       )}

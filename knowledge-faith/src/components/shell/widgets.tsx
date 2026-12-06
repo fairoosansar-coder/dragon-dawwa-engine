@@ -135,14 +135,15 @@ export function DeskHeaderTabs({
   const { t, uiTheme } = useApp();
   const isObsidian = uiTheme === 'obsidian';
   const shell = 'flex min-w-0 items-center justify-center gap-1.5 ' + className;
-  const scroller = 'flex min-w-0 items-center justify-center gap-1 overflow-x-auto no-scrollbar whitespace-nowrap py-0.5';
+  const scroller =
+    'flex min-w-0 max-w-full items-center justify-start sm:justify-center gap-1 overflow-x-auto overscroll-x-contain no-scrollbar whitespace-nowrap py-0.5 touch-pan-x';
   const pillNav =
     'inline-flex shrink-0 items-center gap-0.5 rounded-full border p-0.5 shadow-2xs';
   const pillNavStyle = isObsidian
     ? { backgroundColor: '#0A2E23', borderColor: 'rgba(212,175,55,0.4)' }
     : { backgroundColor: '#FFFFFF', borderColor: '#E5E0D5' };
   const tabClass =
-    'inline-flex shrink-0 whitespace-nowrap items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold transition';
+    'inline-flex min-h-11 shrink-0 whitespace-nowrap items-center rounded-full px-2.5 py-1.5 text-[11px] font-bold transition sm:min-h-0 sm:py-0.5';
 
   const onQuranDesk = path === 'quran' && segments[0] !== 'wall';
   const onHadithDesk = path === 'hadith';
@@ -894,13 +895,13 @@ export function AudioMiniPlayer({ safe }: { safe: boolean }) {
   const isLoading = audio.status === 'loading';
   return (
     <div
-      className={`pointer-events-none fixed right-0 left-0 z-40 flex justify-center px-3 ${
-        safe ? 'bottom-3 pb-[env(safe-area-inset-bottom)]' : 'bottom-[58px]'
-      }`}
+      data-mini-player-shell
+      data-safe={safe ? 'true' : 'false'}
+      className="pointer-events-none fixed right-0 left-0 z-40 flex justify-center px-3"
     >
       <div
         data-mini-player
-        className="pointer-events-auto flex w-full max-w-[680px] items-center justify-between gap-3 rounded-2xl border border-[#D4AF37]/45 bg-[#04241C]/95 px-4 py-2 text-[#F5EEDC] shadow-xl backdrop-blur-xs"
+        className="pointer-events-auto flex w-full max-w-[680px] items-center justify-between gap-2 rounded-2xl border border-[#D4AF37]/45 bg-[#04241C]/95 px-3 py-2 text-[#F5EEDC] shadow-xl backdrop-blur-xs sm:gap-3 sm:px-4"
       >
         <p className="min-w-0 flex items-center gap-2 text-xs font-medium leading-snug sm:text-sm">
           {isLoading ? (
@@ -912,7 +913,7 @@ export function AudioMiniPlayer({ safe }: { safe: boolean }) {
           )}
           <span className="truncate">{audioStatusLabel(t, audio.status, audio.id)}</span>
         </p>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <Button variant="soft" onClick={active ? pauseAudio : resumeAudio}>
             {isLoading ? (
               <>
@@ -932,9 +933,9 @@ export function AudioMiniPlayer({ safe }: { safe: boolean }) {
             data-testid="mini-player-close-btn"
             aria-label="Dismiss audio player"
             onClick={() => stopAudio()}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[#F5EEDC]/80 transition hover:border-[#D4AF37]/50 hover:bg-white/10 hover:text-white cursor-pointer"
+            className="kf-touch-target inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[#F5EEDC]/80 transition hover:border-[#D4AF37]/50 hover:bg-white/10 hover:text-white cursor-pointer"
           >
-            <X className="h-3.5 w-3.5" aria-hidden />
+            <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
       </div>
