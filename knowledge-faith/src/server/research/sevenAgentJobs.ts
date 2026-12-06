@@ -10,6 +10,7 @@ import {
   SEVEN_AGENT_ASYNC_TERMINAL,
   type SevenAgentAsyncStage,
 } from '../../shared/research/sevenAgentAsync.ts';
+import { scheduleRoundtablePremix } from '../audio/roundtablePremix.ts';
 import { runSevenAgentResearch } from '../sevenAgentService.ts';
 
 const MAX_JOBS = 40;
@@ -142,6 +143,14 @@ export function startSevenAgentAsyncJob(input: {
         dossier,
         error: null,
       });
+      // Stage-2 complete → background Google TTS + ffmpeg premix for Card B (zero start delay).
+      if (dossier.roundtableTurns?.length) {
+        scheduleRoundtablePremix({
+          turns: dossier.roundtableTurns,
+          lang: input.lang,
+          dossierId: dossier.id,
+        });
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error('[seven-agent-async-failed]', { jobId, error: message });

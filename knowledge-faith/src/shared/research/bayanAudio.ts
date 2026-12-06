@@ -41,7 +41,17 @@ export const BAYAN_HEADING_CHIME_PROMPT =
 export const BAYAN_MOVEMENT_CHIME_PROMPT =
   'subtle 1.2-second warm acoustic chapter transition chime and gentle studio breath, soft room tone, no string instruments, no wind instruments';
 
-/** Strip markdown / studio cue tags so TTS never speaks markup. */
+/** Expressive eleven_v3 delivery cues — spoken by Card A TTS, never shown on-screen. */
+export const BAYAN_EXPRESSIVE_CUES = [
+  'warmly',
+  'thoughtful',
+  'reverent',
+  'earnestly',
+] as const;
+
+const BAYAN_EXPRESSIVE_CUE_RE = /\[(?:warmly|thoughtful|reverent|earnestly)\]/gi;
+
+/** Strip markdown / studio cue tags so on-screen reading never shows markup. */
 export function cleanSpeakableBayanText(raw: string): string {
   return String(raw || '')
     .replace(/```[\s\S]*?```/g, ' ')
@@ -52,24 +62,70 @@ export function cleanSpeakableBayanText(raw: string): string {
     .replace(/\*\*|__/g, '')
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
     .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME)[^\]]*\]/gi, ' ')
+    .replace(BAYAN_EXPRESSIVE_CUE_RE, ' ')
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 /**
- * Light broadcast prosody for eleven_v3 (EN/TA) and Google si-LK.
- * Preserves conversational breath pauses (...) and em dashes (—); never injects SSML.
+ * Clean Bayan text for eleven_v3 while keeping expressive delivery cues.
+ * Strips markdown / SFX tags but preserves `[warmly]` `[thoughtful]` `[reverent]` `[earnestly]`.
+ */
+export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
+  return String(raw || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`]*`/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, (_, label: string) => {
+      const trimmed = String(label || '').trim();
+      if (/^(warmly|thoughtful|reverent|earnestly)$/i.test(trimmed)) {
+        return `[${trimmed.toLowerCase()}]`;
+      }
+      return ` ${trimmed} `;
+    })
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*|__/g, '')
+    .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
+    .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME)[^\]]*\]/gi, ' ')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function applyBreathProsody(text: string): string {
+  let out = text;
+  // Normalize spaced hyphens / en-dashes used as asides into em dashes.
+  out = out.replace(/\s+[–-]\s+/g, ' — ');
+  // Collapse runaway dots into a single breath ellipsis.
+  out = out.replace(/\.{4,}/g, '...');
+  // Keep ellipsis + dash spacing readable for TTS.
+  out = out.replace(/\s*\.\.\.\s*/g, '... ').replace(/\s*—\s*/g, ' — ');
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Light broadcast prosody for Card B Google Cloud TTS / shared studio prep.
+ * Strips expressive cues (Google would speak them literally) and keeps breath pauses.
  */
 export function prepSpokenBroadcastProsody(raw: string): string {
-  let text = cleanSpeakableBayanText(raw);
+  const text = cleanSpeakableBayanText(raw);
   if (!text) return '';
-  // Normalize spaced hyphens / en-dashes used as asides into em dashes.
-  text = text.replace(/\s+[–-]\s+/g, ' — ');
-  // Collapse runaway dots into a single breath ellipsis.
-  text = text.replace(/\.{4,}/g, '...');
-  // Keep ellipsis + dash spacing readable for TTS.
-  text = text.replace(/\s*\.\.\.\s*/g, '... ').replace(/\s*—\s*/g, ' — ');
+  return applyBreathProsody(text);
+}
+
+/**
+ * Card A Bayan eleven_v3 conditioning: warm pauses, emphasis dashes, expressive cues.
+ * Cues are injected when missing so delivery stays meditative without showing on-screen.
+ */
+export function prepBayanElevenV3Speech(raw: string, role: BayanVoiceRole): string {
+  let text = cleanBayanTextKeepingExpressiveCues(raw);
+  if (!text) return '';
+  text = applyBreathProsody(text);
+  if (!/\[(?:warmly|thoughtful|reverent|earnestly)\]/i.test(text)) {
+    const cue = role === 'presenter' ? '[warmly]' : '[reverent]';
+    text = `${cue} ${text}`;
+  }
   return text.replace(/\s+/g, ' ').trim();
 }
 

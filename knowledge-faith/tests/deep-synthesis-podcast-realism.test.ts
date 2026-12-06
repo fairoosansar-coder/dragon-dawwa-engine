@@ -207,9 +207,11 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(pack, /mix\?\.failCode/);
     assert.match(board, /falling back to voice-only playback/);
     assert.equal(board.includes('Studio mix unavailable — using voice-only playback'), false);
-    assert.match(server, /bedDb: -20\.5/);
-    assert.match(server, /chimeDb: -15/);
-    assert.match(server, /synthesizeRoundtableStudioVoice/);
+    assert.match(server, /buildClassicRoundtablePremix/);
+    const premix = read('src/server/audio/roundtablePremix.ts');
+    assert.match(premix, /bedDb: -21/);
+    assert.match(premix, /chimeDb: -15/);
+    assert.match(premix, /mapWithConcurrency|ROUNDTABLE_TTS_CONCURRENCY/);
     assert.match(service, /maxTokens:\s*16384/);
     assert.match(service, /maxTokens:\s*8192/);
     assert.match(service, /seven-agent-v10/);

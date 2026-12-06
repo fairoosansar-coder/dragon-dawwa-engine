@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  mapWithConcurrency,
+  ROUNDTABLE_STUDIO_CAST,
+  ROUNDTABLE_TTS_CONCURRENCY,
+  roundtableTtsRouteSummary,
+} from '../src/server/audio/roundtableVoices.ts';
+import { bayanTtsRouteSummary } from '../src/server/audio/bayanVoices.ts';
+import {
+  buildClassicRoundtablePremix,
+} from '../src/server/audio/roundtablePremix.ts';
+import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
+
+describe('Roundtable Google Cloud TTS + parallel premix', () => {
+  it('keeps Card A on ElevenLabs and Card B on Google voice map', () => {
+    assert.equal(bayanTtsRouteSummary('en').primary, 'elevenlabs');
+    assert.equal(bayanTtsRouteSummary('ta').primary, 'elevenlabs');
+    assert.equal(bayanTtsRouteSummary('si').primary, 'elevenlabs');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-B');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['05'].google.ta.voiceName, 'ta-IN-Wavenet-A');
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'si-LK-Standard-B');
+    assert.match(ROUNDTABLE_STUDIO_CAST['01'].google.en.voiceName, /Chirp3-HD/);
+    assert.equal(ROUNDTABLE_TTS_CONCURRENCY, 5);
+    assert.ok(['google', 'elevenlabs'].includes(roundtableTtsRouteSummary('en').primary));
+  });
+
+  it('mapWithConcurrency preserves order at concurrency 5', async () => {
+    const items = Array.from({ length: 12 }, (_, i) => i);
+    const started: number[] = [];
+    const results = await mapWithConcurrency(items, 5, async (n) => {
+      started.push(n);
+      await new Promise(r => setTimeout(r, 5));
+      return n * 2;
+    });
+    assert.deepEqual(results, items.map(n => n * 2));
+    assert.equal(started.length, 12);
+  });
+
+  it('wires Stage-2 schedule + studio-mix parallel premix + Card B player cache', () => {
+    const server = read('server.ts');
+    const jobs = read('src/server/research/sevenAgentJobs.ts');
+    const premix = read('src/server/audio/roundtablePremix.ts');
+    const pack = read('src/components/research/UnifiedStudioPack.tsx');
+    const bayan = read('src/server/audio/bayanVoices.ts');
+    assert.match(server, /buildClassicRoundtablePremix/);
+    assert.match(jobs, /scheduleRoundtablePremix/);
+    assert.match(premix, /bedDb:\s*-21/);
+    assert.match(premix, /Promise\.all|mapWithConcurrency/);
+    assert.match(pack, /roundtablePremixRef/);
+    assert.equal(/gemini-2\.5-flash-tts|synthesizeGoogleSi/.test(bayan), false);
+    assert.match(bayan, /ELEVENLABS_BAYAN_MODEL_ID|eleven_v3/);
+  });
+
+  it('offline parallel premix returns continuous mix timings under soft budget', async () => {
+    const prev = {
+      offline: process.env.DD_BAYAN_OFFLINE_TTS,
+      googleTts: process.env.GOOGLE_TTS_API_KEY,
+      googleApi: process.env.GOOGLE_API_KEY,
+      eleven: process.env.ELEVENLABS_API_KEY,
+      leven: process.env.LEVENLABS_API_KEY,
+      elevenAlt: process.env.ELEVEN_LABS_API_KEY,
+    };
+    process.env.DD_BAYAN_OFFLINE_TTS = '1';
+    delete process.env.GOOGLE_TTS_API_KEY;
+    delete process.env.GOOGLE_API_KEY;
+    delete process.env.ELEVENLABS_API_KEY;
+    delete process.env.LEVENLABS_API_KEY;
+    delete process.env.ELEVEN_LABS_API_KEY;
+    try {
+      const turns = stampRoundtableChapters([
+        { speaker: 'Brother Feroz (Host)', role: 'Host', voiceProfile: 'tariq', text: 'Opening beat.' },
+        { speaker: 'Dr. Layla al-Kasimi', role: 'Qur’an', voiceProfile: 'noor', text: 'Ayah mirror.' },
+        { speaker: 'Dr. Tariq al-Mansoor', role: 'Hadith', voiceProfile: 'tariq', text: 'Hadith citation.' },
+        { speaker: 'Shaykh Farhan al-Rashed', role: 'Fiqh', voiceProfile: 'yusuf', text: 'Fiqh balance.' },
+        { speaker: 'Dr. Zainab al-Mubarak', role: 'Science', voiceProfile: 'noor', text: 'Science foresight.' },
+        { speaker: 'Brother Feroz (Host)', role: 'Host', voiceProfile: 'tariq', text: 'Closing takeaway.' },
+        { speaker: 'Shaykh Yusuf al-Azhari', role: 'Bayan', voiceProfile: 'yusuf', text: 'Bayan seal.' },
+        { speaker: 'Dr. Amina al-Kindi', role: 'Maqasid', voiceProfile: 'noor', text: 'Maqasid note.' },
+      ]);
+      const started = Date.now();
+      const result = await buildClassicRoundtablePremix({
+        turns,
+        lang: 'ta',
+        dossierId: `timing-bench-${Date.now()}`,
+        bypassCache: true,
+      });
+      const elapsed = Date.now() - started;
+      console.info(
+        `[timing] offline 8-voice Tamil premix elapsedMs=${elapsed} reportedMs=${result.timingMs} ok=${result.mix.ok} engine=${result.mix.engine}`,
+      );
+      assert.equal(result.ttsConcurrency, 5);
+      assert.equal(result.route, 'google-parallel-premix');
+      // Offline synth + ffmpeg should stay well under the live ~4s Google budget when keys are absent.
+      assert.ok(elapsed < 20_000, `offline premix took ${elapsed}ms`);
+      if (result.mix.ok) {
+        assert.ok(result.mix.audioBase64 && result.mix.audioBase64.length > 64);
+        assert.ok((result.mix.speechTimings?.length || 0) >= 1);
+        // Continuous timeline — no zero-duration stalls between surviving clips.
+        for (let i = 1; i < result.mix.speechTimings.length; i++) {
+          const prevT = result.mix.speechTimings[i - 1]!;
+          const cur = result.mix.speechTimings[i]!;
+          assert.ok(cur.offsetSec >= prevT.offsetSec + prevT.durationSec - 0.05);
+        }
+      }
+    } finally {
+      const restore = (key: string, value: string | undefined) => {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      };
+      restore('DD_BAYAN_OFFLINE_TTS', prev.offline);
+      restore('GOOGLE_TTS_API_KEY', prev.googleTts);
+      restore('GOOGLE_API_KEY', prev.googleApi);
+      restore('ELEVENLABS_API_KEY', prev.eleven);
+      restore('LEVENLABS_API_KEY', prev.leven);
+      restore('ELEVEN_LABS_API_KEY', prev.elevenAlt);
+    }
+  });
+});

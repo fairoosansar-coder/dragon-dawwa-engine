@@ -5,10 +5,16 @@ import {
   cleanSpeakableBayanText,
   containsUnspeakableBayanMarkup,
   parseBayanDualVoiceScript,
+  prepBayanElevenV3Speech,
 } from '../src/shared/research/bayanAudio.ts';
-import { assertDistinctRoundtableVoiceIds, ROUNDTABLE_STUDIO_CAST, roundtableSeatForSpeaker } from '../src/server/audio/roundtableVoices.ts';
 import {
-  BAYAN_SI_GEMINI_VOICES,
+  assertDistinctRoundtableVoiceIds,
+  ROUNDTABLE_STUDIO_CAST,
+  roundtableSeatForSpeaker,
+  roundtableTtsRouteSummary,
+} from '../src/server/audio/roundtableVoices.ts';
+import {
+  bayanModelId,
   bayanNarratorVoiceId,
   bayanPresenterVoiceId,
   bayanTtsRouteSummary,
@@ -72,16 +78,28 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(assertDistinctRoundtableVoiceIds().length, 8);
   });
 
-  it('routes EN/TA to eleven_v3 and SI to Gemini-TTS or eleven fallback', () => {
-    assert.equal(bayanTtsRouteSummary('en').model, 'eleven_v3');
-    assert.equal(bayanTtsRouteSummary('ta').model, 'eleven_v3');
-    assert.ok(
-      [BAYAN_SI_GEMINI_VOICES.model, 'eleven_v3'].includes(bayanTtsRouteSummary('si').model),
-    );
-    assert.equal(BAYAN_SI_GEMINI_VOICES.presenter, 'Charon');
-    assert.equal(BAYAN_SI_GEMINI_VOICES.narrator, 'Fenrir');
+  it('routes Card A Bayan en/ta/si through ElevenLabs only', () => {
+    assert.equal(bayanTtsRouteSummary('en').primary, 'elevenlabs');
+    assert.equal(bayanTtsRouteSummary('ta').primary, 'elevenlabs');
+    assert.equal(bayanTtsRouteSummary('si').primary, 'elevenlabs');
+    assert.equal(bayanTtsRouteSummary('en').model, bayanModelId());
+    assert.equal(bayanTtsRouteSummary('si').model, bayanModelId());
     assert.ok(bayanPresenterVoiceId().length > 8);
     assert.ok(bayanNarratorVoiceId().length > 8);
+    const spoken = prepBayanElevenV3Speech('Trust Allah and walk with sabr.', 'narrator');
+    assert.match(spoken, /\[reverent\]/);
+    assert.equal(cleanSpeakableBayanText('[reverent] Trust Allah'), 'Trust Allah');
+  });
+
+  it('routes Card B Roundtable cast to Google Cloud voice names', () => {
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.ta.voiceName, 'ta-IN-Wavenet-B');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.ta.voiceName, 'ta-IN-Wavenet-A');
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'si-LK-Standard-B');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'si-LK-Standard-A');
+    assert.match(ROUNDTABLE_STUDIO_CAST.host.google.en.voiceName, /Chirp3-HD|Neural2/);
+    assert.ok(
+      ['google', 'elevenlabs'].includes(roundtableTtsRouteSummary('ta').primary),
+    );
   });
 
   it('does not treat offline synth as a durable cache provider in source', () => {
@@ -131,9 +149,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(pack, /resumeMixExclusive|claimPlayback/);
     assert.match(pack, /activeCard === 'bayan'/);
     assert.match(server, /\/api\/research\/seven-agents\/bayan-mix/);
-    assert.match(server, /synthesizeRoundtableStudioVoice/);
-    assert.match(server, /bedDb: -20\.5/);
-    assert.match(server, /chimeDb: -15/);
+    assert.match(server, /buildClassicRoundtablePremix/);
     assert.match(server, /buildMeditativeBayanPackage/);
     const mixSrc = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanMeditativeMix.ts'),
@@ -141,14 +157,30 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     );
     assert.match(mixSrc, /stream_loop/);
     assert.match(mixSrc, /bed-full\.wav|bedFull/);
+    assert.match(mixSrc, /bedDb:\s*-20\.5|-20\.5/);
     const rtVoices = readFileSync(
       path.join(process.cwd(), 'src/server/audio/roundtableVoices.ts'),
       'utf8',
     );
-    assert.match(rtVoices, /gemini-2\.5-flash-tts/);
+    assert.match(rtVoices, /mapWithConcurrency|ROUNDTABLE_TTS_CONCURRENCY/);
     assert.match(rtVoices, /prepSpokenBroadcastProsody/);
-    assert.equal(/si-LK-Standard-[ABC]/.test(rtVoices), false);
     assert.match(rtVoices, /AbortSignal\.any|signalWithTimeout/);
+    const registry = readFileSync(
+      path.join(process.cwd(), 'src/shared/agentRegistry.ts'),
+      'utf8',
+    );
+    assert.match(registry, /ta-IN-Wavenet-B/);
+    assert.match(registry, /ta-IN-Wavenet-A/);
+    assert.match(registry, /si-LK-Standard-[AB]/);
+    assert.match(registry, /en-US-Chirp3-HD-/);
+    const premix = readFileSync(
+      path.join(process.cwd(), 'src/server/audio/roundtablePremix.ts'),
+      'utf8',
+    );
+    assert.match(premix, /ROUNDTABLE_TTS_CONCURRENCY/);
+    assert.match(premix, /bedDb:\s*-21/);
+    assert.match(premix, /chimeDb:\s*-15/);
+    assert.match(premix, /mapWithConcurrency/);
     const bayanVoices = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanVoices.ts'),
       'utf8',
@@ -156,6 +188,10 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(bayanVoices, /AbortSignal\.any|signalWithTimeout/);
     assert.match(bayanVoices, /DD_BAYAN_OFFLINE_TTS|bayanOfflineTtsAllowed/);
     assert.match(bayanVoices, /ephemeral fixture — not cached|Do NOT persist offline/);
+    assert.match(bayanVoices, /prepBayanElevenV3Speech/);
+    assert.equal(/synthesizeGoogleSi|gemini-2\.5-flash-tts/.test(bayanVoices), false);
+    assert.match(bayanVoices, /stability:\s*0\.4/);
+    assert.match(bayanVoices, /stability:\s*0\.52/);
     const bayanPkg = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanPackage.ts'),
       'utf8',
@@ -164,9 +200,15 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(bayanPkg, /\$\{segment\.id\}#\$\{i \+ 1\}|mixSegments/);
     assert.match(pack, /resetPackState|dossier\.id/);
     assert.match(pack, /claimPlayback\(\)/);
+    assert.match(pack, /roundtablePremixRef|prefetchGenRef/);
     assert.match(mixSrc, /assertMixNotCancelled|signal\?\.aborted/);
     const serverSrc = readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
     assert.match(serverSrc, /writableEnded/);
     assert.equal(/req\.on\('close', onClientGone\)/.test(serverSrc), false);
+    const jobs = readFileSync(
+      path.join(process.cwd(), 'src/server/research/sevenAgentJobs.ts'),
+      'utf8',
+    );
+    assert.match(jobs, /scheduleRoundtablePremix/);
   });
 });
