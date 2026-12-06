@@ -48,10 +48,13 @@ describe('classical Halal/Haram clarity — Stage-1/Stage-2 prompt contract', ()
     assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /وَلَا تَعَاوَنُوا عَلَى الْإِثْمِ وَالْعُدْوَانِ/);
     assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /Never omit|euphemize|secularize/i);
     assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /same-sex acts/);
-    assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /assisting in sin/);
+    assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /assisting in sin|not cooperating in sin/i);
     assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /eight asnaf/);
     assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /Sadaqah/);
     assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /BEFORE any nuanced/);
+    // Must not force inventing unopened locators.
+    assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /without inventing a collection number/);
+    assert.match(DIRECT_MORAL_AND_LEGAL_CLARITY, /OPENED EVIDENCE PACKET/);
   });
 
   it('requires Agent 02 topic-specific Hadith anchors (Zakat + same-sex)', () => {
@@ -62,10 +65,12 @@ describe('classical Halal/Haram clarity — Stage-1/Stage-2 prompt contract', ()
     assert.match(AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS, /5885/);
     assert.match(AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS, /4462/);
     assert.match(AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS, /generic pillar/);
-    assert.match(AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS, /BOTH the Zakat-distribution anchors AND the same-sex/);
+    assert.match(AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS, /Cite those exact collection numbers ONLY when/);
+    assert.match(AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS, /never invent a collection number/);
+    assert.match(AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS, /BOTH topical sides|combined Zakat\+LGBTQ/i);
   });
 
-  it('bakes clarity + Agent 02 anchors into Stage-1 schema and live system prompt', () => {
+  it('bakes clarity + Agent 02 anchors into Stage-1 schema and live system prompt only', () => {
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /DIRECT MORAL & LEGAL CLARITY/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /AGENT 02 TOPIC-SPECIFIC HADITH ANCHORS/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Al-Ma'idah 5:2/);
@@ -75,8 +80,10 @@ describe('classical Halal/Haram clarity — Stage-1/Stage-2 prompt contract', ()
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Agents 01\/02\/04\/07 must not soften/);
 
     assert.match(REBUTTAL_AND_SYNTHESIS_PERSONA, /DIRECT MORAL & LEGAL CLARITY/);
-    assert.match(RECONCILIATION_BASE_PROMPT, /DIRECT MORAL & LEGAL CLARITY/);
-    assert.match(RECONCILIATION_BASE_PROMPT, /AGENT 02 TOPIC-SPECIFIC HADITH ANCHORS/);
+    assert.match(REBUTTAL_AND_SYNTHESIS_PERSONA, /Exact Surah:Ayah \/ collection numbers come only from opened evidence/);
+    // Heavy 7-agent anchor blocks stay off desk reconciliation / follow-ups.
+    assert.equal(RECONCILIATION_BASE_PROMPT.includes('AGENT 02 TOPIC-SPECIFIC HADITH ANCHORS'), false);
+    assert.equal(RECONCILIATION_BASE_PROMPT.includes('وَلَا تَعَاوَنُوا عَلَى الْإِثْمِ وَالْعُدْوَانِ'), false);
 
     const liveEn = sevenAgentLiveSynthesisSystemPrompt('en');
     const liveTa = sevenAgentLiveSynthesisSystemPrompt('ta');
@@ -86,6 +93,7 @@ describe('classical Halal/Haram clarity — Stage-1/Stage-2 prompt contract', ()
       assert.match(prompt, /1395/);
       assert.match(prompt, /5885/);
       assert.match(prompt, /Al-Ma'idah 5:2/);
+      assert.match(prompt, /without inventing a collection number/);
     }
   });
 
@@ -96,9 +104,11 @@ describe('classical Halal/Haram clarity — Stage-1/Stage-2 prompt contract', ()
     assert.match(sevenAgentSource, /Bukhari 1395\/1458/);
     assert.match(sevenAgentSource, /Bukhari 5885 \/ Abu Dawud 4462/);
     assert.match(sevenAgentSource, /Stage-2 Roundtable: Agents 01, 02, 04, and 07/);
+    assert.match(sevenAgentSource, /never invent a new collection number to satisfy clarity/);
     assert.match(sevenAgentSource, /seven-agent-v10/);
     assert.match(agentConfigSource, /export const DIRECT_MORAL_AND_LEGAL_CLARITY/);
     assert.match(agentConfigSource, /export const AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS/);
+    assert.match(agentConfigSource, /Moral-clarity \+ Agent 02 anchors stay here/);
   });
 
   it('encodes the Zakat/LGBTQ English+Tamil bug query expected ruling contract', () => {
