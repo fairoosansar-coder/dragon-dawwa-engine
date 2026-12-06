@@ -310,15 +310,15 @@ async function normalizeSpeechLoudness(
 /**
  * Mix speech clips with optional SFX/music cues.
  * Music/ambient is ducked under speech and emphasized at opening/closing.
- * Optional bedDb / chimeDb / gapMs let classic roundtable use −21 dB beds + 1s gaps.
+ * Optional bedDb / chimeDb / gapMs let classic roundtable match Bayan (−20.5 / −15).
  */
 export async function mixComparativeEpisode(input: {
   clips: MixSpeechClip[];
   cues?: readonly ComparativeStudioCue[];
   signal?: AbortSignal;
-  /** Ambient / vocal-duff bed level in dB (default ≈ −19). Classic roundtable uses −21. */
+  /** Ambient / vocal-duff bed level in dB (default ≈ −19). Classic roundtable uses −20.5. */
   bedDb?: number;
-  /** Transition chime / foley level in dB (default ≈ −14). */
+  /** Transition chime / foley level in dB (default ≈ −14). Classic roundtable uses −15. */
   chimeDb?: number;
   /** Gap between speech clips in ms (default 350). */
   gapMs?: number;

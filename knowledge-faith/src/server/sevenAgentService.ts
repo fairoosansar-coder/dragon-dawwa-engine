@@ -487,12 +487,20 @@ const geminiDossierSchema: Schema = {
     hadithRef: { type: Type.STRING },
     hadithPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
     isnadSummary: { type: Type.STRING },
+    isnadArabic: { type: Type.STRING },
+    isnadRef: { type: Type.STRING },
     isnadPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
     fiqhSummary: { type: Type.STRING },
+    fiqhArabic: { type: Type.STRING },
+    fiqhRef: { type: Type.STRING },
     fiqhPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
     maqasidSummary: { type: Type.STRING },
+    maqasidArabic: { type: Type.STRING },
+    maqasidRef: { type: Type.STRING },
     maqasidPoints: { type: Type.ARRAY, items: { type: Type.STRING } },
     scienceHeadline: { type: Type.STRING },
+    scienceArabic: { type: Type.STRING },
+    scienceRef: { type: Type.STRING },
     scienceSummary: { type: Type.STRING },
     sciencePoints: { type: Type.ARRAY, items: { type: Type.STRING } },
     sciencePillars: {
@@ -568,15 +576,23 @@ type GeneratedDossierPayload = {
   hadithPoints: string[];
   hadithAnalysis: string;
   isnadSummary: string;
+  isnadArabic?: string;
+  isnadRef?: string;
   isnadPoints: string[];
   isnadAnalysis: string;
   fiqhSummary: string;
+  fiqhArabic?: string;
+  fiqhRef?: string;
   fiqhPoints: string[];
   fiqhAnalysis: string;
   maqasidSummary: string;
+  maqasidArabic?: string;
+  maqasidRef?: string;
   maqasidPoints: string[];
   maqasidAnalysis: string;
   scienceHeadline: string;
+  scienceArabic?: string;
+  scienceRef?: string;
   scienceSummary: string;
   sciencePoints: string[];
   scienceAnalysis: string;
@@ -640,12 +656,20 @@ function normalizeGeneratedDossier(raw: Partial<GeneratedDossierPayload> | null 
     hadithRef: raw.hadithRef ? String(raw.hadithRef).trim() : undefined,
     hadithPoints: asStringList(raw.hadithPoints),
     isnadSummary: String(raw.isnadSummary ?? '').trim(),
+    isnadArabic: raw.isnadArabic ? String(raw.isnadArabic).trim() : undefined,
+    isnadRef: raw.isnadRef ? String(raw.isnadRef).trim() : undefined,
     isnadPoints: asStringList(raw.isnadPoints),
     fiqhSummary: String(raw.fiqhSummary ?? '').trim(),
+    fiqhArabic: raw.fiqhArabic ? String(raw.fiqhArabic).trim() : undefined,
+    fiqhRef: raw.fiqhRef ? String(raw.fiqhRef).trim() : undefined,
     fiqhPoints: asStringList(raw.fiqhPoints),
     maqasidSummary: String(raw.maqasidSummary ?? '').trim(),
+    maqasidArabic: raw.maqasidArabic ? String(raw.maqasidArabic).trim() : undefined,
+    maqasidRef: raw.maqasidRef ? String(raw.maqasidRef).trim() : undefined,
     maqasidPoints: asStringList(raw.maqasidPoints),
     scienceHeadline: String(raw.scienceHeadline ?? '').trim(),
+    scienceArabic: raw.scienceArabic ? String(raw.scienceArabic).trim() : undefined,
+    scienceRef: raw.scienceRef ? String(raw.scienceRef).trim() : undefined,
     scienceSummary: String(raw.scienceSummary ?? '').trim(),
     sciencePoints: asStringList(raw.sciencePoints),
     sciencePillars: pillars,
@@ -711,6 +735,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     'Lead the Hikmah Synthesis with a direct Core Verdict / Core Insight sentence that answers the seeker first — no throat-clearing.',
     'Qur’an citations MUST include Arabic + translation + Surah:Ayah. Hadith citations MUST include collection, book/chapter when opened, number, grade, and a Sunnah.com-style locator when available (HadeethEnc for lookup).',
     'Keep Agents 01–07 roles distinct per LIVE_DOSSIER_OUTPUT_SCHEMA. Label historical context as “Asbab al-Nuzul / Historical Context” (localized), never “ASBB”.',
+    'Agents 01–06 detailedAnalysis MUST be multi-paragraph (≥2 paragraphs, ≥120 chars) — never a one-line echo of summary. Include primary Arabic/scripture blockquotes: quranArabic/quranRef, hadithArabic/hadithRef, and when opened isnadArabic/isnadRef, fiqhArabic/fiqhRef, maqasidArabic/maqasidRef (scienceArabic/scienceRef optional).',
     'Analyze with rigorous classical Islamic scholarship (Qur’an, Kutub al-Sittah, Isnad authenticity, 4 Sunni Fiqh schools, Arabic Maqasid) AND Modern Science foresight (1 step ahead).',
     RATIONAL_CIVILIZATIONAL_PROOF_DNA,
     LIVE_DOSSIER_OUTPUT_SCHEMA,
@@ -726,7 +751,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     'OPENED EVIDENCE PACKET (retrieval / Parallel findings — prefer these; Parallel for non-hadith, HadeethEnc for hadith):',
     evidencePacket || '(No Parallel excerpts returned yet — still produce a rigorous synthesis; mark uncertainty honestly and avoid fabricating collection numbers.)',
     '',
-    'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadPoints, isnadAnalysis, fiqhSummary, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
+    'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadArabic, isnadRef, isnadPoints, isnadAnalysis, fiqhSummary, fiqhArabic, fiqhRef, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidArabic, maqasidRef, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceArabic, scienceRef, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
     'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
     'Agent 07 Islamic Bayan — Shaykh Yusuf al-Azhari (spoken discourse for Listen-to-Full-Bayan TTS). Four flowing spoken movements: bayanOpening = Opening Hook (Bismillah/Alhamdulillah spirit + human hook); bayanAnchor = Qur’an & Sunnah Anchor (verified verses + authentic Hadith + isnad certainty in flowing spoken prose); bayanHikmah = Practical Fiqh/Aqeedah Balance (fiqh ruling + maqasid wisdom); bayanNaseehah = Heartfelt Naseehah (modern foresight + moving call to action). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English).',
     language === 'ta' ? AGENT07_TAMIL_SPOKEN_BAYAN_STYLE : '',
@@ -1008,55 +1033,103 @@ function agentsFromGeneratedPayload(
       keyPoints: generated.hadithPoints.slice(0, 4),
       citations: [generated.hadithRef || 'Kutub al-Sittah'],
     },
-    {
-      agentNumber: 3,
-      agentId: 'isnad_rijal',
-      ...headers.isnad_rijal,
-      verdictBadge: 'CHAIN & AUTHENTICITY AUDIT',
-      confidenceScore: '98.0%',
-      executiveHeadline: generated.isnadSummary.slice(0, 160),
-      summary: generated.isnadSummary,
-      detailedAnalysis: generated.isnadAnalysis || generated.isnadSummary,
-      keyPoints: generated.isnadPoints.slice(0, 3),
-      citations: ['Rijal & Isnad Verification'],
-    },
-    {
-      agentNumber: 4,
-      agentId: 'fiqh_consensus',
-      ...headers.fiqh_consensus,
-      verdictBadge: 'CLASSICAL FIQH & CONSENSUS',
-      confidenceScore: '98.4%',
-      executiveHeadline: generated.fiqhSummary.slice(0, 160),
-      summary: generated.fiqhSummary,
-      detailedAnalysis: generated.fiqhAnalysis || generated.fiqhSummary,
-      keyPoints: generated.fiqhPoints.slice(0, 4),
-      citations: ['Four Sunni Schools & Classical Fiqh Encyclopedias'],
-    },
-    {
-      agentNumber: 5,
-      agentId: 'linguistic_maqasid',
-      ...headers.linguistic_maqasid,
-      verdictBadge: 'MAQASID AL-SHARIAH',
-      confidenceScore: '97.5%',
-      executiveHeadline: generated.maqasidSummary.slice(0, 160),
-      summary: generated.maqasidSummary,
-      detailedAnalysis: generated.maqasidAnalysis || generated.maqasidSummary,
-      keyPoints: generated.maqasidPoints.slice(0, 3),
-      citations: ['Maqasid al-Shariah & Classical Lexicons'],
-    },
-    {
-      agentNumber: 6,
-      agentId: 'modern_science',
-      ...headers.modern_science,
-      verdictBadge: '🔬 1 STEP AHEAD OF MODERN SCIENCE',
-      confidenceScore: '98.2%',
-      isScienceSpotlight: true,
-      executiveHeadline: generated.scienceHeadline || generated.scienceSummary.slice(0, 160),
-      summary: generated.scienceSummary,
-      detailedAnalysis: generated.scienceAnalysis || generated.scienceSummary,
-      keyPoints: generated.sciencePoints.slice(0, 4),
-      citations: ['Empirical Physiology, Medicine & Behavioral Science'],
-    },
+    (() => {
+      const isnadQuote = generated.isnadArabic
+        ? { quote: generated.isnadArabic, ref: generated.isnadRef || 'Rijal · Isnad discipline' }
+        : generated.hadithArabic
+          ? { quote: generated.hadithArabic, ref: generated.hadithRef || 'Kutub al-Sittah' }
+          : {
+              quote: 'إِنَّ هَذَا الْعِلْمَ دِينٌ فَانْظُرُوا عَمَّنْ تَأْخُذُونَ دِينَكُمْ',
+              ref: 'Rijal · Isnad discipline',
+            };
+      return {
+        agentNumber: 3 as const,
+        agentId: 'isnad_rijal' as const,
+        ...headers.isnad_rijal,
+        verdictBadge: 'CHAIN & AUTHENTICITY AUDIT',
+        confidenceScore: '98.0%',
+        executiveHeadline: generated.isnadSummary.slice(0, 160),
+        arabicQuote: isnadQuote.quote,
+        arabicReference: isnadQuote.ref,
+        summary: generated.isnadSummary,
+        detailedAnalysis: generated.isnadAnalysis || generated.isnadSummary,
+        keyPoints: generated.isnadPoints.slice(0, 4),
+        citations: [isnadQuote.ref],
+      };
+    })(),
+    (() => {
+      const fiqhQuote = generated.fiqhArabic
+        ? { quote: generated.fiqhArabic, ref: generated.fiqhRef || 'Four Sunni Schools · Classical Fiqh' }
+        : generated.quranArabic
+          ? { quote: generated.quranArabic, ref: generated.quranRef || 'Primary Qur’anic Guidance' }
+          : {
+              quote: 'وَمَا كَانَ لِمُؤْمِنٍ وَلَا مُؤْمِنَةٍ إِذَا قَضَى ٱللَّهُ وَرَسُولُهُۥٓ أَمْرًا',
+              ref: 'Four Sunni Schools · Classical Fiqh',
+            };
+      return {
+        agentNumber: 4 as const,
+        agentId: 'fiqh_consensus' as const,
+        ...headers.fiqh_consensus,
+        verdictBadge: 'CLASSICAL FIQH & CONSENSUS',
+        confidenceScore: '98.4%',
+        executiveHeadline: generated.fiqhSummary.slice(0, 160),
+        arabicQuote: fiqhQuote.quote,
+        arabicReference: fiqhQuote.ref,
+        summary: generated.fiqhSummary,
+        detailedAnalysis: generated.fiqhAnalysis || generated.fiqhSummary,
+        keyPoints: generated.fiqhPoints.slice(0, 4),
+        citations: [fiqhQuote.ref],
+      };
+    })(),
+    (() => {
+      const maqasidQuote = generated.maqasidArabic
+        ? { quote: generated.maqasidArabic, ref: generated.maqasidRef || 'Maqasid · Arabic morphology' }
+        : generated.quranArabic
+          ? { quote: generated.quranArabic, ref: generated.quranRef || 'Primary Qur’anic Guidance' }
+          : {
+              quote: 'يُرِيدُ ٱللَّهُ بِكُمُ ٱلْيُسْرَ وَلَا يُرِيدُ بِكُمُ ٱلْعُسْرَ',
+              ref: 'Qur’an 2:185 · Maqasid ease',
+            };
+      return {
+        agentNumber: 5 as const,
+        agentId: 'linguistic_maqasid' as const,
+        ...headers.linguistic_maqasid,
+        verdictBadge: 'MAQASID AL-SHARIAH',
+        confidenceScore: '97.5%',
+        executiveHeadline: generated.maqasidSummary.slice(0, 160),
+        arabicQuote: maqasidQuote.quote,
+        arabicReference: maqasidQuote.ref,
+        summary: generated.maqasidSummary,
+        detailedAnalysis: generated.maqasidAnalysis || generated.maqasidSummary,
+        keyPoints: generated.maqasidPoints.slice(0, 4),
+        citations: [maqasidQuote.ref],
+      };
+    })(),
+    (() => {
+      const scienceQuote = generated.scienceArabic
+        ? { quote: generated.scienceArabic, ref: generated.scienceRef || 'Empirical foresight' }
+        : generated.quranArabic
+          ? { quote: generated.quranArabic, ref: generated.quranRef || 'Primary Qur’anic Guidance' }
+          : {
+              quote: 'سَنُرِيهِمْ ءَايَٰتِنَا فِى ٱلْءَافَاقِ وَفِىٓ أَنفُسِهِمْ',
+              ref: 'Qur’an 41:53 · Empirical foresight',
+            };
+      return {
+        agentNumber: 6 as const,
+        agentId: 'modern_science' as const,
+        ...headers.modern_science,
+        verdictBadge: '🔬 1 STEP AHEAD OF MODERN SCIENCE',
+        confidenceScore: '98.2%',
+        isScienceSpotlight: true,
+        executiveHeadline: generated.scienceHeadline || generated.scienceSummary.slice(0, 160),
+        arabicQuote: scienceQuote.quote,
+        arabicReference: scienceQuote.ref,
+        summary: generated.scienceSummary,
+        detailedAnalysis: generated.scienceAnalysis || generated.scienceSummary,
+        keyPoints: generated.sciencePoints.slice(0, 4),
+        citations: ['Empirical Physiology, Medicine & Behavioral Science'],
+      };
+    })(),
     {
       agentNumber: 7,
       agentId: 'executive_synthesis',

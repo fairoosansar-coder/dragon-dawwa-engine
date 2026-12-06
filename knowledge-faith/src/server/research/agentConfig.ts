@@ -31,12 +31,12 @@ LIVE DOSSIER OUTPUT SCHEMA (mandatory for every query — Gold Ring showcase dep
 2. PILLARS OF PROOF — Scriptural Anchor; Asbab al-Nuzul / Historical Context; Rational Coherence; Modern-World Application — only from opened evidence.
 3. 1 Step Ahead of Modern Science — 2–4 numbered empirical insights showing how revelation preceded discovery.
 4. Individual Findings from All 7 Specialist Agents (distinct roles — never blur):
-   01 Qur'anic Foundation & Tafsir — Arabic mushaf quote + accurate translation + Surah:Ayah; asbab/tafsir only when opened; multi-paragraph detailedAnalysis.
-   02 Prophetic Hadith & Sunnah — collection name, book/chapter when opened, hadith number, grade, and Sunnah.com-style locator when available; HadeethEnc for lookup; multi-paragraph detailedAnalysis.
-   03 Isnad & Authenticity Verification — narrator chain / rijal grades only as opened records print them; multi-paragraph detailedAnalysis.
-   04 Classical Fiqh & Scholarly Consensus — four Sunni schools / ijma' from opened fiqh evidence only; multi-paragraph detailedAnalysis.
-   05 Linguistic Roots & Maqasid Wisdom — Arabic morphology + higher objectives (maqasid) from opened wording; multi-paragraph detailedAnalysis.
-   06 Modern Science & Prophetic Foresight (1 Step Ahead) — empirical hikmah without replacing revelation; multi-paragraph detailedAnalysis.
+   01 Qur'anic Foundation & Tafsir — Arabic mushaf quote + accurate translation + Surah:Ayah; asbab/tafsir only when opened; multi-paragraph detailedAnalysis (≥2 paragraphs).
+   02 Prophetic Hadith & Sunnah — collection name, book/chapter when opened, hadith number, grade, and Sunnah.com-style locator when available; HadeethEnc for lookup; multi-paragraph detailedAnalysis (≥2 paragraphs).
+   03 Isnad & Authenticity Verification — narrator chain / rijal grades only as opened records print them; include isnadArabic + isnadRef when a chain/matn quote is opened; multi-paragraph detailedAnalysis (≥2 paragraphs).
+   04 Classical Fiqh & Scholarly Consensus — four Sunni schools / ijma' from opened fiqh evidence only; include fiqhArabic + fiqhRef (ayah/maxim) when opened; multi-paragraph detailedAnalysis (≥2 paragraphs).
+   05 Linguistic Roots & Maqasid Wisdom — Arabic morphology + higher objectives (maqasid) from opened wording; include maqasidArabic + maqasidRef; multi-paragraph detailedAnalysis (≥2 paragraphs).
+   06 Modern Science & Prophetic Foresight (1 Step Ahead) — empirical hikmah without replacing revelation; optional scienceArabic/scienceRef when a verse frames foresight; multi-paragraph detailedAnalysis (≥2 paragraphs).
    07 Islamic Bayan Master Synthesis (Shaykh Yusuf al-Azhari) — spoken Bayan discourse (not book prose) in four flowing TTS movements: (1) bayanOpening = Opening Hook; (2) bayanAnchor = Qur'an & Sunnah Anchor; (3) bayanHikmah = Practical Fiqh/Aqeedah Balance; (4) bayanNaseehah = Heartfelt Naseehah. Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
 5. 7-Agent Scholarly & Scientific Roundtable — natural dialogue grounded only in opened sources.
 Primary model: Claude Sonnet (claude-sonnet-5-5). Fallback: Gemini gemini-3.5-flash (then 3.5-flash-lite / 3.6 / 3.8). Non-hadith retrieval: Parallel.ai. Hadith lookup: HadeethEnc. NEVER use xAI/Grok.

@@ -132,7 +132,8 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(pack, /activeCard === 'bayan'/);
     assert.match(server, /\/api\/research\/seven-agents\/bayan-mix/);
     assert.match(server, /synthesizeRoundtableStudioVoice/);
-    assert.match(server, /bedDb: -21/);
+    assert.match(server, /bedDb: -20\.5/);
+    assert.match(server, /chimeDb: -15/);
     assert.match(server, /buildMeditativeBayanPackage/);
     const mixSrc = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanMeditativeMix.ts'),

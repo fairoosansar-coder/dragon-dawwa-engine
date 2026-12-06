@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { base64ToObjectUrl, pauseAudio, playAudio, stopAudio, useAudioState } from './audio.ts';
+import { agentRegistryEntryForSpeaker } from '../shared/agentRegistry.ts';
 import { geminiVoiceNameForSpeaker } from '../shared/geminiVoices.ts';
 import type {
   HadithPlaybackSpeed,
@@ -241,6 +242,14 @@ async function defaultFetchLineAudio(
   if (cached) return cached;
 
   try {
+    const registryVoice = speakerKey
+      ? agentRegistryEntryForSpeaker(speakerKey)
+      : null;
+    const isComparativeDesk =
+      speakerKey
+      && /desk|comparative editor|comparative host|common\s*\/\s*comparative|common researcher|tradition researcher|buddh|christian|hindu/i.test(
+        speakerKey,
+      );
     const res = await fetch('/api/tts/hadith', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -249,10 +258,17 @@ async function defaultFetchLineAudio(
         lang,
         voiceProfile,
         speed,
-        modelId: 'eleven_v4',
-        // When set, server maps speaker → distinct Gemini prebuilt voice (7-agent cast).
+        // Card B / 7-agent Listen: registry eleven_v3 voice_id (same cast as studio-mix).
+        // Comparative desks keep multilingual_v2 / Gemini desk mapping.
+        modelId: speakerKey && !isComparativeDesk ? 'eleven_v3' : 'eleven_v4',
         ...(speakerKey
-          ? { speaker: speakerKey, voiceName: geminiVoiceNameForSpeaker(speakerKey) }
+          ? {
+              speaker: speakerKey,
+              voiceName: geminiVoiceNameForSpeaker(speakerKey),
+              ...(registryVoice && !isComparativeDesk
+                ? { voiceId: registryVoice.elevenLabsVoiceId }
+                : {}),
+            }
           : {}),
       }),
     });

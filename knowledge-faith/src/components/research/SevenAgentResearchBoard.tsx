@@ -47,10 +47,8 @@ import {
 import {
   ComparativeLiveStudioStage,
 } from './ComparativeLiveStudioStage.tsx';
-import { SevenAgentLiveStudioStage } from './SevenAgentLiveStudioStage.tsx';
 import { UnifiedStudioPack } from './UnifiedStudioPack.tsx';
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
-import { buildGuaranteedSevenAgentStudioCues } from '../../shared/research/sevenAgentStudioCues.ts';
 import {
   actIdForRoundtableChapter,
   agentReportBody,
@@ -313,7 +311,12 @@ function ComparativeSevenRoleBoard({
 
   const playLineByLineFallback = (startTurnIdx: number) => {
     const lines = visibleTurns.map(({ turn }) => turn.text);
-    const speakers = visibleTurns.map(({ turn }) => turn.speaker);
+    // Legacy comparative episodes may still say "Brother Feroz (Host)".
+    const speakers = visibleTurns.map(({ turn }) =>
+      /^brother feroz \(host\)$/i.test(turn.speaker.trim())
+        ? 'Brother Feroz (Comparative Host)'
+        : turn.speaker,
+    );
     if (!lines.length || !lines.some(t => t.trim())) return;
     setAudioPlaybackRate(speed);
     void lineTts.start({
@@ -400,7 +403,19 @@ function ComparativeSevenRoleBoard({
           );
           const body = await res.json().catch(() => ({}));
           if (!res.ok || !body?.mix?.audioBase64) {
-            setMixDetail(body?.error || body?.mix?.detail || 'Studio mix unavailable — using voice-only playback');
+            const reason = [
+              body?.error,
+              body?.mix?.failCode,
+              body?.mix?.detail,
+              !res.ok ? `HTTP ${res.status}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            const detail =
+              reason
+              || 'Studio mix failed — no failCode/detail returned from /studio-mix';
+            console.error('[comparative-studio-mix] fallback to voice-only:', detail);
+            setMixDetail(`${detail} — falling back to voice-only playback`);
             playLineByLineFallback(0);
             return;
           }
@@ -956,8 +971,10 @@ function IslamicSevenAgentResearchBoard({
   const [detailExpanded, setDetailExpanded] = useState(
     Boolean(initialDetailExpanded || roundtableOpen),
   );
-  /** Agents 01–06 accordion: collapsed by default to title + headline + confidence + Listen. */
-  const [openSpecialistAgents, setOpenSpecialistAgents] = useState<Set<number>>(() => new Set());
+  /** Agents 01–07 accordion: open by default so 01–05 match Agent 06 dossier depth. */
+  const [openSpecialistAgents, setOpenSpecialistAgents] = useState<Set<number>>(
+    () => new Set([1, 2, 3, 4, 5, 6, 7]),
+  );
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1078,10 +1095,6 @@ function IslamicSevenAgentResearchBoard({
   const bayanAgent =
     visibleAgents.find(agent => agent.agentId === 'executive_synthesis') ?? null;
   const roundtableTurns = stampRoundtableChapters(dossier.roundtableTurns);
-  const studioCues: ComparativeStudioCue[] = buildGuaranteedSevenAgentStudioCues(
-    roundtableTurns,
-    (dossier.studioCues as ComparativeStudioCue[] | undefined) ?? null,
-  );
   // Keep original TTS indices, but never render blank duplicate speaker headers
   // for empty text chunks (seen above populated Tamil Zainab turns).
   const visibleRoundtableTurns = roundtableTurns
@@ -1377,9 +1390,19 @@ function IslamicSevenAgentResearchBoard({
           const body = await res.json().catch(() => ({}));
           if (requestGen !== mixRequestGenRef.current || abort.signal.aborted) return;
           if (!res.ok || !body?.mix?.audioBase64) {
-            setMixDetail(
-              body?.error || body?.mix?.detail || 'Studio mix unavailable — using voice-only playback',
-            );
+            const reason = [
+              body?.error,
+              body?.mix?.failCode,
+              body?.mix?.detail,
+              !res.ok ? `HTTP ${res.status}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            const detail =
+              reason
+              || 'Studio mix failed — no failCode/detail returned from /seven-agents/studio-mix';
+            console.error('[seven-agent-studio-mix] fallback to voice-only:', detail);
+            setMixDetail(`${detail} — falling back to voice-only playback`);
             playRoundtableLineByLine(0);
             return;
           }
@@ -1450,10 +1473,6 @@ function IslamicSevenAgentResearchBoard({
     window.setTimeout(() => setWallToast(null), 4000);
   };
 
-  const isRoundtablePlaying =
-    mixPlaying || lineTts.isPlayingSession(roundtableSessionId);
-  const isRoundtableLoading =
-    mixBusy || lineTts.isLoadingSession(roundtableSessionId);
   const activeRoundtableIndex = mixPlaying
     ? mixActiveTurn
     : lineTts.sessionId === roundtableSessionId && lineTts.status !== 'idle'
@@ -2227,7 +2246,7 @@ function IslamicSevenAgentResearchBoard({
             )}
           </article>
         )}
-      {/* 2. Multi-Voice Roundtable (tier 3 — before specialist matrix) */}
+      {/* 2. Roundtable transcript only — Live Stage + mastered Play live on Card B (UnifiedStudioPack). */}
       <section
         id="seven-agent-roundtable-studio"
         data-testid="seven-agent-roundtable-studio"
@@ -2262,34 +2281,18 @@ function IslamicSevenAgentResearchBoard({
               >
                 {t.roundtableTitleLabel} ({langLabel})
               </h3>
+              <p className="mt-1 text-[11px] font-medium text-stone-600">
+                {labelLang === 'ta'
+                  ? 'நேரடி ஸ்டுடியோ இயக்கம் அட்டை B இல் உள்ளது — இங்கே உரைநகல் மட்டும்.'
+                  : labelLang === 'si'
+                    ? 'සජීවී ස්ටූඩියෝ වාදනය කාඩ් B හි ඇත — මෙහි පිටපත පමණි.'
+                    : 'Live studio playback is on Card B above — transcript only here.'}
+              </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {!sourcesOnly ? (
-              <button
-                type="button"
-                data-testid="roundtable-play-all-btn"
-                onClick={() => handlePlayRoundtable(0)}
-                style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
-                className="inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-extrabold shadow-xs transition hover:opacity-95 cursor-pointer"
-              >
-                {isRoundtableLoading ? (
-                  <AudioLoadingSpinner size={15} className="text-[#D4AF37]" />
-                ) : isRoundtablePlaying ? (
-                  <Pause className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
-                ) : (
-                  <Play className="h-4 w-4 fill-current text-[#D4AF37]" aria-hidden />
-                )}
-                <span>
-                  {isRoundtableLoading
-                    ? loadingText
-                    : isRoundtablePlaying
-                      ? t.pause
-                      : `${t.playAction} (${roundtableTurns.length})`}
-                </span>
-              </button>
-            ) : (
+            {sourcesOnly && (
               <p
                 data-testid="roundtable-audio-locked"
                 className="text-[11px] font-semibold text-[#78716C]"
@@ -2319,25 +2322,13 @@ function IslamicSevenAgentResearchBoard({
           </div>
         </div>
 
-        {isRoundtableVisible && (
-          <div className="mt-4">
-            <SevenAgentLiveStudioStage
-              lang={lang}
-              turns={roundtableTurns}
-              studioCues={studioCues}
-              activeTurnIndex={activeRoundtableIndex}
-              playing={isRoundtablePlaying}
-              atmosphereDetail={mixDetail}
-            />
-            {mixDetail && (
-              <p
-                data-testid="seven-agent-mix-status"
-                className="mb-3 text-[11px] font-semibold text-stone-600"
-              >
-                {mixDetail}
-              </p>
-            )}
-          </div>
+        {isRoundtableVisible && mixDetail && (
+          <p
+            data-testid="seven-agent-mix-status"
+            className="mt-3 text-[11px] font-semibold text-stone-600"
+          >
+            {mixDetail}
+          </p>
         )}
 
         {isRoundtableVisible && roundtableChapters.length > 0 && (
@@ -2353,10 +2344,7 @@ function IslamicSevenAgentResearchBoard({
                 type="button"
                 data-testid={`roundtable-chapter-${chip.index}`}
                 onClick={() => {
-                  // Chapter pills only render while the studio is already open —
-                  // do not call setRoundtableVisible(true) (it re-scrolls the studio
-                  // header after 60ms and overrides this turn-level jump).
-                  handlePlayRoundtable(chip.index, 'transcript');
+                  // Transcript-only: scroll to the chapter turn — mastered Play lives on Card B.
                   document
                     .getElementById(`roundtable-turn-anchor-${chip.index}`)
                     ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2409,9 +2397,6 @@ function IslamicSevenAgentResearchBoard({
                 data-testid={`roundtable-turn-${idx + 1}`}
                 data-tts-line-active={isTurnActive ? 'true' : undefined}
                 data-chapter={turn.chapter || undefined}
-                onClick={() => {
-                  if (!sourcesOnly) handlePlayRoundtable(idx, 'transcript');
-                }}
                 style={{
                   backgroundColor: isTurnActive ? '#FFFBEB' : '#FFFFFF',
                   color: '#1C1917',
@@ -2420,7 +2405,7 @@ function IslamicSevenAgentResearchBoard({
                   borderLeftColor: isTurnActive ? '#D97706' : turnAccent.borderHex,
                   boxShadow: orbGlow,
                 }}
-                className={`${sourcesOnly ? '' : 'cursor-pointer hover:shadow-xs '}scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition`}
+                className="scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">

@@ -489,7 +489,7 @@ export function buildDeterministicRoundtable(
   );
   lines.push({
     id: 'line:host',
-    speaker: 'Brother Feroz (Host)',
+    speaker: 'Brother Feroz (Comparative Host)',
     text: openingSceneText(language, sceneRecord),
     claimIds: [],
     evidenceIds: sceneRecord ? [sceneRecord.id] : [],
@@ -660,7 +660,7 @@ export function buildDeterministicRoundtable(
   );
   lines.push({
     id: 'line:host:close',
-    speaker: 'Brother Feroz (Host)',
+    speaker: 'Brother Feroz (Comparative Host)',
     text: closingTakeaway(language, question, traditions),
     claimIds: [],
     evidenceIds: sceneRecord ? [sceneRecord.id] : [],
@@ -1105,7 +1105,7 @@ async function tryLiveSynthesis(input: {
     'CRITICAL: Never put [SFX: ...] or stage directions inside spoken text. Put all foley/music/pause as separate cues[{type,prompt,durationSeconds,actId,beforeLineIndex}].',
     'Cue types: sfx (cinema foley), music (HALAL ONLY — human vocal humming / soft duff frame-drum pulse; NO string/wind/melodic instruments), pause.',
     'Music cues only at Act1 opening and Act5 closing — fade out during Act4 debate.',
-    'Speaker labels EXACT when present: Brother Feroz (Host); Islamic Scholar Desk; Buddhism Desk; Christianity Desk; Hinduism Desk; Comparative Editor.',
+    'Speaker labels EXACT when present: Brother Feroz (Comparative Host); Islamic Scholar Desk; Buddhism Desk; Christianity Desk; Hinduism Desk; Comparative Editor.',
     '6–12 spoken turns. Every material claim/quote turn lists evidenceIds from opened records.',
     'Produce executiveVerdict + islamicSynthesis + turns + cues.',
     langRule,
