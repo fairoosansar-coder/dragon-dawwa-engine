@@ -6,6 +6,7 @@ import {
   comparativeStudioRoleForSpeaker,
   comparativeStudioVoiceForSpeaker,
   isRecognizedComparativeStudioSpeaker,
+  normalizeComparativeSpeakerLabel,
 } from '../src/server/audio/comparativeStudioVoices.ts';
 import {
   enforceHalalVocalDuffPrompt,
@@ -43,6 +44,14 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     assert.equal(isRecognizedComparativeStudioSpeaker('Brother Feroz (Host)'), false);
     assert.equal(comparativeStudioVoiceForSpeaker('Brother Feroz (Host)'), null);
     assert.equal(isRecognizedComparativeStudioSpeaker('Comparative Host'), true);
+    assert.equal(
+      isRecognizedComparativeStudioSpeaker('Brother Feroz (Comparative Host)'),
+      true,
+    );
+    assert.equal(
+      normalizeComparativeSpeakerLabel('Brother Feroz (Host)'),
+      'Brother Feroz (Comparative Host)',
+    );
   });
 
   it('strips melodic instruments from music prompts', () => {

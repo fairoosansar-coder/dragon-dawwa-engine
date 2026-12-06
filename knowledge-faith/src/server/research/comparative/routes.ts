@@ -18,6 +18,7 @@ import { getRequestSeeker } from '../../seekerAuth.ts';
 import { defaultResearchPorts } from '../ports.ts';
 import { buildSourceRegistry, registryPublicSummary } from '../sources/registry.ts';
 import { mixComparativeEpisode } from '../../audio/comparativeEpisodeMix.ts';
+import { normalizeComparativeSpeakerLabel } from '../../audio/comparativeStudioVoices.ts';
 import { synthesizeHadithVoice } from '../../elevenlabsTts.ts';
 import { comparativeHadithVoiceProfileForSpeaker } from '../../../shared/geminiVoices.ts';
 import { archiveComparativeRun, readComparativeRun } from './archive.ts';
@@ -307,7 +308,9 @@ export function comparativeResearchRouter(deps?: {
 
       const clips = [];
       for (const line of lines) {
-        const profile = comparativeHadithVoiceProfileForSpeaker(line.speaker);
+        // Legacy saved episodes used "Brother Feroz (Host)" — keep comparative cast.
+        const speaker = normalizeComparativeSpeakerLabel(line.speaker);
+        const profile = comparativeHadithVoiceProfileForSpeaker(speaker);
         // synthesizeHadithVoice truncates at ~2800 chars — chunk long turns like line-by-line TTS.
         const chunks = chunkSpeechForTts(line.text);
         for (let i = 0; i < chunks.length; i++) {
@@ -315,14 +318,14 @@ export function comparativeResearchRouter(deps?: {
             text: chunks[i]!,
             lang: found.language,
             voiceProfile: profile,
-            speaker: line.speaker,
+            speaker,
             modelId: 'eleven_multilingual_v2',
           });
           clips.push({
             // Keep the base line id on the first chunk so studio cues with
             // beforeLineId still resolve; later chunks use #n suffixes.
             lineId: i === 0 ? line.id : `${line.id}#${i + 1}`,
-            speaker: line.speaker,
+            speaker,
             audioBase64: voice.audioBase64,
             mimeType: voice.mimeType,
           });

@@ -28,7 +28,7 @@ const CAST: Record<ComparativeStudioRole, ComparativeStudioVoice> = {
     role: 'host',
     elevenLabsVoiceId: 'onwK4e9ZLuTAKqWW03F9', // warm documentary host (Tariq pool)
     geminiVoice: 'Puck',
-    label: 'Brother Feroz (Host)',
+    label: 'Brother Feroz (Comparative Host)',
     style:
       'Warm, grounded, conversational documentary host. Measured pacing, intimate storytelling tone — never rushed, never robotic.',
   },
@@ -79,11 +79,20 @@ export function isRecognizedComparativeStudioSpeaker(speaker: string): boolean {
   ) {
     return true;
   }
-  // Host seat — Comparative Host only. Do NOT match bare "Brother Feroz (Host)":
-  // that label is shared with the Islamic 7-agent Host and must use agentRegistry
-  // eleven_v3 (Card B), not the comparative four-voice cast.
-  if (/comparative host/i.test(s)) return true;
+  // Host seat — unambiguous comparative labels only. Bare "Brother Feroz (Host)"
+  // belongs to Islamic Card B; callers should normalize via normalizeComparativeSpeakerLabel.
+  if (/comparative host|brother feroz \(comparative host\)/i.test(s)) return true;
   return false;
+}
+
+/** Map legacy comparative host labels onto the unambiguous Comparative Host seat. */
+export function normalizeComparativeSpeakerLabel(speaker: string): string {
+  const s = (speaker || '').trim();
+  if (!s) return s;
+  if (/^brother feroz \(host\)$/i.test(s) || /^brother feroz$/i.test(s)) {
+    return 'Brother Feroz (Comparative Host)';
+  }
+  return s;
 }
 
 export function comparativeStudioRoleForSpeaker(speaker: string): ComparativeStudioRole {

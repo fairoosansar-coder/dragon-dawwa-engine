@@ -207,7 +207,7 @@ export function expectedComparativeVoiceCast(): ReadonlyArray<{
   profile: 'tariq' | 'yusuf' | 'noor';
 }> {
   return [
-    { speaker: 'Brother Feroz (Host)', voice: 'Puck', profile: 'tariq' },
+    { speaker: 'Brother Feroz (Comparative Host)', voice: 'Puck', profile: 'tariq' },
     { speaker: 'Islamic Scholar Desk', voice: 'Fenrir', profile: 'tariq' },
     { speaker: 'Buddhism Desk', voice: 'Charon', profile: 'yusuf' },
     { speaker: 'Christianity Desk', voice: 'Orus', profile: 'yusuf' },

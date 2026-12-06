@@ -311,7 +311,12 @@ function ComparativeSevenRoleBoard({
 
   const playLineByLineFallback = (startTurnIdx: number) => {
     const lines = visibleTurns.map(({ turn }) => turn.text);
-    const speakers = visibleTurns.map(({ turn }) => turn.speaker);
+    // Legacy comparative episodes may still say "Brother Feroz (Host)".
+    const speakers = visibleTurns.map(({ turn }) =>
+      /^brother feroz \(host\)$/i.test(turn.speaker.trim())
+        ? 'Brother Feroz (Comparative Host)'
+        : turn.speaker,
+    );
     if (!lines.length || !lines.some(t => t.trim())) return;
     setAudioPlaybackRate(speed);
     void lineTts.start({
@@ -2339,10 +2344,7 @@ function IslamicSevenAgentResearchBoard({
                 type="button"
                 data-testid={`roundtable-chapter-${chip.index}`}
                 onClick={() => {
-                  // Chapter pills only render while the studio is already open —
-                  // do not call setRoundtableVisible(true) (it re-scrolls the studio
-                  // header after 60ms and overrides this turn-level jump).
-                  handlePlayRoundtable(chip.index, 'transcript');
+                  // Transcript-only: scroll to the chapter turn — mastered Play lives on Card B.
                   document
                     .getElementById(`roundtable-turn-anchor-${chip.index}`)
                     ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -2395,9 +2397,6 @@ function IslamicSevenAgentResearchBoard({
                 data-testid={`roundtable-turn-${idx + 1}`}
                 data-tts-line-active={isTurnActive ? 'true' : undefined}
                 data-chapter={turn.chapter || undefined}
-                onClick={() => {
-                  if (!sourcesOnly) handlePlayRoundtable(idx, 'transcript');
-                }}
                 style={{
                   backgroundColor: isTurnActive ? '#FFFBEB' : '#FFFFFF',
                   color: '#1C1917',
@@ -2406,7 +2405,7 @@ function IslamicSevenAgentResearchBoard({
                   borderLeftColor: isTurnActive ? '#D97706' : turnAccent.borderHex,
                   boxShadow: orbGlow,
                 }}
-                className={`${sourcesOnly ? '' : 'cursor-pointer hover:shadow-xs '}scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition`}
+                className="scroll-mt-24 rounded-2xl border p-4 shadow-2xs transition"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">

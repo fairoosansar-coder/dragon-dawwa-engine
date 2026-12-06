@@ -25,6 +25,9 @@ describe('Card B studio cleanup (DD-240)', () => {
     assert.equal(board.includes('roundtable-play-all-btn'), false);
     assert.match(board, /seven-agent-roundtable-studio/);
     assert.match(board, /Live studio playback is on Card B above/);
+    // Transcript chapter/turn clicks must not start a second voice-only session.
+    assert.equal(board.includes("handlePlayRoundtable(chip.index, 'transcript')"), false);
+    assert.equal(board.includes("handlePlayRoundtable(idx, 'transcript')"), false);
     assert.match(i18n, /roundtableStudioLabel: 'Roundtable Transcript'/);
     assert.equal(i18n.includes('Dragon Dawwa Live · Multi-Voice Roundtable Studio'), false);
     assert.equal(i18n.includes('Chris · Daniel · Bill · Sarah'), false);
@@ -57,8 +60,12 @@ describe('Card B studio cleanup (DD-240)', () => {
     assert.match(lineTts, /agentRegistryEntryForSpeaker/);
     assert.match(lineTts, /eleven_v3/);
     assert.match(lineTts, /voiceId:\s*registryVoice\.elevenLabsVoiceId/);
+    assert.match(lineTts, /comparative host/);
     assert.match(board, /listen-agent-\$\{agent\.agentNumber\}-btn/);
     assert.match(board, /இந்த முகவரைக் கேளுங்கள்/);
+    const registrySrc = read('src/shared/agentRegistry.ts');
+    assert.match(registrySrc, /personaLocalized/);
+    assert.match(registrySrc, /முகவர்\|නියෝජිත/);
   });
 
   it('expands Agents 01–05 dossiers with Arabic quotes + multi-paragraph analysis parity', () => {

@@ -401,11 +401,23 @@ export function studioCastIdForSpeaker(speaker: string): StudioCastId {
   const s = (speaker || '').toLowerCase().trim();
   if (!s) return 'host';
 
+  // Numbered seats: "Agent 01", "Agent 1", "முகவர் 01", "නියෝජිත 07".
+  const numbered = s.match(/(?:agent|முகவர்|නියෝජිත)\s*0?([1-7])\b/);
+  if (numbered?.[1]) {
+    const id = String(numbered[1]).padStart(2, '0') as StudioCastId;
+    if (AGENT_REGISTRY[id]) return id;
+  }
+
   // Prefer specific specialists before generic host tokens.
   const ranked: StudioCastId[] = ['01', '02', '03', '04', '05', '06', '07', 'host'];
   for (const id of ranked) {
     const entry = AGENT_REGISTRY[id];
     if (entry.matchTokens.some(token => s.includes(token))) return id;
+    // Localized persona / card titles (ta/si Listen buttons pass personaLocalized).
+    for (const name of Object.values(entry.personaLocalized)) {
+      if (name && s.includes(name.toLowerCase())) return id;
+    }
+    if (entry.name && s.includes(entry.name.toLowerCase())) return id;
   }
   return 'host';
 }

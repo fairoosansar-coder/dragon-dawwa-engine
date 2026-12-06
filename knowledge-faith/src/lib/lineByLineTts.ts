@@ -247,7 +247,7 @@ async function defaultFetchLineAudio(
       : null;
     const isComparativeDesk =
       speakerKey
-      && /desk|comparative editor|tradition researcher|buddh|christian|hindu/i.test(
+      && /desk|comparative editor|comparative host|common\s*\/\s*comparative|common researcher|tradition researcher|buddh|christian|hindu/i.test(
         speakerKey,
       );
     const res = await fetch('/api/tts/hadith', {
