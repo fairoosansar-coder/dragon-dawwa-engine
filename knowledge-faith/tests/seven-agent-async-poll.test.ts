@@ -10,8 +10,11 @@ import {
   startSevenAgentAsyncJob,
 } from '../src/server/research/sevenAgentJobs.ts';
 import {
+  SEVEN_AGENT_ASYNC_MAX_POLLS,
   SEVEN_AGENT_ASYNC_POLL_MS,
+  SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS,
   SEVEN_AGENT_ASYNC_STAGES,
+  SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS,
   SEVEN_AGENT_SYNTHESIS_BUDGET_MS,
   SEVEN_AGENT_ASYNC_STAGE_COPY,
 } from '../src/shared/research/sevenAgentAsync.ts';
@@ -82,12 +85,24 @@ describe('seven-agent async poll — Islamic Deep Research', () => {
     );
   });
 
-  it('exposes /api/research/status/:jobId and 120s synthesis budget', () => {
+  it('exposes /api/research/status/:jobId and shared Stage-1 synthesis budget', () => {
     assert.match(serverSource, /\/api\/research\/status\/:jobId/);
     assert.match(serverSource, /startSevenAgentAsyncJob/);
     assert.match(serverSource, /preferAsync/);
-    assert.match(serviceSource, /SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = 120_000/);
-    assert.equal(SEVEN_AGENT_SYNTHESIS_BUDGET_MS, 120_000);
+    assert.match(serviceSource, /SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS = SEVEN_AGENT_SYNTHESIS_BUDGET_MS/);
+    assert.match(serviceSource, /SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS/);
+    assert.equal(SEVEN_AGENT_SYNTHESIS_BUDGET_MS, 150_000);
+    assert.equal(SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS, 75_000);
+    assert.ok(SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS < SEVEN_AGENT_SYNTHESIS_BUDGET_MS);
+  });
+
+  it('keeps polling past the soft synthesizing notice until hard max', () => {
+    assert.match(deskSource, /SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS/);
+    assert.match(deskSource, /Still synthesizing on the server/);
+    assert.match(deskSource, /Timed out waiting for synthesis/);
+    assert.equal(SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS, 90);
+    assert.equal(SEVEN_AGENT_ASYNC_MAX_POLLS, 180);
+    assert.ok(SEVEN_AGENT_ASYNC_MAX_POLLS > SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS);
   });
 
   it('keeps Unified 7-Agent layout — no legacy knowledge·quran report on sources_only/retry', () => {

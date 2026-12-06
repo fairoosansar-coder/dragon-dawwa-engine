@@ -278,6 +278,17 @@ function applicationNote(language: Lang): string {
   return 'Identifying a quotation does not answer the modern application. That part stays open.';
 }
 
+/** Honest wrong-language note — localized so ta/si desks do not fill with English stubs. */
+export function wrongLanguageCoverageNote(language: Lang): string {
+  if (language === 'ta') {
+    return `திறந்த உரை தேர்ந்தெடுத்த மொழியில் (ta) இல்லை. மொழிபெயர்ப்பு இல்லாதது பொருள் இல்லை என்ற கண்டுபிடிப்பு அல்ல.`;
+  }
+  if (language === 'si') {
+    return `විවෘත පෙළ තෝරාගත් භාෂාවෙන් (si) නැත. පරිවර්තනය නැති වීම විෂය නොමැති බවක් නොවේ.`;
+  }
+  return `The opened text is not in the selected language (${language}). A missing translation is not a finding that the subject is absent.`;
+}
+
 /**
  * Every material part is answered from a same-language passage, or marked unresolved.
  * A quotation does not answer a request for meaning or modern application.
@@ -295,7 +306,12 @@ export function reviewMaterialCoverage(input: {
   wrongLanguage: boolean;
 } {
   const requested = materialParts(input.question);
-  const sameLanguage = input.passages.filter(passage => passageMatchesLanguage(passage, input.language));
+  // Keep EN/AR commentary that accompanies a same-language opened ayah — same rule as the engine pool filter.
+  const sameLanguage = input.passages.filter(
+    passage =>
+      passageMatchesLanguage(passage, input.language)
+      || commentaryAccompaniesOpenedAyah(passage, input.language, input.passages),
+  );
   const wrongLanguage = input.passages.length > 0 && sameLanguage.length === 0;
   const explained = sameLanguage.some(explains);
   const applied = sameLanguage.some(discussesApplication);
@@ -305,7 +321,7 @@ export function reviewMaterialCoverage(input: {
       return { ...part, status: 'unresolved', note: 'The source did not respond, so this part is not answered. That is a provider failure, not a finding that the subject is absent.' };
     }
     if (wrongLanguage) {
-      return { ...part, status: 'unresolved', note: `The opened text is not in the selected language (${input.language}). A missing translation is not a finding that the subject is absent.` };
+      return { ...part, status: 'unresolved', note: wrongLanguageCoverageNote(input.language) };
     }
     if (part.kind === 'meaning') {
       if (explained) {
