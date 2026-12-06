@@ -185,7 +185,7 @@ describe('spoken research script', () => {
     assert.ok(taScript);
     const taSpoken = taScript.lines.map(l => l.text).join(' ');
     assert.equal(new Set(taScript.lines.map(l => l.speaker)).size, 4);
-    assert.equal(taScript.lines.some(l => l.speaker === 'Dr. Layla al-Qasimi'), true);
+    assert.equal(taScript.lines.some(l => l.speaker === 'Dr. Layla al-Kasimi'), true);
     assert.equal(taScript.lines.some(l => l.speaker === 'Dr. Zainab al-Mubarak'), true);
     assert.equal(taScript.lines.some(l => l.speaker === 'Shaykh Farhan al-Rashed'), true);
     assert.match(taSpoken, /அஸ்ஸலாமு அலைக்கும் வரஹ்மத்துல்லாஹி வபரகாத்துஹ்/);

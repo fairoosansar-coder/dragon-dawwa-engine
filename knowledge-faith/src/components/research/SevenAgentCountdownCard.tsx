@@ -66,9 +66,9 @@ const BANNER_STAGES: ReadonlyArray<{
     minElapsed: 48,
     backendSteps: [],
     label: {
-      en: 'Agent 07 Composing Spoken Bayan & 4-Voice Roundtable',
-      ta: 'முகவர் 07 பேசும் பயான் & 4-குரல் வட்டமேசை எழுதுகிறது',
-      si: 'නියෝජිත 07 කථන බයාන් සහ හඬ 4 වටමේසය සකසයි',
+      en: 'Agent 07 Composing Spoken Bayan & 7-Agent Roundtable',
+      ta: 'முகவர் 07 பேசும் பயான் & 7-முகவர் வட்டமேசை எழுதுகிறது',
+      si: 'නියෝජිත 07 කථන බයාන් සහ නියෝජිත 7 වටමේසය සකසයි',
     },
   },
   {
@@ -96,9 +96,9 @@ const AGENT_STAGES: ReadonlyArray<{
     icon: BookOpen,
     accentHex: '#B45309',
     label: {
-      en: '01 · Qur’an & Tafsir',
-      ta: '01 · குர்ஆன் & தஃப்ஸீர்',
-      si: '01 · අල්-කුර්ආන් සහ තෆ්සීර්',
+      en: '01 · Dr. Layla al-Kasimi · Qur’an & Tafsir',
+      ta: '01 · டாக்டர் லய்லா · குர்ஆன் & தஃப்ஸீர்',
+      si: '01 · ආචාර්ය ලයිලා · අල්-කුර්ආන් සහ තෆ්සීර්',
     },
     role: {
       en: 'Scanning primary verses & classical commentary',
@@ -128,9 +128,9 @@ const AGENT_STAGES: ReadonlyArray<{
     icon: ScrollText,
     accentHex: '#0F5132',
     label: {
-      en: '02 · Prophetic Hadith & Sunnah',
-      ta: '02 · நபிமொழி & சுன்னா',
-      si: '02 · නබිවදන් සහ සුන්නාව',
+      en: '02 · Dr. Tariq al-Mansoor · Hadith & Sunnah',
+      ta: '02 · டாக்டர் தாரிக் · நபிமொழி & சுன்னா',
+      si: '02 · ආචාර්ය තාරික් · නබිවදන් සහ සුන්නාව',
     },
     role: {
       en: 'Retrieving Kutub al-Sittah & HadeethEnc narrations',
@@ -160,9 +160,9 @@ const AGENT_STAGES: ReadonlyArray<{
     icon: ShieldCheck,
     accentHex: '#1E3A8A',
     label: {
-      en: '03 · Isnad Verification',
-      ta: '03 · இஸ்னாத் தர ஆய்வு',
-      si: '03 · ඉස්නාද් පූර්වගාමී පරීක්ෂාව',
+      en: '03 · Shaykh Imran al-Hasani · Isnad & Rijal',
+      ta: '03 · ஷெய்க் இம்ரான் · இஸ்னாத் & ரிஜால்',
+      si: '03 · ෂෙයික් ඉම්රාන් · ඉස්නාද් සහ රිජාල්',
     },
     role: {
       en: 'Auditing narrator chains & Sahih gradings',
@@ -192,9 +192,9 @@ const AGENT_STAGES: ReadonlyArray<{
     icon: Scale,
     accentHex: '#92400E',
     label: {
-      en: '04 · Classical Fiqh Consensus',
-      ta: '04 · ஃபிக்ஹ் & இஜ்மா',
-      si: '04 · ෆික්හ් සහ විද්වත් එකඟතාව',
+      en: '04 · Shaykh Farhan al-Rashed · Fiqh & Usul',
+      ta: '04 · ஷெய்க் ஃபர்ஹான் · ஃபிக்ஹ் & உஸூல்',
+      si: '04 · ෂෙයික් ෆර්හාන් · ෆික්හ් සහ උසූල්',
     },
     role: {
       en: 'Comparing the 4 Sunni schools & medical exceptions',
@@ -224,9 +224,9 @@ const AGENT_STAGES: ReadonlyArray<{
     icon: Layers,
     accentHex: '#6B21A8',
     label: {
-      en: '05 · Linguistic & Maqasid',
-      ta: '05 · மொழியியல் & மகாஸித்',
-      si: '05 · භාෂාමය සහ මකාසිද් ප්‍රඥාව',
+      en: '05 · Dr. Amina al-Kindi · Maqasid & Arabic',
+      ta: '05 · டாக்டர் ஆமினா · மகாஸித் & அரபு',
+      si: '05 · ආචාර්ය ආමිනා · මකාසිද් සහ අරාබි',
     },
     role: {
       en: 'Analyzing Arabic roots & higher Shariah wisdom',
@@ -256,9 +256,9 @@ const AGENT_STAGES: ReadonlyArray<{
     icon: FlaskConical,
     accentHex: '#0F766E',
     label: {
-      en: '06 · Modern Science (1 Step Ahead)',
-      ta: '06 · நவீன அறிவியல் (1 Step Ahead)',
-      si: '06 · නවීන විද්‍යාව (1 Step Ahead)',
+      en: '06 · Dr. Zainab al-Mubarak · Modern Science',
+      ta: '06 · டாக்டர் ஜைனப் · நவீன அறிவியல்',
+      si: '06 · ආචාර්ය සයිනබ් · නවීන විද්‍යාව',
     },
     role: {
       en: 'Evaluating biomedical, physiological & empirical foresight',
@@ -288,9 +288,9 @@ const AGENT_STAGES: ReadonlyArray<{
     icon: Award,
     accentHex: '#073C30',
     label: {
-      en: '07 · Executive Verdict & Roundtable',
-      ta: '07 · இறுதித் தீர்ப்பு & வட்டமேசை',
-      si: '07 · අවසාන නිගමනය සහ වටමේස සංවාදය',
+      en: '07 · Shaykh Yusuf al-Azhari · Master Bayan',
+      ta: '07 · ஷெய்க் யூசுப் · முழு பயான்',
+      si: '07 · ෂෙයික් යූසුෆ් · ප්‍රධාන බයාන්',
     },
     role: {
       en: 'Synthesizing final ruling & multi-voice roundtable script',
@@ -304,9 +304,9 @@ const AGENT_STAGES: ReadonlyArray<{
         si: 'කථන බයාන් කථාව සකසමින්…',
       },
       {
-        en: 'Drafting 4-voice roundtable turns…',
-        ta: '4-குரல் வட்டமேசை உரையாடல்கள்…',
-        si: 'හඬ 4 වටමේස හැරීම් කෙටුම්පත්…',
+        en: 'Drafting 7-Agent roundtable turns…',
+        ta: '7-முகவர் வட்டமேசை உரையாடல்கள்…',
+        si: 'නියෝජිත 7 වටමේස හැරීම් කෙටුම්පත්…',
       },
       {
         en: 'Weaving Agents 01–06 into verdict…',

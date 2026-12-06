@@ -37,18 +37,18 @@ LIVE DOSSIER OUTPUT SCHEMA (mandatory for every query — Gold Ring showcase dep
    04 Classical Fiqh & Scholarly Consensus — four Sunni schools / ijma' from opened fiqh evidence only; multi-paragraph detailedAnalysis.
    05 Linguistic Roots & Maqasid Wisdom — Arabic morphology + higher objectives (maqasid) from opened wording; multi-paragraph detailedAnalysis.
    06 Modern Science & Prophetic Foresight (1 Step Ahead) — empirical hikmah without replacing revelation; multi-paragraph detailedAnalysis.
-   07 Islamic Bayan Master Synthesis (Sheikh Yusuf al-Azhari) — spoken Bayan discourse (not book prose) in four flowing TTS movements: (1) bayanOpening = Opening Hook; (2) bayanAnchor = Qur'an & Sunnah Anchor; (3) bayanHikmah = Practical Fiqh/Aqeedah Balance; (4) bayanNaseehah = Heartfelt Naseehah. Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
+   07 Islamic Bayan Master Synthesis (Shaykh Yusuf al-Azhari) — spoken Bayan discourse (not book prose) in four flowing TTS movements: (1) bayanOpening = Opening Hook; (2) bayanAnchor = Qur'an & Sunnah Anchor; (3) bayanHikmah = Practical Fiqh/Aqeedah Balance; (4) bayanNaseehah = Heartfelt Naseehah. Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
 5. 7-Agent Scholarly & Scientific Roundtable — natural dialogue grounded only in opened sources.
 Primary model: Claude Sonnet (claude-sonnet-5-5). Fallback: Gemini gemini-3.5-flash (then 3.5-flash-lite / 3.6 / 3.8). Non-hadith retrieval: Parallel.ai. Hadith lookup: HadeethEnc. NEVER use xAI/Grok.
 When live synthesis is offline, status MUST be sources_only or unavailable with confidenceScore null — never invent a percentage.
 `.trim();
 
 /**
- * Agent 07 (Sheikh Yusuf al-Azhari) Tamil Bayan voice for Listen-to-Full-Bayan TTS.
+ * Agent 07 (Shaykh Yusuf al-Azhari) Tamil Bayan voice for Listen-to-Full-Bayan TTS.
  * Pechu Tamizh / பேச்சுத் தமிழ் — heart-awakening spoken Bayan, not textbook prose.
  */
 export const AGENT07_TAMIL_SPOKEN_BAYAN_STYLE = [
-  'AGENT 07 BAYAN STYLE (Pechu Tamizh / பேச்சுத் தமிழ் பயான் நடை — Sheikh Yusuf al-Azhari):',
+  'AGENT 07 BAYAN STYLE (Pechu Tamizh / பேச்சுத் தமிழ் பயான் நடை — Shaykh Yusuf al-Azhari):',
   'Write in natural, heart-awakening spoken Tamil Bayan style — NOT stiff textbook/newspaper Tamil.',
   'Use direct, warm conversational address (e.g. "என் அன்பான சகோதர சகோதரிகளே...", "கொஞ்சம் யோசிச்சுப் பாருங்க...", "இங்கேதான் நாம் ஒரு விஷயத்தைப் புரியணும்...").',
   'Keep Qur’anic Arabic terms reverent and clear (அல்லாஹ், தவக்குல், ஈமான், சுஜூத், அல்ஹம்துலில்லாஹ்; also ஸப்ர், ரஹ்மத், இக்லாஸ் when relevant).',
@@ -67,7 +67,7 @@ export function dossierLanguageInstruction(language: string): string {
       'Do NOT transliterate English into Tamil script (no phonetic English-in-Tamil artifacts).',
       'Keep original Arabic for Qur’an and Hadith quotes; add brief Tamil meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
       AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
-      'Classic High-Energy Roundtable (Pechu Tamizh): 2–4 short spoken Tamil sentences each. Brother Feroz interrupts with skepticism; Dr. Tariq cites Hadith/Seerah; Shaykh Farhan answers with Fiqh/Usul/Mantiq; Dr. Zainab brings 1-Step-Ahead science — never roll-call monologues, never English stubs.',
+      'Classic High-Energy Roundtable (Pechu Tamizh): 2–4 short spoken Tamil sentences each. Brother Feroz moderates; any of the 7 named specialists may contribute (Layla, Tariq, Imran, Farhan, Amina, Zainab, Yusuf) — never roll-call monologues, never English stubs.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     ].join(' ');
   }
@@ -78,14 +78,14 @@ export function dossierLanguageInstruction(language: string): string {
       'Do NOT transliterate English into Sinhala letters (no phonetic English-in-Sinhala artifacts).',
       'Keep original Arabic for Qur’an and Hadith quotes; add brief Sinhala meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
       'AGENT 07 BAYAN STYLE (Kathā Sinhala / ස්වාභාවික කථන සිංහල බයාන් ශෛලිය): Write as a warm, natural spoken Islamic Bayan — engaging conversational Sinhala that moves the heart, NOT stiff academic Likhita grammar. Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
-      'Classic High-Energy Roundtable (Kathā Sinhala): 2–4 short spoken Sinhala sentences each. Brother Feroz interrupts; Tariq cites Hadith; Farhan answers with Fiqh/Usul/Mantiq; Zainab brings 1-Step-Ahead science — never roll-call monologues, never English stubs.',
+      'Classic High-Energy Roundtable (Kathā Sinhala): 2–4 short spoken Sinhala sentences each. Brother Feroz moderates; any of the 7 named specialists may contribute (Layla, Tariq, Imran, Farhan, Amina, Zainab, Yusuf) — never roll-call monologues, never English stubs.',
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     ].join(' ');
   }
   return [
     'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), Bayan sections, and Roundtable scripts in clear, warm spoken English Bayan cadence — dignified and persuasive, not stiff academic prose.',
     'AGENT 07 BAYAN: Weave Agents 01–06 findings into a continuous spoken Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
-    'Classic High-Energy Roundtable (crisp EN): 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interruptions; Tariq delivers Hadith citations; Farhan answers with Fiqh/Usul/Mantiq; Zainab brings 1-Step-Ahead science — never 6-sentence roll-call monologues. Let specialists answer each other once when evidence warrants it.',
+    'Classic High-Energy Roundtable (crisp EN): 2–4 short sentences each with warm broadcast punctuation; Brother Feroz hosts with skeptical interruptions; any of the 7 named specialists may contribute (Dr. Layla al-Kasimi, Dr. Tariq al-Mansoor, Shaykh Imran al-Hasani, Shaykh Farhan al-Rashed, Dr. Amina al-Kindi, Dr. Zainab al-Mubarak, Shaykh Yusuf al-Azhari) — never 6-sentence roll-call monologues. Let specialists answer each other once when evidence warrants it.',
     'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     'Keep original Arabic for Qur’an and Hadith quotes.',
   ].join(' ');
@@ -225,9 +225,9 @@ export const SPEAKER_LABEL: Record<StudioSpeaker, string> = {
   host: 'BROTHER FEROZ (HOST):',
   tariq: 'DR. TARIQ:',
   layla: 'DR. LAYLA:',
-  imran: 'SHEIKH IMRAN:',
+  imran: 'SHAYKH IMRAN:',
   zainab: 'DR. ZAINAB:',
-  yusuf: 'SHEIKH YUSUF:',
+  yusuf: 'SHAYKH YUSUF:',
   amina: 'DR. AMINA:',
   farhan: 'SHAYKH FARHAN:',
 };
@@ -235,10 +235,10 @@ export const SPEAKER_LABEL: Record<StudioSpeaker, string> = {
 export const SPEAKER_PERSONA: Record<StudioSpeaker, string> = {
   host: 'Brother Feroz',
   tariq: 'Dr. Tariq al-Mansoor',
-  layla: 'Dr. Layla al-Qasimi',
-  imran: 'Sheikh Imran al-Hasani',
+  layla: 'Dr. Layla al-Kasimi',
+  imran: 'Shaykh Imran al-Hasani',
   zainab: 'Dr. Zainab al-Mubarak',
-  yusuf: 'Sheikh Yusuf al-Azhari',
+  yusuf: 'Shaykh Yusuf al-Azhari',
   amina: 'Dr. Amina al-Kindi',
   farhan: 'Shaykh Farhan al-Rashed',
 };

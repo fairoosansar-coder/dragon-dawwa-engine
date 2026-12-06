@@ -113,7 +113,7 @@ export function buildPrayerDeedsAgent7(
             cited_references: cited,
           },
           {
-            target_agent: 'Agent 5 (Sheikh Yusuf — Scholars)',
+            target_agent: 'Agent 5 (Shaykh Yusuf — Scholars)',
             response_text: 'Each published grade speaks to transmission. The reading that fasting and charity are rejected is a legal conclusion and stays separate from those grades.',
             cited_references: cited,
           },

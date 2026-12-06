@@ -1,3 +1,4 @@
+import { AGENT_REGISTRY } from '../agentRegistry.ts';
 import type { AgentContribution } from '../contracts/v1.ts';
 import { userFacingResearchQuestion } from '../modernWorldBenchmarks.ts';
 import { sanitizePodcastHostName } from '../podcastHost.ts';
@@ -41,13 +42,13 @@ export function episodeHostName(value?: string | null): string {
   return sanitizePodcastHostName(value);
 }
 
-const TARIQ = 'Dr. Tariq al-Mansoor';
-const PASSAGE = 'Dr. Layla al-Qasimi';
-const IMRAN = 'Sheikh Imran al-Hasani';
-const DISTINCTION = 'Dr. Zainab al-Mubarak';
-const YUSUF = 'Sheikh Yusuf al-Azhari';
-const DEEP = 'Dr. Amina al-Kindi';
-const FARHAN = 'Shaykh Farhan al-Rashed';
+const TARIQ = AGENT_REGISTRY['02'].name;
+const PASSAGE = AGENT_REGISTRY['01'].name;
+const IMRAN = AGENT_REGISTRY['03'].name;
+const DISTINCTION = AGENT_REGISTRY['06'].name;
+const YUSUF = AGENT_REGISTRY['07'].name;
+const DEEP = AGENT_REGISTRY['05'].name;
+const FARHAN = AGENT_REGISTRY['04'].name;
 
 export const ROUNDTABLE_4_CAST = {
   host: DEFAULT_HOST_NAME,

@@ -38,7 +38,7 @@ function nativeLanguageRules(lang: Lang): string {
       'Keep Qur’anic Arabic terms reverent and clear (அல்லாஹ், தவக்குல், ஈமான், சுஜூத், அல்ஹம்துலில்லாஹ்).',
       'NEVER transliterate English into Tamil letters (forbidden examples: "டீசிங் புக் அண்ட் விஸ்டம்", "முகவர்", "Wahy" written as Latin inside Tamil prose).',
       'Use proper Tamil equivalents: வஹீ (for Wahy), வேதத்தையும் ஞானத்தையும் கற்பித்தல், ஆய்வுக் குழு, நாகரிக எழுச்சி, வெளிப்படுத்தல்.',
-      'Keep speaker display names in English for UI (Brother Feroz, Dr. Tariq, etc.).',
+      'Keep speaker display names in English for UI (Brother Feroz, Dr. Layla al-Kasimi, Dr. Tariq al-Mansoor, Shaykh Imran al-Hasani, Shaykh Farhan al-Rashed, Dr. Amina al-Kindi, Dr. Zainab al-Mubarak, Shaykh Yusuf al-Azhari).',
       'Open with the question itself, not a ceremonial introduction.',
       'Anchor moral takeaways to verified verses and Hadiths already in the source dialogue — never invent citations.',
     ].join('\n');
@@ -46,9 +46,9 @@ function nativeLanguageRules(lang: Lang): string {
   if (lang === 'si') {
     return [
       'Compose every spoken turn in Kathā Sinhala / ස්වාභාවික කථන සිංහල — warm conversational Bayan cadence, NOT stiff academic Likhita grammar.',
-      'Keep Brother Feroz interruptions natural (“පොඩ්ඩක් ඉන්න…”); Tariq cites Hadith; Farhan answers with Fiqh/Usul/Mantiq; Zainab brings 1-Step-Ahead science.',
+      'Keep Brother Feroz interruptions natural (“පොඩ්ඩක් ඉන්න…”). Any of the 7 specialists may speak: Layla (Qur’an), Tariq (Hadith), Imran (Isnad), Farhan (Fiqh), Amina (Maqasid), Zainab (Science), Yusuf (Bayan).',
       'Do not transliterate English phrases into Sinhala letters. ZERO English stub leakage.',
-      'Keep speaker display names in English for UI.',
+      'Keep speaker display names in English for UI (Brother Feroz, Dr. Layla al-Kasimi, Dr. Tariq al-Mansoor, Shaykh Imran al-Hasani, Shaykh Farhan al-Rashed, Dr. Amina al-Kindi, Dr. Zainab al-Mubarak, Shaykh Yusuf al-Azhari).',
       'Open with the question itself.',
       'Anchor moral takeaways to verified verses and Hadiths already in the source dialogue — never invent citations.',
     ].join('\n');
@@ -62,7 +62,7 @@ function systemPrompt(lang: Lang): string {
     'Rewrite the English scholarly roundtable as a native dialogue in the target language.',
     'Preserve meaning, speakers, evidence references, and every verified citation. Do not invent new citations.',
     'Do NOT produce a literal machine translation; write as native panelists speaking.',
-    'Keep documentary craft: concrete opening scene or parable, natural banter, Brother Feroz mid-episode skepticism, sharp pushback between specialists, real-life examples — never stiff lecture paragraphs.',
+    'Keep documentary craft: concrete opening scene or parable, natural banter, Brother Feroz mid-episode skepticism, sharp pushback between any of the 7 named specialists, real-life examples — never stiff lecture paragraphs.',
     'NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions in spoken text. Cues are separate metadata.',
     'FORBIDDEN in spoken dialogue: QA/debug narration, cache isolation talk, “we refuse to paste gold-ring / Muslim 2089 / prior dossier” meta, software placeholders, or comments about unrelated previous research jobs.',
     'Answer only the seeker’s scholarly question with Qur’an, Seerah, Hadith, fiqh, and hikmah evidence.',

@@ -406,7 +406,7 @@ export const SEEDED_COMPLETED_PODCASTS: CompletedPodcastOption[] = [
   {
     id: 'pod-sabr-mercy-2-153',
     title: 'Patience & Prayer in Times of Trial: Tafsir of Surah Al-Baqara 2:153–157',
-    summary: 'Dr. Layla al-Qasimi and Shaykh Farhan explore how sabr and salah anchor the believer through loss and uncertainty.',
+    summary: 'Dr. Layla al-Kasimi and Shaykh Farhan explore how sabr and salah anchor the believer through loss and uncertainty.',
     duration: '08:15',
     audioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.alafasy/160.mp3',
     lang: 'en',
@@ -549,7 +549,7 @@ export const SEEDED_FAITH_WALL_POSTS: FaithWallPost[] = [
     lang: 'en',
     theme: 'emerald',
     url: '#/quran/book?surah=2&ayah=255&lang=en&edition=english_rwwad',
-    authorName: 'Dr. Layla al-Qasimi',
+    authorName: 'Dr. Layla al-Kasimi',
     authorRole: 'Qur’anic Studies Fellow',
     authorEmblem: 'rub-el-hizb',
     verified: true,
@@ -805,7 +805,7 @@ export const SEEDED_SCHOLAR_QUESTIONS: ScholarQuestionItem[] = [
     language: 'en',
     status: 'answered',
     answer: 'Classical scholars of ‘Ulum al-Qur’an distinguish between the singular indeterminate/determinate noun “yawm” (day) and compound adverbial forms such as “yawma’idhin” (on that Day). Both are examined in context rather than by detached string counting.',
-    answeredBy: 'Dr. Layla al-Qasimi · Institutional Scholarly Board',
+    answeredBy: 'Dr. Layla al-Kasimi · Institutional Scholarly Board',
     citations: ['Surah Al-Baqara 2:85', 'Al-Itqan fi Ulum al-Quran'],
     createdAt: '2026-11-06T10:00:00.000Z',
     answeredAt: '2026-11-06T15:40:00.000Z',
@@ -1154,7 +1154,7 @@ export function listWallNotifications(): WallNotificationItem[] {
     },
     {
       id: 'notif-2',
-      actor: 'Dr. Layla al-Qasimi',
+      actor: 'Dr. Layla al-Kasimi',
       action: 'said Āmīn & replied on',
       target: 'Surah Al-Baqara 2:255',
       href: '#/quran/wall',
@@ -1819,7 +1819,7 @@ export function resolveUserProfilePortfolio(targetIdOrHandle?: string | null): U
 
   const sample = matchingPosts[0] ?? SEEDED_FAITH_WALL_POSTS.find(p => !p.isAnonymous) ?? SEEDED_FAITH_WALL_POSTS[0];
   const approvedPosts = matchingPosts.filter(p => p.status === 'approved');
-  const authorName = sample.authorName || 'Dr. Layla al-Qasimi';
+  const authorName = sample.authorName || 'Dr. Layla al-Kasimi';
   const handle = sample.authorHandle || `@${authorName.toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
 
   return {

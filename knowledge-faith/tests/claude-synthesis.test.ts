@@ -89,7 +89,7 @@ describe('Claude synthesis hybrid wiring', () => {
     assert.equal(dossierLanguageInstruction('ta').includes(AGENT07_TAMIL_SPOKEN_BAYAN_STYLE), true);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Opening Hook/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Heartfelt Naseehah/);
-    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Sheikh Yusuf al-Azhari/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Shaykh Yusuf al-Azhari/);
     assert.match(dossierLanguageInstruction('si'), /ZERO ENGLISH LEAKAGE/);
     assert.match(dossierLanguageInstruction('si'), /Kathā Sinhala/);
     assert.equal(ta.includes(dossierLanguageInstruction('ta')), true);

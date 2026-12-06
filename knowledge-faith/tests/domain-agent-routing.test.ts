@@ -84,7 +84,7 @@ describe('broadcast script', () => {
         {
           id: 'thematic',
           role: 'Thematic ayahs',
-          persona: 'Sheikh Yusuf al-Azhari',
+          persona: 'Shaykh Yusuf al-Azhari',
           speaker: 'SHEIKH YUSUF:',
           status: 'not_run',
           finding: 'This finding must not be spoken.',
@@ -102,7 +102,7 @@ describe('broadcast script', () => {
     assert.equal(script.includes('This finding must not be spoken'), false);
     assert.equal(agentsThatRan([
       { id: 'a', role: 'Mushaf reading', persona: 'Dr. Tariq al-Mansoor', speaker: 'DR. TARIQ:', status: 'ran', finding: 'Opened.' },
-      { id: 'b', role: 'Thematic ayahs', persona: 'Sheikh Yusuf al-Azhari', speaker: 'SHEIKH YUSUF:', status: 'not_run', finding: '' },
+      { id: 'b', role: 'Thematic ayahs', persona: 'Shaykh Yusuf al-Azhari', speaker: 'SHEIKH YUSUF:', status: 'not_run', finding: '' },
     ]).map(agent => agent.id).join(','), 'a');
     const named = writeBroadcastScript({
       question: 'What does the verse say?',

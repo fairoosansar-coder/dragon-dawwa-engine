@@ -152,7 +152,7 @@ export function buildAsrAgent7(
         cited_references: ['HadeethEnc #6261', 'Sahih al-Bukhari 553', 'Jami‘ at-Tirmidhi 2621', 'HadeethEnc #65094'],
       },
       {
-        target_agent: 'Agent 5 (Sheikh Yusuf — Scholars)',
+        target_agent: 'Agent 5 (Shaykh Yusuf — Scholars)',
         response_text: 'Each published grade speaks to transmission. The reading that deeds are void, and the reading that abandoning prayer is disbelief, stay in the legal section.',
         cited_references: ['HadeethEnc #6261', 'HadeethEnc #65094'],
       },

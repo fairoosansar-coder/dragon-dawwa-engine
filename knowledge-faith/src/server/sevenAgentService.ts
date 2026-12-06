@@ -26,6 +26,11 @@ import {
   type SpecialistAgentFinding,
   type SynthesisFailCode,
 } from '../shared/sevenAgentTypes.ts';
+import {
+  AGENT_REGISTRY,
+  SPECIALIST_CAST_ORDER,
+  localizedAgentHeader,
+} from '../shared/agentRegistry.ts';
 import { LANGUAGE_NAMES, type Lang } from '../shared/sources.ts';
 import { translateTextToLanguage } from './ayahStudyService.ts';
 import { anthropicConfigured, completeAnthropicJson } from './anthropic.ts';
@@ -195,117 +200,24 @@ const LOCALIZED_AGENT_HEADERS: Record<
     { title: string; personaName: string; roleBadge: string }
   >
 > = {
-  en: {
-    quran_tafsir: {
-      title: 'Agent 01 · Qur’anic Foundation & Tafsir',
-      personaName: 'Dr. Layla al-Qasimi',
-      roleBadge: 'Qur’anic Exegesis & Contextual Revelation',
-    },
-    hadith_sunnah: {
-      title: 'Agent 02 · Prophetic Hadith & Sunnah Evidence',
-      personaName: 'Dr. Tariq al-Mansoor',
-      roleBadge: 'Kutub al-Sittah & Primary Hadith Retrieval',
-    },
-    isnad_rijal: {
-      title: 'Agent 03 · Isnad & Authenticity Verification',
-      personaName: 'Sheikh Imran al-Hasani',
-      roleBadge: 'Narrator Chain (Rijal) & Grading Audit',
-    },
-    fiqh_consensus: {
-      title: 'Agent 04 · Classical Fiqh & Scholarly Consensus',
-      personaName: 'Shaykh Farhan al-Rashed',
-      roleBadge: 'Four Sunni Schools, Ijma‘ & Practical Exceptions',
-    },
-    linguistic_maqasid: {
-      title: 'Agent 05 · Linguistic Roots & Maqasid Wisdom',
-      personaName: 'Dr. Amina al-Kindi',
-      roleBadge: 'Arabic Morphology & Higher Ethical Objectives',
-    },
-    modern_science: {
-      title: 'Agent 06 · Modern Science & Prophetic Foresight (1 Step Ahead)',
-      personaName: 'Dr. Zainab al-Mubarak',
-      roleBadge: 'Biomedical, Physiological & Empirical Foresight',
-    },
-    executive_synthesis: {
-      title: 'Agent 07 · Islamic Bayan Master Synthesis',
-      personaName: 'Sheikh Yusuf al-Azhari',
-      roleBadge: 'Comprehensive Bayan · Qur’an, Sunnah, Fiqh, Hikmah & Naseehah',
-    },
-  },
-  ta: {
-    quran_tafsir: {
-      title: 'முகவர் 01 · குர்ஆன் அடிப்படை & தஃப்ஸீர்',
-      personaName: 'டாக்டர் லய்லா அல்-காசிமி',
-      roleBadge: 'திருக்குர்ஆன் விரிவுரை & வசனப் பின்னணி',
-    },
-    hadith_sunnah: {
-      title: 'முகவர் 02 · நபிமொழி & சுன்னா ஆதாரங்கள்',
-      personaName: 'டாக்டர் தாரிக் அல்-மன்சூர்',
-      roleBadge: 'குதுப் அஸ்-ஸித்தா & ஆதாரப்பூர்வ ஹதீஸ்கள்',
-    },
-    isnad_rijal: {
-      title: 'முகவர் 03 · இஸ்னாத் & அறிவிப்பாளர் தரம்',
-      personaName: 'ஷெய்க் இம்ரான் அல்-ஹஸனி',
-      roleBadge: 'அறிவிப்பாளர் தொடர் & ஸஹீஹ் தர ஆய்வு',
-    },
-    fiqh_consensus: {
-      title: 'முகவர் 04 · ஃபிக்ஹ் சட்டத் தீர்ப்பு & இஜ்மா',
-      personaName: 'ஷெய்க் ஃபர்ஹான் அல்-ராஷித்',
-      roleBadge: 'நான்கு மத்ஹப்கள், ஏகோபித்த முடிவு & விதிவிலக்குகள்',
-    },
-    linguistic_maqasid: {
-      title: 'முகவர் 05 · அரபு மொழியியல் & மகாஸித் தத்துவம்',
-      personaName: 'டாக்டர் ஆமினா அல்-கிந்தி',
-      roleBadge: 'வேர்ச்சொல் ஆய்வு & ஷரீஅத் உயரிய நோக்கங்கள்',
-    },
-    modern_science: {
-      title: 'முகவர் 06 · நவீன அறிவியல் & தீர்க்கதரிசனப் பார்வை',
-      personaName: 'டாக்டர் ஜைனப் அல்-முபாரக்',
-      roleBadge: 'மருத்துவ, உயிரியல் & நவீன அறிவியல் முன்னோடி ஆய்வு',
-    },
-    executive_synthesis: {
-      title: 'முகவர் 07 · இஸ்லாமிய பயான் முழுத் தொகுப்புரை',
-      personaName: 'ஷெய்க் யூசுப் அல்-அஸ்ஹரி',
-      roleBadge: 'குர்ஆன், சுன்னா, ஃபிக்ஹ், ஹிக்மா & நஸீஹா — முழு பயான்',
-    },
-  },
-  si: {
-    quran_tafsir: {
-      title: 'නියෝජිත 01 · අල්-කුර්ආන් පදනම සහ තෆ්සීර්',
-      personaName: 'ආචාර්ය ලයිලා අල්-කාසිමි',
-      roleBadge: 'අල්-කුර්ආන් විවරණය සහ හෙළිදරව් පසුබිම',
-    },
-    hadith_sunnah: {
-      title: 'නියෝජිත 02 · නබිවදන් සහ සුන්නා සාධක',
-      personaName: 'ආචාර්ය තාරික් අල්-මන්සූර්',
-      roleBadge: 'කුතුබ් අස්-සිත්තා සහ පූර්ණ හදීස් මූලාශ්‍ර',
-    },
-    isnad_rijal: {
-      title: 'නියෝජිත 03 · ඉස්නාද් සහ වාර්තාකරුවන්ගේ පූර්වගාමී පරීක්ෂාව',
-      personaName: 'ෂෙයික් ඉම්රාන් අල්-හසනි',
-      roleBadge: 'වාර්තාකරුවන්ගේ දාමය සහ සහීහ් තත්ත්ව පරීක්ෂාව',
-    },
-    fiqh_consensus: {
-      title: 'නියෝජිත 04 · ෆික්හ් නීති තීන්දුව සහ විද්වත් එකඟතාව',
-      personaName: 'ෂෙයික් ෆර්හාන් අල්-රාෂිඩ්',
-      roleBadge: 'සම්ප්‍රදායික ගුරුකුල හතර, ඉජ්මා සහ වෛද්‍ය ව්‍යතිරේක',
-    },
-    linguistic_maqasid: {
-      title: 'නියෝජිත 05 · භාෂාමය මූලයන් සහ මකාසිද් ප්‍රඥාව',
-      personaName: 'ආචාර්ය ආමිනා අල්-කින්දි',
-      roleBadge: 'අරාබි වචන මූල සහ ෂරීආ උසස් අරමුණු',
-    },
-    modern_science: {
-      title: 'නියෝජිත 06 · නවීන විද්‍යාව සහ අනාවැකිමය ප්‍රඥාව',
-      personaName: 'ආචාර්ය සයිනබ් අල්-මුබාරක්',
-      roleBadge: 'ජৈව වෛද්‍ය, කායික විද්‍යාත්මක සහ නවීන විද්‍යාත්මක ඉදිරි දැක්ම',
-    },
-    executive_synthesis: {
-      title: 'නියෝජිත 07 · ඉස්ලාමීය බයාන් ප්‍රධාන සංශ්ලේෂණය',
-      personaName: 'ෂෙයික් යූසුෆ් අල්-අස්හරි',
-      roleBadge: 'කුර්ආන්, සුන්නා, ෆික්හ්, හික්මා සහ නසීහා — සම්පූර්ණ බයාන්',
-    },
-  },
+  en: Object.fromEntries(
+    SPECIALIST_CAST_ORDER.map(id => {
+      const entry = AGENT_REGISTRY[id];
+      return [entry.agentId!, localizedAgentHeader(entry.agentId!, 'en')];
+    }),
+  ) as Record<SpecialistAgentFinding['agentId'], { title: string; personaName: string; roleBadge: string }>,
+  ta: Object.fromEntries(
+    SPECIALIST_CAST_ORDER.map(id => {
+      const entry = AGENT_REGISTRY[id];
+      return [entry.agentId!, localizedAgentHeader(entry.agentId!, 'ta')];
+    }),
+  ) as Record<SpecialistAgentFinding['agentId'], { title: string; personaName: string; roleBadge: string }>,
+  si: Object.fromEntries(
+    SPECIALIST_CAST_ORDER.map(id => {
+      const entry = AGENT_REGISTRY[id];
+      return [entry.agentId!, localizedAgentHeader(entry.agentId!, 'si')];
+    }),
+  ) as Record<SpecialistAgentFinding['agentId'], { title: string; personaName: string; roleBadge: string }>,
 };
 
 function isGoldOrRingQuestion(q: string): boolean {
@@ -814,7 +726,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     '',
     'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadPoints, isnadAnalysis, fiqhSummary, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
     'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
-    'Agent 07 Islamic Bayan — Sheikh Yusuf al-Azhari (spoken discourse for Listen-to-Full-Bayan TTS). Four flowing spoken movements: bayanOpening = Opening Hook (Bismillah/Alhamdulillah spirit + human hook); bayanAnchor = Qur’an & Sunnah Anchor (verified verses + authentic Hadith + isnad certainty in flowing spoken prose); bayanHikmah = Practical Fiqh/Aqeedah Balance (fiqh ruling + maqasid wisdom); bayanNaseehah = Heartfelt Naseehah (modern foresight + moving call to action). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English).',
+    'Agent 07 Islamic Bayan — Shaykh Yusuf al-Azhari (spoken discourse for Listen-to-Full-Bayan TTS). Four flowing spoken movements: bayanOpening = Opening Hook (Bismillah/Alhamdulillah spirit + human hook); bayanAnchor = Qur’an & Sunnah Anchor (verified verses + authentic Hadith + isnad certainty in flowing spoken prose); bayanHikmah = Practical Fiqh/Aqeedah Balance (fiqh ruling + maqasid wisdom); bayanNaseehah = Heartfelt Naseehah (modern foresight + moving call to action). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English).',
     language === 'ta' ? AGENT07_TAMIL_SPOKEN_BAYAN_STYLE : '',
     'All prose fields (summaries, analyses, points, science pillars, Bayan, executive text) MUST be in the active UI language with ZERO English leakage when lang is ta or si. Keep quranArabic/hadithArabic in original Arabic.',
   ].filter(Boolean).join('\n');
@@ -1199,8 +1111,10 @@ export function citedRoundtableFromAgents(
     en:'Those are two different things. The report speaks of protection. “Try taking poison” is not what it says.',
     si:'නැහැ, ඒ දෙක වෙනස්. හදීසයේ සඳහන් වෙන්නේ ආරක්ෂාව ගැන. විෂ අරගෙන බලන්න කියලා එහි කියන්නේ නැහැ.',
   }[language]:brief('hadith_sunnah',generated.hadithSummary);
+  const quranBridge=brief('quran_tafsir',generated.quransummary);
   const fiqhBridge=brief('fiqh_consensus',generated.fiqhSummary);
   const scienceBridge=ajwaSafety?safety.answer:brief('modern_science',generated.scienceSummary);
+  const bayanBridge=brief('executive_synthesis',generated.executiveSummary);
   /** Prefixed guest↔guest cue only when the combined beat stays speakable. */
   const handoff=(prefix:string,body:string):string=>{
     const combined=`${prefix} ${body}`.replace(/\s+/g,' ').trim();
@@ -1221,57 +1135,44 @@ export function citedRoundtableFromAgents(
     en:'Taking Shaykh Farhan’s limit seriously:',
     si:'ෂෙයික් ෆර්හාන් කී සීමාව සමඟ:',
   }[language],scienceBridge);
-  const host=(text:string):RoundtableTurn=>({speaker:'Brother Feroz (Host)',role:'Executive Roundtable Moderator',voiceProfile:'tariq',text});
+  const host=(text:string):RoundtableTurn=>({
+    speaker: AGENT_REGISTRY.host.name,
+    role: AGENT_REGISTRY.host.titles.en,
+    voiceProfile: 'tariq',
+    text,
+  });
+  const specialist=(
+    castId: Exclude<keyof typeof AGENT_REGISTRY, 'host'>,
+    voiceProfile: RoundtableTurn['voiceProfile'],
+    text: string,
+  ): RoundtableTurn => ({
+    speaker: AGENT_REGISTRY[castId].name,
+    role: AGENT_REGISTRY[castId].cardTitles.en,
+    voiceProfile,
+    text,
+  });
   // Poison safety keeps Host intercalations before each specialist.
-  // Ordinary episodes allow one guest→guest handoff (Farhan after Tariq; Zainab after Farhan).
+  // Ordinary episodes weave Host + multiple named specialists from the canonical cast.
   if (ajwaSafety) {
     return stampRoundtableChapters([
       host(hostOpen),
-      {
-        speaker: 'Dr. Tariq al-Mansoor',
-        role: 'Agent 02 · Hadith & Takhrij Specialist',
-        voiceProfile: 'tariq',
-        text: hadithBridge,
-      },
+      specialist('02', 'tariq', hadithBridge),
       host(safety.follow),
-      {
-        speaker: 'Shaykh Farhan al-Rashed',
-        role: 'Agent 04 · Classical Fiqh & Consensus Lead',
-        voiceProfile: 'yusuf',
-        text: safety.law,
-      },
+      specialist('04', 'yusuf', safety.law),
       host(safety.science),
-      {
-        speaker: 'Dr. Zainab al-Mubarak',
-        role: 'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
-        voiceProfile: 'noor',
-        text: safety.answer,
-      },
+      specialist('06', 'noor', safety.answer),
       host(hostClose),
     ]);
   }
-  // Host → Tariq → Farhan (guest↔guest) → Host probe → Zainab → Host close.
+  // Host → Layla → Tariq → Farhan → Host probe → Zainab → Yusuf → Host close.
   return stampRoundtableChapters([
     host(hostOpen),
-    {
-      speaker: 'Dr. Tariq al-Mansoor',
-      role: 'Agent 02 · Hadith & Takhrij Specialist',
-      voiceProfile: 'tariq',
-      text: hadithBridge,
-    },
-    {
-      speaker: 'Shaykh Farhan al-Rashed',
-      role: 'Agent 04 · Classical Fiqh & Consensus Lead',
-      voiceProfile: 'yusuf',
-      text: guestHandoff,
-    },
+    specialist('01', 'noor', quranBridge),
+    specialist('02', 'tariq', hadithBridge),
+    specialist('04', 'yusuf', guestHandoff),
     host(listenerProbe(language, guestHandoff, 'source')),
-    {
-      speaker: 'Dr. Zainab al-Mubarak',
-      role: 'Agent 06 · Modern Science & 1-Step-Ahead Foresight',
-      voiceProfile: 'noor',
-      text: scienceHandoff,
-    },
+    specialist('06', 'noor', scienceHandoff),
+    specialist('07', 'yusuf', bayanBridge),
     host(hostClose),
   ]);
 }
@@ -1388,22 +1289,22 @@ async function generateRoundtableAfterSynthesis(
     'You are the Dragon Dawwa Roundtable Studio Director for a world-class documentary broadcast.',
     'Keep 100% of verified Qur’an, Hadith/Isnad, Fiqh, Maqasid, and 1-Step-Ahead-of-Modern-Science depth — never dilute scholarship for drama.',
     'Documentary craft: Classic High-Energy 7-Agent Scholarly & Scientific Roundtable. Open with a vivid human moment or scriptural parable (the sting of an unexpected trial, a desert well, a quiet kitchen at dawn) before abstract terms.',
-    'Restore energetic roles: Brother Feroz hosts with mid-episode interruptions and skepticism (“Wait a second…” / “ஒரு நிமிஷம் ஷேக்…” / “පොඩ්ඩක් ඉන්න…”). Dr. Tariq al-Mansoor delivers precise Hadith/Seerah citations with collection and grade when opened. Shaykh Farhan al-Rashed answers with Fiqh, Usul, and Mantiq clarity and may answer Tariq directly. Dr. Zainab al-Mubarak brings 1-Step-Ahead modern science foresight without replacing revelation and may answer Farhan directly. Natural banter and sharp pushback — never stiff lecture paragraphs or EN stubs when lang is ta/si.',
+    'Restore energetic roles: Brother Feroz (Host) moderates with mid-episode interruptions and skepticism (“Wait a second…” / “ஒரு நிமிஷம் ஷேக்…” / “පොඩ්ඩක් ඉන්න…”). Any of the 7 named specialists may contribute when their opened evidence warrants it — each voiced by their canonical voice: Dr. Layla al-Kasimi (Qur’an & Tafsir), Dr. Tariq al-Mansoor (Hadith & Sunnah), Shaykh Imran al-Hasani (Isnad & Rijal), Shaykh Farhan al-Rashed (Fiqh & Usul), Dr. Amina al-Kindi (Maqasid & Arabic), Dr. Zainab al-Mubarak (Modern Science), Shaykh Yusuf al-Azhari (Master Bayan & Synthesis). Specialists may answer each other directly. Natural banter and sharp pushback — never stiff lecture paragraphs or EN stubs when lang is ta/si.',
     'Audio cues travel as separate metadata — NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions inside spoken turn text. TTS must never read cues aloud.',
     'Use a brief locator from the evidence when it matters. Keep citations and full quotations in the report rather than reciting a bibliography.',
     dossierLanguageInstruction(language),
     'Never invent citations absent from the synthesis. Never use generic placeholders like "awaiting live synthesis" or "opened sources only".',
-    `Keep speaker display names in this exact order: ${fallback.map(t=>t.speaker).join('; ')}. Tariq reads Hadith/Seerah, Farhan considers Fiqh/Usul/Mantiq practice and may answer Tariq directly, Zainab examines 1-Step-Ahead science and may answer Farhan directly. Feroz owns skeptical probes and interruptions — never a rigid roll-call.`,
+    `Use exact speaker display names from the cast: Brother Feroz (Host); Dr. Layla al-Kasimi; Dr. Tariq al-Mansoor; Shaykh Imran al-Hasani; Shaykh Farhan al-Rashed; Dr. Amina al-Kindi; Dr. Zainab al-Mubarak; Shaykh Yusuf al-Azhari. Suggested beat order (adapt when evidence warrants more specialists): ${fallback.map(t=>t.speaker).join('; ')}. Feroz owns skeptical probes and interruptions — never a rigid roll-call.`,
   ].join('\n');
   const user = [
     `Question: ${userFacingResearchQuestion(question)}`,
     `Active UI language: ${language}`,
     'Completed 7-agent synthesis (cite from this only):',
     evidenceBrief,
-    'Suggested exchanges (keep any safety advice; adapt transitions to this evidence):',
+    'Suggested exchanges (keep any safety advice; adapt transitions to this evidence; you may insert additional named specialists from the 7-agent cast when their cards have opened evidence):',
     ...fallback.map(turn=>`${turn.speaker}: ${turn.text}`),
     '',
-    `Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] } in that order. Prefer one guest-to-guest handoff when the evidence warrants it. If the final specialist offers a number, a causal explanation or an unanswered claim worth challenging, insert one extra Host question and a reply by that same specialist immediately before the host closes. Never invent a study to answer it.`,
+    `Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] }. Prefer guest-to-guest handoffs when the evidence warrants it. Brother Feroz opens and closes. If a specialist offers a number, a causal explanation or an unanswered claim worth challenging, insert one extra Host question and a reply by that same specialist immediately before the host closes. Never invent a study to answer it.`,
     'Every turn text MUST be written natively in the active UI language (keep Arabic quotes in Arabic). Warm broadcast punctuation only — no bracketed stage directions, no sfx/music labels, no cue prompts in speech.',
   ].join('\n');
 

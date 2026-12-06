@@ -47,7 +47,7 @@ test('script text is read from analysis JSON', () => {
     status: 'verified',
     script: { agent_6_synthesis: { podcast_script: 'SHEIKH YUSUF: The grading stands.' } },
   });
-  assert.equal(parsePodcastLines(script)[0]?.speaker, 'Sheikh Yusuf al-Azhari');
+  assert.equal(parsePodcastLines(script)[0]?.speaker, 'Shaykh Yusuf al-Azhari');
 });
 
 test('stitched WAV clips become one PCM buffer and a real MP3', () => {

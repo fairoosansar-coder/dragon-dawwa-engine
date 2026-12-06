@@ -17,10 +17,10 @@ import type { SourceTakhrij } from '../types/hadith.ts';
 
 const AGENTS = [
   { n: '01', accent: '#0f6e56', persona: 'Dr. Tariq al-Mansoor', role: 'Takhrij and textual variants' },
-  { n: '02', accent: '#0e7490', persona: 'Dr. Layla al-Qasimi', role: 'Transmission and isnad continuity' },
-  { n: '03', accent: '#6d28d9', persona: 'Sheikh Imran al-Hasani', role: 'Rijal and narrator criticism' },
+  { n: '02', accent: '#0e7490', persona: 'Dr. Layla al-Kasimi', role: 'Transmission and isnad continuity' },
+  { n: '03', accent: '#6d28d9', persona: 'Shaykh Imran al-Hasani', role: 'Rijal and narrator criticism' },
   { n: '04', accent: '#b45309', persona: 'Dr. Zainab al-Mubarak', role: 'Shawahid, matn, and defect screening' },
-  { n: '05', accent: '#3730a3', persona: 'Sheikh Yusuf al-Azhari', role: 'Attributed scholarly assessments' },
+  { n: '05', accent: '#3730a3', persona: 'Shaykh Yusuf al-Azhari', role: 'Attributed scholarly assessments' },
   { n: '06', accent: '#8a6a2f', persona: 'Executive synthesis', role: 'Consensus, executive findings, and the full roundtable' },
   { n: '07', accent: '#9f1239', persona: 'Dr. Amina al-Kindi', role: 'Source research' },
 ] as const;

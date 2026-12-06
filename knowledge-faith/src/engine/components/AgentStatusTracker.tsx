@@ -60,7 +60,7 @@ export const AgentStatusTracker: React.FC<AgentStatusTrackerProps> = ({
       id: 'isnad' as AgentStep, 
       num: 'A2', 
       name: 'Isnad Continuity', 
-      persona: 'Dr. Layla al-Qasimi',
+      persona: 'Dr. Layla al-Kasimi',
       icon: Link2, 
       color: 'text-cyan-400' 
     },
@@ -68,7 +68,7 @@ export const AgentStatusTracker: React.FC<AgentStatusTrackerProps> = ({
       id: 'rijal' as AgentStep, 
       num: 'A3', 
       name: 'Rijal Critic Archive', 
-      persona: 'Sheikh Imran al-Hasani',
+      persona: 'Shaykh Imran al-Hasani',
       icon: UserCheck, 
       color: 'text-purple-400' 
     },
@@ -84,7 +84,7 @@ export const AgentStatusTracker: React.FC<AgentStatusTrackerProps> = ({
       id: 'scholars' as AgentStep, 
       num: 'A5', 
       name: 'Scholars Matrix', 
-      persona: 'Sheikh Yusuf al-Azhari',
+      persona: 'Shaykh Yusuf al-Azhari',
       icon: Scale, 
       color: 'text-indigo-400' 
     },

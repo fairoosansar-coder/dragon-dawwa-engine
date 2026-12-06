@@ -19,49 +19,38 @@ import {
   type ModernWorldBenchmark,
 } from '../shared/modernWorldBenchmarks.ts';
 import {
+  AGENT_REGISTRY,
+  SPECIALIST_CAST_ORDER,
+  localizedAgentHeader,
+} from '../shared/agentRegistry.ts';
+import {
   looksLikeMetaCacheIsolationDialogue,
   modernWorldNativeRoundtable,
 } from './modernWorldNativeRoundtables.ts';
 
 export { looksLikeMetaCacheIsolationDialogue } from './modernWorldNativeRoundtables.ts';
 
-const AGENT_HEADERS = {
-  quran_tafsir: {
-    title: 'Agent 01 · Qur’anic Foundation & Tafsir',
-    personaName: 'Dr. Layla al-Qasimi',
-    roleBadge: 'Qur’anic Exegesis & Contextual Revelation',
-  },
-  hadith_sunnah: {
-    title: 'Agent 02 · Prophetic Hadith & Sunnah Evidence',
-    personaName: 'Dr. Tariq al-Mansoor',
-    roleBadge: 'Kutub al-Sittah & Primary Hadith Retrieval',
-  },
-  isnad_rijal: {
-    title: 'Agent 03 · Isnad & Authenticity Verification',
-    personaName: 'Sheikh Imran al-Hasani',
-    roleBadge: 'Narrator Chain (Rijal) & Grading Audit',
-  },
-  fiqh_consensus: {
-    title: 'Agent 04 · Classical Fiqh & Scholarly Consensus',
-    personaName: 'Shaykh Farhan al-Rashed',
-    roleBadge: 'Four Sunni Schools, Ijma‘ & Practical Exceptions',
-  },
-  linguistic_maqasid: {
-    title: 'Agent 05 · Linguistic Roots & Maqasid Wisdom',
-    personaName: 'Dr. Amina al-Kindi',
-    roleBadge: 'Arabic Morphology & Higher Ethical Objectives',
-  },
-  modern_science: {
-    title: 'Agent 06 · Modern Science & Prophetic Foresight (1 Step Ahead)',
-    personaName: 'Dr. Zainab al-Mubarak',
-    roleBadge: 'Biomedical, Physiological & Empirical Foresight',
-  },
-  executive_synthesis: {
-    title: 'Agent 07 · Executive Verdict & Practical Guidance',
-    personaName: 'Sheikh Yusuf al-Azhari',
-    roleBadge: 'Final Synthesis & Actionable Seeker Takeaway',
-  },
-} as const;
+const AGENT_HEADERS = Object.fromEntries(
+  SPECIALIST_CAST_ORDER.map(id => {
+    const entry = AGENT_REGISTRY[id];
+    const header = localizedAgentHeader(entry.agentId!, 'en');
+    // Benchmark dossiers keep the classic Agent 07 executive title wording.
+    if (entry.agentId === 'executive_synthesis') {
+      return [
+        entry.agentId,
+        {
+          title: 'Agent 07 · Executive Verdict & Practical Guidance',
+          personaName: header.personaName,
+          roleBadge: 'Final Synthesis & Actionable Seeker Takeaway',
+        },
+      ];
+    }
+    return [entry.agentId!, header];
+  }),
+) as Record<
+  SpecialistAgentFinding['agentId'],
+  { title: string; personaName: string; roleBadge: string }
+>;
 
 function packDossier(input: {
   id: string;

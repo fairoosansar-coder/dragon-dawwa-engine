@@ -200,10 +200,10 @@ export function parsePodcastLines(script: string): PodcastLine[] {
       upper.startsWith('DR. LAYLA AL-QASIMI:') ||
       upper.startsWith('LAYLA:')
     ) {
-      speaker = 'Dr. Layla al-Qasimi';
+      speaker = 'Dr. Layla al-Kasimi';
       text = speechAfterLabel(line, /^((DR\.\s*)?LAYLA(\s+AL-QASIMI)?(\s*\([^)]*\))?):\s*/i);
     } else if (upper.startsWith('SHEIKH IMRAN:') || upper.startsWith('SHEIKH IMRAN AL-HASANI:') || upper.startsWith('IMRAN:')) {
-      speaker = 'Sheikh Imran al-Hasani';
+      speaker = 'Shaykh Imran al-Hasani';
       text = speechAfterLabel(line, /^((SHEIKH\s*)?IMRAN(\s+AL-HASANI)?):\s*/i);
     } else if (
       upper.startsWith('DR. ZAINAB:') ||
@@ -214,7 +214,7 @@ export function parsePodcastLines(script: string): PodcastLine[] {
       speaker = 'Dr. Zainab al-Mubarak';
       text = speechAfterLabel(line, /^((DR\.\s*)?ZAINAB(\s+AL-MUBARAK)?(\s*\([^)]*\))?):\s*/i);
     } else if (upper.startsWith('SHEIKH YUSUF:') || upper.startsWith('SHEIKH YUSUF AL-AZHARI:') || upper.startsWith('YUSUF:')) {
-      speaker = 'Sheikh Yusuf al-Azhari';
+      speaker = 'Shaykh Yusuf al-Azhari';
       text = speechAfterLabel(line, /^((SHEIKH\s*)?YUSUF(\s+AL-AZHARI)?):\s*/i);
     } else if (
       upper.startsWith('SHAYKH FARHAN:') ||

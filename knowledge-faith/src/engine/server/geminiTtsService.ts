@@ -70,7 +70,7 @@ export const PODCAST_PERSONA_PROFILES: Record<string, SpeakerVoiceProfile> = {
   },
   layla: {
     id: 'layla',
-    personaName: 'Dr. Layla al-Qasimi',
+    personaName: 'Dr. Layla al-Kasimi',
     role: 'Transmission & Network Specialist (Agent 2)',
     voiceName: 'Kore',
     gender: 'F',
@@ -79,7 +79,7 @@ export const PODCAST_PERSONA_PROFILES: Record<string, SpeakerVoiceProfile> = {
   },
   imran: {
     id: 'imran',
-    personaName: 'Sheikh Imran al-Hasani',
+    personaName: 'Shaykh Imran al-Hasani',
     role: 'Biographical Critic & Jarh wa Ta\'dil Master (Agent 3)',
     voiceName: 'Orus',
     gender: 'M',
@@ -97,10 +97,10 @@ export const PODCAST_PERSONA_PROFILES: Record<string, SpeakerVoiceProfile> = {
   },
   yusuf: {
     id: 'yusuf',
-    personaName: 'Sheikh Yusuf al-Azhari',
-    role: 'Legal Weight & Scholars\' Verdicts Specialist (Agent 5)',
-    // Charon — must stay distinct from Tariq (Fenrir). Amina keeps Aoede.
-    voiceName: 'Charon',
+    personaName: 'Shaykh Yusuf al-Azhari',
+    role: 'Master Bayan & Synthesis (Agent 07)',
+    // Leda — distinct from Tariq (Fenrir) and Farhan (Charon).
+    voiceName: 'Leda',
     gender: 'M',
     style: 'Authoritative, stately, measured male classical jurist providing serene legal perspective and harmonizing consensus gradings across Islamic legal history',
     description: 'The Legal Weight Keeper contextualizing scholar gradings into actionable understanding'
@@ -163,16 +163,15 @@ export function getGeminiVoiceForSpeaker(speaker: string): SpeakerVoiceProfile {
     Fenrir: PODCAST_PERSONA_PROFILES.tariq,
     Orus: PODCAST_PERSONA_PROFILES.imran,
     Zephyr: PODCAST_PERSONA_PROFILES.zainab,
-    Charon:
-      s.includes('farhan') || s.includes('rashed') || s.includes('fatwa')
-        ? PODCAST_PERSONA_PROFILES.farhan
-        : PODCAST_PERSONA_PROFILES.yusuf,
+    Charon: PODCAST_PERSONA_PROFILES.farhan,
+    Leda: PODCAST_PERSONA_PROFILES.yusuf,
     Aoede: PODCAST_PERSONA_PROFILES.amina,
   };
 
-  // Prefer persona match by name so Farhan/Yusuf (both Charon) keep correct metadata
+  // Prefer persona match by name so metadata stays correct even with shared voice ids.
   if (
     s.includes('layla') ||
+    s.includes('kasimi') ||
     s.includes('qasimi') ||
     s.includes('agent 2') ||
     s.includes('isnad') ||

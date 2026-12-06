@@ -208,7 +208,7 @@ export function buildPresetAgent7SourceResearch(
           cited_references: ['HadeethEnc #4560 (Lesson 1)'],
         },
         {
-          target_agent: 'Agent 5 (Sheikh Yusuf al-Azhari — Scholars’ Verdicts)',
+          target_agent: 'Agent 5 (Shaykh Yusuf al-Azhari — Scholars’ Verdicts)',
           response_text:
             lang === 'ta'
               ? 'ஷேக் யூசுஃப் தொகுத்த முத்தஃபகுன் அலைஹி தீர்ப்பை HadeethEnc #4560 மற்றும் #66511 ஆகிய இரண்டும் "சரியானது — புஹாரி, முஸ்லிம்" என வெளியிடப்பட்ட தரத்துடன் உறுதிப்படுத்துகின்றன.'
@@ -318,7 +318,7 @@ export function buildPresetAgent7SourceResearch(
           : 'Agent 7 Analytical Note: Keyword matches on "knowledge" identify candidate thematic passages (#9944) and must never label the disputed "China" clause as "Supported".',
       responses_to_agents: [
         {
-          target_agent: 'Agent 3 (Sheikh Imran al-Hasani — Rijal) & Agent 5 (Sheikh Yusuf)',
+          target_agent: 'Agent 3 (Shaykh Imran al-Hasani — Rijal) & Agent 5 (Shaykh Yusuf)',
           response_text:
             lang === 'ta'
               ? 'ஷேக் இம்ரான் சுட்டிக்காட்டிய அபூ ஆத்திகா அல்-பஸ்ரியின் பலவீனத்தையும், ஷேக் யூசுஃப் கூறிய இப்னுல் ஜவ்ஸியின் தீர்ப்பையும் HadeethEnc களஞ்சியம் அந்தப் பலவீனமான வாசகத்தைத் தவிர்த்திருப்பதன் மூலம் உறுதிப்படுத்துகிறது.'
@@ -515,7 +515,7 @@ export function buildPresetAgent7SourceResearch(
         cited_references: ['HadeethEnc #4508', 'HadeethEnc #3546', 'Sunan Abu Dawud #2421'],
       },
       {
-        target_agent: 'Agent 2 (Dr. Layla — Isnad) & Agent 3 (Sheikh Imran — Rijal)',
+        target_agent: 'Agent 2 (Dr. Layla — Isnad) & Agent 3 (Shaykh Imran — Rijal)',
         response_text:
           lang === 'ta'
             ? 'டாக்டர் லைலா மற்றும் ஷேக் இம்ரான் காட்டிய காலித் இப்னு மஃதான் மற்றும் தவ்ரான் இப்னு யஸீத் தொடரின் (இள்திராப் / அறிவிப்பாளர் வேறுபாடு) காரணமாகவே, புஹாரி-முஸ்லிம் தரத்திலான HadeethEnc #4508 இதற்கு மேலான ஆதாரமாகத் திகழ்கிறது.'
@@ -523,7 +523,7 @@ export function buildPresetAgent7SourceResearch(
         cited_references: ['HadeethEnc #4508'],
       },
       {
-        target_agent: 'Agent 4 (Dr. Zainab — Shawahid & Defects) & Agent 5 (Sheikh Yusuf — Scholars)',
+        target_agent: 'Agent 4 (Dr. Zainab — Shawahid & Defects) & Agent 5 (Shaykh Yusuf — Scholars)',
         response_text:
           lang === 'ta'
             ? 'டாக்டர் ஸைனப் சுட்டிக்காட்டிய ஸஹீஹ் அல்-புஹாரி (#1986 — ஜுவைரிய்யா ரழி வெள்ளிக்கிழமை அல்லது சனிக்கிழமை நோன்பு) மற்றும் HadeethEnc #4508 ஆகிய இரண்டும், ஷேக் யூசுஃப் தொகுத்த இப்னு ஹஜர் மற்றும் அல்பானியின் சமரச விளக்கத்திற்கு நேரடி ஆதாரங்களை வழங்குகின்றன.'
@@ -861,7 +861,7 @@ export function buildFullReportMarkdown(analysis: DragonDawwaAnalysis, lang: Lan
         .join('\n'),
     ),
     '',
-    `## Agent 2 — Isnad Continuity & Chain Topology (Dr. Layla al-Qasimi)`,
+    `## Agent 2 — Isnad Continuity & Chain Topology (Dr. Layla al-Kasimi)`,
     `- **Overall Chain Status**: ${a2.overall_chain_status}`,
     ...(sourcedNarratorChain(a2.narrator_sequence ?? [], a2.chain_links ?? [])
       ? [
@@ -872,7 +872,7 @@ export function buildFullReportMarkdown(analysis: DragonDawwaAnalysis, lang: Lan
         ]
       : ['- **Narrator Sequence**: No sourced narrator chain was recorded, so no transmission map is drawn.']),
     '',
-    `## Agent 3 — Rijal Biographical Critic Archive (Sheikh Imran al-Hasani)`,
+    `## Agent 3 — Rijal Biographical Critic Archive (Shaykh Imran al-Hasani)`,
     ...a3.narrators.flatMap(n => [
       `### ${n.narrator_name} [${n.status}]`,
       ...n.critic_verdicts.map(v => `- "${v}"`),
@@ -890,7 +890,7 @@ export function buildFullReportMarkdown(analysis: DragonDawwaAnalysis, lang: Lan
     `### Contradictions & Shudhudh Screen`,
     ...a4.contradictions.map(c => `- ${c}`),
     '',
-    `## Agent 5 — Comparative Scholars' Verdicts Matrix (Sheikh Yusuf al-Azhari)`,
+    `## Agent 5 — Comparative Scholars' Verdicts Matrix (Shaykh Yusuf al-Azhari)`,
     ...a5.gradings.map(g => `- **${g.scholar}**: ${g.grading} (${g.reference})`),
     '',
     `## 7-Agent Podcast Roundtable Transcript`,

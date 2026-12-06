@@ -46,10 +46,10 @@ interface PodcastScriptPlayerProps {
 export type PersonaId = 
   | 'Host' 
   | 'Dr. Tariq al-Mansoor' 
-  | 'Dr. Layla al-Qasimi' 
-  | 'Sheikh Imran al-Hasani' 
+  | 'Dr. Layla al-Kasimi' 
+  | 'Shaykh Imran al-Hasani' 
   | 'Dr. Zainab al-Mubarak' 
-  | 'Sheikh Yusuf al-Azhari' 
+  | 'Shaykh Yusuf al-Azhari' 
   | 'Dr. Amina al-Kindi'
   | 'Shaykh Farhan al-Rashed'
   | 'Narrator';
@@ -142,7 +142,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
     }
   }, [savedClips]);
 
-  // Allows switching Sheikh Imran's voice profile with instant cache invalidation
+  // Allows switching Shaykh Imran's voice profile with instant cache invalidation
   const handleImranVoiceChange = (newVoice: string) => {
     setImranVoice(newVoice);
     audioCacheRef.current.clear();
@@ -192,8 +192,8 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       rate: 1.0,
       avatar: 'T'
     },
-    'Dr. Layla al-Qasimi': {
-      name: 'Dr. Layla al-Qasimi',
+    'Dr. Layla al-Kasimi': {
+      name: 'Dr. Layla al-Kasimi',
       role: 'Senior Transmission Specialist (Agent 2)',
       geminiVoice: 'Kore',
       voiceTag: 'Gemini Kore (Articulate female specialist)',
@@ -205,8 +205,8 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       rate: 1.0,
       avatar: 'L'
     },
-    'Sheikh Imran al-Hasani': {
-      name: 'Sheikh Imran al-Hasani',
+    'Shaykh Imran al-Hasani': {
+      name: 'Shaykh Imran al-Hasani',
       role: 'Character Judge & Rijal Critic (Agent 3)',
       geminiVoice: imranVoice,
       voiceTag: imranVoice === 'Orus' 
@@ -233,11 +233,11 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       rate: 1.0,
       avatar: 'Z'
     },
-    'Sheikh Yusuf al-Azhari': {
-      name: 'Sheikh Yusuf al-Azhari',
-      role: 'Legal Weight & Verdicts Specialist (Agent 5)',
-      geminiVoice: 'Charon',
-      voiceTag: 'Gemini Charon (Measured, authoritative scholar)',
+    'Shaykh Yusuf al-Azhari': {
+      name: 'Shaykh Yusuf al-Azhari',
+      role: 'Master Bayan & Synthesis (Agent 07)',
+      geminiVoice: 'Leda',
+      voiceTag: 'Gemini Leda (Measured, authoritative scholar)',
       gender: 'M',
       color: 'text-indigo-400',
       bg: 'bg-indigo-950/60',
@@ -360,14 +360,14 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         upper.startsWith('DR. LAYLA AL-QASIMI:') ||
         upper.startsWith('LAYLA:')
       ) {
-        detectedSpeaker = 'Dr. Layla al-Qasimi';
+        detectedSpeaker = 'Dr. Layla al-Kasimi';
         speechText = line.replace(/^((DR\.\s*)?LAYLA(\s+AL-QASIMI)?(\s*\([^)]*\))?):\s*/i, '');
       } else if (
         upper.startsWith('SHEIKH IMRAN:') ||
         upper.startsWith('SHEIKH IMRAN AL-HASANI:') ||
         upper.startsWith('IMRAN:')
       ) {
-        detectedSpeaker = 'Sheikh Imran al-Hasani';
+        detectedSpeaker = 'Shaykh Imran al-Hasani';
         speechText = line.replace(/^((SHEIKH\s*)?IMRAN(\s+AL-HASANI)?):\s*/i, '');
       } else if (
         upper.startsWith('DR. ZAINAB:') ||
@@ -382,7 +382,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         upper.startsWith('SHEIKH YUSUF AL-AZHARI:') ||
         upper.startsWith('YUSUF:')
       ) {
-        detectedSpeaker = 'Sheikh Yusuf al-Azhari';
+        detectedSpeaker = 'Shaykh Yusuf al-Azhari';
         speechText = line.replace(/^((SHEIKH\s*)?YUSUF(\s+AL-AZHARI)?):\s*/i, '');
       } else if (
         upper.startsWith('SHAYKH FARHAN:') ||
@@ -413,13 +413,13 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       } else if (lowerText.includes('tariq') || lowerText.includes('தாரிக்')) {
         addressedTo = 'Dr. Tariq al-Mansoor';
       } else if (lowerText.includes('layla')) {
-        addressedTo = 'Dr. Layla al-Qasimi';
+        addressedTo = 'Dr. Layla al-Kasimi';
       } else if (lowerText.includes('imran')) {
-        addressedTo = 'Sheikh Imran al-Hasani';
+        addressedTo = 'Shaykh Imran al-Hasani';
       } else if (lowerText.includes('zainab')) {
         addressedTo = 'Dr. Zainab al-Mubarak';
       } else if (lowerText.includes('yusuf')) {
-        addressedTo = 'Sheikh Yusuf al-Azhari';
+        addressedTo = 'Shaykh Yusuf al-Azhari';
       } else if (lowerText.includes('farhan') || lowerText.includes('ஃபர்ஹான்') || lowerText.includes('ෆර්හාන්')) {
         addressedTo = 'Shaykh Farhan al-Rashed';
       }
@@ -643,10 +643,10 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
   const sampleVoicePhrases: Record<PersonaId, string> = {
     'Host': 'Peace be upon you and welcome to Dragon Dawwa Live. I am Brother Feroz.',
     'Dr. Tariq al-Mansoor': 'Greetings, I am Dr. Tariq al-Mansoor, source detective analyzing Hadith variants.',
-    'Dr. Layla al-Qasimi': 'Peace be upon you. I am Dr. Layla al-Qasimi, senior transmission chain specialist.',
-    'Sheikh Imran al-Hasani': 'Greetings. I am Sheikh Imran al-Hasani, biographical critic of narrator integrity.',
+    'Dr. Layla al-Kasimi': 'Peace be upon you. I am Dr. Layla al-Kasimi, senior transmission chain specialist.',
+    'Shaykh Imran al-Hasani': 'Greetings. I am Shaykh Imran al-Hasani, biographical critic of narrator integrity.',
     'Dr. Zainab al-Mubarak': 'Hello, I am Dr. Zainab al-Mubarak, investigating hidden textual defects.',
-    'Sheikh Yusuf al-Azhari': 'Peace and blessings. I am Sheikh Yusuf al-Azhari, scholars verdicts and legal grading master.',
+    'Shaykh Yusuf al-Azhari': 'Peace and blessings. I am Shaykh Yusuf al-Azhari, scholars verdicts and legal grading master.',
     'Dr. Amina al-Kindi': 'Assalamu alaikum. I am Dr. Amina al-Kindi, HadeethEnc source research specialist.',
     'Shaykh Farhan al-Rashed': 'Assalamu alaikum. I am Shaykh Farhan al-Rashed, contemporary fatwa and field research synthesizer.',
     'Narrator': 'Prime Dragon Radio Studio audio desk online.'
@@ -885,7 +885,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
 
   // Helper to highlight addressed names in radio conversation
   const renderDialogueTextWithHighlights = (text: string) => {
-    const namePattern = /\b(Brother Feroz|Feroz|Dr\.\s*Tariq(\s+al-Mansoor)?|Tariq|Dr\.\s*Layla(\s+al-Qasimi)?|Layla|Sheikh\s*Imran(\s+al-Hasani)?|Imran|Dr\.\s*Zainab(\s+al-Mubarak)?|Zainab|Sheikh\s*Yusuf(\s+al-Azhari)?|Yusuf|Shaykh\s*Farhan(\s+al-Rashed)?|Farhan)\b/gi;
+    const namePattern = /\b(Brother Feroz|Feroz|Dr\.\s*Tariq(\s+al-Mansoor)?|Tariq|Dr\.\s*Layla(\s+al-Kasimi|\s+al-Qasimi)?|Layla|Shaykh\s*Imran(\s+al-Hasani)?|Sheikh\s*Imran(\s+al-Hasani)?|Imran|Dr\.\s*Zainab(\s+al-Mubarak)?|Zainab|Shaykh\s*Yusuf(\s+al-Azhari)?|Sheikh\s*Yusuf(\s+al-Azhari)?|Yusuf|Shaykh\s*Farhan(\s+al-Rashed)?|Farhan|Dr\.\s*Amina(\s+al-Kindi)?|Amina)\b/gi;
     const parts: React.ReactNode[] = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
@@ -1114,10 +1114,10 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
               {([
                 'Host', 
                 'Dr. Tariq al-Mansoor', 
-                'Dr. Layla al-Qasimi', 
-                'Sheikh Imran al-Hasani', 
+                'Dr. Layla al-Kasimi', 
+                'Shaykh Imran al-Hasani', 
                 'Dr. Zainab al-Mubarak', 
-                'Sheikh Yusuf al-Azhari',
+                'Shaykh Yusuf al-Azhari',
                 'Dr. Amina al-Kindi',
                 'Shaykh Farhan al-Rashed',
               ] as PersonaId[]).map((pId) => {
@@ -1155,7 +1155,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
                       <div className="text-xs font-bold text-white truncate">{p.name.split('(')[0].trim()}</div>
                       <div className="text-[10px] font-semibold text-slate-200 truncate mt-0.5">{p.role.split('(')[0].trim()}</div>
                       
-                      {pId === 'Sheikh Imran al-Hasani' ? (
+                      {pId === 'Shaykh Imran al-Hasani' ? (
                         <div className="mt-1.5 space-y-0.5">
                           <label
                             style={{ color: '#073C30' }}
@@ -1168,7 +1168,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
                             onChange={(e) => handleImranVoiceChange(e.target.value)}
                             style={{ backgroundColor: '#E8F2EC', color: '#073C30' }}
                             className="w-full text-[10px] font-mono font-bold bg-[#E8F2EC] text-[#073C30] py-1 px-1.5 rounded-lg border border-[#073C30]/35 hover:border-[#073C30] focus:outline-none focus:ring-1 focus:ring-[#073C30] cursor-pointer shadow-2xs"
-                            title="Switch Sheikh Imran al-Hasani's voice profile"
+                            title="Switch Shaykh Imran al-Hasani's voice profile"
                           >
                             <option value="Orus">✨ Orus (Orator)</option>
                             <option value="Fenrir">✨ Fenrir (Jurist)</option>

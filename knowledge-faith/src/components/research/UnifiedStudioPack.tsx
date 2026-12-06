@@ -1,7 +1,7 @@
 /**
  * Two-card Studio Pack for Islamic Knowledge Hub:
  * Card A — Meditative Bayan (dual-voice)
- * Card B — Classic High-Energy Live 4-Voice Roundtable
+ * Card B — Classic High-Energy Live 7-Agent + Host Roundtable
  * Removes loose/duplicate Listen controls by owning play/pause/speed/download here.
  */
 
@@ -394,10 +394,10 @@ export function UnifiedStudioPack({
             ? 'භාවනා බයාන් මිශ්‍ර වෙමින්…'
             : 'Mixing meditative Bayan…'
         : lang === 'ta'
-          ? '4-குரல் வட்டமேசை கலக்கப்படுகிறது…'
+          ? '7-முகவர் வட்டமேசை கலக்கப்படுகிறது…'
           : lang === 'si'
-            ? 'හඬ 4 වටමේසය මිශ්‍ර වෙමින්…'
-            : 'Mixing live 4-voice roundtable…',
+            ? 'නියෝජිත 7 වටමේසය මිශ්‍ර වෙමින්…'
+            : 'Mixing live 7-Agent roundtable…',
     );
 
     try {
@@ -631,10 +631,10 @@ export function UnifiedStudioPack({
             <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
               <Radio className="h-3 w-3" aria-hidden />
               {label === 'ta'
-                ? 'அட்டை B · நேரடி 4-குரல் வட்டமேசை'
+                ? 'அட்டை B · நேரடி 7-முகவர் வட்டமேசை'
                 : label === 'si'
-                  ? 'කාඩ් B · සජීවී හඬ 4 වටමේසය'
-                  : 'Card B · Live 4-Voice Roundtable'}
+                  ? 'කාඩ් B · සජීවී නියෝජිත 7 වටමේසය'
+                  : 'Card B · Live 7-Agent Roundtable'}
             </p>
             <h4 className="mt-0.5 text-sm font-extrabold text-amber-50">
               {label === 'ta'
@@ -692,7 +692,7 @@ export function UnifiedStudioPack({
             <Headphones className="mr-1 inline h-3 w-3" aria-hidden />
             {activeCard === 'roundtable'
               ? speakerLabel || 'Brother Feroz (Host)'
-              : 'Chris · Daniel · Bill · Sarah'}
+              : '7-Agent + Host'}
           </span>
           <button
             type="button"
