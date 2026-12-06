@@ -46,26 +46,39 @@ export function separateQuestions(raw: string): string[] {
 /**
  * Outline every distinct seeker sub-question inside one research submission
  * so Stage-1 dossiers must answer each clause (not only the first).
- * Prefer numbered lists; otherwise split on `?` when two+ ask-shaped clauses appear.
+ * Prefer numbered lists (newline OR flattened after whitespace collapse);
+ * otherwise split on `?` when two+ ask-shaped clauses appear.
+ * Call this on the raw seeker string when possible — `userFacingResearchQuestion`
+ * collapses newlines, so flattened `1. … 2. …` matching is required on that path.
  */
 export function seekerSubQuestionOutline(raw: string): string[] {
   const normalized = raw.replace(/\r/g, '\n').trim();
   if (!normalized) return [];
-  const numbered = [...normalized.matchAll(/(?:^|\n)\s*(?:\d+[.)]|[-•])\s+([^\n]+)/g)]
-    .map(match => tidy(match[1] ?? ''))
-    .filter(Boolean);
-  if (numbered.length >= 2) {
+  const uniquePush = (items: string[]): string[] => {
     const unique: string[] = [];
-    for (const item of numbered) {
+    for (const item of items) {
+      if (!item) continue;
       if (unique.some(existing => canonical(existing) === canonical(item))) continue;
       unique.push(item);
     }
     return unique;
-  }
-  const askParts = normalized
-    .split(/\?\s+/)
-    .map(part => tidy(part))
-    .filter(part => part.length >= 8);
+  };
+  // Newline-bounded lists first (raw submissions).
+  const lineNumbered = uniquePush(
+    [...normalized.matchAll(/(?:^|\n)\s*(?:\d+[.)]|[-•])\s+([^\n]+)/g)].map(m =>
+      tidy(m[1] ?? ''),
+    ),
+  );
+  if (lineNumbered.length >= 2) return lineNumbered;
+  // Flattened lists after whitespace collapse: "1. Explain the ayah. 2. Compare the madhhabs."
+  const flatNumbered = uniquePush(
+    [...normalized.matchAll(/(?:^|[.\s])\s*(\d+)[.)]\s+(.+?)(?=(?:\s+\d+[.)]\s+)|$)/g)].map(m =>
+      tidy(m[2] ?? ''),
+    ),
+  );
+  if (flatNumbered.length >= 2) return flatNumbered;
+  // Multi-? asks — keep every nonempty tidy result (including short "Why?").
+  const askParts = uniquePush(normalized.split(/\?\s+/).map(part => tidy(part)));
   if (askParts.length >= 2) return askParts;
   const single = tidy(normalized);
   return single ? [single] : [];

@@ -37,7 +37,11 @@ export function speakableTurn(text:string,lang?:Lang):boolean {
   if (!text.trim() || text.length>740 || text.trim().split(/\s+/u).length>70) return false;
   // Any bracketed performance cue or SSML/HTML tag is not spoken prose.
   if (/\[[^\]]*\]|<\/?[a-z][^>]*>/i.test(text)) return false;
-  const body=text.replace(/\b(?:Dr|Mr|Mrs|Prof|No)\./gi,'').replace(/(\d)\.(?=\d)/g,'$1');
+  // Breath ellipses (...) are pauses, not sentence boundaries — normalize before counting.
+  const body=text
+    .replace(/\b(?:Dr|Mr|Mrs|Prof|No)\./gi,'')
+    .replace(/(\d)\.(?=\d)/g,'$1')
+    .replace(/\.{2,}|…+/g,' ');
   if(body.split(/[.!?؟।]+(?:\s|$)/u).filter(x=>x.trim()).length>4)return false;
   if(lang==='ta'||lang==='si'){
     // An Arabic quotation may accompany native prose. A token of Tamil or

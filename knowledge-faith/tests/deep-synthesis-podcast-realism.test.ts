@@ -10,8 +10,10 @@ import {
 import { citedRoundtableFromAgents } from '../src/server/sevenAgentService.ts';
 import { prepSpokenBroadcastProsody } from '../src/shared/research/bayanAudio.ts';
 import { seekerSubQuestionOutline } from '../src/shared/research/questions.ts';
-import { studioDirection } from '../src/shared/research/studioDialogue.ts';
+import { speakableTurn, studioDirection } from '../src/shared/research/studioDialogue.ts';
 import { AGENT_REGISTRY, STUDIO_CAST_ORDER } from '../src/shared/agentRegistry.ts';
+import { mergePostSynthesisTurns } from '../src/server/sevenAgentService.ts';
+import { userFacingResearchQuestion } from '../src/shared/modernWorldBenchmarks.ts';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
@@ -23,7 +25,7 @@ const fixture = {
   isnadSummary: 'The opened chain names continuous thiqah narrators.',
   fiqhSummary: 'All four madhhabs treat a gift as non-loan.',
   maqasidSummary: 'The root preserves Hifz al-Mal without wasting wealth.',
-  scienceSummary: 'No experiment was included in the evidence.',
+  scienceSummary: 'Staged-change research rediscovers identity norms before institutions.',
   executiveSummary: 'Look at whether repayment was agreed.',
 } as Payload;
 
@@ -58,6 +60,19 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.equal(numbered.length, 3);
     assert.match(numbered[0]!, /ayah/i);
     assert.match(numbered[1]!, /madhhab/i);
+    // Production path collapses newlines — flattened numbered lists must still split.
+    const flattened = seekerSubQuestionOutline(
+      '1. Explain the ayah. 2. Compare the madhhabs.'.replace(/\s+/g, ' '),
+    );
+    assert.equal(flattened.length, 2);
+    assert.match(flattened[0]!, /ayah/i);
+    assert.match(flattened[1]!, /madhhab/i);
+    // Short nonempty asks (e.g. Why?) must not be dropped.
+    const shortAsk = seekerSubQuestionOutline(
+      'What does the ayah mean? Why? Where is the evidence?',
+    );
+    assert.equal(shortAsk.length, 3);
+    assert.match(shortAsk[1]!, /^Why\??$/i);
     const single = seekerSubQuestionOutline('What is tawakkul?');
     assert.equal(single.length, 1);
   });
@@ -72,6 +87,24 @@ describe('two-stage deep synthesis + podcast realism', () => {
     }
     assert.equal(turns.some(t => /^(HOST|HADITH|FIQH|SCIENCE)$/i.test(t.speaker)), false);
     assert.equal(turns.some(t => /Chris|Daniel|Bill|Sarah/i.test(t.speaker)), false);
+    // Sequence-correct handoffs: Farhan after Imran; Zainab after Amina — never stale Tariq/Farhan labels.
+    assert.match(turns[4]!.text, /Imran|இம்ரான்|ඉම්රාන්/i);
+    assert.doesNotMatch(turns[4]!.text, /Dr\. Tariq just opened|டாக்டர் தாரிக் குறிப்பிட்ட/i);
+    assert.match(turns[7]!.text, /Amina|அமீனா|අමීනා/i);
+    assert.doesNotMatch(turns[7]!.text, /Shaykh Farhan’s limit seriously|ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்:/i);
+  });
+
+  it('leaves limitation stubs unprefixed instead of claiming opened evidence', () => {
+    const empty = {
+      ...fixture,
+      isnadSummary: '',
+      maqasidSummary: '',
+    } as Payload;
+    const turns = citedRoundtableFromAgents('Is a gift really a loan?', empty, [], 'en');
+    const imran = turns.find(t => t.speaker === 'Shaykh Imran al-Hasani')!;
+    const amina = turns.find(t => t.speaker === 'Dr. Amina al-Kindi')!;
+    assert.doesNotMatch(imran.text, /chain Dr\. Tariq just opened/i);
+    assert.doesNotMatch(amina.text, /Arabic wording adds|Arabic root/i);
   });
 
   it('requires breath-pause / em-dash spoken prosody in studio direction + TTS prep', () => {
@@ -87,6 +120,23 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(prepped, /—/);
     assert.match(prepped, /\.\.\./);
     assert.doesNotMatch(prepped, /\[SFX/i);
+    // Breath ellipses must not inflate sentence count / reject merger.
+    const withBreath =
+      'Wait a second... the ayah itself says trust. Then we act with dignity. That is the takeaway.';
+    assert.equal(speakableTurn(withBreath, 'en'), true);
+    const base = citedRoundtableFromAgents('Is a gift really a loan?', fixture, [], 'en');
+    const breathed = base.map((t, i) =>
+      i === 1 ? { ...t, text: withBreath } : t,
+    );
+    assert.equal(mergePostSynthesisTurns(base, breathed, 'en')?.length, base.length);
+  });
+
+  it('keeps flattened numbered lists after userFacingResearchQuestion collapse', () => {
+    const raw = '1. Explain the ayah.\n2. Compare the madhhabs.';
+    const collapsed = userFacingResearchQuestion(raw);
+    assert.equal(/\n/.test(collapsed), false);
+    const outline = seekerSubQuestionOutline(collapsed);
+    assert.equal(outline.length, 2);
   });
 
   it('keeps Card B LIVE ACOUSTIC STUDIO STAGE on registry orbs with mix fail surfacing', () => {

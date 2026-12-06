@@ -732,7 +732,13 @@ function dossierPayloadComplete(payload: GeneratedDossierPayload | null | undefi
 
 function dossierSynthesisUserPrompt(question: string, evidencePacket: string, language: Lang): string {
   const seekerQ = userFacingResearchQuestion(question);
-  const subQuestions = seekerSubQuestionOutline(seekerQ);
+  // Outline the raw question first (preserves newlines), then the user-facing form
+  // (flattened after whitespace collapse) so numbered lists survive either path.
+  const subQuestions = (() => {
+    const fromRaw = seekerSubQuestionOutline(question);
+    if (fromRaw.length > 1) return fromRaw;
+    return seekerSubQuestionOutline(seekerQ);
+  })();
   const subQuestionBlock =
     subQuestions.length > 1
       ? [
@@ -1220,26 +1226,34 @@ export function citedRoundtableFromAgents(
     if(clipped && clipped!==c.limit && speakableTurn(clipped,language))return clipped;
     return body;
   };
-  const isnadHandoff=handoff({
+  /** Do not claim an opened chain/root when the specialist body is a limitation stub. */
+  const evidenceReady=(body:string):boolean=>{
+    const t=body.trim();
+    if(!t || t===c.limit) return false;
+    return !/not available|unavailable|none was|not opened|no chain|no experiment|limitation|short spoken version|குறுகிய தமிழ் பேச்சு|කෙටි කථන/i.test(t);
+  };
+  // Sequence-correct prefixes (Imran after Tariq; Farhan after Imran; Amina after Farhan; Zainab after Amina).
+  // Evidence-neutral fallback: leave the specialist body unprefixed when no opened evidence is established.
+  const isnadHandoff=evidenceReady(isnadBridge)?handoff({
     ta:'டாக்டர் தாரிக் திறந்த அந்த அறிவிப்பாளர் தொடரை வைத்து:',
     en:'Taking the chain Dr. Tariq just opened:',
     si:'ආචාර්ය තාරික් විවෘත කළ ඒ දාමය මත:',
-  }[language],isnadBridge);
-  const guestHandoff=handoff({
-    ta:'டாக்டர் தாரிக் குறிப்பிட்டதை வைத்துப் பார்த்தால்:',
-    en:'Building on what Dr. Tariq just opened:',
-    si:'ආචාර්ය තාරික් කී දෙය මත පදනම්ව:',
-  }[language],fiqhBridge);
-  const maqasidHandoff=handoff({
+  }[language],isnadBridge):isnadBridge;
+  const guestHandoff=evidenceReady(fiqhBridge)?handoff({
+    ta:'ஷேக் இம்ரான் சரிபார்த்த அந்தத் தொடருடன்:',
+    en:'Building on what Shaykh Imran just audited:',
+    si:'ෂෙයික් ඉම්රාන් පරීක්ෂා කළ ඒ දාමය සමඟ:',
+  }[language],fiqhBridge):fiqhBridge;
+  const maqasidHandoff=evidenceReady(maqasidBridge)?handoff({
     ta:'ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன் மொழியைப் பார்த்தால்:',
-    en:'With Shaykh Farhan’s limit in view, the Arabic root adds:',
-    si:'ෂෙයික් ෆර්හාන්ගේ සීමාව සමඟ අරාබි මූලයෙන්:',
-  }[language],maqasidBridge);
-  const scienceHandoff=handoff({
-    ta:'ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்:',
-    en:'Taking Shaykh Farhan’s limit seriously:',
-    si:'ෂෙයික් ෆර්හාන් කී සීමාව සමඟ:',
-  }[language],scienceBridge);
+    en:'With Shaykh Farhan’s legal frame, the Arabic wording adds:',
+    si:'ෂෙයික් ෆර්හාන්ගේ නීති රාමුව සමඟ අරාබි වදනෙන්:',
+  }[language],maqasidBridge):maqasidBridge;
+  const scienceHandoff=evidenceReady(scienceBridge)?handoff({
+    ta:'டாக்டர் அமீனா சொன்ன மொழிச் சட்டகத்துடன்:',
+    en:'Taking Dr. Amina’s frame seriously on the empirical side:',
+    si:'ආචාර්ය අමීනාගේ භාෂා රාමුව සමඟ අනුභූතික පැත්තෙන්:',
+  }[language],scienceBridge):scienceBridge;
   const host=(text:string):RoundtableTurn=>({
     speaker: AGENT_REGISTRY.host.name,
     role: AGENT_REGISTRY.host.titles.en,
