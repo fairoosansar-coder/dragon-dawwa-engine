@@ -357,18 +357,21 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       } else if (
         upper.startsWith('DR. LAYLA:') ||
         upper.startsWith('DR. LAYLA (') ||
+        upper.startsWith('DR. LAYLA AL-KASIMI:') ||
         upper.startsWith('DR. LAYLA AL-QASIMI:') ||
         upper.startsWith('LAYLA:')
       ) {
         detectedSpeaker = 'Dr. Layla al-Kasimi';
-        speechText = line.replace(/^((DR\.\s*)?LAYLA(\s+AL-QASIMI)?(\s*\([^)]*\))?):\s*/i, '');
+        speechText = line.replace(/^((DR\.\s*)?LAYLA(\s+AL-KASIMI|\s+AL-QASIMI)?(\s*\([^)]*\))?):\s*/i, '');
       } else if (
+        upper.startsWith('SHAYKH IMRAN:') ||
+        upper.startsWith('SHAYKH IMRAN AL-HASANI:') ||
         upper.startsWith('SHEIKH IMRAN:') ||
         upper.startsWith('SHEIKH IMRAN AL-HASANI:') ||
         upper.startsWith('IMRAN:')
       ) {
         detectedSpeaker = 'Shaykh Imran al-Hasani';
-        speechText = line.replace(/^((SHEIKH\s*)?IMRAN(\s+AL-HASANI)?):\s*/i, '');
+        speechText = line.replace(/^((SHAYKH\s*|SHEIKH\s*)?IMRAN(\s+AL-HASANI)?):\s*/i, '');
       } else if (
         upper.startsWith('DR. ZAINAB:') ||
         upper.startsWith('DR. ZAINAB (') ||
@@ -378,12 +381,14 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         detectedSpeaker = 'Dr. Zainab al-Mubarak';
         speechText = line.replace(/^((DR\.\s*)?ZAINAB(\s+AL-MUBARAK)?(\s*\([^)]*\))?):\s*/i, '');
       } else if (
+        upper.startsWith('SHAYKH YUSUF:') ||
+        upper.startsWith('SHAYKH YUSUF AL-AZHARI:') ||
         upper.startsWith('SHEIKH YUSUF:') ||
         upper.startsWith('SHEIKH YUSUF AL-AZHARI:') ||
         upper.startsWith('YUSUF:')
       ) {
         detectedSpeaker = 'Shaykh Yusuf al-Azhari';
-        speechText = line.replace(/^((SHEIKH\s*)?YUSUF(\s+AL-AZHARI)?):\s*/i, '');
+        speechText = line.replace(/^((SHAYKH\s*|SHEIKH\s*)?YUSUF(\s+AL-AZHARI)?):\s*/i, '');
       } else if (
         upper.startsWith('SHAYKH FARHAN:') ||
         upper.startsWith('SHAYKH FARHAN (') ||

@@ -29,7 +29,9 @@ import {
 import {
   AGENT_REGISTRY,
   SPECIALIST_CAST_ORDER,
+  STUDIO_CAST_ORDER,
   localizedAgentHeader,
+  studioCastIdForSpeaker,
 } from '../shared/agentRegistry.ts';
 import { LANGUAGE_NAMES, type Lang } from '../shared/sources.ts';
 import { translateTextToLanguage } from './ayahStudyService.ts';
@@ -1104,17 +1106,17 @@ export function citedRoundtableFromAgents(
     return spokenFinding(summary, language) || c.limit;
   };
   const hostOpen=ajwaSafety?safety.open:spokenHostOpen(cleanQ,language);
-  const closeSpoken=spokenFinding(generated.executiveSummary,language);
+  const closeSpoken=spokenFinding(generated.executiveSummary ?? '',language);
   const hostClose=ajwaSafety?safety.close:(closeSpoken && closeSpoken!==c.limit?closeSpoken:c.end);
   const hadithBridge=ajwaSafety?{
     ta:'இல்லை, இரண்டுக்கும் வேறுபாடு இருக்கிறது. ஹதீஸ் பாதுகாப்பைப் பற்றிப் பேசுகிறது. “விஷத்தைச் சாப்பிட்டுப் பார்” என்பது அதன் வாசகம் அல்ல.',
     en:'Those are two different things. The report speaks of protection. “Try taking poison” is not what it says.',
     si:'නැහැ, ඒ දෙක වෙනස්. හදීසයේ සඳහන් වෙන්නේ ආරක්ෂාව ගැන. විෂ අරගෙන බලන්න කියලා එහි කියන්නේ නැහැ.',
-  }[language]:brief('hadith_sunnah',generated.hadithSummary);
-  const quranBridge=brief('quran_tafsir',generated.quransummary);
-  const fiqhBridge=brief('fiqh_consensus',generated.fiqhSummary);
-  const scienceBridge=ajwaSafety?safety.answer:brief('modern_science',generated.scienceSummary);
-  const bayanBridge=brief('executive_synthesis',generated.executiveSummary);
+  }[language]:brief('hadith_sunnah',generated.hadithSummary ?? '');
+  const quranBridge=brief('quran_tafsir',generated.quransummary ?? '');
+  const fiqhBridge=brief('fiqh_consensus',generated.fiqhSummary ?? '');
+  const scienceBridge=ajwaSafety?safety.answer:brief('modern_science',generated.scienceSummary ?? '');
+  const bayanBridge=brief('executive_synthesis',generated.executiveSummary ?? '');
   /** Prefixed guest↔guest cue only when the combined beat stays speakable. */
   const handoff=(prefix:string,body:string):string=>{
     const combined=`${prefix} ${body}`.replace(/\s+/g,' ').trim();
@@ -1357,26 +1359,88 @@ async function generateRoundtableAfterSynthesis(
   return finalizeTurns(fallback);
 }
 
+function roundtableVoiceProfileForCast(
+  castId: keyof typeof AGENT_REGISTRY,
+): RoundtableTurn['voiceProfile'] {
+  if (castId === '01' || castId === '05' || castId === '06') return 'noor';
+  if (castId === '03' || castId === '04' || castId === '07') return 'yusuf';
+  return 'tariq';
+}
+
+/**
+ * Merge LLM post-synthesis turns onto the citation template.
+ * Accepts the exact template (or the classic Host-probe +2 extension), and also
+ * expanded sequences that stay within the Host + Agents 01–07 cast.
+ */
 export function mergePostSynthesisTurns(
   template: readonly RoundtableTurn[],
   generated: Array<{ speaker?: string; text?: string }> | undefined,
-  language:Lang,
+  language: Lang,
 ): RoundtableTurn[] | null {
-  if (!Array.isArray(generated) || template.length<3) return null;
-  const last=template[template.length-1], guest=template[template.length-2];
-  const order=generated.length===template.length+2
-    ? [...template.slice(0,-1),last,guest,last] : template;
-  if (generated.length !== order.length) return null;
-  const out: RoundtableTurn[] = [];
-  for (let i = 0; i < order.length; i++) {
-    const text = String(generated[i]?.text ?? '').trim();
-    if (generated[i]?.speaker?.trim()!==order[i].speaker || !speakableTurn(text,language)) return null;
-    if(i>0 && i<order.length-1 && order[i].speaker===last.speaker && !/[?؟]/u.test(text))return null;
-    if (/awaiting live synthesis|opened sources only|retry when the live/i.test(text)) return null;
-    out.push({ ...order[i], text });
-  }
-  if (looksLikeMetaCacheIsolationDialogue(out)) return null;
-  return out;
+  if (!Array.isArray(generated) || template.length < 3) return null;
+
+  const hostName = AGENT_REGISTRY.host.name;
+  const permitted = new Set<string>([
+    ...STUDIO_CAST_ORDER.map(id => AGENT_REGISTRY[id].name),
+    ...template.map(t => t.speaker),
+  ]);
+  const templateBySpeaker = new Map(template.map(t => [t.speaker, t]));
+  const last = template[template.length - 1]!;
+  const guest = template[template.length - 2]!;
+
+  const exactOrder: RoundtableTurn[] | null =
+    generated.length === template.length + 2
+      ? [...template.slice(0, -1), last, guest, last]
+      : generated.length === template.length
+        ? [...template]
+        : null;
+
+  const tryExact = (): RoundtableTurn[] | null => {
+    if (!exactOrder || generated.length !== exactOrder.length) return null;
+    const out: RoundtableTurn[] = [];
+    for (let i = 0; i < exactOrder.length; i++) {
+      const text = String(generated[i]?.text ?? '').trim();
+      if (generated[i]?.speaker?.trim() !== exactOrder[i]!.speaker || !speakableTurn(text, language)) {
+        return null;
+      }
+      if (i > 0 && i < exactOrder.length - 1 && exactOrder[i]!.speaker === last.speaker && !/[?؟]/u.test(text)) {
+        return null;
+      }
+      if (/awaiting live synthesis|opened sources only|retry when the live/i.test(text)) return null;
+      out.push({ ...exactOrder[i]!, text });
+    }
+    return out;
+  };
+
+  const tryFlexible = (): RoundtableTurn[] | null => {
+    if (generated.length < 3 || generated.length > 16) return null;
+    const speakers = generated.map(g => String(g?.speaker ?? '').trim());
+    if (speakers[0] !== hostName || speakers[speakers.length - 1] !== hostName) return null;
+    const out: RoundtableTurn[] = [];
+    for (let i = 0; i < generated.length; i++) {
+      const speaker = speakers[i]!;
+      const text = String(generated[i]?.text ?? '').trim();
+      if (!permitted.has(speaker) || !speakableTurn(text, language)) return null;
+      if (i > 0 && i < generated.length - 1 && speaker === hostName && !/[?؟]/u.test(text)) return null;
+      if (/awaiting live synthesis|opened sources only|retry when the live/i.test(text)) return null;
+      const fromTemplate = templateBySpeaker.get(speaker);
+      const cast = AGENT_REGISTRY[studioCastIdForSpeaker(speaker)];
+      out.push({
+        speaker,
+        role: fromTemplate?.role ?? (cast.id === 'host' ? cast.titles.en : cast.cardTitles.en),
+        voiceProfile: fromTemplate?.voiceProfile ?? roundtableVoiceProfileForCast(cast.id),
+        text,
+        chapter: fromTemplate?.chapter,
+        actId: fromTemplate?.actId,
+      });
+    }
+    return out;
+  };
+
+  const merged = tryExact() ?? tryFlexible();
+  if (!merged) return null;
+  if (looksLikeMetaCacheIsolationDialogue(merged)) return null;
+  return merged;
 }
 
 /** Live Parallel + Claude/Gemini for custom queries. Off under node:test unless SEVEN_AGENT_LIVE_SYNTHESIS=1. */
