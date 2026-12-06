@@ -10,6 +10,7 @@ const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 const frame = read('src/components/shell/Frame.tsx');
 const widgets = read('src/components/shell/widgets.tsx');
 const css = read('src/index.css');
+const manuscriptCss = read('src/manuscript.css');
 const html = read('index.html');
 const wallFeed = read('src/components/wall/WallFeed.tsx');
 const seeker = read('src/components/SeekerAuthModal.tsx');
@@ -111,6 +112,9 @@ describe('phone-friendly UI shell', () => {
   it('makes Research Studio orb stages fit phone grids without horizontal overflow', () => {
     assert.match(liveStage, /grid-cols-2 gap-3 min-\[400px\]:grid-cols-4/);
     assert.match(liveStage, /aspect-square/);
+    // Phone track stays compact; sm+ restores ~64px orbs (never sm:max-w smaller than phone).
+    assert.match(liveStage, /max-w-\[4\.5rem\][^\n]*sm:h-16 sm:w-16 sm:max-w-none/);
+    assert.equal(/sm:max-w-\[4rem\]/.test(liveStage), false);
     assert.match(comparativeStage, /data-testid="studio-voice-orbs"/);
     assert.match(comparativeStage, /grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4/);
     assert.match(comparativeStage, /aspect-square w-full max-w-\[6\.5rem\]/);
@@ -129,6 +133,12 @@ describe('phone-friendly UI shell', () => {
     assert.match(css, /\[data-profile-settings-popover\]/);
     assert.match(css, /\.ms-public-header/);
     assert.match(css, /\[data-workspace-container\]/);
+    // manuscript.css loads after index.css — base header padding must keep safe-area (not a shorthand that zeros top).
+    assert.match(
+      manuscriptCss,
+      /\.ms-public-header\{[^}]*padding-top:max\(0px,env\(safe-area-inset-top/,
+    );
+    assert.equal(/\.ms-public-header\{[^}]*padding:0 clamp/.test(manuscriptCss), false);
   });
 
   it('scrolls login / profile drawers safely on short phone viewports', () => {

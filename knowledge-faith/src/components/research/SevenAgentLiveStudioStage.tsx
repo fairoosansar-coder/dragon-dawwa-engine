@@ -168,9 +168,9 @@ export function SevenAgentLiveStudioStage({
                 data-orb-active={isActive ? 'true' : undefined}
                 className="flex min-w-0 flex-col items-center gap-1.5 text-center sm:gap-2"
               >
-                <div className="flex w-full max-w-[4.5rem] items-center justify-center aspect-square sm:max-w-[4rem]">
+                <div className="flex w-full max-w-[4.5rem] items-center justify-center aspect-square sm:h-16 sm:w-16 sm:max-w-none">
                   <div
-                    className={`h-[72%] w-[72%] max-h-16 max-w-16 rounded-full bg-gradient-to-br ${meta.orb.gradient} shadow-lg transition-transform duration-150`}
+                    className={`h-[72%] w-[72%] max-h-16 max-w-16 rounded-full bg-gradient-to-br ${meta.orb.gradient} shadow-lg transition-transform duration-150 sm:h-16 sm:w-16 sm:max-h-none sm:max-w-none`}
                     style={{
                       transform: `scale(${scale})`,
                       boxShadow: glow,
