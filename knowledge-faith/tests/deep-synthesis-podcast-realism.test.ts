@@ -67,6 +67,12 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.equal(flattened.length, 2);
     assert.match(flattened[0]!, /ayah/i);
     assert.match(flattened[1]!, /madhhab/i);
+    // Citation numbers must never be treated as a flattened list.
+    const citations = seekerSubQuestionOutline(
+      'What does Surah 18. teach beside Surah 2. on patience?',
+    );
+    assert.equal(citations.length, 1);
+    assert.match(citations[0]!, /Surah 18/i);
     // Short nonempty asks (e.g. Why?) must not be dropped.
     const shortAsk = seekerSubQuestionOutline(
       'What does the ayah mean? Why? Where is the evidence?',
@@ -102,9 +108,25 @@ describe('two-stage deep synthesis + podcast realism', () => {
     } as Payload;
     const turns = citedRoundtableFromAgents('Is a gift really a loan?', empty, [], 'en');
     const imran = turns.find(t => t.speaker === 'Shaykh Imran al-Hasani')!;
+    const farhan = turns.find(t => t.speaker === 'Shaykh Farhan al-Rashed')!;
     const amina = turns.find(t => t.speaker === 'Dr. Amina al-Kindi')!;
     assert.doesNotMatch(imran.text, /chain Dr\. Tariq just opened/i);
+    // Prior Isnad stub → Farhan must not credit an audit that never happened.
+    assert.doesNotMatch(farhan.text, /Imran just audited|இம்ரான் சரிபார்த்த/i);
     assert.doesNotMatch(amina.text, /Arabic wording adds|Arabic root/i);
+    // Incidental “no chain” inside a real finding is not a stub.
+    const realIsnad = citedRoundtableFromAgents(
+      'Is a gift really a loan?',
+      {
+        ...fixture,
+        isnadSummary:
+          'The opened isnad is continuous; classical notes discuss no chain break in this report.',
+      } as Payload,
+      [],
+      'en',
+    );
+    const imranReal = realIsnad.find(t => t.speaker === 'Shaykh Imran al-Hasani')!;
+    assert.match(imranReal.text, /chain Dr\. Tariq just opened|continuous/i);
   });
 
   it('requires breath-pause / em-dash spoken prosody in studio direction + TTS prep', () => {
