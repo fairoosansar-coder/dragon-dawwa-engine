@@ -6,7 +6,6 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Pause, Play, Radio, X } from 'lucide-react';
-import { useAudioState } from '../../lib/audio.ts';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import {
   normalizeComparativeCanonicalUrl,
@@ -16,6 +15,10 @@ import type {
   ComparativeStudioCue,
 } from '../../shared/research/comparative.ts';
 import type { Lang } from '../../shared/sources.ts';
+import {
+  LiveOrbSparkleField,
+  useAggressiveVocalAmplitude,
+} from './LiveOrbSparkleField.tsx';
 
 export type StudioSeatId = 'host' | 'islamic' | 'tradition' | 'comparative';
 
@@ -96,50 +99,6 @@ function seatForSpeaker(speaker: string): StudioSeatId {
   return 'host';
 }
 
-function useVocalAmplitude(active: boolean): number {
-  const audioState = useAudioState();
-  const [level, setLevel] = useState(0.18);
-  const rafRef = useRef<number | null>(null);
-  const phaseRef = useRef(0);
-
-  useEffect(() => {
-    // Never attach MediaElementSource to the shared recitation <audio>:
-    // createMediaElementSource permanently reroutes output and goes silent for
-    // cross-origin Quran/Hadith CDN URLs without CORS. Drive orbs with a
-    // cadence-matched CSS/JS pulse while studio playback is active instead.
-    if (!active || audioState.status !== 'playing') {
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-      setLevel(0.16);
-      return;
-    }
-
-    let cancelled = false;
-    const tick = () => {
-      if (cancelled) return;
-      phaseRef.current += 0.085;
-      const p = phaseRef.current;
-      // Speech-like cadence: primary syllable pulse + softer breath envelope.
-      const pulse =
-        0.28 +
-        Math.sin(p) * 0.16 +
-        Math.sin(p * 2.15) * 0.08 +
-        Math.sin(p * 5.1) * 0.04;
-      setLevel(Math.max(0.14, Math.min(0.94, pulse)));
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-
-    return () => {
-      cancelled = true;
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    };
-  }, [active, audioState.status, audioState.id]);
-
-  return level;
-}
-
 export function ComparativeLiveStudioStage({
   lang,
   turns,
@@ -161,7 +120,8 @@ export function ComparativeLiveStudioStage({
   onPlayToggle: () => void;
   onSeekTurn: (index: number) => void;
 }) {
-  const amplitude = useVocalAmplitude(playing && unlocked);
+  // Cadence pulse only — never MediaElementSource (CORS silent on CDN recitation).
+  const amplitude = useAggressiveVocalAmplitude(playing && unlocked);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const turnRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [drawerIds, setDrawerIds] = useState<string[] | null>(null);
@@ -237,8 +197,9 @@ export function ComparativeLiveStudioStage({
               'radial-gradient(ellipse at 20% 0%, rgba(16,185,129,0.18), transparent 55%), radial-gradient(ellipse at 80% 100%, rgba(245,158,11,0.12), transparent 50%)',
           }}
         />
+        <LiveOrbSparkleField active={playing && unlocked} amplitude={amplitude} />
 
-        <div className="relative flex flex-wrap items-start justify-between gap-3">
+        <div className="relative z-[2] flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-emerald-200/80">
               <Radio className="h-3.5 w-3.5" aria-hidden />
@@ -260,11 +221,11 @@ export function ComparativeLiveStudioStage({
 
         <div
           data-testid="studio-voice-orbs"
-          className="relative mt-5 grid grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4 sm:gap-5"
+          className="relative z-[2] mt-5 grid grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4 sm:gap-5"
         >
           {seatsPresent.map(({ id, present, meta }) => {
             const speaking = playing && activeSeat === id;
-            const scale = speaking ? 1 + amplitude * 0.55 : present ? 1 : 0.92;
+            const scale = speaking ? 1 + amplitude * 0.72 : present ? 1 : 0.92;
             const opacity = !present ? 0.35 : speaking ? 1 : playing ? 0.55 : 0.85;
             return (
               <div
@@ -322,15 +283,19 @@ export function ComparativeLiveStudioStage({
           })}
         </div>
 
-        <div className="relative mt-5 flex flex-wrap items-center gap-2">
+        <div className="relative z-[2] mt-5 flex flex-wrap items-center gap-2">
           <button
             type="button"
             data-testid="play-studio-roundtable"
             disabled={!unlocked || turns.length === 0}
             onClick={onPlayToggle}
-            className="inline-flex items-center gap-2 rounded-full bg-[#D4AF37] px-4 py-2 text-[13px] font-extrabold text-[#073C30] disabled:opacity-50"
+            className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#D4AF37] px-4 py-2 text-[13px] font-extrabold text-[#073C30] disabled:opacity-50"
           >
-            {playing ? <Pause className="h-4 w-4" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
+            {playing ? (
+              <Pause className="h-4 w-4 fill-current" aria-hidden />
+            ) : (
+              <Play className="h-4 w-4 fill-current" aria-hidden />
+            )}
             {playing ? 'Pause Studio' : 'Play Studio Roundtable'}
           </button>
           <span className="text-[11px] text-emerald-100/65">

@@ -3,7 +3,16 @@ export type Lang = 'en' | 'ta' | 'si';
 export const LANGS: Lang[] = ['en', 'ta', 'si'];
 
 export function toLang(value: unknown): Lang {
-  return value === 'ta' || value === 'si' ? value : 'en';
+  if (value === 'ta' || value === 'si') return value;
+  const raw = String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, '-');
+  if (!raw) return 'en';
+  // Accept BCP-47 / aliases from clients and TTS providers (si-LK, ta-IN, sinhala…).
+  if (raw === 'ta' || raw.startsWith('ta-') || raw === 'tamil') return 'ta';
+  if (raw === 'si' || raw.startsWith('si-') || raw === 'sinhala' || raw === 'sin') return 'si';
+  return 'en';
 }
 
 export const LANGUAGE_NAMES: Record<Lang, { english: string; native: string }> = {

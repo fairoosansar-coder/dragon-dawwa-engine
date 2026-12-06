@@ -6,7 +6,7 @@
  * Card A Meditative Bayan stays on ElevenLabs (see bayanVoices.ts).
  */
 
-import type { Lang } from '../../shared/sources.ts';
+import { toLang, type Lang } from '../../shared/sources.ts';
 import {
   AGENT_REGISTRY,
   STUDIO_CAST_ORDER,
@@ -21,7 +21,15 @@ import {
   type BayanTtsProvider,
   type BayanVoiceClip,
 } from './bayanVoices.ts';
+import {
+  GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  STUDIO_TTS_MAX_CHARS,
+  chunkSpeechForGoogleTts,
+  truncateUtf8Bytes,
+} from './ttsUtf8.ts';
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
+import { geminiConfigured, narrate } from '../gemini.ts';
+import { stitchMonoWavBase64 } from '../wav.ts';
 
 /** @deprecated Prefer StudioCastId — kept for older 4-seat call sites. */
 export type RoundtableSeat = StudioCastId;
@@ -238,9 +246,13 @@ async function synthesizeGoogleGeminiSiSeat(input: {
   throwIfAborted(input.signal);
   const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
   const profile = cast.google.si;
-  const pacePrompt =
-    `Speak natural conversational Sinhala for a scholarly roundtable. `
-    + `Seat=${input.seat}. Relative pace ${profile.rate}, pitch bias ${profile.pitch}.`;
+  const pacePrompt = truncateUtf8Bytes(
+    `Speak natural conversational Sinhala (Kathā Sinhala) for a scholarly roundtable. `
+      + `Seat=${input.seat}. Relative pace ${profile.rate}, pitch bias ${profile.pitch}.`,
+    GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  );
+  const spoken = truncateUtf8Bytes(input.text, GEMINI_CLOUD_TTS_MAX_INPUT_BYTES);
+  if (!spoken) return null;
   try {
     const res = await fetch(
       `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
@@ -251,7 +263,7 @@ async function synthesizeGoogleGeminiSiSeat(input: {
         body: JSON.stringify({
           input: {
             prompt: pacePrompt,
-            text: input.text,
+            text: spoken,
           },
           voice: {
             languageCode: 'si-LK',
@@ -260,14 +272,16 @@ async function synthesizeGoogleGeminiSiSeat(input: {
           },
           audioConfig: {
             audioEncoding: 'MP3',
-            sampleRateHertz: 44100,
+            // Docs examples use 24 kHz for Gemini-TTS; 44.1 can be rejected on some keys.
+            sampleRateHertz: 24000,
           },
         }),
       },
     );
     if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
       console.warn(
-        `[roundtable-tts] Google Gemini-TTS HTTP ${res.status} seat=${input.seat} voice=${profile.voiceName}`,
+        `[roundtable-tts] Google Gemini-TTS HTTP ${res.status} seat=${input.seat} voice=${profile.voiceName} detail=${errBody.slice(0, 180)}`,
       );
       return null;
     }
@@ -293,6 +307,71 @@ async function synthesizeGoogleGeminiSiSeat(input: {
     }
     console.warn(
       `[roundtable-tts] Google Gemini-TTS error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+    );
+    return null;
+  }
+}
+
+/**
+ * Gemini AI neural speech (GEMINI_API_KEY) — reliable Sinhala fallback when
+ * Cloud TTS Gemini-TTS rejects API keys / exceeds byte limits, and when ElevenLabs fails.
+ * Seat voice names (Puck/Kore/Leda/…) are the same Gemini prebuilts.
+ * Oversized text is split + WAV-stitched — never silently truncated.
+ */
+async function synthesizeGeminiAiSeat(input: {
+  text: string;
+  seat: StudioCastId;
+  lang: Lang;
+  signal?: AbortSignal;
+}): Promise<BayanVoiceClip | null> {
+  if (!geminiConfigured()) return null;
+  throwIfAborted(input.signal);
+  const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
+  // Registry SI prebuilts are the Gemini neural cast (Puck/Kore/…/Leda) for every seat.
+  const voiceName = cast.google.si.voiceName || 'Puck';
+  const pieces = chunkSpeechForGoogleTts(
+    input.text.slice(0, STUDIO_TTS_MAX_CHARS),
+    GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  );
+  if (!pieces.length) return null;
+  const style =
+    input.lang === 'si'
+      ? 'Speak natural conversational Sinhala (Kathā Sinhala) for a scholarly Islamic roundtable. Short clauses; clear diction.'
+      : input.lang === 'ta'
+        ? 'Speak natural conversational Tamil for a scholarly Islamic roundtable.'
+        : 'Speak clearly for a scholarly Islamic roundtable.';
+  try {
+    const wavParts: string[] = [];
+    let modelUsed = 'gemini-ai-tts';
+    for (const piece of pieces) {
+      throwIfAborted(input.signal);
+      const generated = await narrate(piece, voiceName, style, input.lang, input.signal);
+      if (!generated?.audioBase64 || generated.audioBase64.length < 32) return null;
+      wavParts.push(generated.audioBase64);
+      modelUsed = generated.model || modelUsed;
+    }
+    const audioBase64 =
+      wavParts.length === 1 ? wavParts[0]! : stitchMonoWavBase64(wavParts);
+    console.info(
+      `[roundtable-tts] provider=gemini-ai model=${modelUsed} lang=${input.lang} voice=${voiceName} seat=${input.seat} pieces=${wavParts.length}`,
+    );
+    return {
+      audioBase64,
+      mimeType: 'audio/wav',
+      provider: 'google',
+      modelId: modelUsed,
+      voiceId: voiceName,
+      role: 'narrator',
+      lang: input.lang,
+      speakRate: cast.google[input.lang]?.rate ?? 1,
+      cached: false,
+    };
+  } catch (err) {
+    if (isAbortError(err) || input.signal?.aborted) {
+      throw new RoundtableMixCancelledError();
+    }
+    console.warn(
+      `[roundtable-tts] Gemini AI narrate error seat=${input.seat} (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
     );
     return null;
   }
@@ -397,10 +476,11 @@ export async function synthesizeRoundtableStudioVoice(input: {
   allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
   throwIfAborted(input.signal);
-  const cleaned = prepSpokenBroadcastProsody(input.text).slice(0, 2800);
+  const lang = toLang(input.lang);
+  // Do not byte-truncate here — upstream premix already splits; Gemini Cloud/AI
+  // paths enforce their own budgets without discarding sibling chunks.
+  const cleaned = prepSpokenBroadcastProsody(input.text).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!cleaned) throw new Error('Roundtable text is required for voice synthesis.');
-  const langRaw = String(input.lang || 'en').toLowerCase();
-  const lang: Lang = langRaw === 'ta' ? 'ta' : langRaw === 'si' ? 'si' : 'en';
   const cast = roundtableVoiceForSpeaker(input.speaker);
 
   const google = await synthesizeGoogleCloudSeat({
@@ -424,6 +504,20 @@ export async function synthesizeRoundtableStudioVoice(input: {
     signal: input.signal,
   });
   if (eleven) return eleven;
+  throwIfAborted(input.signal);
+
+  // Sinhala (and other langs): Gemini AI narrate works with GEMINI_API_KEY when
+  // Cloud TTS rejects API-key auth and ElevenLabs is unavailable / permission-denied.
+  console.warn(
+    `[roundtable-tts] ElevenLabs absent/failed seat=${cast.seat} lang=${lang}; trying Gemini AI narrate (${cast.google.si.voiceName})`,
+  );
+  const geminiAi = await synthesizeGeminiAiSeat({
+    text: cleaned,
+    seat: cast.seat,
+    lang,
+    signal: input.signal,
+  });
+  if (geminiAi) return geminiAi;
   throwIfAborted(input.signal);
 
   console.warn(

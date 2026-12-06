@@ -8,13 +8,20 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Lang } from '../../shared/sources.ts';
+import { toLang, type Lang } from '../../shared/sources.ts';
 import {
   prepBayanElevenV3Speech,
   type BayanVoiceRole,
 } from '../../shared/research/bayanAudio.ts';
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
+import { geminiConfigured, narrate } from '../gemini.ts';
 import { persistRoot } from '../persist.ts';
+import {
+  GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  STUDIO_TTS_MAX_CHARS,
+  chunkSpeechForGoogleTts,
+} from './ttsUtf8.ts';
+import { stitchMonoWavBase64 } from '../wav.ts';
 
 export type BayanTtsProvider = 'elevenlabs' | 'google' | 'offline-synth';
 
@@ -229,6 +236,15 @@ async function synthesizeElevenV3(input: {
       cached: false,
     };
   } catch (err) {
+    const name = String((err as { name?: string })?.name || '');
+    if (
+      name === 'AbortError'
+      || name === 'TimeoutError'
+      || input.signal?.aborted
+      || /aborted|The operation was aborted/i.test(err instanceof Error ? err.message : String(err))
+    ) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
     console.warn(
       `[bayan-tts] ElevenLabs error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
     );
@@ -245,6 +261,71 @@ export function bayanOfflineTtsAllowed(explicit?: boolean): boolean {
   return flag === '1' || flag === 'true' || flag === 'yes';
 }
 
+async function synthesizeBayanGeminiAiFallback(input: {
+  text: string;
+  role: BayanVoiceRole;
+  lang: Lang;
+  speakRate: number;
+  signal?: AbortSignal;
+}): Promise<BayanVoiceClip | null> {
+  if (!geminiConfigured()) return null;
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+  // Keep Card A primary on ElevenLabs; Gemini AI is SI (and general) rescue only.
+  // Leda is in gemini VOICES — narrator stays distinct from Kore (Agent 01).
+  const voiceName = input.role === 'presenter' ? 'Puck' : 'Leda';
+  const pieces = chunkSpeechForGoogleTts(
+    input.text.slice(0, STUDIO_TTS_MAX_CHARS),
+    GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  );
+  if (!pieces.length) return null;
+  const style =
+    input.lang === 'si'
+      ? 'Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent, unhurried scholarly cadence.'
+      : input.lang === 'ta'
+        ? 'Speak a warm meditative Tamil Bayan. Reverent, unhurried scholarly cadence.'
+        : 'Speak a warm meditative Islamic Bayan. Reverent, unhurried scholarly cadence.';
+  try {
+    const wavParts: string[] = [];
+    let modelUsed = 'gemini-ai-tts';
+    for (const piece of pieces) {
+      if (input.signal?.aborted) {
+        throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      }
+      const generated = await narrate(piece, voiceName, style, input.lang, input.signal);
+      if (!generated?.audioBase64 || generated.audioBase64.length < 32) return null;
+      wavParts.push(generated.audioBase64);
+      modelUsed = generated.model || modelUsed;
+    }
+    const audioBase64 =
+      wavParts.length === 1 ? wavParts[0]! : stitchMonoWavBase64(wavParts);
+    console.info(
+      `[bayan-tts] provider=gemini-ai model=${modelUsed} role=${input.role} lang=${input.lang} voice=${voiceName} pieces=${wavParts.length}`,
+    );
+    return {
+      audioBase64,
+      mimeType: 'audio/wav',
+      provider: 'google',
+      modelId: modelUsed,
+      voiceId: voiceName,
+      role: input.role,
+      lang: input.lang,
+      speakRate: input.speakRate,
+      cached: false,
+    };
+  } catch (err) {
+    const name = String((err as { name?: string })?.name || '');
+    if (name === 'AbortError' || input.signal?.aborted) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
+    console.warn(
+      `[bayan-tts] Gemini AI fallback error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+    );
+    return null;
+  }
+}
+
 export async function synthesizeBayanVoice(input: {
   text: string;
   role: BayanVoiceRole;
@@ -254,12 +335,13 @@ export async function synthesizeBayanVoice(input: {
   /** Verification fixtures only — production mixes must not emit beep tones. */
   allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
-  const cleaned = prepBayanElevenV3Speech(input.text, input.role).slice(0, 2800);
+  const lang = toLang(input.lang);
+  // Do not byte-truncate here — upstream bayanPackage already splits by chars;
+  // Gemini AI rescue splits+stitches on its own UTF-8 budget without dropping tails.
+  const cleaned = prepBayanElevenV3Speech(input.text, input.role).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!cleaned) {
     throw new Error('Bayan text is required for voice synthesis.');
   }
-  const langRaw = String(input.lang || 'en').toLowerCase();
-  const lang: Lang = langRaw === 'ta' ? 'ta' : langRaw === 'si' ? 'si' : 'en';
   const role = input.role;
   const speakRate = elevenSpeakRate(role, input.speakRate);
   const modelId = bayanModelId();
@@ -288,9 +370,31 @@ export async function synthesizeBayanVoice(input: {
     return eleven;
   }
 
+  // If ElevenLabs aborted, do not start a paid Gemini rescue.
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+
+  // Card A stays ElevenLabs-primary; Gemini AI rescues SI (and other langs) when EL fails.
+  const gemini = await synthesizeBayanGeminiAiFallback({
+    text: cleaned,
+    role,
+    lang,
+    speakRate,
+    signal: input.signal,
+  });
+  if (gemini) {
+    if (input.signal?.aborted) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
+    // Cache real speech so a transient ElevenLabs outage does not re-pay Gemini every hit.
+    writeCache(hash, gemini);
+    return gemini;
+  }
+
   if (!bayanOfflineTtsAllowed(input.allowOffline)) {
     throw new Error(
-      'Bayan TTS unavailable (ElevenLabs failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
+      'Bayan TTS unavailable (ElevenLabs + Gemini AI failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
     );
   }
 

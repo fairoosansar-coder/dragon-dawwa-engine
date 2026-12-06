@@ -59,6 +59,6 @@ describe('Studio Pack radio layout (DD-245)', () => {
     );
     assert.match(premix, /bedDb:\s*-21/);
     assert.match(premix, /chimeDb:\s*-15/);
-    assert.match(premix, /rt-premix-v4-full-bed-radio/);
+    assert.match(premix, /rt-premix-v5-si-gemini-ai-fallback/);
   });
 });

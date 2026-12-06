@@ -76,7 +76,7 @@ export function VerseCard({
               label={active ? t.pause : t.play}
               onClick={() => (active ? pauseAudio() : playAudio(id, recitationUrl(reciter, verse.number), onEnded))}
             >
-              {active ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              {active ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
             </IconButton>
           )}
           <IconButton label={saved ? t.unsave : t.save} aria-pressed={saved} onClick={() => toggleVerse(verse.key)}>
@@ -107,7 +107,7 @@ export function VerseCard({
                 else meaningAction();
               }}
             >
-              {meaningBusy ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              {meaningBusy ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
             </IconButton>
           )}
           <p lang={verse.lang} dir="ltr" className={`max-w-prose leading-8 text-ink/90 ${body === 'lg' ? 'text-xl' : body === 'sm' ? 'text-base' : 'text-lg'}`}>

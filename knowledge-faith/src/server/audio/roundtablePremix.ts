@@ -53,10 +53,20 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v4-full-bed-radio';
+const PREMIX_CACHE_VERSION = 'rt-premix-v5-si-gemini-ai-fallback';
 
-/** Google Cloud TTS sync input budget is 5,000 bytes — leave headroom for UTF-8. */
-export const GOOGLE_TTS_MAX_INPUT_BYTES = 4500;
+export {
+  GOOGLE_TTS_MAX_INPUT_BYTES,
+  GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  chunkSpeechForGoogleTts,
+  truncateUtf8Bytes,
+} from './ttsUtf8.ts';
+
+import {
+  GOOGLE_TTS_MAX_INPUT_BYTES,
+  GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  chunkSpeechForGoogleTts,
+} from './ttsUtf8.ts';
 
 function cacheDir(): string {
   const dir = path.join(persistRoot(), 'audio-cache', 'roundtable-premix');
@@ -81,55 +91,6 @@ function voiceSettingsFingerprint(lang: Lang): string {
       g.pitch,
     ].join(':');
   }).join('|');
-}
-
-/**
- * Byte-aware splitter for Google Cloud TTS (5k byte sync limit).
- * Tamil/Sinhala UTF-8 can be 3 bytes/char — char-only chunkers can overshoot.
- */
-export function chunkSpeechForGoogleTts(
-  raw: string,
-  maxBytes = GOOGLE_TTS_MAX_INPUT_BYTES,
-): string[] {
-  const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
-  if (!cleaned) return [];
-  const enc = new TextEncoder();
-  if (enc.encode(cleaned).byteLength <= maxBytes) return [cleaned];
-
-  const chunks: string[] = [];
-  let remaining = cleaned;
-  while (remaining) {
-    if (enc.encode(remaining).byteLength <= maxBytes) {
-      chunks.push(remaining);
-      break;
-    }
-    let lo = 1;
-    let hi = remaining.length;
-    while (lo < hi) {
-      const mid = Math.ceil((lo + hi) / 2);
-      if (enc.encode(remaining.slice(0, mid)).byteLength <= maxBytes) lo = mid;
-      else hi = mid - 1;
-    }
-    let cut = Math.max(1, lo);
-    const window = remaining.slice(0, cut);
-    const breakAt = Math.max(
-      window.lastIndexOf('. '),
-      window.lastIndexOf('? '),
-      window.lastIndexOf('! '),
-      window.lastIndexOf('। '),
-      window.lastIndexOf(' '),
-    );
-    if (breakAt > cut * 0.4) cut = breakAt + 1;
-    const piece = remaining.slice(0, cut).trim();
-    if (!piece) {
-      chunks.push(remaining.slice(0, cut));
-      remaining = remaining.slice(cut).trim();
-      continue;
-    }
-    chunks.push(piece);
-    remaining = remaining.slice(cut).trim();
-  }
-  return chunks.filter(Boolean);
 }
 
 export function roundtableScriptDigest(
@@ -249,7 +210,11 @@ async function buildClassicRoundtablePremixUncached(input: {
   for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
     const turn = stamped[turnIdx]!;
     const lineId = turn.id || `rt:${turnIdx}`;
-    const chunks = chunkSpeechForGoogleTts(turn.text);
+    // SI Gemini-TTS uses a tighter UTF-8 byte budget than classic Cloud TTS.
+    const chunks = chunkSpeechForGoogleTts(
+      turn.text,
+      lang === 'si' ? GEMINI_CLOUD_TTS_MAX_INPUT_BYTES : GOOGLE_TTS_MAX_INPUT_BYTES,
+    );
     // Skip blank / whitespace-only turns — never queue empty TTS that throws.
     if (!chunks.length) continue;
     for (let i = 0; i < chunks.length; i++) {
