@@ -999,6 +999,45 @@ body {
   padding-right: max(0.75rem, var(--kf-safe-right));
 }
 
+.ms-public-header {
+  padding-top: max(0px, var(--kf-safe-top));
+  padding-left: max(clamp(18px, 4vw, 64px), var(--kf-safe-left));
+  padding-right: max(clamp(18px, 4vw, 64px), var(--kf-safe-right));
+}
+
+.ms-entrance,
+.ms-public-main {
+  padding-left: max(0px, var(--kf-safe-left));
+  padding-right: max(0px, var(--kf-safe-right));
+}
+
+/* Workspace horizontal padding stays on the element (px-3/sm/lg); only fold in side insets. */
+[data-workspace-container] {
+  padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+}
+
+@media (min-width: 640px) {
+  [data-workspace-container] {
+    padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.25rem, env(safe-area-inset-right, 0px));
+  }
+}
+
+@media (min-width: 1024px) {
+  [data-workspace-container] {
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+  }
+}
+
+[data-profile-settings-popover] {
+  max-height: min(70dvh, calc(100dvh - var(--kf-dock-height) - var(--kf-safe-bottom) - 5.5rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
 [data-bottom-primary-nav] {
   padding-bottom: max(0px, var(--kf-safe-bottom));
   padding-left: max(0px, var(--kf-safe-left));

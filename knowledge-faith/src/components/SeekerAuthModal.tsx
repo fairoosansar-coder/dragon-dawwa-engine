@@ -218,7 +218,7 @@ export function SeekerAccountPill({ variant = 'sidebar' }: { variant?: 'sidebar'
             role="dialog"
             aria-label="Profile and Display Settings"
             data-profile-settings-popover
-            className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] rounded-2xl border border-stone-200 bg-white p-3.5 text-stone-900 shadow-xl ring-1 ring-black/5"
+            className="absolute right-0 top-full z-50 mt-2 max-h-[min(70dvh,calc(100dvh-var(--kf-dock-height,58px)-var(--kf-safe-bottom,0px)-5.5rem))] w-[min(20rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-stone-200 bg-white p-3.5 text-stone-900 shadow-xl ring-1 ring-black/5"
           >
             <div className="flex items-center justify-between gap-2 border-b border-stone-100 pb-3">
               <div className="flex min-w-0 items-center gap-2.5">

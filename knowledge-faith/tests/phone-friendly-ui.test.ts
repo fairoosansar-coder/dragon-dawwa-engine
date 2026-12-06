@@ -19,8 +19,10 @@ const comparativeStage = read('src/components/research/ComparativeLiveStudioStag
 const researchBoard = read('src/components/research/SevenAgentResearchBoard.tsx');
 
 describe('phone-friendly UI shell', () => {
-  it('enables viewport-fit=cover for safe-area insets', () => {
+  it('enables viewport-fit=cover on the knowledge-faith entrypoint only', () => {
     assert.match(html, /viewport-fit=cover/);
+    const rootHtml = readFileSync(path.join(root, '..', 'index.html'), 'utf8');
+    assert.equal(rootHtml.includes('viewport-fit=cover'), false);
   });
 
   it('defines phone breakpoints, touch mins, and safe-area chrome helpers', () => {
@@ -101,15 +103,26 @@ describe('phone-friendly UI shell', () => {
   });
 
   it('makes Research Studio orb stages fit phone grids without horizontal overflow', () => {
-    assert.match(liveStage, /grid-cols-4/);
+    assert.match(liveStage, /grid-cols-2 gap-3 min-\[400px\]:grid-cols-4/);
+    assert.match(liveStage, /aspect-square/);
     assert.match(comparativeStage, /data-testid="studio-voice-orbs"/);
-    assert.match(comparativeStage, /grid-cols-4/);
+    assert.match(comparativeStage, /grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4/);
+    assert.match(comparativeStage, /aspect-square w-full max-w-\[6\.5rem\]/);
     assert.match(researchBoard, /seven-agent-tts-progress/);
     assert.match(researchBoard, /aria-label="Previous line"/);
     assert.match(
       researchBoard,
       /kf-touch-target inline-flex h-11 w-11 items-center justify-center rounded-lg border border-amber-400/,
     );
+  });
+
+  it('keeps profile settings popover scrollable above the phone dock', () => {
+    assert.match(seeker, /data-profile-settings-popover/);
+    assert.match(seeker, /overflow-y-auto/);
+    assert.match(seeker, /max-h-\[min\(70dvh/);
+    assert.match(css, /\[data-profile-settings-popover\]/);
+    assert.match(css, /\.ms-public-header/);
+    assert.match(css, /\[data-workspace-container\]/);
   });
 
   it('scrolls login / profile drawers safely on short phone viewports', () => {
