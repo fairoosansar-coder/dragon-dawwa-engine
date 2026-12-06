@@ -732,12 +732,14 @@ app.post(
       }
 
       assertNotCancelled();
+      // Match Card A Meditative Bayan mastering: −16 LUFS speech,
+      // −20.5 dB vocal/duff bed, −15 dB chapter chimes.
       const mix = await mixComparativeEpisode({
         clips,
         cues,
         signal: cancel.signal,
-        bedDb: -21,
-        chimeDb: -14,
+        bedDb: -20.5,
+        chimeDb: -15,
         gapMs: 280,
       });
       assertNotCancelled();
@@ -1695,6 +1697,8 @@ const hadithTtsHandler = route(async (req, res) => {
   const speaker = typeof req.body?.speaker === 'string' ? req.body.speaker.slice(0, 80) : undefined;
   const voiceName =
     typeof req.body?.voiceName === 'string' ? req.body.voiceName.slice(0, 40) : undefined;
+  const voiceId =
+    typeof req.body?.voiceId === 'string' ? req.body.voiceId.trim().slice(0, 64) : undefined;
   const result = await synthesizeHadithVoice({
     text: body,
     lang,
@@ -1703,6 +1707,7 @@ const hadithTtsHandler = route(async (req, res) => {
     modelId,
     speaker,
     voiceName,
+    voiceId,
   });
   res.json(result);
 });

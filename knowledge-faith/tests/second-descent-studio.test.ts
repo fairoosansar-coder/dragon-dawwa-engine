@@ -23,7 +23,7 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     const ids = assertDistinctComparativeVoiceIds();
     assert.deepEqual(
       [
-        comparativeStudioVoiceForSpeaker('Brother Feroz (Host)')!.role,
+        comparativeStudioVoiceForSpeaker('Comparative Host')!.role,
         comparativeStudioVoiceForSpeaker('Islamic Scholar Desk')!.role,
         comparativeStudioVoiceForSpeaker('Buddhism Desk')!.role,
         comparativeStudioVoiceForSpeaker('Comparative Editor')!.role,
@@ -39,7 +39,10 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
       assert.equal(isRecognizedComparativeStudioSpeaker(label), false);
       assert.equal(comparativeStudioVoiceForSpeaker(label), null);
     }
-    assert.equal(isRecognizedComparativeStudioSpeaker('Brother Feroz (Host)'), true);
+    // Shared "Brother Feroz (Host)" label belongs to Islamic Card B registry cast.
+    assert.equal(isRecognizedComparativeStudioSpeaker('Brother Feroz (Host)'), false);
+    assert.equal(comparativeStudioVoiceForSpeaker('Brother Feroz (Host)'), null);
+    assert.equal(isRecognizedComparativeStudioSpeaker('Comparative Host'), true);
   });
 
   it('strips melodic instruments from music prompts', () => {

@@ -429,12 +429,30 @@ export function UnifiedStudioPack({
       if (gen !== requestGenRef.current) return;
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
-        throw new Error(errText.slice(0, 180) || `HTTP ${res.status}`);
+        let reason = errText.slice(0, 220) || `HTTP ${res.status}`;
+        try {
+          const errJson = JSON.parse(errText) as {
+            error?: string;
+            mix?: { failCode?: string; detail?: string };
+          };
+          reason =
+            [errJson.error, errJson.mix?.failCode, errJson.mix?.detail, `HTTP ${res.status}`]
+              .filter(Boolean)
+              .join(' · ') || reason;
+        } catch {
+          /* plain-text error body */
+        }
+        console.error(`[studio-pack] ${card} mix HTTP ${res.status}:`, reason);
+        throw new Error(reason);
       }
       const json = await res.json();
       const mix = json.mix;
       if (!mix?.ok || !mix.audioBase64) {
-        throw new Error(mix?.detail || 'Mix unavailable');
+        const reason =
+          [mix?.failCode, mix?.detail].filter(Boolean).join(' · ')
+          || 'Studio mix returned no audio (missing failCode/detail)';
+        console.error(`[studio-pack] ${card} mix empty:`, reason);
+        throw new Error(reason);
       }
       const timings: MixTiming[] =
         card === 'bayan'

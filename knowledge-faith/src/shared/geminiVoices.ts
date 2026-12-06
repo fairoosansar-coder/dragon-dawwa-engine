@@ -48,19 +48,67 @@ export function geminiVoiceNameForSpeaker(speaker: string): GeminiPrebuiltVoiceN
     s.includes('layla') ||
     s.includes('kasimi') ||
     s.includes('qasimi') ||
-    s.includes('agent 2') ||
-    s.includes('isnad agent') ||
-    s.includes('transmission specialist') ||
-    s.includes('passage reader') ||
+    s.includes('agent 01') ||
+    s.includes('agent 1') ||
     /qur['’]?an specialist/.test(s)
   ) {
     return SEVEN_AGENT_GEMINI_VOICES.layla;
   }
 
   if (
+    s.includes('tariq') ||
+    s.includes('mansoor') ||
+    s.includes('agent 02') ||
+    s.includes('agent 2') ||
+    s.includes('takhrij') ||
+    s.includes('source detective')
+  ) {
+    return SEVEN_AGENT_GEMINI_VOICES.tariq;
+  }
+
+  if (
+    s.includes('imran') ||
+    s.includes('hasani') ||
+    s.includes('agent 03') ||
+    s.includes('agent 3') ||
+    s.includes('rijal') ||
+    s.includes('jarh') ||
+    s.includes('isnad agent') ||
+    s.includes('transmission specialist')
+  ) {
+    return SEVEN_AGENT_GEMINI_VOICES.imran;
+  }
+
+  if (
+    s.includes('farhan') ||
+    s.includes('rashed') ||
+    s.includes('agent 04') ||
+    s.includes('agent 4') ||
+    s.includes('fatwa') ||
+    s.includes('field research') ||
+    s.includes('research lead')
+  ) {
+    return SEVEN_AGENT_GEMINI_VOICES.farhan;
+  }
+
+  if (
+    s.includes('amina') ||
+    s.includes('kindi') ||
+    s.includes('agent 05') ||
+    s.includes('agent 5') ||
+    s.includes('maqasid') ||
+    s.includes('source research') ||
+    s.includes('hadeethenc') ||
+    s.includes('deep research')
+  ) {
+    return SEVEN_AGENT_GEMINI_VOICES.amina;
+  }
+
+  if (
     s.includes('zainab') ||
     s.includes('mubarak') ||
-    s.includes('agent 4') ||
+    s.includes('agent 06') ||
+    s.includes('agent 6') ||
     s.includes('shawahid') ||
     s.includes('defect') ||
     s.includes('matn agent') ||
@@ -71,54 +119,15 @@ export function geminiVoiceNameForSpeaker(speaker: string): GeminiPrebuiltVoiceN
   }
 
   if (
-    s.includes('imran') ||
-    s.includes('hasani') ||
-    s.includes('agent 3') ||
-    s.includes('rijal') ||
-    s.includes('jarh')
-  ) {
-    return SEVEN_AGENT_GEMINI_VOICES.imran;
-  }
-
-  if (
-    s.includes('tariq') ||
-    s.includes('mansoor') ||
-    s.includes('agent 1') ||
-    s.includes('takhrij') ||
-    s.includes('source detective')
-  ) {
-    return SEVEN_AGENT_GEMINI_VOICES.tariq;
-  }
-
-  if (
     s.includes('yusuf') ||
     s.includes('azhari') ||
-    s.includes('agent 5') ||
+    s.includes('agent 07') ||
+    s.includes('agent 7') ||
     (s.includes('verdict') && !s.includes('executive')) ||
-    s.includes('jurist')
+    s.includes('jurist') ||
+    s.includes('passage reader')
   ) {
     return SEVEN_AGENT_GEMINI_VOICES.yusuf;
-  }
-
-  if (
-    s.includes('amina') ||
-    s.includes('kindi') ||
-    s.includes('agent 7') ||
-    s.includes('source research') ||
-    s.includes('hadeethenc') ||
-    s.includes('deep research')
-  ) {
-    return SEVEN_AGENT_GEMINI_VOICES.amina;
-  }
-
-  if (
-    s.includes('farhan') ||
-    s.includes('rashed') ||
-    s.includes('fatwa') ||
-    s.includes('field research') ||
-    s.includes('research lead')
-  ) {
-    return SEVEN_AGENT_GEMINI_VOICES.farhan;
   }
 
   // Comparative Research cast — must resolve before the generic Host fallback,

@@ -25,6 +25,7 @@ import { pcmToWav } from './wav.ts';
 import {
   comparativeStudioVoiceForSpeaker,
 } from './audio/comparativeStudioVoices.ts';
+import { agentRegistryEntryForSpeaker } from '../shared/agentRegistry.ts';
 
 const memoryTtsCache = new Map<string, HadithTtsResponse>();
 
@@ -376,6 +377,8 @@ export async function synthesizeHadithVoice(input: {
   /** Roundtable / 7-agent speaker label → distinct Gemini voice (bypasses single Hadith profile). */
   speaker?: string;
   voiceName?: string;
+  /** Canonical ElevenLabs voice_id (7-agent registry / Card B studio cast). */
+  voiceId?: string;
 }): Promise<HadithTtsResponse> {
   const cleaned = cleanHadithTextForSpeech(input.text);
   if (!cleaned) {
@@ -385,21 +388,36 @@ export async function synthesizeHadithVoice(input: {
   const lang = normalizeHadithSpeechLang(input.lang);
   const speed = normalizeSpeed(input.speed);
   const speakerVoice = resolveSpeakerGeminiVoice(input.speaker, input.voiceName);
-  // Only Comparative Studio seats use the four-voice ElevenLabs cast.
-  // Seven-agent personas keep the Gemini speaker-aware path below.
   const comparativeCast = input.speaker
     ? comparativeStudioVoiceForSpeaker(
         input.speaker,
         lang === 'ta' || lang === 'si' ? lang : 'en',
       )
     : null;
+  // Card B / Listen-to-This-Agent: explicit voiceId, or Islamic 7-agent persona → registry.
+  const sevenAgentRegistryVoice = (() => {
+    const explicit = typeof input.voiceId === 'string' ? input.voiceId.trim() : '';
+    if (explicit) return explicit;
+    if (!input.speaker || comparativeCast) return '';
+    const s = input.speaker.toLowerCase();
+    if (
+      /layla|kasimi|qasimi|tariq|mansoor|imran|hasani|farhan|rashed|amina|kindi|zainab|mubarak|yusuf|azhari|feroz|agent\s*0[1-7]|\(host\)/i.test(
+        s,
+      )
+    ) {
+      return agentRegistryEntryForSpeaker(input.speaker).elevenLabsVoiceId;
+    }
+    return '';
+  })();
   // Include speaker + Gemini fallback voice so tradition desks that share an
   // ElevenLabs ID (Buddhism/Christianity/Hinduism) never replay each other's cache.
-  const cacheIdentity = comparativeCast
-    ? `cmp:${comparativeCast.role}:${comparativeCast.elevenLabsVoiceId}:${input.speaker ?? ''}:${comparativeCast.geminiVoice}`
-    : speakerVoice
-      ? `speaker:${speakerVoice.speaker}:${speakerVoice.voice}`
-      : profile.id;
+  const cacheIdentity = sevenAgentRegistryVoice
+    ? `7agent:${sevenAgentRegistryVoice}:${input.speaker ?? ''}:${input.modelId || 'eleven_v3'}`
+    : comparativeCast
+      ? `cmp:${comparativeCast.role}:${comparativeCast.elevenLabsVoiceId}:${input.speaker ?? ''}:${comparativeCast.geminiVoice}`
+      : speakerVoice
+        ? `speaker:${speakerVoice.speaker}:${speakerVoice.voice}`
+        : profile.id;
   const hash = computeCacheHash(cacheIdentity, lang, speed, cleaned);
 
   const memHit = memoryTtsCache.get(hash);
@@ -428,6 +446,41 @@ export async function synthesizeHadithVoice(input: {
     memoryTtsCache.set(hash, entry);
     writeDiskCache(hash, entry);
     return entry;
+  }
+
+  // Card B / 7-agent Listen: canonical registry voice_id via eleven_v3 (same as studio-mix).
+  if (sevenAgentRegistryVoice) {
+    const elevenAgent = await synthesizeWithElevenLabs(
+      cleaned,
+      profile.id,
+      lang,
+      speed,
+      input.modelId || 'eleven_v3',
+      undefined,
+      sevenAgentRegistryVoice,
+    );
+    if (elevenAgent) {
+      const entry: HadithTtsResponse = {
+        audioBase64: elevenAgent.audioBase64,
+        mimeType: elevenAgent.mimeType,
+        voiceProfile: profile.id,
+        voiceLabel: input.speaker
+          ? `${input.speaker} · ${sevenAgentRegistryVoice}`
+          : profile.label,
+        modelUsed: elevenAgent.modelUsed,
+        engine: elevenAgent.engine,
+        lang,
+        cached: false,
+      };
+      if (memoryTtsCache.size >= 150) {
+        const oldest = memoryTtsCache.keys().next().value;
+        if (oldest) memoryTtsCache.delete(oldest);
+      }
+      memoryTtsCache.set(hash, entry);
+      writeDiskCache(hash, entry);
+      void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
+      return entry;
+    }
   }
 
   // Comparative Studio cast only — never remap seven-agent speakers to host.

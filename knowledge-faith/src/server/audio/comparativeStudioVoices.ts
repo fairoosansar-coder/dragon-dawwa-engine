@@ -79,9 +79,10 @@ export function isRecognizedComparativeStudioSpeaker(speaker: string): boolean {
   ) {
     return true;
   }
-  // Host seat — only explicit comparative host labels, not generic "brother" alone
-  // (seven-agent labels never include "Brother Feroz (Host)").
-  if (/brother feroz|\(host\)|comparative host/i.test(s)) return true;
+  // Host seat — Comparative Host only. Do NOT match bare "Brother Feroz (Host)":
+  // that label is shared with the Islamic 7-agent Host and must use agentRegistry
+  // eleven_v3 (Card B), not the comparative four-voice cast.
+  if (/comparative host/i.test(s)) return true;
   return false;
 }
 
