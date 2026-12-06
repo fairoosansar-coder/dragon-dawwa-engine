@@ -259,6 +259,8 @@ export function UnifiedStudioPack({
     if (disabled) return;
     if (!roundtableTurns.some(t => t.text.trim())) return;
     const gen = ++prefetchGenRef.current;
+    // Invalidate any previous episode immediately so Play never uses a stale premix.
+    roundtablePremixRef.current = null;
     const abort = new AbortController();
     void (async () => {
       try {
@@ -289,9 +291,18 @@ export function UnifiedStudioPack({
         };
       } catch {
         /* soft prefetch — Play path still requests on demand */
+        if (gen === prefetchGenRef.current) {
+          roundtablePremixRef.current = null;
+        }
       }
     })();
-    return () => abort.abort();
+    return () => {
+      abort.abort();
+      // Cleanup for turn/script changes — do not leave the old buffer playable.
+      if (prefetchGenRef.current === gen) {
+        roundtablePremixRef.current = null;
+      }
+    };
   }, [disabled, dossier.id, lang, roundtableTurns]);
 
   useEffect(() => {

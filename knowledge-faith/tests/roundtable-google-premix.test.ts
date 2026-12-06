@@ -49,13 +49,22 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     const premix = read('src/server/audio/roundtablePremix.ts');
     const pack = read('src/components/research/UnifiedStudioPack.tsx');
     const bayan = read('src/server/audio/bayanVoices.ts');
+    const rtVoices = read('src/server/audio/roundtableVoices.ts');
     assert.match(server, /buildClassicRoundtablePremix/);
+    assert.match(server, /RoundtableMixCancelledError/);
     assert.match(jobs, /scheduleRoundtablePremix/);
     assert.match(premix, /bedDb:\s*-21/);
     assert.match(premix, /Promise\.all|mapWithConcurrency/);
+    assert.match(premix, /inflightPremix|join-inflight/);
+    assert.match(premix, /voiceSettingsFingerprint|PREMIX_CACHE_VERSION/);
+    assert.match(premix, /if \(!chunks\.length\) continue/);
     assert.match(pack, /roundtablePremixRef/);
+    assert.match(pack, /Invalidate any previous episode|roundtablePremixRef\.current = null/);
     assert.equal(/gemini-2\.5-flash-tts|synthesizeGoogleSi/.test(bayan), false);
     assert.match(bayan, /ELEVENLABS_BAYAN_MODEL_ID|eleven_v3/);
+    // Chirp3 attempts must omit speakingRate/pitch so primary EN voices are not rejected.
+    assert.match(rtVoices, /Chirp3-HD rejects speakingRate\/pitch|buildGoogleAttempts/);
+    assert.match(rtVoices, /RoundtableMixCancelledError/);
   });
 
   it('offline parallel premix returns continuous mix timings under soft budget', async () => {

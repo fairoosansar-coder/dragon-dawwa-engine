@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { STUDIO_CAST_ORDER } from '../../shared/agentRegistry.ts';
 import type { Lang } from '../../shared/sources.ts';
 import {
   buildGuaranteedSevenAgentStudioCues,
@@ -24,7 +25,9 @@ import {
 } from './comparativeEpisodeMix.ts';
 import {
   mapWithConcurrency,
+  ROUNDTABLE_STUDIO_CAST,
   ROUNDTABLE_TTS_CONCURRENCY,
+  RoundtableMixCancelledError,
   synthesizeRoundtableStudioVoice,
 } from './roundtableVoices.ts';
 
@@ -46,6 +49,12 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
   cachedAt: string;
 };
 
+/** In-flight dedupe so Stage-2 schedule + client prefetch share one Google fan-out. */
+const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
+
+/** Bump when voice map / mastering knobs change so stale disk caches miss. */
+const PREMIX_CACHE_VERSION = 'rt-premix-v2-google-chirp-bed21';
+
 function cacheDir(): string {
   const dir = path.join(persistRoot(), 'audio-cache', 'roundtable-premix');
   if (!existsSync(dir)) {
@@ -58,6 +67,19 @@ function cacheDir(): string {
   return dir;
 }
 
+function voiceSettingsFingerprint(lang: Lang): string {
+  return STUDIO_CAST_ORDER.map(seat => {
+    const g = ROUNDTABLE_STUDIO_CAST[seat].google[lang];
+    return [
+      seat,
+      g.voiceName,
+      g.fallbackVoiceName || '',
+      g.rate,
+      g.pitch,
+    ].join(':');
+  }).join('|');
+}
+
 export function roundtableScriptDigest(
   turns: RoundtableTurn[],
   lang: Lang,
@@ -65,8 +87,19 @@ export function roundtableScriptDigest(
   const body = turns
     .map(t => `${t.speaker}|${String(t.text || '').trim()}`)
     .join('\n');
+  const voices = voiceSettingsFingerprint(lang);
   return createHash('sha256')
-    .update(`${lang}|${body}`)
+    .update(
+      [
+        PREMIX_CACHE_VERSION,
+        lang,
+        'bed=-21',
+        'chime=-15',
+        'gap=280',
+        voices,
+        body,
+      ].join('\n'),
+    )
     .digest('hex')
     .slice(0, 28);
 }
@@ -74,6 +107,10 @@ export function roundtableScriptDigest(
 function cachePath(dossierId: string, lang: Lang, digest: string): string {
   const safeId = dossierId.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 80) || 'anon';
   return path.join(cacheDir(), `${safeId}.${lang}.${digest}.json`);
+}
+
+function inflightKey(dossierId: string | null, lang: Lang, digest: string): string {
+  return `${dossierId || 'anon'}|${lang}|${digest}`;
 }
 
 function readPremixCache(
@@ -130,45 +167,32 @@ interface ClipJob {
   text: string;
 }
 
-/**
- * Parallel-synthesize all Roundtable turns and ffmpeg-master one continuous MP3.
- */
-export async function buildClassicRoundtablePremix(input: {
+async function buildClassicRoundtablePremixUncached(input: {
   turns: RoundtableTurn[];
   lang: Lang;
-  dossierId?: string | null;
+  dossierId: string | null;
   signal?: AbortSignal;
-  /** Skip disk cache (timing benches). */
-  bypassCache?: boolean;
+  digest: string;
 }): Promise<RoundtablePremixResult> {
   const started = Date.now();
-  const lang = input.lang;
-  const dossierId = input.dossierId?.trim() || null;
+  const { lang, dossierId, digest } = input;
   const stamped = stampRoundtableChapters(input.turns);
-  const digest = roundtableScriptDigest(stamped, lang);
   const cues = buildGuaranteedSevenAgentStudioCues(stamped);
-
-  if (!input.bypassCache) {
-    const cached = readPremixCache(dossierId, lang, digest);
-    if (cached) {
-      console.info(
-        `[roundtable-premix] cache-hit dossier=${dossierId} lang=${lang} digest=${digest}`,
-      );
-      return cached;
-    }
-  }
 
   const jobs: ClipJob[] = [];
   for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
     const turn = stamped[turnIdx]!;
     const lineId = turn.id || `rt:${turnIdx}`;
     const chunks = chunkSpeechForTts(turn.text);
-    const parts = chunks.length ? chunks : [String(turn.text || '')];
-    for (let i = 0; i < parts.length; i++) {
+    // Skip blank / whitespace-only turns — never queue empty TTS that throws.
+    if (!chunks.length) continue;
+    for (let i = 0; i < chunks.length; i++) {
+      const text = String(chunks[i] || '').trim();
+      if (!text) continue;
       jobs.push({
         lineId: i === 0 ? lineId : `${lineId}#${i + 1}`,
         speaker: turn.speaker,
-        text: parts[i]!,
+        text,
       });
     }
   }
@@ -201,7 +225,7 @@ export async function buildClassicRoundtablePremix(input: {
 
   const assertNotCancelled = () => {
     if (input.signal?.aborted) {
-      throw new Error('Studio mix cancelled by client.');
+      throw new RoundtableMixCancelledError();
     }
   };
 
@@ -264,7 +288,79 @@ export async function buildClassicRoundtablePremix(input: {
 }
 
 /**
+ * Parallel-synthesize all Roundtable turns and ffmpeg-master one continuous MP3.
+ * Concurrent callers for the same dossier/lang/script share one in-flight build.
+ */
+export async function buildClassicRoundtablePremix(input: {
+  turns: RoundtableTurn[];
+  lang: Lang;
+  dossierId?: string | null;
+  signal?: AbortSignal;
+  /** Skip disk cache (timing benches). */
+  bypassCache?: boolean;
+}): Promise<RoundtablePremixResult> {
+  if (input.signal?.aborted) throw new RoundtableMixCancelledError();
+
+  const lang = input.lang;
+  const dossierId = input.dossierId?.trim() || null;
+  const stamped = stampRoundtableChapters(input.turns);
+  const digest = roundtableScriptDigest(stamped, lang);
+
+  if (!input.bypassCache) {
+    const cached = readPremixCache(dossierId, lang, digest);
+    if (cached) {
+      console.info(
+        `[roundtable-premix] cache-hit dossier=${dossierId} lang=${lang} digest=${digest}`,
+      );
+      return cached;
+    }
+  }
+
+  const key = inflightKey(dossierId, lang, digest);
+  const existing = !input.bypassCache ? inflightPremix.get(key) : undefined;
+  if (existing) {
+    console.info(
+      `[roundtable-premix] join-inflight dossier=${dossierId} lang=${lang} digest=${digest}`,
+    );
+    const shared = await existing;
+    if (input.signal?.aborted) throw new RoundtableMixCancelledError();
+    return shared;
+  }
+
+  // Shared builds omit the caller's AbortSignal so Stage-2 + prefetch can finish together.
+  // Solo / bypass builds honor cancel so Play→seek does not keep paying for TTS.
+  const honorSignal = Boolean(input.bypassCache || !dossierId);
+  const work = buildClassicRoundtablePremixUncached({
+    turns: stamped,
+    lang,
+    dossierId,
+    signal: honorSignal ? input.signal : undefined,
+    digest,
+  }).finally(() => {
+    if (inflightPremix.get(key) === work) inflightPremix.delete(key);
+  });
+
+  if (!input.bypassCache) {
+    inflightPremix.set(key, work);
+  }
+
+  try {
+    const result = await work;
+    if (input.signal?.aborted) throw new RoundtableMixCancelledError();
+    return result;
+  } catch (err) {
+    if (input.signal?.aborted || err instanceof RoundtableMixCancelledError) {
+      throw err instanceof RoundtableMixCancelledError
+        ? err
+        : new RoundtableMixCancelledError();
+    }
+    throw err;
+  }
+}
+
+/**
  * Fire-and-forget premix after Stage-2 dossier is ready (best-effort, never throws to callers).
+ * Shares the in-flight map with Card B prefetch / Play.
  */
 export function scheduleRoundtablePremix(input: {
   turns: RoundtableTurn[];
@@ -277,6 +373,7 @@ export function scheduleRoundtablePremix(input: {
     lang: input.lang,
     dossierId: input.dossierId,
   }).catch(err => {
+    if (err instanceof RoundtableMixCancelledError) return;
     console.warn(
       `[roundtable-premix] background premix failed: ${
         err instanceof Error ? err.message.slice(0, 160) : 'error'

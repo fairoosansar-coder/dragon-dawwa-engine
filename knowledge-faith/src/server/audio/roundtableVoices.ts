@@ -34,6 +34,27 @@ function signalWithTimeout(signal: AbortSignal | undefined, ms: number): AbortSi
     : timeout;
 }
 
+export class RoundtableMixCancelledError extends Error {
+  readonly code = 'CANCELLED' as const;
+  constructor(message = 'Studio mix cancelled by client.') {
+    super(message);
+    this.name = 'RoundtableMixCancelledError';
+  }
+}
+
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = String((err as { name?: string }).name || '');
+  if (name === 'AbortError' || name === 'TimeoutError') return true;
+  if (err instanceof RoundtableMixCancelledError) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /aborted|cancelled by client|The operation was aborted/i.test(msg);
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new RoundtableMixCancelledError();
+}
+
 export interface RoundtableGoogleLangVoice {
   voiceName: string;
   fallbackVoiceName?: string;
@@ -160,6 +181,9 @@ async function synthesizeElevenV3Voice(input: {
       cached: false,
     };
   } catch (err) {
+    if (isAbortError(err) || input.signal?.aborted) {
+      throw new RoundtableMixCancelledError();
+    }
     console.warn(
       `[roundtable-tts] ElevenLabs error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
     );
@@ -169,9 +193,33 @@ async function synthesizeElevenV3Voice(input: {
 
 type GoogleAttempt = {
   voiceName: string;
-  speakingRate: number;
+  /** Chirp3-HD rejects speakingRate/pitch — omit both for those voices. */
+  speakingRate?: number;
   pitch?: number;
 };
+
+function buildGoogleAttempts(profile: RoundtableGoogleLangVoice): GoogleAttempt[] {
+  const isChirp = /Chirp3/i.test(profile.voiceName);
+  const attempts: GoogleAttempt[] = [];
+  if (isChirp) {
+    // Chirp3-HD: voice only (no speakingRate / pitch) so the primary cast actually lands.
+    attempts.push({ voiceName: profile.voiceName });
+  } else {
+    attempts.push({
+      voiceName: profile.voiceName,
+      speakingRate: profile.rate,
+      pitch: profile.pitch,
+    });
+  }
+  if (profile.fallbackVoiceName && profile.fallbackVoiceName !== profile.voiceName) {
+    attempts.push({
+      voiceName: profile.fallbackVoiceName,
+      speakingRate: profile.rate,
+      pitch: profile.pitch,
+    });
+  }
+  return attempts;
+}
 
 async function synthesizeGoogleCloudSeat(input: {
   text: string;
@@ -181,33 +229,21 @@ async function synthesizeGoogleCloudSeat(input: {
 }): Promise<BayanVoiceClip | null> {
   const apiKey = resolveGoogleTtsApiKey();
   if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) return null;
+  throwIfAborted(input.signal);
   const cast = ROUNDTABLE_STUDIO_CAST[input.seat];
   const profile = cast.google[input.lang];
   const languageCode = languageCodeFor(input.lang);
-  const attempts: GoogleAttempt[] = [
-    { voiceName: profile.voiceName, speakingRate: profile.rate, pitch: profile.pitch },
-  ];
-  if (profile.fallbackVoiceName && profile.fallbackVoiceName !== profile.voiceName) {
-    attempts.push({
-      voiceName: profile.fallbackVoiceName,
-      speakingRate: profile.rate,
-      pitch: profile.pitch,
-    });
-  }
-  // Chirp3-HD sometimes rejects pitch — retry primary without pitch before giving up.
-  if (/Chirp3/i.test(profile.voiceName)) {
-    attempts.push({
-      voiceName: profile.voiceName,
-      speakingRate: profile.rate,
-    });
-  }
+  const attempts = buildGoogleAttempts(profile);
 
   for (const attempt of attempts) {
+    throwIfAborted(input.signal);
     const audioConfig: Record<string, unknown> = {
       audioEncoding: 'MP3',
       sampleRateHertz: 44100,
-      speakingRate: attempt.speakingRate,
     };
+    if (typeof attempt.speakingRate === 'number') {
+      audioConfig.speakingRate = attempt.speakingRate;
+    }
     if (typeof attempt.pitch === 'number') {
       audioConfig.pitch = attempt.pitch;
     }
@@ -237,7 +273,7 @@ async function synthesizeGoogleCloudSeat(input: {
       const json = (await res.json()) as { audioContent?: string };
       if (!json.audioContent || json.audioContent.length < 32) continue;
       console.info(
-        `[roundtable-tts] provider=google lang=${languageCode} voice=${attempt.voiceName} seat=${input.seat} rate=${attempt.speakingRate} pitch=${attempt.pitch ?? 'default'}`,
+        `[roundtable-tts] provider=google lang=${languageCode} voice=${attempt.voiceName} seat=${input.seat} rate=${attempt.speakingRate ?? 'default'} pitch=${attempt.pitch ?? 'default'}`,
       );
       return {
         audioBase64: json.audioContent,
@@ -247,10 +283,13 @@ async function synthesizeGoogleCloudSeat(input: {
         voiceId: attempt.voiceName,
         role: 'narrator',
         lang: input.lang,
-        speakRate: attempt.speakingRate,
+        speakRate: attempt.speakingRate ?? profile.rate,
         cached: false,
       };
     } catch (err) {
+      if (isAbortError(err) || input.signal?.aborted) {
+        throw new RoundtableMixCancelledError();
+      }
       console.warn(
         `[roundtable-tts] Google error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
       );
@@ -270,6 +309,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
   /** Verification fixtures only — production mixes must not emit beep tones. */
   allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
+  throwIfAborted(input.signal);
   const cleaned = prepSpokenBroadcastProsody(input.text).slice(0, 2800);
   if (!cleaned) throw new Error('Roundtable text is required for voice synthesis.');
   const langRaw = String(input.lang || 'en').toLowerCase();
@@ -283,6 +323,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
     signal: input.signal,
   });
   if (google) return google;
+  throwIfAborted(input.signal);
 
   console.warn(
     `[roundtable-tts] Google Cloud TTS absent/failed seat=${cast.seat} lang=${lang}; falling back to ElevenLabs eleven_v3 (${cast.elevenLabsName})`,
@@ -296,6 +337,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
     signal: input.signal,
   });
   if (eleven) return eleven;
+  throwIfAborted(input.signal);
 
   console.warn(
     `[roundtable-tts] provider=fallback-bayan-synth seat=${cast.seat} lang=${lang}`,

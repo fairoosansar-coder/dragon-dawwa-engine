@@ -97,6 +97,7 @@ import { loadLocalizedAyahStudy } from './src/server/ayahStudyService.ts';
 import { getHadithTtsStatus, synthesizeHadithVoice } from './src/server/elevenlabsTts.ts';
 import { buildMeditativeBayanPackage } from './src/server/audio/bayanPackage.ts';
 import { buildClassicRoundtablePremix } from './src/server/audio/roundtablePremix.ts';
+import { RoundtableMixCancelledError } from './src/server/audio/roundtableVoices.ts';
 import {
   islamicBayanSectionsComplete,
   type IslamicBayanDiscourse,
@@ -715,6 +716,15 @@ app.post(
         ttsConcurrency: premix.ttsConcurrency,
         route: premix.route,
       });
+    } catch (err) {
+      if (
+        err instanceof RoundtableMixCancelledError
+        || cancel.signal.aborted
+        || Boolean((req as { aborted?: boolean }).aborted)
+      ) {
+        throw new UpstreamError('Studio mix cancelled by client.', 499);
+      }
+      throw err;
     } finally {
       req.off('aborted', onClientGone);
       res.off('close', onResponseClose);
