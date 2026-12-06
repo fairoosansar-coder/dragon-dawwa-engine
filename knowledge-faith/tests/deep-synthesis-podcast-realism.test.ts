@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  LIVE_DOSSIER_OUTPUT_SCHEMA,
+  dossierLanguageInstruction,
+} from '../src/server/research/agentConfig.ts';
+import { citedRoundtableFromAgents } from '../src/server/sevenAgentService.ts';
+import { prepSpokenBroadcastProsody } from '../src/shared/research/bayanAudio.ts';
+import { seekerSubQuestionOutline } from '../src/shared/research/questions.ts';
+import { speakableTurn, studioDirection } from '../src/shared/research/studioDialogue.ts';
+import { AGENT_REGISTRY, STUDIO_CAST_ORDER } from '../src/shared/agentRegistry.ts';
+import { mergePostSynthesisTurns } from '../src/server/sevenAgentService.ts';
+import { userFacingResearchQuestion } from '../src/shared/modernWorldBenchmarks.ts';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
+
+type Payload = Parameters<typeof citedRoundtableFromAgents>[1];
+const fixture = {
+  quransummary: 'The opened ayah answers reliance with trust.',
+  hadithSummary: 'Bukhari prints a numbered report about gifts.',
+  isnadSummary: 'The opened chain names continuous thiqah narrators.',
+  fiqhSummary: 'All four madhhabs treat a gift as non-loan.',
+  maqasidSummary: 'The root preserves Hifz al-Mal without wasting wealth.',
+  scienceSummary: 'Staged-change research rediscovers identity norms before institutions.',
+  executiveSummary: 'Look at whether repayment was agreed.',
+} as Payload;
+
+describe('two-stage deep synthesis + podcast realism', () => {
+  it('raises Stage-1 schema depth for Agents 01–06 primary texts', () => {
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /STAGE 1/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /SUB-QUESTIONS/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Surah:Ayah/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Ibn Kath/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /al-Ṭabarī|al-Tabari|Ṭabarī|Tabari/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Qurṭubī|Qurtub/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Bukhari \/ Muslim \/ Sunan/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /SPECIFIC Isnad\/Rijal/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /four Madhhabs/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Shurut/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Hifz al-Din/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Hifz al-Nafs/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Hifz al-Nasl/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Hifz al-Aql/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Hifz al-Mal/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /empirical fields/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /STAGE 2/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /800–1200 words/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /8-VOICE SCHOLARLY ROUNDTABLE/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Chris\/Daniel\/Bill\/Sarah/);
+  });
+
+  it('outlines seeker sub-questions for Stage-1 enforcement', () => {
+    const numbered = seekerSubQuestionOutline(
+      '1. What does the ayah say?\n2. How do the four madhhabs apply it?\n3. What science claim is cautious?',
+    );
+    assert.equal(numbered.length, 3);
+    assert.match(numbered[0]!, /ayah/i);
+    assert.match(numbered[1]!, /madhhab/i);
+    // Production path collapses newlines — flattened numbered lists must still split.
+    const flattened = seekerSubQuestionOutline(
+      '1. Explain the ayah. 2. Compare the madhhabs.'.replace(/\s+/g, ' '),
+    );
+    assert.equal(flattened.length, 2);
+    assert.match(flattened[0]!, /ayah/i);
+    assert.match(flattened[1]!, /madhhab/i);
+    // Preamble before the first marker must still yield the list.
+    const preamble = seekerSubQuestionOutline(
+      'Please answer both: 1. Explain the ayah. 2. Compare the madhhabs.'.replace(/\s+/g, ' '),
+    );
+    assert.equal(preamble.length, 2);
+    assert.match(preamble[0]!, /ayah/i);
+    // Space-separated items without sentence terminators between markers.
+    const spaced = seekerSubQuestionOutline(
+      '1. Explain the ayah 2. Compare the madhhabs 3. Note the science caution'.replace(/\s+/g, ' '),
+    );
+    assert.equal(spaced.length, 3);
+    assert.match(spaced[1]!, /madhhab/i);
+    // Citation numbers must never be treated as a flattened list.
+    const citations = seekerSubQuestionOutline(
+      'What does Surah 18. teach beside Surah 2. on patience?',
+    );
+    assert.equal(citations.length, 1);
+    assert.match(citations[0]!, /Surah 18/i);
+    // Citation noise before a real sequential list must not block the list.
+    const afterCitation = seekerSubQuestionOutline(
+      'On Surah 18. please cover: 1. The ayah meaning. 2. The patience lesson.'.replace(/\s+/g, ' '),
+    );
+    assert.equal(afterCitation.length, 2);
+    assert.match(afterCitation[0]!, /ayah/i);
+    // Short nonempty asks (e.g. Why?) must not be dropped.
+    const shortAsk = seekerSubQuestionOutline(
+      'What does the ayah mean? Why? Where is the evidence?',
+    );
+    assert.equal(shortAsk.length, 3);
+    assert.match(shortAsk[1]!, /^Why\??$/i);
+    const single = seekerSubQuestionOutline('What is tawakkul?');
+    assert.equal(single.length, 1);
+  });
+
+  it('builds an ordinary 8-voice documentary roundtable from the registry cast', () => {
+    const turns = citedRoundtableFromAgents('Is a gift really a loan?', fixture, [], 'en');
+    assert.equal(turns.length, 10);
+    const speakers = new Set(turns.map(t => t.speaker));
+    assert.equal(speakers.size, 8);
+    for (const id of STUDIO_CAST_ORDER) {
+      assert.equal(speakers.has(AGENT_REGISTRY[id].name), true, AGENT_REGISTRY[id].name);
+    }
+    assert.equal(turns.some(t => /^(HOST|HADITH|FIQH|SCIENCE)$/i.test(t.speaker)), false);
+    assert.equal(turns.some(t => /Chris|Daniel|Bill|Sarah/i.test(t.speaker)), false);
+    // Sequence-correct handoffs: Farhan after Imran; Zainab after Amina — never stale Tariq/Farhan labels.
+    assert.match(turns[4]!.text, /Imran|இம்ரான்|ඉම්රාන්/i);
+    assert.doesNotMatch(turns[4]!.text, /Dr\. Tariq just opened|டாக்டர் தாரிக் குறிப்பிட்ட/i);
+    assert.match(turns[7]!.text, /Amina|அமீனா|අමීනා/i);
+    assert.doesNotMatch(turns[7]!.text, /Shaykh Farhan’s limit seriously|ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்:/i);
+  });
+
+  it('leaves limitation stubs unprefixed instead of claiming opened evidence', () => {
+    const empty = {
+      ...fixture,
+      isnadSummary: '',
+      maqasidSummary: '',
+    } as Payload;
+    const turns = citedRoundtableFromAgents('Is a gift really a loan?', empty, [], 'en');
+    const imran = turns.find(t => t.speaker === 'Shaykh Imran al-Hasani')!;
+    const farhan = turns.find(t => t.speaker === 'Shaykh Farhan al-Rashed')!;
+    const amina = turns.find(t => t.speaker === 'Dr. Amina al-Kindi')!;
+    assert.doesNotMatch(imran.text, /chain Dr\. Tariq just opened/i);
+    // Prior Isnad stub → Farhan must not credit an audit that never happened.
+    assert.doesNotMatch(farhan.text, /Imran just audited|இம்ரான் சரிபார்த்த/i);
+    assert.doesNotMatch(amina.text, /Arabic wording adds|Arabic root/i);
+    // Mid-sentence / short explicit denials are stubs (not only ^-anchored openers).
+    const midDenial = citedRoundtableFromAgents(
+      'Is a gift really a loan?',
+      {
+        ...fixture,
+        isnadSummary: 'For this narration the chain was not opened in the source set.',
+        maqasidSummary: 'No Arabic root dossier was opened for this ask.',
+      } as Payload,
+      [],
+      'en',
+    );
+    const imranDenied = midDenial.find(t => t.speaker === 'Shaykh Imran al-Hasani')!;
+    const aminaDenied = midDenial.find(t => t.speaker === 'Dr. Amina al-Kindi')!;
+    assert.doesNotMatch(imranDenied.text, /chain Dr\. Tariq just opened/i);
+    assert.doesNotMatch(aminaDenied.text, /Arabic wording adds/i);
+    // Incidental “no chain” inside a real finding is not a stub.
+    const realIsnad = citedRoundtableFromAgents(
+      'Is a gift really a loan?',
+      {
+        ...fixture,
+        isnadSummary:
+          'The opened isnad is continuous; classical notes discuss no chain break in this report.',
+      } as Payload,
+      [],
+      'en',
+    );
+    const imranReal = realIsnad.find(t => t.speaker === 'Shaykh Imran al-Hasani')!;
+    assert.match(imranReal.text, /chain Dr\. Tariq just opened|continuous/i);
+  });
+
+  it('requires breath-pause / em-dash spoken prosody in studio direction + TTS prep', () => {
+    assert.match(studioDirection('en'), /\.\.\./);
+    assert.match(studioDirection('en'), /—/);
+    assert.match(studioDirection('en'), /8-voice|Brother Feroz/);
+    assert.match(dossierLanguageInstruction('en'), /\.\.\.|—/);
+    assert.match(dossierLanguageInstruction('ta'), /8-Voice|breath pauses/);
+    assert.match(dossierLanguageInstruction('si'), /breath pauses/);
+    const prepped = prepSpokenBroadcastProsody(
+      'Wait a second - the ayah itself says trust... then act. [SFX: chime]',
+    );
+    assert.match(prepped, /—/);
+    assert.match(prepped, /\.\.\./);
+    assert.doesNotMatch(prepped, /\[SFX/i);
+    // Breath ellipses must not inflate sentence count / reject merger.
+    const withBreath =
+      'Wait a second... the ayah itself says trust. Then we act with dignity. That is the takeaway.';
+    assert.equal(speakableTurn(withBreath, 'en'), true);
+    const base = citedRoundtableFromAgents('Is a gift really a loan?', fixture, [], 'en');
+    const breathed = base.map((t, i) =>
+      i === 1 ? { ...t, text: withBreath } : t,
+    );
+    assert.equal(mergePostSynthesisTurns(base, breathed, 'en')?.length, base.length);
+  });
+
+  it('keeps flattened numbered lists after userFacingResearchQuestion collapse', () => {
+    const raw = '1. Explain the ayah.\n2. Compare the madhhabs.';
+    const collapsed = userFacingResearchQuestion(raw);
+    assert.equal(/\n/.test(collapsed), false);
+    const outline = seekerSubQuestionOutline(collapsed);
+    assert.equal(outline.length, 2);
+  });
+
+  it('keeps Card B LIVE ACOUSTIC STUDIO STAGE on registry orbs with mix fail surfacing', () => {
+    const stage = read('src/components/research/SevenAgentLiveStudioStage.tsx');
+    const pack = read('src/components/research/UnifiedStudioPack.tsx');
+    const board = read('src/components/research/SevenAgentResearchBoard.tsx');
+    const service = read('src/server/sevenAgentService.ts');
+    const server = read('server.ts');
+    assert.match(stage, /LIVE ACOUSTIC STUDIO STAGE/);
+    assert.match(stage, /Dr\. Layla al-Kasimi/);
+    assert.match(stage, /Shaykh Yusuf al-Azhari/);
+    assert.equal(stage.includes('Chris · Daniel · Bill · Sarah'), false);
+    assert.match(pack, /mix\?\.failCode/);
+    assert.match(board, /falling back to voice-only playback/);
+    assert.equal(board.includes('Studio mix unavailable — using voice-only playback'), false);
+    assert.match(server, /bedDb: -20\.5/);
+    assert.match(server, /chimeDb: -15/);
+    assert.match(server, /synthesizeRoundtableStudioVoice/);
+    assert.match(service, /maxTokens:\s*16384/);
+    assert.match(service, /maxTokens:\s*8192/);
+    assert.match(service, /seven-agent-v9/);
+  });
+});

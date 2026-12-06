@@ -57,6 +57,22 @@ export function cleanSpeakableBayanText(raw: string): string {
     .trim();
 }
 
+/**
+ * Light broadcast prosody for eleven_v3 (EN/TA) and Google si-LK.
+ * Preserves conversational breath pauses (...) and em dashes (—); never injects SSML.
+ */
+export function prepSpokenBroadcastProsody(raw: string): string {
+  let text = cleanSpeakableBayanText(raw);
+  if (!text) return '';
+  // Normalize spaced hyphens / en-dashes used as asides into em dashes.
+  text = text.replace(/\s+[–-]\s+/g, ' — ');
+  // Collapse runaway dots into a single breath ellipsis.
+  text = text.replace(/\.{4,}/g, '...');
+  // Keep ellipsis + dash spacing readable for TTS.
+  text = text.replace(/\s*\.\.\.\s*/g, '... ').replace(/\s*—\s*/g, ' — ');
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 export function bayanMovementHeading(
   movementId: BayanMovementId,
   lang: Lang = 'en',

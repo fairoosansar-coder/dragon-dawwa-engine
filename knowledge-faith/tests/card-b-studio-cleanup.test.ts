@@ -36,6 +36,7 @@ describe('Card B studio cleanup (DD-240)', () => {
   it('renders Host + Agents 01–07 named orbs from agentRegistry', () => {
     assert.match(stage, /STUDIO_CAST_ORDER/);
     assert.match(stage, /AGENT_REGISTRY/);
+    assert.match(stage, /LIVE ACOUSTIC STUDIO STAGE/);
     assert.match(stage, /seven-agent-orb-\$\{id\}/);
     assert.match(registry, /Brother Feroz \(Host\)/);
     assert.match(registry, /Dr\. Layla al-Kasimi/);

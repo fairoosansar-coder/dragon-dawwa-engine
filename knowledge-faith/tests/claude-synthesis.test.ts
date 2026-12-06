@@ -63,7 +63,10 @@ describe('Claude synthesis hybrid wiring', () => {
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /CORE VERDICT/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /1 Step Ahead of Modern Science/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Individual Findings from All 7 Specialist Agents/);
-    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /7-Agent Scholarly & Scientific Roundtable/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /TWO-STAGE DEEP SYNTHESIS/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /8-VOICE SCHOLARLY ROUNDTABLE/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Ibn Kath/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Hifz al-Din/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /spoken Bayan discourse/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /NEVER use xAI\/Grok/);
     const en = finalSynthesisSystemPrompt('en');

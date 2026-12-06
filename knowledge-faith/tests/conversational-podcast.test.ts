@@ -21,15 +21,18 @@ test('Tamil Ajwa: seven alternating beats, four named speakers, no stage directi
 });
 test('retain evidence verbatim and reject wrong-role, wrong-language, role cue and lecture takes',()=>{
   const turns=citedRoundtableFromAgents('Is a gift really a loan?',fixture,[],'en');
-  // Ordinary path: Host → Layla → Tariq → Farhan → Host → Zainab → Yusuf → Host
-  assert.equal(turns.length,8);
+  // Ordinary 8-voice path: Host → Layla → Tariq → Imran → Farhan → Host → Amina → Zainab → Yusuf → Host
+  assert.equal(turns.length,10);
+  assert.equal(new Set(turns.map(t=>t.speaker)).size,8);
   assert.equal(turns[2].text,fixture.hadithSummary);
-  assert.match(turns[3].text,new RegExp(fixture.fiqhSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
-  assert.match(turns[5].text,new RegExp(fixture.scienceSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  assert.match(turns[4].text,new RegExp(fixture.fiqhSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  assert.match(turns[7].text,new RegExp(fixture.scienceSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   assert.equal(turns[1].speaker,'Dr. Layla al-Kasimi');
   assert.equal(turns[2].speaker,'Dr. Tariq al-Mansoor');
-  assert.equal(turns[3].speaker,'Shaykh Farhan al-Rashed');
-  assert.equal(turns[6].speaker,'Shaykh Yusuf al-Azhari');
+  assert.equal(turns[3].speaker,'Shaykh Imran al-Hasani');
+  assert.equal(turns[4].speaker,'Shaykh Farhan al-Rashed');
+  assert.equal(turns[6].speaker,'Dr. Amina al-Kindi');
+  assert.equal(turns[8].speaker,'Shaykh Yusuf al-Azhari');
   assert.deepEqual(mergePostSynthesisTurns(turns,turns,'en'),turns);
   for(const bad of [{speaker:'Other'}, {text:'[warm & reflective] Yes.'},{text:'One. Two. Three. Four. Five.'},{text:'untested '.repeat(83)}]){
     assert.equal(mergePostSynthesisTurns(turns,turns.map((t,i)=>i===1?{...t,...bad}:t),'en'),null);
@@ -40,7 +43,7 @@ test('Ajwa detoxification does not open poison-center safety dialogue',()=>{
   const detox=citedRoundtableFromAgents('Do Ajwa dates help with detoxification?',fixture,[],'en');
   const spoken=detox.map(t=>t.text).join(' ');
   assert.doesNotMatch(spoken,/poison center|I’ll try it myself|invitation to test/i);
-  assert.equal(detox.length,8);
+  assert.equal(detox.length,10);
 });
 test('guest handoff prefixes never blow the speakable turn budget',()=>{
   const longFiqh='Usul scholars stress tadrij across creed, character, and detailed law for a fractured society. '.repeat(6).trim();
@@ -51,11 +54,11 @@ test('guest handoff prefixes never blow the speakable turn budget',()=>{
     [],
     'en',
   );
-  assert.equal(turns.length,8);
+  assert.equal(turns.length,10);
   for(const turn of turns)assert.ok(speakableTurn(turn.text,'en'),turn.text);
   // Evidence body is kept even when the handoff cue must be dropped.
-  assert.match(turns[3].text,/tadrij|Usul/i);
-  assert.match(turns[5].text,/Staged-change|identity/i);
+  assert.match(turns[4].text,/tadrij|Usul/i);
+  assert.match(turns[7].text,/Staged-change|identity/i);
 });
 test('broadcast speakers do not introduce themselves; absent agents never receive lines',()=>{
   const cast=['Tariq','Farhan','Zainab'].map((persona,i)=>({id:persona,persona,role:persona,speaker:persona+':',status:i===2?'not_run' as const:'ran' as const,finding:'இரண்டுக்கும் வேறுபாடு இருக்கிறது.'}));
@@ -68,8 +71,8 @@ test('Feroz can challenge a science claim and let the same guest narrow it befor
   const host=base.at(-1)!;
   const science=base.find(t=>t.speaker==='Dr. Zainab al-Mubarak')!;
   const extended=[...base.slice(0,-1),{...host,text:'Wait, who was actually included in that study?'},{...science,text:'We cannot tell from this evidence.'},host];
-  // 8-turn template + host probe + same-guest reply before close => 10
-  assert.equal(mergePostSynthesisTurns(base,extended,'en')?.length,10);
+  // 10-turn 8-voice template + host probe + same-guest reply before close => 12
+  assert.equal(mergePostSynthesisTurns(base,extended,'en')?.length,12);
   const probeIndex=extended.length-3;
   const replyIndex=extended.length-2;
   assert.equal(mergePostSynthesisTurns(base,extended.map((t,i)=>i===probeIndex?{...t,text:'Thanks for the explanation.'}:t),'en'),null);
