@@ -12,6 +12,8 @@ import {
 import { bayanTtsRouteSummary } from '../src/server/audio/bayanVoices.ts';
 import {
   buildClassicRoundtablePremix,
+  chunkSpeechForGoogleTts,
+  GOOGLE_TTS_MAX_INPUT_BYTES,
 } from '../src/server/audio/roundtablePremix.ts';
 import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
 
@@ -58,6 +60,9 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.match(premix, /inflightPremix|join-inflight/);
     assert.match(premix, /voiceSettingsFingerprint|PREMIX_CACHE_VERSION/);
     assert.match(premix, /if \(!chunks\.length\) continue/);
+    assert.match(premix, /chunkSpeechForGoogleTts|GOOGLE_TTS_MAX_INPUT_BYTES/);
+    assert.match(premix, /t\.id \|\| ''|chapter/);
+    assert.match(premix, /offline-synth|skipping durable cache/);
     assert.match(pack, /roundtablePremixRef/);
     assert.match(pack, /Invalidate any previous episode|roundtablePremixRef\.current = null/);
     assert.equal(/gemini-2\.5-flash-tts|synthesizeGoogleSi/.test(bayan), false);
@@ -65,6 +70,18 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     // Chirp3 attempts must omit speakingRate/pitch so primary EN voices are not rejected.
     assert.match(rtVoices, /Chirp3-HD rejects speakingRate\/pitch|buildGoogleAttempts/);
     assert.match(rtVoices, /RoundtableMixCancelledError/);
+    assert.match(jobs, /sources_only|unavailable/);
+  });
+
+  it('chunks Google TTS input under the UTF-8 byte budget', () => {
+    const tamilUnit = 'நம்பிக்கை '; // multi-byte Tamil
+    const long = tamilUnit.repeat(800);
+    const chunks = chunkSpeechForGoogleTts(long);
+    assert.ok(chunks.length > 1);
+    const enc = new TextEncoder();
+    for (const chunk of chunks) {
+      assert.ok(enc.encode(chunk).byteLength <= GOOGLE_TTS_MAX_INPUT_BYTES);
+    }
   });
 
   it('offline parallel premix returns continuous mix timings under soft budget', async () => {
@@ -108,15 +125,14 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
       assert.equal(result.route, 'google-parallel-premix');
       // Offline synth + ffmpeg should stay well under the live ~4s Google budget when keys are absent.
       assert.ok(elapsed < 20_000, `offline premix took ${elapsed}ms`);
-      if (result.mix.ok) {
-        assert.ok(result.mix.audioBase64 && result.mix.audioBase64.length > 64);
-        assert.ok((result.mix.speechTimings?.length || 0) >= 1);
-        // Continuous timeline — no zero-duration stalls between surviving clips.
-        for (let i = 1; i < result.mix.speechTimings.length; i++) {
-          const prevT = result.mix.speechTimings[i - 1]!;
-          const cur = result.mix.speechTimings[i]!;
-          assert.ok(cur.offsetSec >= prevT.offsetSec + prevT.durationSec - 0.05);
-        }
+      assert.equal(result.mix.ok, true, result.mix.detail);
+      assert.ok(result.mix.audioBase64 && result.mix.audioBase64.length > 64);
+      assert.equal(result.mix.speechTimings.length, 8);
+      // Continuous timeline — no zero-duration stalls between surviving clips.
+      for (let i = 1; i < result.mix.speechTimings.length; i++) {
+        const prevT = result.mix.speechTimings[i - 1]!;
+        const cur = result.mix.speechTimings[i]!;
+        assert.ok(cur.offsetSec >= prevT.offsetSec + prevT.durationSec - 0.05);
       }
     } finally {
       const restore = (key: string, value: string | undefined) => {

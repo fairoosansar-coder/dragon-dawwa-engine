@@ -18,8 +18,13 @@ export interface BayanScriptSegment {
   id: string;
   movementId: BayanMovementId;
   role: BayanVoiceRole;
-  /** Clean speakable text — never markdown or cue tags. */
+  /**
+   * TTS text — markdown/SFX stripped but expressive cues (`[warmly]` etc.) preserved
+   * for eleven_v3 delivery conditioning.
+   */
   text: string;
+  /** On-screen reading text — expressive cues stripped. */
+  displayText: string;
   /** ElevenLabs / Google speaking rate hint (narration ≈ 0.92). */
   speakRate: number;
   /** Short UI chapter label. */
@@ -200,27 +205,31 @@ export function parseBayanDualVoiceScript(input: {
   const segments: BayanScriptSegment[] = [];
 
   for (const movement of movements) {
-    const heading = cleanSpeakableBayanText(movement.heading);
-    const narration = cleanSpeakableBayanText(movement.narration);
-    if (!heading && !narration) continue;
-    const chapterLabel = heading || bayanMovementHeading(movement.id, lang);
+    const headingSpeak = cleanBayanTextKeepingExpressiveCues(movement.heading);
+    const narrationSpeak = cleanBayanTextKeepingExpressiveCues(movement.narration);
+    const headingDisplay = cleanSpeakableBayanText(movement.heading);
+    const narrationDisplay = cleanSpeakableBayanText(movement.narration);
+    if (!headingSpeak && !narrationSpeak) continue;
+    const chapterLabel = headingDisplay || bayanMovementHeading(movement.id, lang);
 
-    if (heading) {
+    if (headingSpeak) {
       segments.push({
         id: `bayan:${movement.id}:heading`,
         movementId: movement.id,
         role: 'presenter',
-        text: heading,
+        text: headingSpeak,
+        displayText: headingDisplay || headingSpeak,
         speakRate: 1,
         chapterLabel,
       });
     }
-    if (narration) {
+    if (narrationSpeak) {
       segments.push({
         id: `bayan:${movement.id}:narration`,
         movementId: movement.id,
         role: 'narrator',
-        text: narration,
+        text: narrationSpeak,
+        displayText: narrationDisplay || narrationSpeak,
         speakRate: 0.92,
         chapterLabel,
       });

@@ -144,7 +144,13 @@ export function startSevenAgentAsyncJob(input: {
         error: null,
       });
       // Stage-2 complete → background Google TTS + ffmpeg premix for Card B (zero start delay).
-      if (dossier.roundtableTurns?.length) {
+      // Never premix sources_only / unavailable placeholder boards (paid TTS guard).
+      const status = String(dossier.status || '').toLowerCase();
+      const allowPremix =
+        dossier.roundtableTurns?.length
+        && status !== 'sources_only'
+        && status !== 'unavailable';
+      if (allowPremix) {
         scheduleRoundtablePremix({
           turns: dossier.roundtableTurns,
           lang: input.lang,

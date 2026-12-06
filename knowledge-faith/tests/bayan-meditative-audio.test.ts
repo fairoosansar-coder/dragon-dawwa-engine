@@ -91,6 +91,26 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(cleanSpeakableBayanText('[reverent] Trust Allah'), 'Trust Allah');
   });
 
+  it('keeps expressive cues on TTS text and strips them from displayText', () => {
+    const segments = parseBayanDualVoiceScript({
+      lang: 'en',
+      islamicBayan: {
+        openingInvocation: '[thoughtful] Bismillah — a seeker asks with a sincere heart.',
+        quranicPropheticAnchor: 'The Qur’an opens a clear path.',
+        fiqhHikmah: 'The schools balance effort and trust.',
+        modernForesightNaseehah: '[earnestly] Act with dignity in modern stress.',
+      },
+    });
+    const opening = segments.find(s => s.id === 'bayan:opening:narration');
+    const naseehah = segments.find(s => s.id === 'bayan:naseehah:narration');
+    assert.ok(opening);
+    assert.ok(naseehah);
+    assert.match(opening!.text, /\[thoughtful\]/);
+    assert.equal(/\[thoughtful\]/.test(opening!.displayText), false);
+    assert.match(naseehah!.text, /\[earnestly\]/);
+    assert.equal(/\[earnestly\]/.test(naseehah!.displayText), false);
+  });
+
   it('routes Card B Roundtable cast to Google Cloud voice names', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.ta.voiceName, 'ta-IN-Wavenet-B');
     assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.ta.voiceName, 'ta-IN-Wavenet-A');

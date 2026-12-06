@@ -16,7 +16,6 @@ import {
   stampRoundtableChapters,
   type RoundtableTurn,
 } from '../../shared/sevenAgentTypes.ts';
-import { chunkSpeechForTts } from '../research/comparative/routes.ts';
 import { persistRoot } from '../persist.ts';
 import {
   mixComparativeEpisode,
@@ -30,6 +29,7 @@ import {
   RoundtableMixCancelledError,
   synthesizeRoundtableStudioVoice,
 } from './roundtableVoices.ts';
+import type { BayanTtsProvider } from './bayanVoices.ts';
 
 export interface RoundtablePremixResult {
   ok: boolean;
@@ -52,8 +52,11 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 /** In-flight dedupe so Stage-2 schedule + client prefetch share one Google fan-out. */
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
-/** Bump when voice map / mastering knobs change so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v2-google-chirp-bed21';
+/** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
+const PREMIX_CACHE_VERSION = 'rt-premix-v3-google-chirp-bed21-ids';
+
+/** Google Cloud TTS sync input budget is 5,000 bytes — leave headroom for UTF-8. */
+export const GOOGLE_TTS_MAX_INPUT_BYTES = 4500;
 
 function cacheDir(): string {
   const dir = path.join(persistRoot(), 'audio-cache', 'roundtable-premix');
@@ -80,12 +83,70 @@ function voiceSettingsFingerprint(lang: Lang): string {
   }).join('|');
 }
 
+/**
+ * Byte-aware splitter for Google Cloud TTS (5k byte sync limit).
+ * Tamil/Sinhala UTF-8 can be 3 bytes/char — char-only chunkers can overshoot.
+ */
+export function chunkSpeechForGoogleTts(
+  raw: string,
+  maxBytes = GOOGLE_TTS_MAX_INPUT_BYTES,
+): string[] {
+  const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return [];
+  const enc = new TextEncoder();
+  if (enc.encode(cleaned).byteLength <= maxBytes) return [cleaned];
+
+  const chunks: string[] = [];
+  let remaining = cleaned;
+  while (remaining) {
+    if (enc.encode(remaining).byteLength <= maxBytes) {
+      chunks.push(remaining);
+      break;
+    }
+    let lo = 1;
+    let hi = remaining.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (enc.encode(remaining.slice(0, mid)).byteLength <= maxBytes) lo = mid;
+      else hi = mid - 1;
+    }
+    let cut = Math.max(1, lo);
+    const window = remaining.slice(0, cut);
+    const breakAt = Math.max(
+      window.lastIndexOf('. '),
+      window.lastIndexOf('? '),
+      window.lastIndexOf('! '),
+      window.lastIndexOf('। '),
+      window.lastIndexOf(' '),
+    );
+    if (breakAt > cut * 0.4) cut = breakAt + 1;
+    const piece = remaining.slice(0, cut).trim();
+    if (!piece) {
+      chunks.push(remaining.slice(0, cut));
+      remaining = remaining.slice(cut).trim();
+      continue;
+    }
+    chunks.push(piece);
+    remaining = remaining.slice(cut).trim();
+  }
+  return chunks.filter(Boolean);
+}
+
 export function roundtableScriptDigest(
   turns: RoundtableTurn[],
   lang: Lang,
 ): string {
+  // Include stamped line ids + chapter/act so cue offsets / orb seeks stay aligned.
   const body = turns
-    .map(t => `${t.speaker}|${String(t.text || '').trim()}`)
+    .map(t =>
+      [
+        t.id || '',
+        t.chapter || '',
+        t.actId || '',
+        t.speaker,
+        String(t.text || '').trim(),
+      ].join('|'),
+    )
     .join('\n');
   const voices = voiceSettingsFingerprint(lang);
   return createHash('sha256')
@@ -167,12 +228,17 @@ interface ClipJob {
   text: string;
 }
 
+interface SynthClip extends MixSpeechClip {
+  provider: BayanTtsProvider;
+}
+
 async function buildClassicRoundtablePremixUncached(input: {
   turns: RoundtableTurn[];
   lang: Lang;
   dossierId: string | null;
   signal?: AbortSignal;
   digest: string;
+  bypassCache?: boolean;
 }): Promise<RoundtablePremixResult> {
   const started = Date.now();
   const { lang, dossierId, digest } = input;
@@ -183,7 +249,7 @@ async function buildClassicRoundtablePremixUncached(input: {
   for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
     const turn = stamped[turnIdx]!;
     const lineId = turn.id || `rt:${turnIdx}`;
-    const chunks = chunkSpeechForTts(turn.text);
+    const chunks = chunkSpeechForGoogleTts(turn.text);
     // Skip blank / whitespace-only turns — never queue empty TTS that throws.
     if (!chunks.length) continue;
     for (let i = 0; i < chunks.length; i++) {
@@ -234,7 +300,7 @@ async function buildClassicRoundtablePremixUncached(input: {
   const clips = await mapWithConcurrency(
     jobs,
     ROUNDTABLE_TTS_CONCURRENCY,
-    async (job): Promise<MixSpeechClip> => {
+    async (job): Promise<SynthClip> => {
       assertNotCancelled();
       const voice = await synthesizeRoundtableStudioVoice({
         text: job.text,
@@ -247,6 +313,7 @@ async function buildClassicRoundtablePremixUncached(input: {
         speaker: job.speaker,
         audioBase64: voice.audioBase64,
         mimeType: voice.mimeType,
+        provider: voice.provider,
       };
     },
   );
@@ -283,7 +350,17 @@ async function buildClassicRoundtablePremixUncached(input: {
     ttsConcurrency: ROUNDTABLE_TTS_CONCURRENCY,
     route: 'google-parallel-premix',
   };
-  writePremixCache(dossierId, lang, digest, result);
+
+  const usedOffline = clips.some(c => c.provider === 'offline-synth');
+  // Never durable-cache fixture tones or bypassCache benches.
+  if (!input.bypassCache && !usedOffline) {
+    writePremixCache(dossierId, lang, digest, result);
+  } else if (usedOffline) {
+    console.warn(
+      '[roundtable-premix] skipping durable cache — offline-synth fixture clips present',
+    );
+  }
+
   return result;
 }
 
@@ -336,6 +413,7 @@ export async function buildClassicRoundtablePremix(input: {
     dossierId,
     signal: honorSignal ? input.signal : undefined,
     digest,
+    bypassCache: input.bypassCache,
   }).finally(() => {
     if (inflightPremix.get(key) === work) inflightPremix.delete(key);
   });
