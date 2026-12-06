@@ -1025,75 +1025,103 @@ function agentsFromGeneratedPayload(
       keyPoints: generated.hadithPoints.slice(0, 4),
       citations: [generated.hadithRef || 'Kutub al-Sittah'],
     },
-    {
-      agentNumber: 3,
-      agentId: 'isnad_rijal',
-      ...headers.isnad_rijal,
-      verdictBadge: 'CHAIN & AUTHENTICITY AUDIT',
-      confidenceScore: '98.0%',
-      executiveHeadline: generated.isnadSummary.slice(0, 160),
-      arabicQuote:
-        generated.isnadArabic
-        || generated.hadithArabic
-        || 'إِنَّ هَذَا الْعِلْمَ دِينٌ فَانْظُرُوا عَمَّنْ تَأْخُذُونَ دِينَكُمْ',
-      arabicReference: generated.isnadRef || 'Rijal · Isnad discipline',
-      summary: generated.isnadSummary,
-      detailedAnalysis: generated.isnadAnalysis || generated.isnadSummary,
-      keyPoints: generated.isnadPoints.slice(0, 4),
-      citations: [generated.isnadRef || 'Rijal & Isnad Verification'],
-    },
-    {
-      agentNumber: 4,
-      agentId: 'fiqh_consensus',
-      ...headers.fiqh_consensus,
-      verdictBadge: 'CLASSICAL FIQH & CONSENSUS',
-      confidenceScore: '98.4%',
-      executiveHeadline: generated.fiqhSummary.slice(0, 160),
-      arabicQuote:
-        generated.fiqhArabic
-        || generated.quranArabic
-        || 'وَمَا كَانَ لِمُؤْمِنٍ وَلَا مُؤْمِنَةٍ إِذَا قَضَى ٱللَّهُ وَرَسُولُهُۥٓ أَمْرًا',
-      arabicReference: generated.fiqhRef || 'Four Sunni Schools · Classical Fiqh',
-      summary: generated.fiqhSummary,
-      detailedAnalysis: generated.fiqhAnalysis || generated.fiqhSummary,
-      keyPoints: generated.fiqhPoints.slice(0, 4),
-      citations: [generated.fiqhRef || 'Four Sunni Schools & Classical Fiqh Encyclopedias'],
-    },
-    {
-      agentNumber: 5,
-      agentId: 'linguistic_maqasid',
-      ...headers.linguistic_maqasid,
-      verdictBadge: 'MAQASID AL-SHARIAH',
-      confidenceScore: '97.5%',
-      executiveHeadline: generated.maqasidSummary.slice(0, 160),
-      arabicQuote:
-        generated.maqasidArabic
-        || generated.quranArabic
-        || 'يُرِيدُ ٱللَّهُ بِكُمُ ٱلْيُسْرَ وَلَا يُرِيدُ بِكُمُ ٱلْعُسْرَ',
-      arabicReference: generated.maqasidRef || 'Maqasid · Arabic morphology',
-      summary: generated.maqasidSummary,
-      detailedAnalysis: generated.maqasidAnalysis || generated.maqasidSummary,
-      keyPoints: generated.maqasidPoints.slice(0, 4),
-      citations: [generated.maqasidRef || 'Maqasid al-Shariah & Classical Lexicons'],
-    },
-    {
-      agentNumber: 6,
-      agentId: 'modern_science',
-      ...headers.modern_science,
-      verdictBadge: '🔬 1 STEP AHEAD OF MODERN SCIENCE',
-      confidenceScore: '98.2%',
-      isScienceSpotlight: true,
-      executiveHeadline: generated.scienceHeadline || generated.scienceSummary.slice(0, 160),
-      arabicQuote:
-        generated.scienceArabic
-        || generated.quranArabic
-        || 'سَنُرِيهِمْ ءَايَٰتِنَا فِى ٱلْءَافَاقِ وَفِىٓ أَنفُسِهِمْ',
-      arabicReference: generated.scienceRef || 'Qur’an 41:53 · Empirical foresight',
-      summary: generated.scienceSummary,
-      detailedAnalysis: generated.scienceAnalysis || generated.scienceSummary,
-      keyPoints: generated.sciencePoints.slice(0, 4),
-      citations: ['Empirical Physiology, Medicine & Behavioral Science'],
-    },
+    (() => {
+      const isnadQuote = generated.isnadArabic
+        ? { quote: generated.isnadArabic, ref: generated.isnadRef || 'Rijal · Isnad discipline' }
+        : generated.hadithArabic
+          ? { quote: generated.hadithArabic, ref: generated.hadithRef || 'Kutub al-Sittah' }
+          : {
+              quote: 'إِنَّ هَذَا الْعِلْمَ دِينٌ فَانْظُرُوا عَمَّنْ تَأْخُذُونَ دِينَكُمْ',
+              ref: 'Rijal · Isnad discipline',
+            };
+      return {
+        agentNumber: 3 as const,
+        agentId: 'isnad_rijal' as const,
+        ...headers.isnad_rijal,
+        verdictBadge: 'CHAIN & AUTHENTICITY AUDIT',
+        confidenceScore: '98.0%',
+        executiveHeadline: generated.isnadSummary.slice(0, 160),
+        arabicQuote: isnadQuote.quote,
+        arabicReference: isnadQuote.ref,
+        summary: generated.isnadSummary,
+        detailedAnalysis: generated.isnadAnalysis || generated.isnadSummary,
+        keyPoints: generated.isnadPoints.slice(0, 4),
+        citations: [isnadQuote.ref],
+      };
+    })(),
+    (() => {
+      const fiqhQuote = generated.fiqhArabic
+        ? { quote: generated.fiqhArabic, ref: generated.fiqhRef || 'Four Sunni Schools · Classical Fiqh' }
+        : generated.quranArabic
+          ? { quote: generated.quranArabic, ref: generated.quranRef || 'Primary Qur’anic Guidance' }
+          : {
+              quote: 'وَمَا كَانَ لِمُؤْمِنٍ وَلَا مُؤْمِنَةٍ إِذَا قَضَى ٱللَّهُ وَرَسُولُهُۥٓ أَمْرًا',
+              ref: 'Four Sunni Schools · Classical Fiqh',
+            };
+      return {
+        agentNumber: 4 as const,
+        agentId: 'fiqh_consensus' as const,
+        ...headers.fiqh_consensus,
+        verdictBadge: 'CLASSICAL FIQH & CONSENSUS',
+        confidenceScore: '98.4%',
+        executiveHeadline: generated.fiqhSummary.slice(0, 160),
+        arabicQuote: fiqhQuote.quote,
+        arabicReference: fiqhQuote.ref,
+        summary: generated.fiqhSummary,
+        detailedAnalysis: generated.fiqhAnalysis || generated.fiqhSummary,
+        keyPoints: generated.fiqhPoints.slice(0, 4),
+        citations: [fiqhQuote.ref],
+      };
+    })(),
+    (() => {
+      const maqasidQuote = generated.maqasidArabic
+        ? { quote: generated.maqasidArabic, ref: generated.maqasidRef || 'Maqasid · Arabic morphology' }
+        : generated.quranArabic
+          ? { quote: generated.quranArabic, ref: generated.quranRef || 'Primary Qur’anic Guidance' }
+          : {
+              quote: 'يُرِيدُ ٱللَّهُ بِكُمُ ٱلْيُسْرَ وَلَا يُرِيدُ بِكُمُ ٱلْعُسْرَ',
+              ref: 'Qur’an 2:185 · Maqasid ease',
+            };
+      return {
+        agentNumber: 5 as const,
+        agentId: 'linguistic_maqasid' as const,
+        ...headers.linguistic_maqasid,
+        verdictBadge: 'MAQASID AL-SHARIAH',
+        confidenceScore: '97.5%',
+        executiveHeadline: generated.maqasidSummary.slice(0, 160),
+        arabicQuote: maqasidQuote.quote,
+        arabicReference: maqasidQuote.ref,
+        summary: generated.maqasidSummary,
+        detailedAnalysis: generated.maqasidAnalysis || generated.maqasidSummary,
+        keyPoints: generated.maqasidPoints.slice(0, 4),
+        citations: [maqasidQuote.ref],
+      };
+    })(),
+    (() => {
+      const scienceQuote = generated.scienceArabic
+        ? { quote: generated.scienceArabic, ref: generated.scienceRef || 'Empirical foresight' }
+        : generated.quranArabic
+          ? { quote: generated.quranArabic, ref: generated.quranRef || 'Primary Qur’anic Guidance' }
+          : {
+              quote: 'سَنُرِيهِمْ ءَايَٰتِنَا فِى ٱلْءَافَاقِ وَفِىٓ أَنفُسِهِمْ',
+              ref: 'Qur’an 41:53 · Empirical foresight',
+            };
+      return {
+        agentNumber: 6 as const,
+        agentId: 'modern_science' as const,
+        ...headers.modern_science,
+        verdictBadge: '🔬 1 STEP AHEAD OF MODERN SCIENCE',
+        confidenceScore: '98.2%',
+        isScienceSpotlight: true,
+        executiveHeadline: generated.scienceHeadline || generated.scienceSummary.slice(0, 160),
+        arabicQuote: scienceQuote.quote,
+        arabicReference: scienceQuote.ref,
+        summary: generated.scienceSummary,
+        detailedAnalysis: generated.scienceAnalysis || generated.scienceSummary,
+        keyPoints: generated.sciencePoints.slice(0, 4),
+        citations: ['Empirical Physiology, Medicine & Behavioral Science'],
+      };
+    })(),
     {
       agentNumber: 7,
       agentId: 'executive_synthesis',

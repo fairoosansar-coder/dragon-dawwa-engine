@@ -67,8 +67,11 @@ describe('Card B studio cleanup (DD-240)', () => {
     assert.match(seven, /fiqhArabic/);
     assert.match(seven, /maqasidArabic/);
     assert.match(seven, /Agents 01–06 detailedAnalysis MUST be multi-paragraph/);
-    assert.match(seven, /arabicQuote:\s*\n\s*generated\.isnadArabic/);
-    assert.match(seven, /arabicQuote:\s*\n\s*generated\.fiqhArabic/);
-    assert.match(seven, /arabicQuote:\s*\n\s*generated\.maqasidArabic/);
+    assert.match(seven, /generated\.isnadArabic/);
+    assert.match(seven, /generated\.fiqhArabic/);
+    assert.match(seven, /generated\.maqasidArabic/);
+    // Fallback quote/ref must stay paired (Codex P2) — quranArabic carries quranRef, not a fixed 41:53.
+    assert.match(seven, /quote: generated\.quranArabic, ref: generated\.quranRef/);
+    assert.match(seven, /Qur’an 41:53 · Empirical foresight/);
   });
 });
