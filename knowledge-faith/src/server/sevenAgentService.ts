@@ -75,7 +75,9 @@ function withSevenAgentStudioAudio(
   };
 }
 import {
+  AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS,
   AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
+  DIRECT_MORAL_AND_LEGAL_CLARITY,
   dossierLanguageInstruction,
   LIVE_DOSSIER_OUTPUT_SCHEMA,
   parallelRequestForDesk,
@@ -754,16 +756,18 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     'Produce the Dragon Dawwa TWO-STAGE deep-synthesis dossier as JSON (Stage 1 = Agents 01–06 primary-text depth; Stage 2 = Agent 07 Spoken Bayan 800–1200 words).',
     'Lead the Hikmah Synthesis with a direct Core Verdict / Core Insight sentence that answers the seeker first — no throat-clearing.',
     subQuestionBlock,
-    'Agent 01: exact Surah:Ayah + Arabic + translation + Ibn Kathīr / al-Ṭabarī / al-Qurṭubī when opened + Asbab al-Nuzul / Historical Context.',
-    'Agent 02: Bukhari / Muslim / Sunan (or Kutub al-Sittah) numbers + Arabic Hadith matn + transmission context + grade/locator when opened.',
+    'Agent 01: exact Surah:Ayah + Arabic + translation + Ibn Kathīr / al-Ṭabarī / al-Qurṭubī when opened + Asbab al-Nuzul / Historical Context; when DIRECT MORAL & LEGAL CLARITY applies, lead with the Qur’anic Halal/Haram ruling (incl. Al-Ma’idah 5:2 when assisting/funding sin is at issue).',
+    'Agent 02: Bukhari / Muslim / Sunan (or Kutub al-Sittah) numbers + Arabic Hadith matn + transmission context + grade/locator when opened; apply AGENT 02 TOPIC-SPECIFIC HADITH ANCHORS (question-matched numbers — e.g. Bukhari 1395/1458 for Zakat; Bukhari 5885 / Abu Dawud 4462 for same-sex / gender imitation — never generic pillar padding).',
     'Agent 03: evaluate the SPECIFIC Isnad/Rijal from Agent 02 (named narrators + jarh/ta‘dil) — no boilerplate about isnad science in general.',
-    'Agent 04: four Madhhabs (Hanafi, Maliki, Shafi‘i, Hanbali) + Shurut + Usul from opened fiqh.',
+    'Agent 04: four Madhhabs (Hanafi, Maliki, Shafi‘i, Hanbali) + Shurut + Usul from opened fiqh; when DIRECT MORAL & LEGAL CLARITY applies, state the classical Halal/Haram / Ijma’ ruling FIRST before humanitarian or Da’wah nuance.',
     'Agent 05: Arabic roots/morphology + Maqasid covering Hifz al-Din / Nafs / Nasl / Aql / Mal as relevant.',
     'Agent 06: empirical fields + mechanisms + discovery milestones (1 Step Ahead of Modern Science) — never replace revelation.',
     'Qur’an citations MUST include Arabic + translation + Surah:Ayah. Hadith citations MUST include collection, book/chapter when opened, number, grade, and a Sunnah.com-style locator when available (HadeethEnc for lookup).',
     'Keep Agents 01–07 roles distinct per LIVE_DOSSIER_OUTPUT_SCHEMA. Label historical context as “Asbab al-Nuzul / Historical Context” (localized), never “ASBB”.',
     'Agents 01–06 detailedAnalysis MUST be multi-paragraph (≥2 paragraphs, ≥120 chars) — never a one-line echo of summary. Include primary Arabic/scripture blockquotes: quranArabic/quranRef, hadithArabic/hadithRef, and when opened isnadArabic/isnadRef, fiqhArabic/fiqhRef, maqasidArabic/maqasidRef (scienceArabic/scienceRef optional).',
     'Analyze with rigorous classical Islamic scholarship (Qur’an, Kutub al-Sittah, Isnad authenticity, 4 Sunni Fiqh schools, Arabic Maqasid) AND Modern Science foresight (1 step ahead).',
+    DIRECT_MORAL_AND_LEGAL_CLARITY,
+    AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS,
     RATIONAL_CIVILIZATIONAL_PROOF_DNA,
     LIVE_DOSSIER_OUTPUT_SCHEMA,
     dossierLanguageInstruction(language),
@@ -780,7 +784,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     '',
     'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadArabic, isnadRef, isnadPoints, isnadAnalysis, fiqhSummary, fiqhArabic, fiqhRef, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidArabic, maqasidRef, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceArabic, scienceRef, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
     'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
-    'Agent 07 Islamic Bayan — Shaykh Yusuf al-Azhari (spoken discourse for Listen-to-Full-Bayan TTS). Four flowing spoken movements: bayanOpening = Opening Hook (Bismillah/Alhamdulillah spirit + human hook); bayanAnchor = Qur’an & Sunnah Anchor (verified verses + authentic Hadith + isnad certainty in flowing spoken prose); bayanHikmah = Practical Fiqh/Aqeedah Balance (fiqh ruling + maqasid wisdom); bayanNaseehah = Heartfelt Naseehah (modern foresight + moving call to action). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English). Prefer breath pauses (...) and em dashes (—) in spoken Bayan/Roundtable phrasing.',
+    'Agent 07 Islamic Bayan — Shaykh Yusuf al-Azhari (spoken discourse for Listen-to-Full-Bayan TTS). Four flowing spoken movements: bayanOpening = Opening Hook (Bismillah/Alhamdulillah spirit + human hook); bayanAnchor = Qur’an & Sunnah Anchor (verified verses + authentic Hadith + isnad certainty in flowing spoken prose); bayanHikmah = Practical Fiqh/Aqeedah Balance (fiqh ruling + maqasid wisdom); bayanNaseehah = Heartfelt Naseehah (modern foresight + moving call to action). When DIRECT MORAL & LEGAL CLARITY applies, Opening Hook / Qur’an & Sunnah Anchor MUST state the classical Halal/Haram ruling and Al-Ma’idah 5:2 before financial or humanitarian exceptions. Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English). Prefer breath pauses (...) and em dashes (—) in spoken Bayan/Roundtable phrasing.',
     language === 'ta' ? AGENT07_TAMIL_SPOKEN_BAYAN_STYLE : '',
     'All prose fields (summaries, analyses, points, science pillars, Bayan, executive text) MUST be in the active UI language with ZERO English leakage when lang is ta or si. Keep quranArabic/hadithArabic in original Arabic.',
   ].filter(Boolean).join('\n');
@@ -1455,6 +1459,8 @@ async function generateRoundtableAfterSynthesis(
     'Keep 100% of verified Qur’an, Hadith/Isnad, Fiqh, Maqasid, and 1-Step-Ahead-of-Modern-Science depth — never dilute scholarship for drama.',
     'Documentary craft: Classic High-Energy 8-Voice Scholarly Roundtable. Open with a vivid human moment or scriptural/historical parable before abstract terms. Steel-man one critic’s objection, then answer it from opened evidence.',
     'Restore energetic roles: Brother Feroz (Host) cross-examines with mid-episode interruptions and skepticism (“Wait a second…” / “ஒரு நிமிஷம் ஷேக்…” / “පොඩ්ඩක් ඉන්න…”). Include ALL 7 named specialists when their cards have opened evidence — each voiced by their canonical voice: Dr. Layla al-Kasimi (Qur’an & Tafsir), Dr. Tariq al-Mansoor (Hadith & Sunnah), Shaykh Imran al-Hasani (Isnad & Rijal — evaluate Agent 02’s specific chain), Shaykh Farhan al-Rashed (Fiqh & Usul), Dr. Amina al-Kindi (Maqasid & Arabic), Dr. Zainab al-Mubarak (Modern Science), Shaykh Yusuf al-Azhari (Master Bayan & Synthesis). Specialists may answer each other directly. Natural banter and sharp pushback — never stiff lecture paragraphs or EN stubs when lang is ta/si. Never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah.',
+    DIRECT_MORAL_AND_LEGAL_CLARITY,
+    'Stage-2 Roundtable: Agents 01, 02, 04, and 07 must keep the classical Halal/Haram ruling audible and unsoftened when DIRECT MORAL & LEGAL CLARITY applies; never omit the prohibition of same-sex acts or assisting in sin when that is the seeker’s ask.',
     'Audio cues travel as separate metadata — NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions inside spoken turn text. TTS must never read cues aloud.',
     'Spoken prosody: breath pauses as ellipses (...) and em dashes (—) for conversational asides — never SSML or [pause] tags.',
     'Use a brief locator from the evidence when it matters. Keep citations and full quotations in the report rather than reciting a bibliography.',
@@ -2365,7 +2371,7 @@ export async function runSevenAgentResearch(
   // v3: bust pre-translate-on-miss / pre-shared-budget ta boards that hung or leaked EN stubs.
   const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v3' : '';
   const hash = createHash('sha256')
-    .update(`seven-agent-v9|${lang}|${cacheIdentity}${taBayanRevision}`)
+    .update(`seven-agent-v10|${lang}|${cacheIdentity}${taBayanRevision}`)
     .digest('hex')
     .slice(0, 32);
   const stableId = modernMatch

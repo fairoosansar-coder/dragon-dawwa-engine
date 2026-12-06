@@ -212,6 +212,6 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(server, /synthesizeRoundtableStudioVoice/);
     assert.match(service, /maxTokens:\s*16384/);
     assert.match(service, /maxTokens:\s*8192/);
-    assert.match(service, /seven-agent-v9/);
+    assert.match(service, /seven-agent-v10/);
   });
 });
