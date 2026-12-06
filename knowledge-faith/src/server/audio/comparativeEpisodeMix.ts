@@ -57,6 +57,11 @@ export interface ComparativeMixReport {
   detail: string;
   /** Machine-readable reason when ok=false (UI / ops). */
   failCode?: MixFailCode;
+  /**
+   * When the Roundtable `seven:music:opening-hum` bed was stream_loop'd,
+   * the extended bed length in seconds (≈ speechDuration).
+   */
+  fullBedExtendedSec?: number;
 }
 
 /** Keep cue filenames inside the work dir — never interpolate raw client ids. */
@@ -538,12 +543,11 @@ export async function mixComparativeEpisode(input: {
       /** Continuous under-speech bed spanning the whole episode (radio channel feel). */
       fullBed?: boolean;
     };
-    // Only the designated opening vocal/duff bed loops full-episode.
-    // Scene-anchored music cues (comparative acts, mid-show beds) keep placement/duration.
-    const isFullEpisodeBed = (cue: ComparativeStudioCue): boolean => {
-      if (cue.type !== 'music') return false;
-      return /opening-hum|music:opening(?:-hum)?\b/i.test(cue.id);
-    };
+    // Only the seven-agent Roundtable opening bed loops full-episode.
+    // Comparative `cue:music:opening-hum` and scene-anchored music keep placement/duration.
+    const isFullEpisodeBed = (cue: ComparativeStudioCue): boolean =>
+      cue.type === 'music' && cue.id.includes('seven:music:opening-hum');
+    let fullBedExtendedSec: number | undefined;
     const placed: PlacedCue[] = [];
     const cueList = input.cues ?? [];
     for (let cueIdx = 0; cueIdx < cueList.length; cueIdx++) {
@@ -568,6 +572,7 @@ export async function mixComparativeEpisode(input: {
       writeB64(raw, generated.audioBase64);
       if (!(await toPcmWav(raw, wav))) continue;
       let cueDur = (await runFfprobeDurationSeconds(wav)) || cue.durationSeconds || 3;
+      const seedDur = cueDur;
       const fullBed = isFullEpisodeBed(cue);
       let placedFile = wav;
 
@@ -592,6 +597,10 @@ export async function mixComparativeEpisode(input: {
         if (bedExtend.code === 0 && existsSync(bedFull)) {
           placedFile = bedFull;
           cueDur = speechDuration;
+          fullBedExtendedSec = speechDuration;
+          console.info(
+            `[studio-mix] full-bed loop seven:music:opening-hum seed=${seedDur.toFixed(2)}s → ${speechDuration.toFixed(2)}s`,
+          );
         }
       }
 
@@ -693,6 +702,10 @@ export async function mixComparativeEpisode(input: {
     }
 
     const out = readFileSync(mastered);
+    const bedNote =
+      typeof fullBedExtendedSec === 'number'
+        ? ` Full-bed loop=${fullBedExtendedSec.toFixed(2)}s (seven:music:opening-hum).`
+        : '';
     return {
       ok: true,
       engine: 'ffmpeg',
@@ -702,7 +715,8 @@ export async function mixComparativeEpisode(input: {
       gapMs,
       cuesUsed,
       speechTimings,
-      detail: `Mixed ${speechWavs.length}/${input.clips.length} speech clip(s) with ${cuesUsed.length} cue(s); loudness=${loudness.filter} target ${loudnessTargetLufs} LUFS.${skipNote}`,
+      fullBedExtendedSec,
+      detail: `Mixed ${speechWavs.length}/${input.clips.length} speech clip(s) with ${cuesUsed.length} cue(s); loudness=${loudness.filter} target ${loudnessTargetLufs} LUFS.${skipNote}${bedNote}`,
     };
   } finally {
     cleanupWork(work);

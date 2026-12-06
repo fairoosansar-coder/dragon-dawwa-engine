@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import {
   copyWavIfValid,
   ffmpegAvailable,
+  runFfmpeg,
   wavHeaderDurationSeconds,
   writeSilenceWavNode,
 } from '../src/server/audio/ffmpegTools.ts';
@@ -154,6 +155,105 @@ describe('ffmpeg mix tools', () => {
     assert.equal(mix.ok, false);
     assert.equal(mix.failCode, 'EMPTY_TTS');
     assert.match(mix.detail, /EMPTY_TTS|refusing empty episode/);
+  });
+
+  it('stream_loops seven:music:opening-hum beyond the seed clip for Roundtable', async () => {
+    assert.equal(ffmpegAvailable(), true);
+    const clips = Array.from({ length: 5 }, (_, i) => ({
+      lineId: `rt:${i}`,
+      speaker: `Speaker ${i}`,
+      audioBase64: stereoToneWavBase64(0.85, 190 + i * 12),
+      mimeType: 'audio/wav',
+    }));
+    const mix = await mixComparativeEpisode({
+      clips,
+      gapMs: 350,
+      bedDb: -21,
+      chimeDb: -15,
+      cues: [
+        {
+          id: 'seven:music:opening-hum',
+          type: 'music',
+          prompt:
+            'soft a cappella vocal hum with gentle duff pulse, no melodic instruments',
+          durationSeconds: 1,
+          beforeLineId: 'rt:0',
+          label: 'Vocal & Duff Bed',
+          actId: 'opening_scene',
+        },
+      ],
+    });
+    assert.equal(mix.ok, true, mix.detail);
+    assert.ok(
+      typeof mix.fullBedExtendedSec === 'number' && mix.fullBedExtendedSec > 3.5,
+      `expected full-bed loop > seed (1s), got ${mix.fullBedExtendedSec}`,
+    );
+    assert.match(mix.detail, /Full-bed loop=/);
+    // Speech timeline alone is already > seed; bed must have been extended to match it.
+    const speechSpan =
+      (mix.speechTimings.at(-1)?.offsetSec ?? 0)
+      + (mix.speechTimings.at(-1)?.durationSec ?? 0);
+    assert.ok(Math.abs((mix.fullBedExtendedSec ?? 0) - speechSpan) < 0.35);
+
+    // Late speech-gap energy must remain audible (bed still present beyond 1s seed).
+    const prev = mix.speechTimings[mix.speechTimings.length - 2]!;
+    const last = mix.speechTimings[mix.speechTimings.length - 1]!;
+    const gapStart = prev.offsetSec + prev.durationSec;
+    const gapMid = gapStart + Math.max(0.05, (last.offsetSec - gapStart) / 2);
+    assert.ok(gapMid > 1.2, `late gap should sit past seed clip (${gapMid})`);
+    const dir = mkdtempSync(path.join(tmpdir(), 'dd-bed-late-'));
+    try {
+      const master = path.join(dir, 'master.mp3');
+      const slice = path.join(dir, 'late-gap.wav');
+      writeFileSync(master, Buffer.from(mix.audioBase64!, 'base64'));
+      const cut = await runFfmpeg([
+        '-i', master,
+        '-ss', String(gapMid),
+        '-t', '0.12',
+        '-ac', '1',
+        '-ar', '44100',
+        '-c:a', 'pcm_s16le',
+        slice,
+      ]);
+      assert.equal(cut.code, 0, cut.stderr.slice(0, 160));
+      const pcm = readFileSync(slice);
+      let peak = 0;
+      for (let i = 44; i + 1 < pcm.length; i += 2) {
+        const sample = Math.abs(pcm.readInt16LE(i));
+        if (sample > peak) peak = sample;
+      }
+      assert.ok(peak > 80, `expected audible bed in late gap, peak=${peak}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not full-loop comparative cue:music:opening-hum', async () => {
+    assert.equal(ffmpegAvailable(), true);
+    const clips = Array.from({ length: 3 }, (_, i) => ({
+      lineId: `cmp:${i}`,
+      speaker: `Speaker ${i}`,
+      audioBase64: stereoToneWavBase64(0.7, 200 + i * 10),
+      mimeType: 'audio/wav',
+    }));
+    const mix = await mixComparativeEpisode({
+      clips,
+      gapMs: 300,
+      cues: [
+        {
+          id: 'cue:music:opening-hum',
+          type: 'music',
+          prompt: 'soft vocal hum pad under comparative opening',
+          durationSeconds: 1,
+          beforeLineId: 'cmp:0',
+          label: 'Bed: Subtle vocal hum',
+          actId: 'opening_scene',
+        },
+      ],
+    });
+    assert.equal(mix.ok, true, mix.detail);
+    assert.equal(mix.fullBedExtendedSec, undefined);
+    assert.equal(/Full-bed loop=/.test(mix.detail), false);
   });
 
   it('ships railpack.json with ffmpeg deploy apt package', () => {
