@@ -2,8 +2,8 @@
  * Two-card Studio Pack for Islamic Knowledge Hub:
  * Card B first — Live Acoustic Stage orbs + Classic High-Energy 7-Agent Roundtable
  * Card A after — Meditative Bayan (dual-voice / Agent 07)
- * Both cards independently minimize without affecting the other.
- * Removes loose/duplicate Listen controls by owning play/pause/speed/download here.
+ * Play uses line-by-line ElevenLabs (first line ASAP + prefetch next); full mixes
+ * stay for MP3 download / warm Card B premix. Both cards minimize independently.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,12 +17,17 @@ import {
   Play,
   Radio,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import {
   bindExternalStop,
   claimPlayback,
 } from '../../lib/audio.ts';
+import {
+  useLineByLineTts,
+} from '../../lib/lineByLineTts.ts';
 import { profileFontClass } from '../../lib/typography.ts';
+import type { HadithPlaybackSpeed } from '../../shared/hadithVoices.ts';
 import {
   bayanAmbientPillLabel,
   bayanMovementHeading,
@@ -45,6 +50,20 @@ import { AudioLoadingSpinner } from '../AudioLoadingSpinner.tsx';
 type PackCard = 'bayan' | 'roundtable';
 type BayanSpeed = 0.9 | 1;
 type RoundtableSpeed = 1 | 1.15;
+
+/** Map Card A 0.9× onto Hadith LBL speeds (0.85 | 1 | 1.15). */
+function toLblSpeed(speed: number): HadithPlaybackSpeed {
+  if (speed < 0.95) return 0.85;
+  if (speed > 1.05) return 1.15;
+  return 1;
+}
+
+/** Dual-voice Bayan seats → registry Chris (Host) / Brian (Yusuf). */
+function bayanSpeakerForRole(role: BayanVoiceRole): string {
+  return role === 'presenter' ? 'Brother Feroz (Host)' : 'Shaykh Yusuf al-Azhari';
+}
+
+const TTS_FIRST_LINE_TIMEOUT_MS = 12_000;
 
 interface MixTiming {
   lineId?: string;
@@ -175,6 +194,11 @@ export function UnifiedStudioPack({
     [roundtableTurns, lang],
   );
 
+  const packSessionPrefix = `studio-pack:${dossier.id || 'episode'}:`;
+  const bayanSessionId = `${packSessionPrefix}bayan`;
+  const roundtableLblSessionId = `${packSessionPrefix}roundtable-lbl`;
+  const lineTts = useLineByLineTts(packSessionPrefix);
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
   const requestGenRef = useRef(0);
@@ -188,7 +212,15 @@ export function UnifiedStudioPack({
     timings: MixTiming[];
     detail: string | null;
   } | null>(null);
+  /** Soft-prefetched Card A mix — download only; Play never waits on this. */
+  const bayanMixRef = useRef<{
+    audioBase64: string;
+    mimeType: string;
+    timings: MixTiming[];
+    detail: string | null;
+  } | null>(null);
   const prefetchGenRef = useRef(0);
+  const bayanPrefetchGenRef = useRef(0);
 
   const [activeCard, setActiveCard] = useState<PackCard | null>(null);
   const [busyCard, setBusyCard] = useState<PackCard | null>(null);
@@ -207,6 +239,24 @@ export function UnifiedStudioPack({
     audioBase64: string;
     mimeType: string;
   } | null>(null);
+  const [podcastFocused, setPodcastFocused] = useState(false);
+
+  const bayanLblActive =
+    lineTts.sessionId === bayanSessionId && lineTts.status !== 'idle';
+  const bayanLblPlaying = lineTts.isPlayingSession(bayanSessionId);
+  const bayanLblLoading = lineTts.isLoadingSession(bayanSessionId);
+  const rtLblActive =
+    lineTts.sessionId === roundtableLblSessionId && lineTts.status !== 'idle';
+  const rtLblPlaying = lineTts.isPlayingSession(roundtableLblSessionId);
+  const rtLblLoading = lineTts.isLoadingSession(roundtableLblSessionId);
+
+  const bayanIsPlaying =
+    (activeCard === 'bayan' && playing) || bayanLblPlaying;
+  const bayanIsLoading = busyCard === 'bayan' || bayanLblLoading;
+  const roundtableIsPlaying =
+    (activeCard === 'roundtable' && playing) || rtLblPlaying;
+  const roundtableIsLoading = busyCard === 'roundtable' || rtLblLoading;
+  const stagePlaying = roundtableIsPlaying || podcastFocused;
 
   const stopLocalElement = () => {
     if (audioRef.current) {
@@ -234,17 +284,25 @@ export function UnifiedStudioPack({
   const resetPackState = () => {
     requestGenRef.current += 1;
     prefetchGenRef.current += 1;
+    bayanPrefetchGenRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     stopPlayback();
     revokeUrl();
     timingsRef.current = [];
     roundtablePremixRef.current = null;
+    bayanMixRef.current = null;
+    if (
+      lineTts.sessionId?.startsWith(packSessionPrefix)
+    ) {
+      lineTts.stop();
+    }
     setBusyCard(null);
     setDetail(null);
     setDownloadPayload(null);
     setChapterLabel('');
     setSpeakerLabel('');
+    setPodcastFocused(false);
   };
 
   useEffect(() => {
@@ -259,6 +317,65 @@ export function UnifiedStudioPack({
     resetPackState();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dossier.id, lang]);
+
+  // Mirror line-by-line progress into Card A / Card B chapter + speaker badges.
+  useEffect(() => {
+    if (bayanLblActive && lineTts.currentSourceIndex >= 0) {
+      const seg = bayanSegments[lineTts.currentSourceIndex];
+      if (seg) {
+        setActiveCard('bayan');
+        activeCardRef.current = 'bayan';
+        setActiveTurn(lineTts.currentSourceIndex);
+        setChapterLabel(bayanMovementHeading(seg.movementId, lang));
+        setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+      }
+      return;
+    }
+    if (rtLblActive && lineTts.currentSourceIndex >= 0) {
+      const turnIdx = lineTts.currentSourceIndex;
+      const turn = roundtableTurns[turnIdx];
+      setActiveCard('roundtable');
+      activeCardRef.current = 'roundtable';
+      setActiveTurn(turnIdx);
+      setChapterLabel(turn?.chapter || chapterPills[0]?.label || 'Opening');
+      setSpeakerLabel(turn?.speaker || 'Brother Feroz (Host)');
+      setPodcastFocused(true);
+    }
+  }, [
+    bayanLblActive,
+    rtLblActive,
+    lineTts.currentSourceIndex,
+    bayanSegments,
+    roundtableTurns,
+    chapterPills,
+    lang,
+  ]);
+
+  // Honest timeout — never leave இயக்கு spinning forever.
+  useEffect(() => {
+    if (!bayanLblLoading && !rtLblLoading) return;
+    const which: PackCard = bayanLblLoading ? 'bayan' : 'roundtable';
+    const timer = window.setTimeout(() => {
+      const snap = lineTts;
+      const stillLoading =
+        which === 'bayan'
+          ? snap.isLoadingSession(bayanSessionId)
+          : snap.isLoadingSession(roundtableLblSessionId);
+      if (!stillLoading) return;
+      snap.stop();
+      setDetail(
+        lang === 'ta'
+          ? 'குரல் தோல்வி — இயக்கு மீண்டும் அழுத்தவும்'
+          : lang === 'si'
+            ? 'හඬ අසාර්ථකයි — නැවත Play ඔබන්න'
+            : 'Voice failed — tap Play to retry',
+      );
+      setBusyCard(null);
+    }, TTS_FIRST_LINE_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+    // Intentionally omit lineTts identity — only loading flags / session ids matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bayanLblLoading, rtLblLoading, bayanSessionId, roundtableLblSessionId, lang]);
 
   // After Stage-2 / when turns land: soft-prefetch Card B premix (does not toggle busy UI).
   useEffect(() => {
@@ -405,12 +522,211 @@ export function UnifiedStudioPack({
     void audio.play().then(() => setPlaying(true)).catch(() => undefined);
   };
 
+  const softPrefetchBayanMix = () => {
+    if (disabled || !bayanSegments.length) return;
+    if (bayanMixRef.current) {
+      setDownloadPayload({
+        card: 'bayan',
+        audioBase64: bayanMixRef.current.audioBase64,
+        mimeType: bayanMixRef.current.mimeType,
+      });
+      return;
+    }
+    const gen = ++bayanPrefetchGenRef.current;
+    const abort = new AbortController();
+    void (async () => {
+      try {
+        const res = await fetch('/api/research/seven-agents/bayan-mix', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          signal: abort.signal,
+          body: JSON.stringify({
+            lang,
+            dossierId: dossier.id,
+            islamicBayan: dossier.islamicBayan,
+            verdictHeadline: dossier.verdictHeadline,
+            executiveSummary: dossier.executiveSummary,
+          }),
+        });
+        if (!res.ok || gen !== bayanPrefetchGenRef.current) return;
+        const json = await res.json();
+        const mix = json.mix;
+        if (!mix?.ok || !mix.audioBase64) return;
+        if (gen !== bayanPrefetchGenRef.current) return;
+        bayanMixRef.current = {
+          audioBase64: mix.audioBase64,
+          mimeType: mix.mimeType || 'audio/mpeg',
+          timings: (mix.speechTimings || []).map((t: MixTiming) => t),
+          detail: mix.detail || null,
+        };
+        setDownloadPayload({
+          card: 'bayan',
+          audioBase64: mix.audioBase64,
+          mimeType: mix.mimeType || 'audio/mpeg',
+        });
+      } catch {
+        /* download soft-prefetch — Play already uses line-by-line */
+      }
+    })();
+  };
+
+  const startBayanLineByLine = () => {
+    if (!bayanSegments.length) {
+      setDetail(
+        lang === 'ta'
+          ? 'பயான் உரை இல்லை'
+          : lang === 'si'
+            ? 'බයාන් පෙළ නැත'
+            : 'No Bayan text available',
+      );
+      return;
+    }
+    claimPlayback();
+    stopPlayback();
+    setBusyCard(null);
+    setActiveCard('bayan');
+    activeCardRef.current = 'bayan';
+    setPodcastFocused(false);
+    setDetail(
+      lang === 'ta'
+        ? 'வரிக்கு வரி குரல்…'
+        : lang === 'si'
+          ? 'පේළි අනුව හඬ…'
+          : 'Line-by-line voice…',
+    );
+    void lineTts.start({
+      sessionId: bayanSessionId,
+      lines: bayanSegments.map(seg => seg.text),
+      lineSpeakers: bayanSegments.map(seg => bayanSpeakerForRole(seg.role)),
+      lang,
+      speed: toLblSpeed(bayanSpeed),
+    });
+    softPrefetchBayanMix();
+  };
+
+  const startRoundtableLineByLine = (startTurnIdx = 0) => {
+    const lines = roundtableTurns.map(t => t.text);
+    const lineSpeakers = roundtableTurns.map(t => t.speaker);
+    if (!lines.some(t => t.trim())) return;
+    claimPlayback();
+    stopPlayback();
+    setBusyCard(null);
+    setActiveCard('roundtable');
+    activeCardRef.current = 'roundtable';
+    setPodcastFocused(true);
+    setRoundtableExpanded(true);
+    setDetail(
+      lang === 'ta'
+        ? 'வரிக்கு வரி வட்டமேசை…'
+        : lang === 'si'
+          ? 'පේළි අනුව වටමේසය…'
+          : 'Line-by-line roundtable…',
+    );
+    void lineTts.start({
+      sessionId: roundtableLblSessionId,
+      lines,
+      lineSpeakers,
+      startIndex: startTurnIdx,
+      lang,
+      speed: toLblSpeed(rtSpeed),
+    });
+  };
+
+  /** Fetch Card B premix without blocking Play (download + next warm hit). */
+  const softRequestRoundtableMix = () => {
+    if (roundtablePremixRef.current) {
+      setDownloadPayload({
+        card: 'roundtable',
+        audioBase64: roundtablePremixRef.current.audioBase64,
+        mimeType: roundtablePremixRef.current.mimeType,
+      });
+      return;
+    }
+    const gen = ++requestGenRef.current;
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    void (async () => {
+      try {
+        const res = await fetch('/api/research/seven-agents/studio-mix', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          signal: abort.signal,
+          body: JSON.stringify({
+            lang,
+            dossierId: dossier.id,
+            turns: roundtableTurns,
+          }),
+        });
+        if (gen !== requestGenRef.current) return;
+        if (!res.ok) {
+          console.error(`[studio-pack] roundtable mix HTTP ${res.status}`);
+          return;
+        }
+        const json = await res.json();
+        const mix = json.mix;
+        if (!mix?.ok || !mix.audioBase64) {
+          const reason =
+            [mix?.failCode, mix?.detail].filter(Boolean).join(' · ')
+            || 'Studio mix returned no audio (missing failCode/detail)';
+          console.error('[studio-pack] roundtable mix empty:', reason);
+          return;
+        }
+        const timings: MixTiming[] = (mix.speechTimings || []).map((t: MixTiming) => ({
+          ...t,
+          lineId: t.lineId,
+        }));
+        roundtablePremixRef.current = {
+          audioBase64: mix.audioBase64,
+          mimeType: mix.mimeType || 'audio/mpeg',
+          timings,
+          detail: mix.detail || null,
+        };
+        setDownloadPayload({
+          card: 'roundtable',
+          audioBase64: mix.audioBase64,
+          mimeType: mix.mimeType || 'audio/mpeg',
+        });
+      } catch {
+        /* soft — LBL already playing */
+      }
+    })();
+  };
+
   const requestMix = async (
     card: PackCard,
     seekTurnIndex = 0,
     opts?: { chapterSeek?: boolean },
   ) => {
     if (disabled) return;
+
+    // —— Card A Bayan: always line-by-line ElevenLabs (never wait for full mix) ——
+    if (card === 'bayan' && !opts?.chapterSeek) {
+      if (bayanLblPlaying) {
+        lineTts.pause();
+        return;
+      }
+      if (
+        lineTts.sessionId === bayanSessionId
+        && lineTts.status === 'paused'
+      ) {
+        void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
+        return;
+      }
+      if (playing && activeCard === 'bayan' && audioRef.current) {
+        audioRef.current.pause();
+        setPlaying(false);
+        return;
+      }
+      if (!playing && activeCard === 'bayan' && audioRef.current) {
+        resumeMixExclusive(audioRef.current);
+        return;
+      }
+      startBayanLineByLine();
+      return;
+    }
 
     // Chapter pills must seek even when the mix is already loaded / playing.
     if (
@@ -420,6 +736,7 @@ export function UnifiedStudioPack({
       && audioRef.current
       && timingsRef.current.length
     ) {
+      if (rtLblActive) lineTts.stop();
       const seekSec = offsetForTurn(timingsRef.current, roundtableTurns, seekTurnIndex);
       try {
         audioRef.current.currentTime = seekSec;
@@ -431,10 +748,18 @@ export function UnifiedStudioPack({
       const turn = roundtableTurns[seekTurnIndex];
       setChapterLabel(turn?.chapter || chapterPills[0]?.label || 'Opening');
       setSpeakerLabel(turn?.speaker || 'Brother Feroz (Host)');
+      setPodcastFocused(true);
       return;
     }
 
-    // Allow pause/resume of the loaded card while the other card is still mixing.
+    // Card B chapter seek without warm mix → line-by-line from that turn.
+    if (opts?.chapterSeek && card === 'roundtable') {
+      startRoundtableLineByLine(seekTurnIndex);
+      softRequestRoundtableMix();
+      return;
+    }
+
+    // Pause / resume continuous premix.
     if (!opts?.chapterSeek && playing && activeCard === card && audioRef.current) {
       audioRef.current.pause();
       setPlaying(false);
@@ -445,13 +770,28 @@ export function UnifiedStudioPack({
       return;
     }
 
-    // Block starting a new mix while any mix request is in flight.
-    if (busyCard) return;
+    // Card B line-by-line pause / resume.
+    if (card === 'roundtable' && !opts?.chapterSeek) {
+      if (rtLblPlaying) {
+        lineTts.pause();
+        return;
+      }
+      if (
+        lineTts.sessionId === roundtableLblSessionId
+        && lineTts.status === 'paused'
+      ) {
+        void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
+        return;
+      }
+    }
 
     // Card B: play continuous premix immediately when Stage-2 prefetch already landed.
     if (card === 'roundtable' && roundtablePremixRef.current) {
+      if (rtLblActive || bayanLblActive) lineTts.stop();
       const cached = roundtablePremixRef.current;
       setDetail(cached.detail);
+      setPodcastFocused(true);
+      setRoundtableExpanded(true);
       const seekSec =
         opts?.chapterSeek || seekTurnIndex > 0
           ? offsetForTurn(cached.timings, roundtableTurns, seekTurnIndex)
@@ -466,106 +806,11 @@ export function UnifiedStudioPack({
       return;
     }
 
-    const gen = ++requestGenRef.current;
-    abortRef.current?.abort();
-    const abort = new AbortController();
-    abortRef.current = abort;
-    setBusyCard(card);
-    setDetail(
-      card === 'bayan'
-        ? lang === 'ta'
-          ? 'தியான பயான் கலக்கப்படுகிறது…'
-          : lang === 'si'
-            ? 'භාවනා බයාන් මිශ්‍ර වෙමින්…'
-            : 'Mixing meditative Bayan…'
-        : lang === 'ta'
-          ? '7-முகவர் வட்டமேசை கலக்கப்படுகிறது…'
-          : lang === 'si'
-            ? 'නියෝජිත 7 වටමේසය මිශ්‍ර වෙමින්…'
-            : 'Mixing live 7-Agent roundtable…',
-    );
-
-    try {
-      const endpoint =
-        card === 'bayan'
-          ? '/api/research/seven-agents/bayan-mix'
-          : '/api/research/seven-agents/studio-mix';
-      const body =
-        card === 'bayan'
-          ? {
-              lang,
-              dossierId: dossier.id,
-              islamicBayan: dossier.islamicBayan,
-              verdictHeadline: dossier.verdictHeadline,
-              executiveSummary: dossier.executiveSummary,
-            }
-          : {
-              lang,
-              dossierId: dossier.id,
-              turns: roundtableTurns,
-            };
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        signal: abort.signal,
-        body: JSON.stringify(body),
-      });
-      if (gen !== requestGenRef.current) return;
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        let reason = errText.slice(0, 220) || `HTTP ${res.status}`;
-        try {
-          const errJson = JSON.parse(errText) as {
-            error?: string;
-            mix?: { failCode?: string; detail?: string };
-          };
-          reason =
-            [errJson.error, errJson.mix?.failCode, errJson.mix?.detail, `HTTP ${res.status}`]
-              .filter(Boolean)
-              .join(' · ') || reason;
-        } catch {
-          /* plain-text error body */
-        }
-        console.error(`[studio-pack] ${card} mix HTTP ${res.status}:`, reason);
-        throw new Error(reason);
-      }
-      const json = await res.json();
-      const mix = json.mix;
-      if (!mix?.ok || !mix.audioBase64) {
-        const reason =
-          [mix?.failCode, mix?.detail].filter(Boolean).join(' · ')
-          || 'Studio mix returned no audio (missing failCode/detail)';
-        console.error(`[studio-pack] ${card} mix empty:`, reason);
-        throw new Error(reason);
-      }
-      const timings: MixTiming[] =
-        card === 'bayan'
-          ? (mix.speechTimings || []).map((t: MixTiming) => t)
-          : (mix.speechTimings || []).map((t: MixTiming) => ({
-              ...t,
-              lineId: t.lineId,
-            }));
-      if (card === 'roundtable') {
-        roundtablePremixRef.current = {
-          audioBase64: mix.audioBase64,
-          mimeType: mix.mimeType || 'audio/mpeg',
-          timings,
-          detail: mix.detail || null,
-        };
-      }
-      setDetail(mix.detail || null);
-      const seekSec =
-        card === 'roundtable' && (opts?.chapterSeek || seekTurnIndex > 0)
-          ? offsetForTurn(timings, roundtableTurns, seekTurnIndex)
-          : 0;
-      playMixBuffer(card, mix.audioBase64, mix.mimeType || 'audio/mpeg', timings, seekSec);
-    } catch (err) {
-      if (abort.signal.aborted || gen !== requestGenRef.current) return;
-      setDetail(err instanceof Error ? err.message.slice(0, 160) : 'Studio mix failed');
-      stopPlayback();
-    } finally {
-      if (gen === requestGenRef.current) setBusyCard(null);
+    // Cold Card B: start voice immediately (line-by-line); premix continues in background.
+    if (card === 'roundtable') {
+      startRoundtableLineByLine(seekTurnIndex);
+      softRequestRoundtableMix();
+      return;
     }
   };
 
@@ -573,6 +818,39 @@ export function UnifiedStudioPack({
     islamicBayanSectionsComplete(dossier.islamicBayan)
     || Boolean(dossier.executiveSummary?.trim());
   const roundtableReady = roundtableTurns.some(t => t.text.trim());
+  const bayanMp3Ready =
+    Boolean(downloadPayload?.card === 'bayan')
+    || Boolean(bayanMixRef.current);
+  const roundtableMp3Ready =
+    Boolean(downloadPayload?.card === 'roundtable')
+    || Boolean(roundtablePremixRef.current);
+
+  const focusAgents = () => {
+    document
+      .getElementById('seven-agent-cards-grid')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const focusAndPlayPodcast = () => {
+    setRoundtableExpanded(true);
+    setPodcastFocused(true);
+    window.setTimeout(() => {
+      document
+        .getElementById('studio-pack-card-roundtable')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      void requestMix('roundtable');
+    }, 40);
+  };
+
+  const focusAndPlayBayan = () => {
+    setBayanExpanded(true);
+    window.setTimeout(() => {
+      document
+        .getElementById('studio-pack-card-bayan')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      void requestMix('bayan');
+    }, 40);
+  };
 
   const cardShell =
     'rounded-2xl border px-3.5 py-3 shadow-xs sm:px-4 sm:py-3.5';
@@ -582,6 +860,7 @@ export function UnifiedStudioPack({
   return (
     <section
       data-testid="unified-studio-pack"
+      id="unified-studio-pack"
       className={`${profileFontClass(lang)} space-y-3`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -597,20 +876,70 @@ export function UnifiedStudioPack({
         </p>
         {detail && (
           <p className="text-[11px] text-stone-500" data-testid="studio-pack-status">
-            {busyCard ? detail : detail}
+            {detail}
           </p>
         )}
       </div>
 
+      {/* Three clear play paths — Agents / Podcast / Bayan */}
+      <div
+        data-testid="studio-play-path-strip"
+        className="grid grid-cols-3 gap-1.5"
+      >
+        <button
+          type="button"
+          data-testid="play-path-agents-btn"
+          disabled={disabled}
+          onClick={focusAgents}
+          className="inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border border-stone-300 bg-white px-1.5 py-1.5 text-center text-[10px] font-extrabold text-stone-800 disabled:opacity-50"
+        >
+          <Users className="h-3.5 w-3.5 text-emerald-800" aria-hidden />
+          {label === 'ta'
+            ? 'முகவர் ஆய்வு'
+            : label === 'si'
+              ? 'නියෝජිත පර්යේෂණ'
+              : 'Agent research'}
+        </button>
+        <button
+          type="button"
+          data-testid="play-path-podcast-btn"
+          disabled={disabled || !roundtableReady}
+          onClick={focusAndPlayPodcast}
+          className="inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border border-amber-500/50 bg-[#0B3B2E] px-1.5 py-1.5 text-center text-[10px] font-extrabold text-amber-50 disabled:opacity-50"
+        >
+          <Headphones className="h-3.5 w-3.5 text-amber-200" aria-hidden />
+          {label === 'ta'
+            ? 'பாட்காஸ்ட் · 7+Host'
+            : label === 'si'
+              ? 'පොඩ්කාස්ට් · 7+Host'
+              : 'Podcast · 7+Host'}
+        </button>
+        <button
+          type="button"
+          data-testid="play-path-bayan-btn"
+          disabled={disabled || !bayanReady}
+          onClick={focusAndPlayBayan}
+          className="inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border border-emerald-800 bg-[#073C30] px-1.5 py-1.5 text-center text-[10px] font-extrabold text-[#F9E7B9] disabled:opacity-50"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-amber-200" aria-hidden />
+          {label === 'ta'
+            ? 'முழு பயான்'
+            : label === 'si'
+              ? 'සම්පූර්ණ බයාන්'
+              : 'Full Bayan'}
+        </button>
+      </div>
+
       {/* Card B first — Live Acoustic Stage orbs, then Roundtable controls under them */}
       <article
+        id="studio-pack-card-roundtable"
         data-testid="studio-pack-card-roundtable"
         style={{
           backgroundColor: '#0B3B2E',
           borderColor: '#14532D',
           color: '#F9E7B9',
         }}
-        className={cardShell}
+        className={`${cardShell} scroll-mt-16`}
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -673,8 +1002,11 @@ export function UnifiedStudioPack({
                   lang={lang}
                   turns={roundtableTurns}
                   studioCues={studioCues}
-                  activeTurnIndex={activeCard === 'roundtable' ? activeTurn : -1}
-                  playing={activeCard === 'roundtable' && playing}
+                  activeTurnIndex={
+                    activeCard === 'roundtable' || rtLblActive ? activeTurn : -1
+                  }
+                  playing={stagePlaying}
+                  castFocused={podcastFocused || roundtableIsPlaying}
                 />
               </div>
             )}
@@ -705,28 +1037,35 @@ export function UnifiedStudioPack({
                 className="rounded-md border border-amber-500/30 bg-emerald-950/50 px-2 py-1 text-[10px] font-bold text-amber-50"
               >
                 <Headphones className="mr-1 inline h-3 w-3" aria-hidden />
-                {activeCard === 'roundtable'
+                {activeCard === 'roundtable' || rtLblActive
                   ? speakerLabel || 'Brother Feroz (Host)'
-                  : '7-Agent + Host'}
+                  : label === 'ta'
+                    ? 'பாட்காஸ்ட் · 7-முகவர் + தொகுப்பாளர்'
+                    : label === 'si'
+                      ? 'පොඩ්කාස්ට් · නියෝජිත 7 + සත්කාරක'
+                      : 'Podcast · 7-Agent + Host'}
               </span>
               <button
                 type="button"
                 data-testid="roundtable-studio-play-btn"
                 aria-label={
-                  activeCard === 'roundtable' && playing ? 'Pause roundtable' : 'Play roundtable'
+                  roundtableIsPlaying ? 'Pause podcast' : 'Play podcast'
                 }
-                disabled={disabled || !roundtableReady || busyCard === 'roundtable'}
-                onClick={() => void requestMix('roundtable')}
+                disabled={disabled || !roundtableReady}
+                onClick={() => {
+                  setPodcastFocused(true);
+                  void requestMix('roundtable');
+                }}
                 className="inline-flex min-h-9 min-w-9 items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-emerald-950 disabled:opacity-50"
               >
-                {busyCard === 'roundtable' ? (
+                {roundtableIsLoading ? (
                   <AudioLoadingSpinner size={14} className="text-emerald-800" />
-                ) : activeCard === 'roundtable' && playing ? (
+                ) : roundtableIsPlaying ? (
                   <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
                 ) : (
                   <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
                 )}
-                {activeCard === 'roundtable' && playing
+                {roundtableIsPlaying
                   ? label === 'ta'
                     ? 'இடைநிறுத்து'
                     : label === 'si'
@@ -756,12 +1095,21 @@ export function UnifiedStudioPack({
               <button
                 type="button"
                 data-testid="roundtable-download-mp3"
-                disabled={!downloadPayload || downloadPayload.card !== 'roundtable'}
+                disabled={!roundtableMp3Ready}
                 onClick={() => {
-                  if (!downloadPayload || downloadPayload.card !== 'roundtable') return;
+                  const payload =
+                    downloadPayload?.card === 'roundtable'
+                      ? downloadPayload
+                      : roundtablePremixRef.current
+                        ? {
+                            audioBase64: roundtablePremixRef.current.audioBase64,
+                            mimeType: roundtablePremixRef.current.mimeType,
+                          }
+                        : null;
+                  if (!payload) return;
                   downloadBase64Audio(
-                    downloadPayload.audioBase64,
-                    downloadPayload.mimeType,
+                    payload.audioBase64,
+                    payload.mimeType,
                     `classic-roundtable-${dossier.id || 'episode'}.mp3`,
                   );
                 }}
@@ -781,6 +1129,7 @@ export function UnifiedStudioPack({
 
       {/* Card A after Roundtable — Meditative Bayan (Agent 07) */}
       <article
+        id="studio-pack-card-bayan"
         data-testid="studio-pack-card-bayan"
         style={{
           backgroundColor: '#FFFDF8',
@@ -788,7 +1137,7 @@ export function UnifiedStudioPack({
           borderLeftWidth: '4px',
           borderLeftColor: '#073C30',
         }}
-        className={cardShell}
+        className={`${cardShell} scroll-mt-16`}
       >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -856,7 +1205,7 @@ export function UnifiedStudioPack({
                 data-testid="bayan-chapter-indicator"
                 className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-900"
               >
-                {activeCard === 'bayan'
+                {activeCard === 'bayan' || bayanLblActive
                   ? chapterLabel
                     || (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))
                   : (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))}
@@ -866,33 +1215,30 @@ export function UnifiedStudioPack({
                 className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[10px] font-bold text-stone-700"
               >
                 <Mic className="mr-1 inline h-3 w-3" aria-hidden />
-                {activeCard === 'bayan'
+                {activeCard === 'bayan' || bayanLblActive
                   ? speakerLabel || bayanSpeakerBadge('narrator', lang)
                   : bayanSpeakerBadge('narrator', lang)}
               </span>
               <button
                 type="button"
                 data-testid="bayan-studio-play-btn"
-                aria-label={
-                  activeCard === 'bayan' && playing ? 'Pause bayan' : 'Play bayan'
-                }
-                disabled={disabled || !bayanReady || busyCard === 'bayan'}
+                aria-label={bayanIsPlaying ? 'Pause bayan' : 'Play bayan'}
+                disabled={disabled || !bayanReady}
                 onClick={() => void requestMix('bayan')}
                 style={{
-                  backgroundColor:
-                    activeCard === 'bayan' && playing ? '#FEF3C7' : '#073C30',
-                  color: activeCard === 'bayan' && playing ? '#78350F' : '#F9E7B9',
+                  backgroundColor: bayanIsPlaying ? '#FEF3C7' : '#073C30',
+                  color: bayanIsPlaying ? '#78350F' : '#F9E7B9',
                 }}
                 className="inline-flex min-h-9 min-w-9 items-center gap-1.5 rounded-lg border border-[#073C30] px-3 py-1.5 text-[11px] font-bold disabled:opacity-50"
               >
-                {busyCard === 'bayan' ? (
+                {bayanIsLoading ? (
                   <AudioLoadingSpinner size={14} className="text-[#B45309]" />
-                ) : activeCard === 'bayan' && playing ? (
+                ) : bayanIsPlaying ? (
                   <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
                 ) : (
                   <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
                 )}
-                {activeCard === 'bayan' && playing
+                {bayanIsPlaying
                   ? label === 'ta'
                     ? 'இடைநிறுத்து'
                     : label === 'si'
@@ -922,12 +1268,24 @@ export function UnifiedStudioPack({
               <button
                 type="button"
                 data-testid="bayan-download-mp3"
-                disabled={!downloadPayload || downloadPayload.card !== 'bayan'}
+                disabled={!bayanMp3Ready}
                 onClick={() => {
-                  if (!downloadPayload || downloadPayload.card !== 'bayan') return;
+                  const payload =
+                    downloadPayload?.card === 'bayan'
+                      ? downloadPayload
+                      : bayanMixRef.current
+                        ? {
+                            audioBase64: bayanMixRef.current.audioBase64,
+                            mimeType: bayanMixRef.current.mimeType,
+                          }
+                        : null;
+                  if (!payload) {
+                    softPrefetchBayanMix();
+                    return;
+                  }
                   downloadBase64Audio(
-                    downloadPayload.audioBase64,
-                    downloadPayload.mimeType,
+                    payload.audioBase64,
+                    payload.mimeType,
                     `meditative-bayan-${dossier.id || 'episode'}.mp3`,
                   );
                 }}

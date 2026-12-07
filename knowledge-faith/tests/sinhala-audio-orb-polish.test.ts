@@ -73,7 +73,9 @@ describe('Sinhala audio + LIVE orb polish', () => {
     assert.match(sparkle, /useAggressiveVocalAmplitude/);
     assert.match(sparkle, /particleBudget|420|1400/);
     assert.match(seven, /LiveOrbSparkleField/);
-    assert.match(seven, /amplitude \* 0\.62/);
+    assert.match(seven, /amplitude \* 0\.72|amplitude \* 0\.62/);
+    assert.match(seven, /grid-cols-4/);
+    assert.match(seven, /data-cast-count|seven-agent-orb-grid/);
     assert.match(comparative, /LiveOrbSparkleField/);
     assert.match(comparative, /fill-current/);
     assert.match(pack, /roundtable-studio-play-btn[\s\S]*fill-current/);

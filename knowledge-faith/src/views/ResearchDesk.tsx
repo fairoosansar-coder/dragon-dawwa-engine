@@ -1048,14 +1048,28 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                           }
                           setRoundtableOpen(true);
                           window.setTimeout(() => {
-                            const studio = document.getElementById('seven-agent-roundtable-studio');
-                            if (studio) {
-                              studio.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                              const playBtn = studio.querySelector(
-                                '[data-testid="roundtable-play-all-btn"]',
+                            // Card B owns Play — scroll to Studio Pack Roundtable and click Play.
+                            const cardB =
+                              document.getElementById('studio-pack-card-roundtable')
+                              ?? document.querySelector(
+                                '[data-testid="studio-pack-card-roundtable"]',
+                              );
+                            if (cardB) {
+                              cardB.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              const playBtn = document.querySelector(
+                                '[data-testid="roundtable-studio-play-btn"]',
                               ) as HTMLButtonElement | null;
                               playBtn?.click();
-                            } else if (job && offersPodcast) {
+                              return;
+                            }
+                            const pathBtn = document.querySelector(
+                              '[data-testid="play-path-podcast-btn"]',
+                            ) as HTMLButtonElement | null;
+                            if (pathBtn) {
+                              pathBtn.click();
+                              return;
+                            }
+                            if (job && offersPodcast) {
                               window.location.hash = `#/podcast?job=${job.id}&lang=${lang}`;
                             }
                           }, 80);
@@ -1509,8 +1523,19 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           setInstantDossier(selected);
           setRoundtableOpen(true);
           window.setTimeout(() => {
+            const cardB =
+              document.getElementById('studio-pack-card-roundtable')
+              ?? document.querySelector('[data-testid="studio-pack-card-roundtable"]');
+            if (cardB) {
+              cardB.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              const playBtn = document.querySelector(
+                '[data-testid="roundtable-studio-play-btn"]',
+              ) as HTMLButtonElement | null;
+              playBtn?.click();
+              return;
+            }
             document
-              .getElementById('seven-agent-roundtable-studio')
+              .getElementById('unified-studio-pack')
               ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }, 80);
         }}
