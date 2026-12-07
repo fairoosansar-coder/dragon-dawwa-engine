@@ -79,12 +79,18 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(assertDistinctRoundtableVoiceIds().length, 8);
   });
 
-  it('routes Card A Bayan en/ta/si through ElevenLabs only', () => {
+  it('routes Card A Bayan en/ta/si through ElevenLabs primary (Google fallback)', () => {
     assert.equal(bayanTtsRouteSummary('en').primary, 'elevenlabs');
     assert.equal(bayanTtsRouteSummary('ta').primary, 'elevenlabs');
     assert.equal(bayanTtsRouteSummary('si').primary, 'elevenlabs');
     assert.equal(bayanTtsRouteSummary('en').model, bayanModelId());
     assert.equal(bayanTtsRouteSummary('si').model, bayanModelId());
+    const voices = readFileSync(
+      path.join(process.cwd(), 'src/server/audio/bayanVoices.ts'),
+      'utf8',
+    );
+    assert.match(voices, /BAYAN_ELEVENLABS_TIMEOUT_MS\s*=\s*12_000/);
+    assert.match(voices, /synthesizeBayanGoogleCloudFallback/);
     assert.ok(bayanPresenterVoiceId().length > 8);
     assert.ok(bayanNarratorVoiceId().length > 8);
     const spoken = prepBayanElevenV3Speech('Trust Allah and walk with sabr.', 'narrator');
@@ -207,7 +213,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
       'utf8',
     );
     assert.match(premix, /ROUNDTABLE_TTS_CONCURRENCY/);
-    assert.match(premix, /bedDb:\s*-21/);
+    assert.match(premix, /bedDb:\s*-20\.5/);
     assert.match(premix, /chimeDb:\s*-15/);
     assert.match(premix, /mapWithConcurrency/);
     const bayanVoices = readFileSync(
@@ -218,7 +224,8 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(bayanVoices, /DD_BAYAN_OFFLINE_TTS|bayanOfflineTtsAllowed/);
     assert.match(bayanVoices, /ephemeral fixture — not cached|Do NOT persist offline/);
     assert.match(bayanVoices, /prepBayanElevenV3Speech/);
-    assert.equal(/synthesizeGoogleSi|gemini-2\.5-flash-tts/.test(bayanVoices), false);
+    // Card A may use Gemini-TTS / Google Cloud only as fast fallback after ElevenLabs 12s.
+    assert.match(bayanVoices, /synthesizeBayanGoogleCloudFallback|BAYAN_ELEVENLABS_TIMEOUT_MS/);
     assert.match(bayanVoices, /stability:\s*0\.4/);
     assert.match(bayanVoices, /stability:\s*0\.52/);
     const bayanPkg = readFileSync(
@@ -226,7 +233,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
       'utf8',
     );
     assert.equal(/Buffer\.concat\(chunkBuffers\)/.test(bayanPkg), false);
-    assert.match(bayanPkg, /\$\{segment\.id\}#\$\{i \+ 1\}|mixSegments/);
+    assert.match(bayanPkg, /mixSegments|mapWithConcurrency|normalizeTextForTts/);
     assert.match(pack, /resetPackState|dossier\.id/);
     assert.match(pack, /claimPlayback\(\)/);
     assert.match(pack, /roundtablePremixRef|prefetchGenRef/);

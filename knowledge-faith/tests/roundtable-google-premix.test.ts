@@ -76,7 +76,7 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.match(server, /buildClassicRoundtablePremix/);
     assert.match(server, /RoundtableMixCancelledError/);
     assert.match(jobs, /scheduleRoundtablePremix/);
-    assert.match(premix, /bedDb:\s*-21/);
+    assert.match(premix, /bedDb:\s*-20\.5/);
     assert.match(premix, /Promise\.all|mapWithConcurrency/);
     assert.match(premix, /inflightPremix|join-inflight/);
     assert.match(premix, /voiceSettingsFingerprint|PREMIX_CACHE_VERSION/);
@@ -86,7 +86,8 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.match(premix, /offline-synth|skipping durable cache/);
     assert.match(pack, /roundtablePremixRef/);
     assert.match(pack, /Invalidate any previous episode|roundtablePremixRef\.current = null/);
-    assert.equal(/gemini-2\.5-flash-tts|synthesizeGoogleSi/.test(bayan), false);
+    // Card A may mention Gemini-TTS only as the post-12s Google fallback path.
+    assert.match(bayan, /synthesizeBayanGoogleCloudFallback|BAYAN_ELEVENLABS_TIMEOUT_MS/);
     assert.match(bayan, /ELEVENLABS_BAYAN_MODEL_ID|eleven_v3/);
     // Chirp3 attempts must omit speakingRate/pitch so primary EN voices are not rejected.
     assert.match(rtVoices, /Chirp3-HD rejects speakingRate\/pitch|buildGoogleAttempts/);

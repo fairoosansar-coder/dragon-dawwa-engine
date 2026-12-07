@@ -335,6 +335,11 @@ export function hikmahProofPillars(
   return pillars;
 }
 
+/**
+ * True 5-act documentary chapters:
+ * 1 Cold Open Hook · 2 Host Welcome & Panel · 3 Scriptural Evidence & Cross-Examination
+ * 4 Climax (Fiqh + 1 Step Ahead) · 5 Closing Takeaway / Du’a
+ */
 function guestChapterAnchors(
   turns: readonly RoundtableTurn[],
 ): Array<{ index: number; chapter: string }> {
@@ -344,18 +349,23 @@ function guestChapterAnchors(
     const role = turns[index].role ?? '';
     const blob = `${speaker} ${role}`;
     const scienceLane = /science|foresight|modern(?:[-\s]?world|[-\s]?science)?/i.test(blob);
-    // Dr. Zainab is ROUNDTABLE_4_CAST hadith evidence; only Science Foresight roles are modern.
-    if (/zainab/i.test(speaker) || /zainab/i.test(role)) {
+    // Host welcome only — do not stamp guest lines that merely say "introduces".
+    const welcomeLane =
+      isRoundtableHostSpeaker(speaker)
+      && /welcome|panel|introduction/i.test(
+        `${turns[index].chapter ?? ''} ${turns[index].text ?? ''}`,
+      );
+    if (welcomeLane && index <= 2) {
+      anchors.push({ index, chapter: 'Host Welcome & Panel' });
+    } else if (/zainab/i.test(speaker) || /zainab/i.test(role)) {
       anchors.push({
         index,
-        chapter: scienceLane ? 'Modern Application' : 'Scriptural Evidence',
+        chapter: scienceLane ? 'Climax · Fiqh & Science' : 'Scriptural Evidence & Cross-Exam',
       });
-    } else if (/tariq|layla|hadith|seerah|qur|passage|takhrij|shawahid|matn/i.test(blob)) {
-      anchors.push({ index, chapter: 'Scriptural Evidence' });
-    } else if (/farhan|fiqh|consensus|jurisprud|yusuf/i.test(blob)) {
-      anchors.push({ index, chapter: 'Jurisprudence & Hikmah' });
-    } else if (scienceLane || /amina|kindi/i.test(blob)) {
-      anchors.push({ index, chapter: 'Modern Application' });
+    } else if (/tariq|layla|imran|hadith|seerah|qur|passage|takhrij|shawahid|matn|isnad/i.test(blob)) {
+      anchors.push({ index, chapter: 'Scriptural Evidence & Cross-Exam' });
+    } else if (/farhan|fiqh|consensus|jurisprud|yusuf|amina|kindi/i.test(blob) || scienceLane) {
+      anchors.push({ index, chapter: 'Climax · Fiqh & Science' });
     }
   }
   return anchors;
@@ -382,16 +392,22 @@ export function chapterForRoundtableTurn(
   total: number,
   guestAnchors: ReadonlyArray<{ index: number; chapter: string }>,
 ): string {
-  if (index === 0) return 'Opening';
-  if (index === total - 1) return 'Close';
+  // Act 1 — Cold Open Hook
+  if (index === 0) return 'Cold Open Hook';
+  // Act 5 — Memorable Closing Takeaway / Du’a
+  if (index === total - 1) return 'Closing Takeaway · Du’a';
+  // Act 2 — Host Welcome & Panel Introduction (early host beat after cold open)
+  if (index === 1 && isRoundtableHostSpeaker(speaker)) {
+    return 'Host Welcome & Panel';
+  }
   const before = [...guestAnchors].reverse().find(anchor => anchor.index < index);
   const atOrAfter = guestAnchors.find(anchor => anchor.index >= index);
   const isGuestAnchor = guestAnchors.some(anchor => anchor.index === index);
   // Non-guest beats (Feroz, Seeker, Brother Ahmed, …) inherit the prior section.
   if (!isGuestAnchor || isRoundtableHostSpeaker(speaker)) {
-    return before?.chapter || atOrAfter?.chapter || 'Scriptural Evidence';
+    return before?.chapter || atOrAfter?.chapter || 'Scriptural Evidence & Cross-Exam';
   }
-  return atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence';
+  return atOrAfter?.chapter || before?.chapter || 'Scriptural Evidence & Cross-Exam';
 }
 
 /** Map thematic chapter → documentary act for cue / atmosphere placement. */
@@ -399,11 +415,18 @@ export function actIdForRoundtableChapter(
   chapter: string | undefined,
 ): SevenAgentBroadcastActId {
   const c = (chapter ?? '').toLowerCase();
-  if (/open/.test(c)) return 'opening_scene';
-  if (/close/.test(c)) return 'closing';
-  if (/modern|application|science/.test(c)) return 'common_seat';
-  if (/jurisprud|hikmah|fiqh/.test(c)) return 'islamic_seat';
-  return 'tradition_seat';
+  // Act 1
+  if (/cold\s*open|hook/.test(c) && !/cross/.test(c)) return 'opening_scene';
+  if (/^open/.test(c) && !/cross/.test(c)) return 'opening_scene';
+  // Act 5
+  if (/close|takeaway|du.?a|duaa/.test(c)) return 'closing';
+  // Act 4 — Climax (Fiqh + 1 Step Ahead of Modern Science)
+  if (/climax|modern|application|science|fiqh\s*&\s*science/.test(c)) return 'common_seat';
+  // Act 2 — Host Welcome & Panel
+  if (/welcome|panel|introduction/.test(c)) return 'tradition_seat';
+  // Act 3 — Scriptural Evidence & Cross-Examination (default mid-episode)
+  if (/scriptural|evidence|cross|jurisprud|hikmah|fiqh/.test(c)) return 'islamic_seat';
+  return 'islamic_seat';
 }
 
 /** Stamp thematic chapters, line ids, and act ids. Not spoken. */

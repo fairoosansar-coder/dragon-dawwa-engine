@@ -1,5 +1,6 @@
 /**
- * Orchestrate Agent 07 Meditative Bayan: single-narrator script → TTS → master mix.
+ * Orchestrate Agent 07 Meditative Bayan: single-narrator script → parallel TTS → master mix.
+ * Zero-stall continuous MP3: normalize → Arabic ar-XA clips → vernacular → ffmpeg (−16 LUFS).
  */
 
 import {
@@ -9,6 +10,7 @@ import {
 import type { IslamicBayanDiscourse } from '../../shared/sevenAgentTypes.ts';
 import type { Lang } from '../../shared/sources.ts';
 import { chunkSpeechForTts } from '../research/comparative/routes.ts';
+import { synthesizeArabicVerseClip } from './arabicVerseTts.ts';
 import {
   mixMeditativeBayanEpisode,
   type BayanMixReport,
@@ -18,6 +20,11 @@ import {
   synthesizeBayanVoice,
   type BayanTtsProvider,
 } from './bayanVoices.ts';
+import { mapWithConcurrency, ROUNDTABLE_TTS_CONCURRENCY } from './roundtableVoices.ts';
+import {
+  normalizeTextForTts,
+  splitArabicAndVernacular,
+} from './ttsNormalizer.ts';
 
 export interface BayanPackageResult {
   ok: boolean;
@@ -36,6 +43,16 @@ export interface BayanPackageResult {
 
 const MAX_SEGMENTS = 16;
 const MAX_TOTAL_CHARS = 14_000;
+
+interface BayanClipJob {
+  segmentId: string;
+  role: BayanScriptSegment['role'];
+  movementId: BayanScriptSegment['movementId'];
+  speakRate: number;
+  text: string;
+  displayText: string;
+  kind: 'arabic' | 'vernacular';
+}
 
 export async function buildMeditativeBayanPackage(input: {
   lang: Lang;
@@ -82,48 +99,166 @@ export async function buildMeditativeBayanPackage(input: {
     throw new Error(`Bayan text must total at most ${MAX_TOTAL_CHARS} characters.`);
   }
 
-  const clips = [];
-  const mixSegments: BayanScriptSegment[] = [];
-  const voiceCast: BayanPackageResult['voiceCast'] = [];
-
+  const jobs: BayanClipJob[] = [];
   for (const segment of segments) {
-    if (input.signal?.aborted) throw new Error('Bayan package cancelled by client.');
-    // Keep each TTS chunk as its own clip — never Buffer.concat encoded MP3/WAV
-    // (a second frame header mid-buffer breaks toPcmWav and drops the movement).
-    const chunks = chunkSpeechForTts(segment.text, 2200);
-    const parts = chunks.length ? chunks : [segment.text];
-    for (let i = 0; i < parts.length; i++) {
-      if (input.signal?.aborted) throw new Error('Bayan package cancelled by client.');
-      const voice = await synthesizeBayanVoice({
-        text: parts[i]!,
-        role: segment.role,
-        lang,
-        speakRate: segment.speakRate,
-        signal: input.signal,
-      });
-      const segmentId = i === 0 ? segment.id : `${segment.id}#${i + 1}`;
-      clips.push({
-        segmentId,
-        role: segment.role,
-        movementId: segment.movementId,
-        audioBase64: voice.audioBase64,
-        mimeType: voice.mimeType,
-      });
-      mixSegments.push({
-        ...segment,
-        id: segmentId,
-        text: parts[i]!,
-        displayText: segment.displayText || parts[i]!,
-      });
-      voiceCast.push({
-        segmentId,
-        role: segment.role,
-        provider: voice.provider,
-        modelId: voice.modelId,
-        voiceId: voice.voiceId,
-      });
+    const parts = splitArabicAndVernacular(segment.text);
+    const expanded = parts.length ? parts : [{ kind: 'vernacular' as const, text: segment.text }];
+    let partIdx = 0;
+    for (const part of expanded) {
+      if (part.kind === 'arabic') {
+        const segmentId =
+          partIdx === 0 && expanded.length === 1
+            ? segment.id
+            : `${segment.id}:ar${partIdx || ''}`;
+        jobs.push({
+          segmentId,
+          role: segment.role,
+          movementId: segment.movementId,
+          speakRate: 0.85,
+          text: part.text,
+          displayText: segment.displayText || part.text,
+          kind: 'arabic',
+        });
+        partIdx += 1;
+        continue;
+      }
+      const normalized = normalizeTextForTts(part.text, lang);
+      const chunks = chunkSpeechForTts(normalized || part.text, 2200);
+      const pieces = chunks.length ? chunks : [normalized || part.text];
+      for (let i = 0; i < pieces.length; i++) {
+        const text = String(pieces[i] || '').trim();
+        if (!text) continue;
+        const segmentId =
+          partIdx === 0 && i === 0 && expanded.length === 1 && pieces.length === 1
+            ? segment.id
+            : `${segment.id}#${partIdx + 1}${pieces.length > 1 ? `.${i + 1}` : ''}`;
+        jobs.push({
+          segmentId,
+          role: segment.role,
+          movementId: segment.movementId,
+          speakRate: segment.speakRate,
+          text,
+          displayText: segment.displayText || text,
+          kind: 'vernacular',
+        });
+      }
+      partIdx += 1;
     }
   }
+
+  if (!jobs.length) {
+    return {
+      ok: false,
+      lang,
+      segments,
+      voiceCast: [],
+      route: bayanTtsRouteSummary(lang),
+      mix: {
+        ok: false,
+        engine: 'unavailable',
+        mimeType: 'audio/mpeg',
+        audioBase64: null,
+        loudnessTargetLufs: -16,
+        bedDb: -20.5,
+        headingChimeDb: -15,
+        speechTimings: [],
+        cuesUsed: [],
+        detail: 'No speakable Bayan clips after normalize/split.',
+      },
+    };
+  }
+
+  const poolAbort = new AbortController();
+  const onOuterAbort = () => {
+    if (!poolAbort.signal.aborted) poolAbort.abort();
+  };
+  input.signal?.addEventListener('abort', onOuterAbort, { once: true });
+  const poolSignal =
+    typeof AbortSignal.any === 'function' && input.signal
+      ? AbortSignal.any([input.signal, poolAbort.signal])
+      : poolAbort.signal;
+
+  let synthResults: Array<{
+    job: BayanClipJob;
+    provider: BayanTtsProvider;
+    modelId: string;
+    voiceId: string;
+    audioBase64: string;
+    mimeType: string;
+  }>;
+  try {
+    synthResults = await mapWithConcurrency(
+      jobs,
+      ROUNDTABLE_TTS_CONCURRENCY,
+      async job => {
+        if (input.signal?.aborted || poolAbort.signal.aborted) {
+          throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        }
+        if (job.kind === 'arabic') {
+          const arabic = await synthesizeArabicVerseClip({
+            text: job.text,
+            signal: poolSignal,
+          });
+          if (arabic) {
+            return {
+              job,
+              provider: arabic.provider,
+              modelId: arabic.modelId,
+              voiceId: arabic.voiceId,
+              audioBase64: arabic.audioBase64,
+              mimeType: arabic.mimeType,
+            };
+          }
+          // If ar-XA unavailable, fall through to narrator voice on the Arabic text.
+        }
+        const voice = await synthesizeBayanVoice({
+          text: job.text,
+          role: job.role,
+          lang,
+          speakRate: job.speakRate,
+          signal: poolSignal,
+        });
+        return {
+          job,
+          provider: voice.provider,
+          modelId: voice.modelId,
+          voiceId: voice.voiceId,
+          audioBase64: voice.audioBase64,
+          mimeType: voice.mimeType,
+        };
+      },
+    );
+  } catch (err) {
+    if (!poolAbort.signal.aborted) poolAbort.abort();
+    throw err;
+  } finally {
+    input.signal?.removeEventListener('abort', onOuterAbort);
+  }
+
+  const clips = synthResults.map(r => ({
+    segmentId: r.job.segmentId,
+    role: r.job.role,
+    movementId: r.job.movementId,
+    audioBase64: r.audioBase64,
+    mimeType: r.mimeType,
+  }));
+  const mixSegments: BayanScriptSegment[] = synthResults.map(r => ({
+    id: r.job.segmentId,
+    movementId: r.job.movementId,
+    role: r.job.role,
+    text: r.job.text,
+    displayText: r.job.displayText,
+    speakRate: r.job.speakRate,
+    chapterLabel: segments.find(s => r.job.segmentId.startsWith(s.id.split('#')[0]!))?.chapterLabel
+      || r.job.movementId,
+  }));
+  const voiceCast = synthResults.map(r => ({
+    segmentId: r.job.segmentId,
+    role: r.job.role,
+    provider: r.provider,
+    modelId: r.modelId,
+    voiceId: r.voiceId,
+  }));
 
   const mix = await mixMeditativeBayanEpisode({
     clips,

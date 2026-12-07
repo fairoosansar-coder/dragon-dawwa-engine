@@ -62,15 +62,29 @@ export function buildGuaranteedSevenAgentStudioCues(
   const lastId = turnId(turns[turns.length - 1]!, turns.length - 1);
   const scripturalIdx = firstIndexMatching(
     turns,
-    t => /scriptural|hadith|evidence/i.test(t.chapter ?? '') || /tariq/i.test(t.speaker),
+    t =>
+      /scriptural|hadith|evidence|cross-exam/i.test(t.chapter ?? '')
+      || /tariq|layla|imran/i.test(t.speaker),
   );
+  // Prefer speaker identity over shared "Climax · Fiqh & Science" labels so
+  // Farhan and Zainab still get distinct chapter chimes on the 5-act arc.
   const fiqhIdx = firstIndexMatching(
     turns,
-    t => /jurisprudence|hikmah|fiqh/i.test(t.chapter ?? '') || /farhan/i.test(t.speaker),
+    t =>
+      /farhan/i.test(t.speaker)
+      || (
+        /jurisprudence|hikmah|fiqh/i.test(t.chapter ?? '')
+        && !/science|modern/i.test(t.chapter ?? '')
+      ),
   );
   const modernIdx = firstIndexMatching(
     turns,
-    t => /modern|application|science/i.test(t.chapter ?? '') || /zainab/i.test(t.speaker),
+    t =>
+      /zainab/i.test(t.speaker)
+      || (
+        /modern|application|science/i.test(t.chapter ?? '')
+        && !/fiqh/i.test(t.chapter ?? '')
+      ),
   );
 
   if (!has('opening-chime')) {

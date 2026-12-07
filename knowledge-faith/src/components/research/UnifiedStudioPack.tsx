@@ -3,8 +3,8 @@
  * Bayan | Podcast (7-Agent + Host) | 7 agent individual voice-over.
  * Only the selected mode’s stage/controls render. Bayan uses one main orb + a
  * single emotional narrator (native EN/TA/SI with Arabic reads). Podcast keeps
- * the 8-cast stage. Play is line-by-line ElevenLabs; full mixes stay for MP3
- * download / warm podcast premix. One audio owner — path buttons play, never toggle.
+ * the 8-cast stage. Play awaits one continuous server-side MP3 (zero-stall);
+ * soft-prefetch warms the cache. One audio owner — path buttons play, never toggle.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -87,31 +87,34 @@ function chapterPillsForTurns(
   const stamped = stampRoundtableChapters(turns ?? []);
   const seen = new Set<string>();
   const pills: Array<{ id: string; label: string; turnIndex: number }> = [];
+  // Labels track the true 5-act remapping in actIdForRoundtableChapter:
+  // opening_scene=Cold Open · tradition_seat=Host Welcome · islamic_seat=Scriptural
+  // common_seat=Climax · closing=Takeaway / Du’a
   const labels: Record<string, { en: string; ta: string; si: string }> = {
     opening_scene: {
-      en: 'Opening',
-      ta: 'திறப்பு',
-      si: 'ආරම්භය',
+      en: 'Cold Open',
+      ta: 'திடீர் தொடக்கம்',
+      si: 'සීතල ආරම්භය',
     },
     tradition_seat: {
+      en: 'Welcome',
+      ta: 'வரவேற்பு',
+      si: 'පිළිගැනීම',
+    },
+    islamic_seat: {
       en: 'Scriptural',
       ta: 'நூல் ஆதாரம்',
       si: 'ශාස්ත්‍රීය',
     },
-    islamic_seat: {
-      en: 'Fiqh',
-      ta: 'ஃபிக்ஹ்',
-      si: 'ෆික්හ්',
-    },
     common_seat: {
-      en: 'Science',
-      ta: 'அறிவியல்',
-      si: 'විද්‍යාව',
+      en: 'Climax',
+      ta: 'உச்சம்',
+      si: 'උච්චතමය',
     },
     closing: {
-      en: 'Close',
+      en: 'Takeaway',
       ta: 'முடிவு',
-      si: 'අවසානය',
+      si: 'ගෙනයාම',
     },
   };
   stamped.forEach((turn, idx) => {
@@ -222,16 +225,19 @@ export function UnifiedStudioPack({
     mimeType: string;
     timings: MixTiming[];
     detail: string | null;
+    lang: Lang;
   } | null>(null);
-  /** Soft-prefetched Card A mix — download only; Play never waits on this. */
+  /** Soft-prefetched Card A continuous MP3 — Play prefers this for zero-stall. */
   const bayanMixRef = useRef<{
     audioBase64: string;
     mimeType: string;
     timings: MixTiming[];
     detail: string | null;
+    lang: Lang;
   } | null>(null);
   const prefetchGenRef = useRef(0);
   const bayanPrefetchGenRef = useRef(0);
+  const bayanPrefetchAbortRef = useRef<AbortController | null>(null);
 
   const [activeCard, setActiveCard] = useState<PackCard | null>(null);
   const [busyCard, setBusyCard] = useState<PackCard | null>(null);
@@ -369,6 +375,8 @@ export function UnifiedStudioPack({
     bayanPrefetchGenRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
+    bayanPrefetchAbortRef.current?.abort();
+    bayanPrefetchAbortRef.current = null;
     stopPlayback();
     revokeUrl();
     timingsRef.current = [];
@@ -500,6 +508,7 @@ export function UnifiedStudioPack({
             lineId: t.lineId,
           })),
           detail: mix.detail || null,
+          lang,
         };
       } catch {
         /* soft prefetch — Play path still requests on demand */
@@ -630,119 +639,141 @@ export function UnifiedStudioPack({
     void audio.play().then(() => setPlaying(true)).catch(() => undefined);
   };
 
-  const softPrefetchBayanMix = () => {
-    if (disabled || !bayanSegments.length) return;
-    if (bayanMixRef.current) {
+  /** Fetch continuous Card A MP3 (shared by soft-prefetch + Play await). */
+  const fetchBayanMix = async (signal?: AbortSignal) => {
+    const cached = bayanMixRef.current;
+    if (cached?.lang === lang) {
       setDownloadPayload({
         card: 'bayan',
-        audioBase64: bayanMixRef.current.audioBase64,
-        mimeType: bayanMixRef.current.mimeType,
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
+      });
+      return cached;
+    }
+    if (cached) bayanMixRef.current = null;
+    const requestLang = lang;
+    const res = await fetch('/api/research/seven-agents/bayan-mix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      signal,
+      body: JSON.stringify({
+        lang: requestLang,
+        dossierId: dossier.id,
+        islamicBayan: dossier.islamicBayan,
+        verdictHeadline: dossier.verdictHeadline,
+        executiveSummary: dossier.executiveSummary,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`Bayan mix HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    const mix = json.mix;
+    if (!mix?.ok || !mix.audioBase64) {
+      throw new Error(
+        [mix?.failCode, mix?.detail].filter(Boolean).join(' · ')
+          || 'Bayan mix returned no audio',
+      );
+    }
+    const payload = {
+      audioBase64: mix.audioBase64 as string,
+      mimeType: (mix.mimeType || 'audio/mpeg') as string,
+      timings: (mix.speechTimings || []).map((t: MixTiming) => t) as MixTiming[],
+      detail: (mix.detail || null) as string | null,
+      lang: requestLang,
+    };
+    // Drop late responses after language / dossier reset.
+    if (signal?.aborted || requestLang !== lang) return payload;
+    bayanMixRef.current = payload;
+    setDownloadPayload({
+      card: 'bayan',
+      audioBase64: payload.audioBase64,
+      mimeType: payload.mimeType,
+    });
+    return payload;
+  };
+
+  const softPrefetchBayanMix = () => {
+    if (disabled || !bayanSegments.length) return;
+    const cached = bayanMixRef.current;
+    if (cached?.lang === lang) {
+      setDownloadPayload({
+        card: 'bayan',
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
       });
       return;
     }
     const gen = ++bayanPrefetchGenRef.current;
+    bayanPrefetchAbortRef.current?.abort();
     const abort = new AbortController();
+    bayanPrefetchAbortRef.current = abort;
     void (async () => {
       try {
-        const res = await fetch('/api/research/seven-agents/bayan-mix', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          signal: abort.signal,
-          body: JSON.stringify({
-            lang,
-            dossierId: dossier.id,
-            islamicBayan: dossier.islamicBayan,
-            verdictHeadline: dossier.verdictHeadline,
-            executiveSummary: dossier.executiveSummary,
-          }),
-        });
-        if (!res.ok || gen !== bayanPrefetchGenRef.current) return;
-        const json = await res.json();
-        const mix = json.mix;
-        if (!mix?.ok || !mix.audioBase64) return;
+        const payload = await fetchBayanMix(abort.signal);
         if (gen !== bayanPrefetchGenRef.current) return;
-        bayanMixRef.current = {
-          audioBase64: mix.audioBase64,
-          mimeType: mix.mimeType || 'audio/mpeg',
-          timings: (mix.speechTimings || []).map((t: MixTiming) => t),
-          detail: mix.detail || null,
-        };
-        setDownloadPayload({
-          card: 'bayan',
-          audioBase64: mix.audioBase64,
-          mimeType: mix.mimeType || 'audio/mpeg',
-        });
+        void payload;
       } catch {
-        /* download soft-prefetch — Play already uses line-by-line */
+        /* soft prefetch — Play will await / surface error */
       }
     })();
   };
 
-  const startBayanLineByLine = () => {
-    if (!bayanSegments.length) {
-      setDetail(
-        lang === 'ta'
-          ? 'பயான் உரை இல்லை'
-          : lang === 'si'
-            ? 'බයාන් පෙළ නැත'
-            : 'No Bayan text available',
-      );
-      return;
+  /** Fetch continuous Card B MP3 (shared by soft-prefetch + Play await). */
+  const fetchRoundtableMix = async (signal?: AbortSignal) => {
+    const cached = roundtablePremixRef.current;
+    if (cached?.lang === lang) {
+      setDownloadPayload({
+        card: 'roundtable',
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
+      });
+      return cached;
     }
-    claimLblOwnership(bayanSessionId);
-    setBusyCard(null);
-    setStudioMode('bayan');
-    setActiveCard('bayan');
-    activeCardRef.current = 'bayan';
-    setPodcastFocused(false);
-    setDetail(
-      lang === 'ta'
-        ? 'வரிக்கு வரி குரல்…'
-        : lang === 'si'
-          ? 'පේළි අනුව හඬ…'
-          : 'Line-by-line voice…',
-    );
-    const rate = toLblSpeed(bayanSpeed);
-    setAudioPlaybackRate(rate);
-    void lineTts.start({
-      sessionId: bayanSessionId,
-      lines: bayanSegments.map(seg => seg.text),
-      lineSpeakers: bayanSegments.map(() => bayanNarratorSpeaker()),
-      lang,
-      speed: rate,
+    if (cached) roundtablePremixRef.current = null;
+    const requestLang = lang;
+    const res = await fetch('/api/research/seven-agents/studio-mix', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      signal,
+      body: JSON.stringify({
+        lang: requestLang,
+        dossierId: dossier.id,
+        turns: roundtableTurns,
+      }),
     });
-    softPrefetchBayanMix();
-  };
-
-  const startRoundtableLineByLine = (startTurnIdx = 0) => {
-    const lines = roundtableTurns.map(t => t.text);
-    const lineSpeakers = roundtableTurns.map(t => t.speaker);
-    if (!lines.some(t => t.trim())) return;
-    claimLblOwnership(roundtableLblSessionId);
-    setBusyCard(null);
-    setStudioMode('podcast');
-    setActiveCard('roundtable');
-    activeCardRef.current = 'roundtable';
-    setPodcastFocused(true);
-    setRoundtableExpanded(true);
-    setDetail(
-      lang === 'ta'
-        ? 'வரிக்கு வரி வட்டமேசை…'
-        : lang === 'si'
-          ? 'පේළි අනුව වටමේසය…'
-          : 'Line-by-line roundtable…',
-    );
-    const rate = toLblSpeed(rtSpeed);
-    setAudioPlaybackRate(rate);
-    void lineTts.start({
-      sessionId: roundtableLblSessionId,
-      lines,
-      lineSpeakers,
-      startIndex: startTurnIdx,
-      lang,
-      speed: rate,
+    if (!res.ok) {
+      throw new Error(`Roundtable mix HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    const mix = json.mix;
+    if (!mix?.ok || !mix.audioBase64) {
+      throw new Error(
+        [mix?.failCode, mix?.detail].filter(Boolean).join(' · ')
+          || 'Studio mix returned no audio',
+      );
+    }
+    const timings: MixTiming[] = (mix.speechTimings || []).map((t: MixTiming) => ({
+      ...t,
+      lineId: t.lineId,
+    }));
+    const payload = {
+      audioBase64: mix.audioBase64 as string,
+      mimeType: (mix.mimeType || 'audio/mpeg') as string,
+      timings,
+      detail: (mix.detail || null) as string | null,
+      lang: requestLang,
+    };
+    if (signal?.aborted || requestLang !== lang) return payload;
+    roundtablePremixRef.current = payload;
+    setDownloadPayload({
+      card: 'roundtable',
+      audioBase64: payload.audioBase64,
+      mimeType: payload.mimeType,
     });
+    return payload;
   };
 
   // Release LBL ownership when the shared session goes idle so a later Play may use warm premix.
@@ -753,64 +784,28 @@ export function UnifiedStudioPack({
     }
   }, [bayanLblActive, rtLblActive]);
 
-  /** Fetch Card B premix without blocking Play (download + next warm hit). */
+  /** Soft-prefetch Card B premix (warm cache for zero-stall Play). */
   const softRequestRoundtableMix = () => {
-    if (roundtablePremixRef.current) {
+    const cached = roundtablePremixRef.current;
+    if (cached?.lang === lang) {
       setDownloadPayload({
         card: 'roundtable',
-        audioBase64: roundtablePremixRef.current.audioBase64,
-        mimeType: roundtablePremixRef.current.mimeType,
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
       });
       return;
     }
+    if (cached) roundtablePremixRef.current = null;
     const gen = ++requestGenRef.current;
     abortRef.current?.abort();
     const abort = new AbortController();
     abortRef.current = abort;
     void (async () => {
       try {
-        const res = await fetch('/api/research/seven-agents/studio-mix', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          signal: abort.signal,
-          body: JSON.stringify({
-            lang,
-            dossierId: dossier.id,
-            turns: roundtableTurns,
-          }),
-        });
+        await fetchRoundtableMix(abort.signal);
         if (gen !== requestGenRef.current) return;
-        if (!res.ok) {
-          console.error(`[studio-pack] roundtable mix HTTP ${res.status}`);
-          return;
-        }
-        const json = await res.json();
-        const mix = json.mix;
-        if (!mix?.ok || !mix.audioBase64) {
-          const reason =
-            [mix?.failCode, mix?.detail].filter(Boolean).join(' · ')
-            || 'Studio mix returned no audio (missing failCode/detail)';
-          console.error('[studio-pack] roundtable mix empty:', reason);
-          return;
-        }
-        const timings: MixTiming[] = (mix.speechTimings || []).map((t: MixTiming) => ({
-          ...t,
-          lineId: t.lineId,
-        }));
-        roundtablePremixRef.current = {
-          audioBase64: mix.audioBase64,
-          mimeType: mix.mimeType || 'audio/mpeg',
-          timings,
-          detail: mix.detail || null,
-        };
-        setDownloadPayload({
-          card: 'roundtable',
-          audioBase64: mix.audioBase64,
-          mimeType: mix.mimeType || 'audio/mpeg',
-        });
       } catch {
-        /* soft — LBL already playing */
+        /* soft — Play will await / surface error */
       }
     })();
   };
@@ -829,67 +824,6 @@ export function UnifiedStudioPack({
       if (card === 'roundtable' && (roundtableIsPlaying || roundtableIsLoading)) return;
     }
 
-    // —— Card A Bayan: always line-by-line ElevenLabs (never wait for full mix) ——
-    if (card === 'bayan' && !opts?.chapterSeek) {
-      if (intent === 'toggle' && bayanLblPlaying) {
-        lineTts.pause();
-        return;
-      }
-      if (
-        lineTts.sessionId === bayanSessionId
-        && lineTts.status === 'paused'
-      ) {
-        claimLblOwnership(bayanSessionId, { resume: true });
-        void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
-        return;
-      }
-      if (intent === 'toggle' && playing && activeCard === 'bayan' && audioRef.current) {
-        audioRef.current.pause();
-        setPlaying(false);
-        return;
-      }
-      if (!playing && activeCard === 'bayan' && audioRef.current) {
-        resumeMixExclusive(audioRef.current);
-        return;
-      }
-      startBayanLineByLine();
-      return;
-    }
-
-    // Chapter pills must seek even when the mix is already loaded / playing.
-    if (
-      opts?.chapterSeek
-      && card === 'roundtable'
-      && activeCard === 'roundtable'
-      && audioRef.current
-      && timingsRef.current.length
-    ) {
-      if (rtLblActive) {
-        lineTts.stop();
-        ownedLblSessionRef.current = null;
-      }
-      const seekSec = offsetForTurn(timingsRef.current, roundtableTurns, seekTurnIndex);
-      try {
-        audioRef.current.currentTime = seekSec;
-      } catch {
-        /* ignore */
-      }
-      resumeMixExclusive(audioRef.current);
-      setActiveTurn(seekTurnIndex);
-      const turn = roundtableTurns[seekTurnIndex];
-      setChapterLabel(turn?.chapter || chapterPills[0]?.label || 'Opening');
-      setSpeakerLabel(turn?.speaker || 'Brother Feroz (Host)');
-      setPodcastFocused(true);
-      return;
-    }
-
-    // Card B chapter seek without warm mix → line-by-line from that turn.
-    if (opts?.chapterSeek && card === 'roundtable') {
-      startRoundtableLineByLine(seekTurnIndex);
-      softRequestRoundtableMix();
-      return;
-    }
-
     // Pause / resume continuous premix (Play button toggle only).
     if (
       intent === 'toggle'
@@ -902,63 +836,115 @@ export function UnifiedStudioPack({
       setPlaying(false);
       return;
     }
-    if (!opts?.chapterSeek && !playing && activeCard === card && audioRef.current) {
+    if (
+      !opts?.chapterSeek
+      && !playing
+      && activeCard === card
+      && audioRef.current
+      && audioOwnerRef.current === 'mix'
+    ) {
       resumeMixExclusive(audioRef.current);
       return;
     }
 
-    // Card B line-by-line pause / resume.
-    if (card === 'roundtable' && !opts?.chapterSeek) {
-      if (intent === 'toggle' && rtLblPlaying) {
-        lineTts.pause();
-        return;
+    // Chapter pills must seek even when the mix is already loaded / playing.
+    if (
+      opts?.chapterSeek
+      && card === 'roundtable'
+      && activeCard === 'roundtable'
+      && audioRef.current
+      && timingsRef.current.length
+      && audioOwnerRef.current === 'mix'
+    ) {
+      const seekSec = offsetForTurn(timingsRef.current, roundtableTurns, seekTurnIndex);
+      try {
+        audioRef.current.currentTime = seekSec;
+      } catch {
+        /* ignore */
       }
-      if (
-        lineTts.sessionId === roundtableLblSessionId
-        && lineTts.status === 'paused'
-      ) {
-        claimLblOwnership(roundtableLblSessionId, { resume: true });
-        void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
-        return;
-      }
+      resumeMixExclusive(audioRef.current);
+      setActiveTurn(seekTurnIndex);
+      const turn = roundtableTurns[seekTurnIndex];
+      setChapterLabel(turn?.chapter || chapterPills[0]?.label || 'Cold Open Hook');
+      setSpeakerLabel(turn?.speaker || 'Brother Feroz (Host)');
+      setPodcastFocused(true);
+      return;
     }
 
-    // Card B: play continuous premix immediately when Stage-2 prefetch already landed
-    // AND LBL is not already the active owner for this session (never hijack mid-LBL).
-    if (
-      card === 'roundtable'
-      && roundtablePremixRef.current
-      && audioOwnerRef.current !== 'lbl'
-    ) {
-      if (rtLblActive || bayanLblActive) {
+    // —— Zero-stall continuous MP3 for Card A / Card B (never line-by-line / SpeechSynthesis) ——
+    if (card === 'bayan' || card === 'roundtable') {
+      if (bayanLblActive || rtLblActive) {
         lineTts.stop();
         ownedLblSessionRef.current = null;
+        audioOwnerRef.current = null;
       }
-      const cached = roundtablePremixRef.current;
-      setDetail(cached.detail);
-      setStudioMode('podcast');
-      setPodcastFocused(true);
-      setRoundtableExpanded(true);
-      const seekSec =
-        opts?.chapterSeek || seekTurnIndex > 0
-          ? offsetForTurn(cached.timings, roundtableTurns, seekTurnIndex)
-          : 0;
-      playMixBuffer(
-        'roundtable',
-        cached.audioBase64,
-        cached.mimeType,
-        cached.timings,
-        seekSec,
+      // Drop any prior mix element/ownership before flipping activeCard so a failed
+      // request cannot resume the previous card's buffer under the new card.
+      stopPlayback();
+      setBusyCard(card);
+      setStudioMode(card === 'bayan' ? 'bayan' : 'podcast');
+      setActiveCard(card);
+      activeCardRef.current = card;
+      if (card === 'roundtable') {
+        setPodcastFocused(true);
+        setRoundtableExpanded(true);
+      } else {
+        setBayanExpanded(true);
+        setPodcastFocused(false);
+      }
+      setDetail(
+        lang === 'ta'
+          ? 'தொடர்ச்சியான ஒலி தயாராகிறது…'
+          : lang === 'si'
+            ? 'අඛණ්ඩ ශ්‍රව්‍ය සූදානම් වෙමින්…'
+            : 'Preparing continuous audio…',
       );
-      return;
-    }
-
-    // Cold Card B (or LBL already owns audio): start/continue voice immediately;
-    // premix stays download-only and must not steal playback mid-session.
-    if (card === 'roundtable') {
-      startRoundtableLineByLine(seekTurnIndex);
-      softRequestRoundtableMix();
-      return;
+      const gen = ++requestGenRef.current;
+      abortRef.current?.abort();
+      const abort = new AbortController();
+      abortRef.current = abort;
+      // While awaiting mix, claim ownership so another desk/agent claim cancels us.
+      claimPlayback();
+      bindExternalStop(() => {
+        cancelPendingMixPlayback();
+      });
+      bindPlaybackOwnershipLost(() => {
+        cancelPendingMixPlayback();
+      });
+      try {
+        const payload =
+          card === 'bayan'
+            ? await fetchBayanMix(abort.signal)
+            : await fetchRoundtableMix(abort.signal);
+        if (gen !== requestGenRef.current) return;
+        // Drop the loading-time ownership handlers; playMixBuffer reclaims for the MP3.
+        bindExternalStop(null);
+        bindPlaybackOwnershipLost(null);
+        setDetail(payload.detail);
+        setBusyCard(null);
+        const seekSec =
+          card === 'roundtable' && (opts?.chapterSeek || seekTurnIndex > 0)
+            ? offsetForTurn(payload.timings, roundtableTurns, seekTurnIndex)
+            : 0;
+        playMixBuffer(
+          card,
+          payload.audioBase64,
+          payload.mimeType,
+          payload.timings,
+          seekSec,
+        );
+      } catch (err) {
+        if (abort.signal.aborted || gen !== requestGenRef.current) return;
+        console.error(`[studio-pack] ${card} continuous mix failed:`, err);
+        setBusyCard(null);
+        setDetail(
+          lang === 'ta'
+            ? 'தொடர்ச்சியான ஒலி தோல்வி — இயக்கு மீண்டும் அழுத்தவும்'
+            : lang === 'si'
+              ? 'අඛණ්ඩ ශ්‍රව්‍ය අසාර්ථකයි — නැවත Play ඔබන්න'
+              : 'Continuous audio failed — tap Play to retry',
+        );
+      }
     }
   };
 
@@ -980,7 +966,16 @@ export function UnifiedStudioPack({
     setPlaying(false);
   };
 
+  /** Invalidate in-flight Bayan/Roundtable mix so a late response never autoplays. */
+  const cancelPendingMixPlayback = () => {
+    requestGenRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusyCard(null);
+  };
+
   const focusAgents = () => {
+    cancelPendingMixPlayback();
     pauseDetachedMixIfNeeded();
     setStudioMode('agents');
     // Agent cards live under board detailExpanded — expand first if grid is unmounted.
@@ -1027,13 +1022,18 @@ export function UnifiedStudioPack({
   };
 
   const selectMode = (mode: StudioMode) => {
-    if (mode !== 'podcast') pauseDetachedMixIfNeeded();
-    setStudioMode(mode);
+    // Leaving the mode that owns a pending mix must abort autoplay.
     if (mode === 'agents') {
       focusAgents();
       return;
     }
     if (mode === 'podcast') {
+      // Switching into Podcast cancels a pending Bayan mix; keep Roundtable warm.
+      if (busyCard === 'bayan' || activeCardRef.current === 'bayan') {
+        cancelPendingMixPlayback();
+        pauseDetachedMixIfNeeded();
+      }
+      setStudioMode(mode);
       setRoundtableExpanded(true);
       setPodcastFocused(true);
       window.setTimeout(() => {
@@ -1043,6 +1043,12 @@ export function UnifiedStudioPack({
       }, 40);
       return;
     }
+    // Bayan mode — cancel a pending Roundtable mix so it cannot steal ownership.
+    if (busyCard === 'roundtable' || activeCardRef.current === 'roundtable') {
+      cancelPendingMixPlayback();
+      pauseDetachedMixIfNeeded();
+    }
+    setStudioMode(mode);
     setBayanExpanded(true);
     window.setTimeout(() => {
       document

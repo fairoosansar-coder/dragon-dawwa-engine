@@ -215,14 +215,14 @@ describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
       turn('Dr. Zainab al-Mubarak', 'Dr. Zainab al-Mubarak', 'The narration is attested.'),
       turn('Brother Feroz (Host)', 'Brother Feroz (Host)', 'Thank you.'),
     ]);
-    assert.equal(hadithCast[1].chapter, 'Scriptural Evidence');
+    assert.match(hadithCast[1].chapter || '', /Scriptural Evidence/);
 
     const foresight = stampRoundtableChapters([
       turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Assalamu Alaikum.'),
       turn('Dr. Zainab al-Mubarak', 'Agent 06 · Science Foresight', 'Genetics echoes Fitrah.'),
       turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Verdict noted.'),
     ]);
-    assert.equal(foresight[1].chapter, 'Modern Application');
+    assert.match(foresight[1].chapter || '', /Climax|Science/);
   });
 
   it('host probes inherit the previous guest chapter for jump pills', () => {
@@ -239,8 +239,10 @@ describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
       turn('Shaykh Farhan al-Rashed', 'Agent 04 · Fiqh', 'Tadrij matters.', 'yusuf'),
       turn('Brother Feroz (Host)', 'Executive Roundtable Moderator', 'Close.'),
     ]);
-    assert.equal(stamped[2].chapter, 'Scriptural Evidence');
-    assert.equal(stamped[3].chapter, 'Jurisprudence & Hikmah');
+    assert.equal(stamped[0].chapter, 'Cold Open Hook');
+    assert.match(stamped[2].chapter || '', /Scriptural Evidence/);
+    assert.match(stamped[3].chapter || '', /Climax/);
+    assert.match(stamped[4].chapter || '', /Closing Takeaway/);
 
     const customHost = stampRoundtableChapters([
       turn('Brother Ahmed', 'Podcast Host', 'Open.'),
@@ -249,7 +251,7 @@ describe('seven-agent audit fixes — chapter stamps & Ajwa gate', () => {
       turn('Shaykh Farhan al-Rashed', 'Agent 04 · Fiqh', 'Tadrij matters.', 'yusuf'),
       turn('Brother Ahmed', 'Podcast Host', 'Close.'),
     ]);
-    assert.equal(customHost[2].chapter, 'Scriptural Evidence');
+    assert.match(customHost[2].chapter || '', /Scriptural Evidence/);
   });
 
   it('does not treat Ajwa detox wellness as a poison question', () => {

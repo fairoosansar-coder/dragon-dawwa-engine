@@ -1,7 +1,8 @@
 /**
  * Card B Roundtable parallel Google TTS + ffmpeg premix cache.
  * Synthesizes clips with concurrency ~5, masters one continuous MP3
- * (−16 LUFS speech, −21 dB cached duff/vocal bed, −15 dB chapter chimes).
+ * (−16 LUFS speech, −20.5 dB cached duff/vocal bed, −15 dB chapter chimes).
+ * Arabic script blocks → dedicated ar-XA clips before vernacular translation.
  */
 
 import { createHash } from 'node:crypto';
@@ -17,6 +18,7 @@ import {
   type RoundtableTurn,
 } from '../../shared/sevenAgentTypes.ts';
 import { persistRoot } from '../persist.ts';
+import { synthesizeArabicVerseClip } from './arabicVerseTts.ts';
 import {
   mixComparativeEpisode,
   type ComparativeMixReport,
@@ -30,6 +32,10 @@ import {
   synthesizeRoundtableStudioVoice,
 } from './roundtableVoices.ts';
 import type { BayanTtsProvider } from './bayanVoices.ts';
+import {
+  normalizeTextForTts,
+  splitArabicAndVernacular,
+} from './ttsNormalizer.ts';
 
 export interface RoundtablePremixResult {
   ok: boolean;
@@ -53,7 +59,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v5-si-gemini-ai-fallback';
+const PREMIX_CACHE_VERSION = 'rt-premix-v6-zero-stall-ar-xa-normalizer';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -115,9 +121,10 @@ export function roundtableScriptDigest(
       [
         PREMIX_CACHE_VERSION,
         lang,
-        'bed=-21',
+        'bed=-20.5',
         'chime=-15',
         'gap=280',
+        'ar-xa+normalizer',
         voices,
         body,
       ].join('\n'),
@@ -187,6 +194,7 @@ interface ClipJob {
   lineId: string;
   speaker: string;
   text: string;
+  kind: 'arabic' | 'vernacular';
 }
 
 interface SynthClip extends MixSpeechClip {
@@ -210,21 +218,43 @@ async function buildClassicRoundtablePremixUncached(input: {
   for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
     const turn = stamped[turnIdx]!;
     const lineId = turn.id || `rt:${turnIdx}`;
-    // SI Gemini-TTS uses a tighter UTF-8 byte budget than classic Cloud TTS.
-    const chunks = chunkSpeechForGoogleTts(
-      turn.text,
-      lang === 'si' ? GEMINI_CLOUD_TTS_MAX_INPUT_BYTES : GOOGLE_TTS_MAX_INPUT_BYTES,
-    );
-    // Skip blank / whitespace-only turns — never queue empty TTS that throws.
-    if (!chunks.length) continue;
-    for (let i = 0; i < chunks.length; i++) {
-      const text = String(chunks[i] || '').trim();
-      if (!text) continue;
-      jobs.push({
-        lineId: i === 0 ? lineId : `${lineId}#${i + 1}`,
-        speaker: turn.speaker,
-        text,
-      });
+    const speechParts = splitArabicAndVernacular(turn.text);
+    const parts = speechParts.length
+      ? speechParts
+      : [{ kind: 'vernacular' as const, text: turn.text }];
+    let clipIdx = 0;
+    for (const part of parts) {
+      if (part.kind === 'arabic') {
+        const text = String(part.text || '').trim();
+        if (!text) continue;
+        jobs.push({
+          lineId: clipIdx === 0 ? lineId : `${lineId}#${clipIdx + 1}`,
+          speaker: turn.speaker,
+          text,
+          kind: 'arabic',
+        });
+        clipIdx += 1;
+        continue;
+      }
+      const normalized = normalizeTextForTts(part.text, lang);
+      // SI Gemini-TTS uses a tighter UTF-8 byte budget than classic Cloud TTS.
+      const chunks = chunkSpeechForGoogleTts(
+        normalized || part.text,
+        lang === 'si' ? GEMINI_CLOUD_TTS_MAX_INPUT_BYTES : GOOGLE_TTS_MAX_INPUT_BYTES,
+      );
+      // Skip blank / whitespace-only turns — never queue empty TTS that throws.
+      if (!chunks.length) continue;
+      for (let i = 0; i < chunks.length; i++) {
+        const text = String(chunks[i] || '').trim();
+        if (!text) continue;
+        jobs.push({
+          lineId: clipIdx === 0 ? lineId : `${lineId}#${clipIdx + 1}`,
+          speaker: turn.speaker,
+          text,
+          kind: 'vernacular',
+        });
+        clipIdx += 1;
+      }
     }
   }
 
@@ -280,6 +310,22 @@ async function buildClassicRoundtablePremixUncached(input: {
       async (job): Promise<SynthClip> => {
         assertNotCancelled();
         if (poolAbort.signal.aborted) throw new RoundtableMixCancelledError();
+        if (job.kind === 'arabic') {
+          const arabic = await synthesizeArabicVerseClip({
+            text: job.text,
+            signal: poolSignal,
+          });
+          if (arabic) {
+            return {
+              lineId: job.lineId,
+              speaker: job.speaker,
+              audioBase64: arabic.audioBase64,
+              mimeType: arabic.mimeType,
+              provider: arabic.provider,
+            };
+          }
+          // Fall through to seat voice if ar-XA is unavailable.
+        }
         const voice = await synthesizeRoundtableStudioVoice({
           text: job.text,
           lang,
@@ -307,12 +353,12 @@ async function buildClassicRoundtablePremixUncached(input: {
   );
 
   assertNotCancelled();
-  // Card B mastering: −16 LUFS speech, −21 dB vocal/duff bed, −15 dB chapter chimes.
+  // Card B mastering: −16 LUFS speech, −20.5 dB vocal/duff bed, −15 dB chapter chimes.
   const mix = await mixComparativeEpisode({
     clips,
     cues,
     signal: input.signal,
-    bedDb: -21,
+    bedDb: -20.5,
     chimeDb: -15,
     gapMs: 280,
   });
