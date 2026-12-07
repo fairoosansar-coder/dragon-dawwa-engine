@@ -463,9 +463,18 @@ export class LineByLineTtsController {
   ): Promise<void> {
     if (token !== this.runToken) return;
     if (index < 0 || index >= this.state.lines.length) {
+      // Sequence complete — clear shared audio so MiniPlayer is not left on `loading`.
+      this.deps.stopCurrent();
       this.emit({
         status: 'idle',
         currentIndex: -1,
+        sessionId: null,
+        lines: [],
+        lineSpeakers: [],
+        lineSourceIndices: [],
+        sourceStartLineIndices: [],
+        prefetchedIndices: [],
+        requestedIndices: [],
       });
       onComplete?.();
       return;

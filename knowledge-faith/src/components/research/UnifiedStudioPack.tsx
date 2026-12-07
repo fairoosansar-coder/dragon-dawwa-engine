@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   bindExternalStop,
+  bindPlaybackOwnershipLost,
   claimPlayback,
   setAudioPlaybackRate,
 } from '../../lib/audio.ts';
@@ -288,17 +289,24 @@ export function UnifiedStudioPack({
   const stopPlayback = () => {
     stopLocalElement();
     bindExternalStop(null);
+    bindPlaybackOwnershipLost(null);
   };
 
-  /** Register this pack as the sole audible owner for line-by-line sessions. */
+  /**
+   * Register this pack as the sole audible owner for line-by-line sessions.
+   * Ownership-lost (not externalStop) so mini-player resumeAudio → start →
+   * stopOthers does not pause the LBL controller while shared audio continues.
+   */
   const claimLblOwnership = (sessionId: string) => {
     claimPlayback();
     stopLocalElement();
     audioOwnerRef.current = 'lbl';
     ownedLblSessionRef.current = sessionId;
-    bindExternalStop(() => {
+    bindExternalStop(null);
+    bindPlaybackOwnershipLost(() => {
       sharedLineTts.pause();
       setPlaying(false);
+      if (audioOwnerRef.current === 'lbl') audioOwnerRef.current = null;
     });
   };
 

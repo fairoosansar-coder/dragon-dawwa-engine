@@ -22,6 +22,10 @@ let duration = 0;
 let desiredPlaybackRate = 1;
 let continuation: (() => void) | null = null;
 let externalStop: (() => void) | null = null;
+/** Fired only from claimPlayback — not from shared-element resume via start()/stopOthers(). */
+let ownershipLost: (() => void) | null = null;
+/** Bumped on every start() so ended-handoff settle can detect a real next clip. */
+let startGeneration = 0;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -65,8 +69,16 @@ function bind(audio: Playable) {
     continuation = null;
     if (next) {
       // Keep ownership through the handoff so controllers do not treat the gap as a user pause.
+      const handoffGen = startGeneration;
       setStatus('loading');
       next();
+      // Last-clip continuations (LBL idle, QuranReader final verse) often do not call
+      // playAudio/start. Restore a terminal status once it is clear no next clip began.
+      setTimeout(() => {
+        if (startGeneration !== handoffGen) return;
+        if (status !== 'loading') return;
+        setStatus(currentId ? 'paused' : 'idle');
+      }, 0);
       return;
     }
     setStatus('paused');
@@ -108,6 +120,7 @@ function start(then?: () => void): Promise<void> {
     setStatus('unavailable');
     return Promise.resolve();
   }
+  startGeneration += 1;
   if (then) continuation = then;
   stopOthers();
   try {
@@ -191,8 +204,13 @@ export function stopAudio(except?: EventTarget) {
 /** Stop recitation, generated narration, and every other visible player except `except`. */
 export function claimPlayback(except?: EventTarget) {
   const stopEpisode = externalStop;
+  const lost = ownershipLost;
+  ownershipLost = null;
   stopAudio(except);
   stopEpisode?.();
+  // Shared-element owners (line-by-line) register here — not on externalStop —
+  // so resumeAudio → start → stopOthers does not pause them mid-resume.
+  lost?.();
 }
 
 /** Continue the current recitation after a pause or a failed play. Keeps the queued continuation. */
@@ -205,9 +223,17 @@ export function resumeAudio() {
   void start();
 }
 
-/** Episode playback registers this so recitation can stop it, and the reverse. */
+/** Episode / separate-element mix registers this so shared recitation can stop it, and the reverse. */
 export function bindExternalStop(stop: (() => void) | null) {
   externalStop = stop;
+}
+
+/**
+ * Shared-element owners (Studio LBL) register here. Invoked only from claimPlayback
+ * when another player takes ownership — never from start()/resumeAudio stopOthers.
+ */
+export function bindPlaybackOwnershipLost(handler: (() => void) | null) {
+  ownershipLost = handler;
 }
 
 export function installMediaForTests(audio: Playable | null) {
@@ -217,18 +243,27 @@ export function installMediaForTests(audio: Playable | null) {
   currentId = null;
   continuation = null;
   externalStop = null;
+  ownershipLost = null;
+  startGeneration = 0;
   setStatus(audio ? 'idle' : 'unavailable');
 }
 
 export function resetAudioForTests() {
   continuation = null;
   externalStop = null;
+  ownershipLost = null;
+  startGeneration = 0;
   currentId = null;
   if (media) {
     media.pause();
     media.src = '';
   }
   setStatus(media ? 'idle' : 'unavailable');
+}
+
+/** Test helper — current shared-audio status after play/pause/ended handoffs. */
+export function peekAudioStatusForTests(): AudioStatus {
+  return status;
 }
 
 /**
