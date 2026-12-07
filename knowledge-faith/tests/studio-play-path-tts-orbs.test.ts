@@ -70,6 +70,7 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
   });
 
   it('keeps line-advance from looking like a user pause (single audio owner)', () => {
+    const lineTts = read('src/lib/lineByLineTts.ts');
     assert.match(audio, /ended/);
     assert.match(audio, /setStatus\('loading'\)/);
     assert.match(audio, /Natural end fires/);
@@ -82,6 +83,11 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /pauseDetachedMixIfNeeded/);
     // LBL must not register on externalStop (resumeAudio → stopOthers would false-pause).
     assert.match(pack, /bindExternalStop\(null\)/);
+    // SpeechSynthesis fallback must settle shared audio (ended-handoff leaves loading).
+    assert.match(
+      lineTts,
+      /speechSynthesis[\s\S]{0,400}stopCurrent\(\)|stopCurrent\(\)[\s\S]{0,200}speechSynthesis/,
+    );
   });
 
   it('applies speed to active LBL sessions and stops live TTS on cleanup', () => {

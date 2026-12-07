@@ -490,9 +490,12 @@ export class LineByLineTtsController {
     if (token !== this.runToken) return;
 
     if (!src) {
-      // Fallback to browser SpeechSynthesis for this line if audio URL is unavailable
+      // Fallback to browser SpeechSynthesis for this line if audio URL is unavailable.
+      // Settle shared HTMLAudio first — ended-handoff leaves it on `loading`, and
+      // useLineByLineTts treats playing+loading as loading (mini-player / 12s watchdog).
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
+          this.deps.stopCurrent();
           window.speechSynthesis.cancel();
           const u = new SpeechSynthesisUtterance(this.state.lines[index]);
           u.lang =
