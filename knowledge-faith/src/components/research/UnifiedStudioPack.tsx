@@ -261,7 +261,8 @@ export function UnifiedStudioPack({
   const roundtableIsPlaying =
     (activeCard === 'roundtable' && playing) || rtLblPlaying;
   const roundtableIsLoading = busyCard === 'roundtable' || rtLblLoading;
-  const stagePlaying = roundtableIsPlaying || podcastFocused;
+  /** Speaking pulse only while audio is actually playing; castFocused handles idle/listen glow. */
+  const stagePlaying = roundtableIsPlaying;
 
   const stopLocalElement = () => {
     if (audioRef.current) {
@@ -849,9 +850,23 @@ export function UnifiedStudioPack({
     || Boolean(roundtablePremixRef.current);
 
   const focusAgents = () => {
-    document
-      .getElementById('seven-agent-cards-grid')
-      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    // Agent cards live under board detailExpanded — expand first if grid is unmounted.
+    const grid = document.getElementById('seven-agent-cards-grid');
+    if (grid) {
+      grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const expandBtn = document.querySelector(
+      '[data-testid="board-expand-detail-btn"]',
+    ) as HTMLButtonElement | null;
+    if (expandBtn && expandBtn.getAttribute('aria-expanded') !== 'true') {
+      expandBtn.click();
+    }
+    window.setTimeout(() => {
+      document
+        .getElementById('seven-agent-cards-grid')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
   };
 
   const focusAndPlayPodcast = () => {

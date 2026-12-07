@@ -65,6 +65,9 @@ describe('Studio play path + line-by-line TTS + 8 orbs (DD-247)', () => {
     assert.match(pack, /sharedLineTts\.getSnapshot\(\)/);
     assert.match(pack, /packSessionPrefixRef/);
     assert.match(pack, /sharedLineTts\.stop\(\)/);
+    // Speaking pulse only while audio plays; castFocused keeps listening orbs.
+    assert.match(pack, /const stagePlaying = roundtableIsPlaying/);
+    assert.match(pack, /board-expand-detail-btn/);
   });
 
   it('renders all 8 glassy orbs in a phone-visible 4×2 grid', () => {
