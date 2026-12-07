@@ -32,6 +32,8 @@ export function SevenAgentLiveStudioStage({
   playing,
   atmosphereDetail,
   castFocused = false,
+  /** When set, render one large main orb (Bayan) instead of the 8-cast grid. */
+  soloCastId = null,
 }: {
   lang: Lang;
   turns: readonly RoundtableTurn[];
@@ -41,16 +43,25 @@ export function SevenAgentLiveStudioStage({
   atmosphereDetail?: string | null;
   /** Podcast / Roundtable focus — keep all 8 orbs lively even before audio starts. */
   castFocused?: boolean;
+  soloCastId?: StudioCastId | null;
 }) {
   const live = playing || castFocused;
   const amplitude = useAggressiveVocalAmplitude(live);
   const activeTurn = activeTurnIndex >= 0 ? turns[activeTurnIndex] : null;
-  const activeSeat = activeTurn ? studioCastIdForSpeaker(activeTurn.speaker) : null;
+  const activeSeat = soloCastId
+    ? soloCastId
+    : activeTurn
+      ? studioCastIdForSpeaker(activeTurn.speaker)
+      : null;
 
-  const seats = useMemo(
-    () => STUDIO_CAST_ORDER.map(id => ({ id, meta: AGENT_REGISTRY[id] })),
-    [],
-  );
+  const seats = useMemo(() => {
+    if (soloCastId) {
+      return [{ id: soloCastId, meta: AGENT_REGISTRY[soloCastId] }];
+    }
+    return STUDIO_CAST_ORDER.map(id => ({ id, meta: AGENT_REGISTRY[id] }));
+  }, [soloCastId]);
+
+  const solo = Boolean(soloCastId);
 
   const actId =
     activeTurn?.actId
@@ -105,27 +116,37 @@ export function SevenAgentLiveStudioStage({
               LIVE ACOUSTIC STUDIO STAGE
             </p>
             <p className="mt-1 text-sm font-bold text-[#F9E7B9]">
-              Brother Feroz · Dr. Layla al-Kasimi → Shaykh Yusuf al-Azhari
+              {solo
+                ? seats[0]?.meta.name || 'Shaykh Yusuf al-Azhari'
+                : 'Brother Feroz · Dr. Layla al-Kasimi → Shaykh Yusuf al-Azhari'}
             </p>
             <p
               data-testid="seven-agent-orb-count-label"
               className="mt-0.5 text-[10px] font-semibold text-emerald-200/70"
             >
-              {lang === 'ta'
-                ? '8 உயிருள்ள குரல்கள் · 7 முகவர் + தொகுப்பாளர்'
-                : lang === 'si'
-                  ? 'ජීවමාන හඬ 8 · නියෝජිතයන් 7 + සත්කාරක'
-                  : '8 living voices · 7 agents + host'}
+              {solo
+                ? lang === 'ta'
+                  ? '1 முக்கிய பயான் குரல் · உணர்ச்சிமிக்க ஒரே குரல்'
+                  : lang === 'si'
+                    ? 'ප්‍රධාන බයාන් හඬ 1 · චිත්තවේගී එකම කථක'
+                    : '1 main Bayan voice · expressive single narrator'
+                : lang === 'ta'
+                  ? '8 உயிருள்ள குரல்கள் · 7 முகவர் + தொகுப்பாளர்'
+                  : lang === 'si'
+                    ? 'ජීවමාන හඬ 8 · නියෝජිතයන් 7 + සත්කාරක'
+                    : '8 living voices · 7 agents + host'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div
-              data-testid="seven-agent-cast-pill"
-              className="inline-flex max-w-full items-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-950/50 px-3 py-1.5 text-[11px] font-bold text-emerald-100"
-              title={seats.map(s => s.meta.name).join(' · ')}
-            >
-              <span className="truncate">{sevenAgentCastPillLabel(lang)}</span>
-            </div>
+            {!solo && (
+              <div
+                data-testid="seven-agent-cast-pill"
+                className="inline-flex max-w-full items-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-950/50 px-3 py-1.5 text-[11px] font-bold text-emerald-100"
+                title={seats.map(s => s.meta.name).join(' · ')}
+              >
+                <span className="truncate">{sevenAgentCastPillLabel(lang)}</span>
+              </div>
+            )}
             <div
               data-testid="seven-agent-atmosphere-pill"
               className="inline-flex max-w-full items-center gap-2 rounded-full border border-amber-400/40 bg-amber-950/40 px-3 py-1.5 text-[11px] font-bold text-amber-100"
@@ -135,15 +156,22 @@ export function SevenAgentLiveStudioStage({
           </div>
         </div>
 
-        {/* Always 4×2 on phones so all 8 orbs stay in-viewport (no 2-col scroll crop). */}
+        {/* Solo Bayan: one large main orb. Podcast: always 4×2 on phones (8 cast). */}
         <div
           data-testid="seven-agent-orb-grid"
-          className="relative z-[2] mt-4 grid grid-cols-4 gap-2 sm:gap-3 lg:grid-cols-8"
+          data-solo-orb={solo ? 'true' : undefined}
+          className={
+            solo
+              ? 'relative z-[2] mt-5 flex items-center justify-center py-3'
+              : 'relative z-[2] mt-4 grid grid-cols-4 gap-2 sm:gap-3 lg:grid-cols-8'
+          }
         >
           {seats.map(({ id, meta }) => {
-            const isActive = playing && activeSeat === id;
+            const isActive = playing && (solo || activeSeat === id);
             const idlePulse = live && !isActive ? 1 + amplitude * 0.08 : 1;
-            const scale = isActive ? 1 + amplitude * 0.72 : idlePulse;
+            const scale = isActive
+              ? 1 + amplitude * (solo ? 0.55 : 0.72)
+              : idlePulse;
             const glow = isActive
               ? `0 0 ${26 + amplitude * 56}px ${meta.orb.glow}, 0 0 ${10 + amplitude * 22}px rgba(255,255,255,0.35), inset 0 0 ${12 + amplitude * 18}px rgba(255,255,255,0.28)`
               : live
@@ -156,9 +184,19 @@ export function SevenAgentLiveStudioStage({
                 data-orb-name={meta.name}
                 data-orb-active={isActive ? 'true' : undefined}
                 data-orb-state={isActive ? 'speaking' : live ? 'listening' : 'idle'}
-                className="flex min-w-0 flex-col items-center gap-1 text-center sm:gap-1.5"
+                className={
+                  solo
+                    ? 'flex min-w-0 flex-col items-center gap-2 text-center'
+                    : 'flex min-w-0 flex-col items-center gap-1 text-center sm:gap-1.5'
+                }
               >
-                <div className="relative flex w-full max-w-[3.75rem] items-center justify-center aspect-square sm:max-w-[4.25rem] sm:h-16 sm:w-16 sm:max-w-none">
+                <div
+                  className={
+                    solo
+                      ? 'relative flex h-36 w-36 items-center justify-center sm:h-44 sm:w-44'
+                      : 'relative flex w-full max-w-[3.75rem] items-center justify-center aspect-square sm:max-w-[4.25rem] sm:h-16 sm:w-16 sm:max-w-none'
+                  }
+                >
                   <div
                     aria-hidden
                     className="absolute inset-[6%] rounded-full border border-white/25 bg-white/5 backdrop-blur-[2px]"
@@ -171,7 +209,11 @@ export function SevenAgentLiveStudioStage({
                     }}
                   />
                   <div
-                    className={`relative h-[68%] w-[68%] max-h-14 max-w-14 rounded-full bg-gradient-to-br ${meta.orb.gradient} sm:h-14 sm:w-14 sm:max-h-none sm:max-w-none`}
+                    className={
+                      solo
+                        ? `relative h-[72%] w-[72%] rounded-full bg-gradient-to-br ${meta.orb.gradient}`
+                        : `relative h-[68%] w-[68%] max-h-14 max-w-14 rounded-full bg-gradient-to-br ${meta.orb.gradient} sm:h-14 sm:w-14 sm:max-h-none sm:max-w-none`
+                    }
                     style={{
                       transform: `scale(${scale})`,
                       boxShadow: glow,
@@ -186,10 +228,22 @@ export function SevenAgentLiveStudioStage({
                     />
                   </div>
                 </div>
-                <span className="max-w-full truncate text-[8px] font-extrabold leading-tight text-emerald-50 min-[380px]:text-[9px] sm:text-[10px]">
+                <span
+                  className={
+                    solo
+                      ? 'max-w-full px-2 text-sm font-extrabold leading-tight text-emerald-50 sm:text-base'
+                      : 'max-w-full truncate text-[8px] font-extrabold leading-tight text-emerald-50 min-[380px]:text-[9px] sm:text-[10px]'
+                  }
+                >
                   {meta.name.replace(' (Host)', '')}
                 </span>
-                <span className="max-w-full truncate text-[8px] font-semibold uppercase tracking-wide text-emerald-200/75 sm:text-[9px]">
+                <span
+                  className={
+                    solo
+                      ? 'max-w-[16rem] text-[11px] font-semibold uppercase tracking-wide text-emerald-200/80'
+                      : 'max-w-full truncate text-[8px] font-semibold uppercase tracking-wide text-emerald-200/75 sm:text-[9px]'
+                  }
+                >
                   {meta.titles[lang] || meta.titles.en}
                 </span>
               </div>

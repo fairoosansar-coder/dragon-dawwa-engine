@@ -1,6 +1,17 @@
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-import { bindExternalStop, installMediaForTests, pauseAudio, playAudio, resetAudioForTests, resumeAudio, stopAudio } from '../src/lib/audio.ts';
+import {
+  bindExternalStop,
+  bindPlaybackOwnershipLost,
+  claimPlayback,
+  installMediaForTests,
+  pauseAudio,
+  peekAudioStatusForTests,
+  playAudio,
+  resetAudioForTests,
+  resumeAudio,
+  stopAudio,
+} from '../src/lib/audio.ts';
 import { prayerQueryDate } from '../src/lib/prayerClock.ts';
 import { ayahForLoadedSurah, migrateReadingPlace, readTextSize, readTranslationSize } from '../src/lib/readingPlace.ts';
 import { quranListQuery, showSectionSearch } from '../src/lib/route.ts';
@@ -137,6 +148,48 @@ test('recitation and another player cannot stay running together', async () => {
   await playAudio('ayah-6', 'https://example.test/6.mp3');
   assert.equal(stopped, 3);
   bindExternalStop(null);
+});
+
+test('line handoff stays loading until next start; finishers must settle explicitly', async () => {
+  resetAudioForTests();
+  let advanced = false;
+  await playAudio('ayah-1', 'https://example.test/1.mp3', () => {
+    // Simulate async next-clip fetch gap (must NOT timer-settle to paused).
+    setTimeout(() => {
+      advanced = true;
+      void playAudio('ayah-2', 'https://example.test/2.mp3');
+    }, 5);
+  });
+  media.end();
+  assert.equal(peekAudioStatusForTests(), 'loading');
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  assert.equal(peekAudioStatusForTests(), 'loading', 'must not mark paused while next clip is still pending');
+  await new Promise<void>(resolve => setTimeout(resolve, 20));
+  assert.equal(advanced, true);
+  assert.equal(peekAudioStatusForTests(), 'playing');
+
+  resetAudioForTests();
+  await playAudio('ayah-last', 'https://example.test/last.mp3', () => {
+    stopAudio(); // sequence callers settle explicitly (LBL stopCurrent / QuranReader)
+  });
+  media.end();
+  assert.equal(peekAudioStatusForTests(), 'idle');
+});
+
+test('ownership-lost fires on claimPlayback; resumeAudio does not', async () => {
+  resetAudioForTests();
+  let lost = 0;
+  bindPlaybackOwnershipLost(() => {
+    lost += 1;
+  });
+  await playAudio('line-1', 'https://example.test/line-1.mp3');
+  pauseAudio();
+  resumeAudio();
+  assert.equal(lost, 0, 'shared-element resume must not fire ownership-lost');
+  claimPlayback();
+  assert.equal(lost, 1, 'claimPlayback must notify shared-element owners once');
+  claimPlayback();
+  assert.equal(lost, 1, 'ownership-lost clears after first claim');
 });
 
 test('prayer date follows the saved place, including midnight and another zone', () => {

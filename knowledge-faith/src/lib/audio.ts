@@ -22,6 +22,10 @@ let duration = 0;
 let desiredPlaybackRate = 1;
 let continuation: (() => void) | null = null;
 let externalStop: (() => void) | null = null;
+/** Fired only from claimPlayback — not from shared-element resume via start()/stopOthers(). */
+let ownershipLost: (() => void) | null = null;
+/** Bumped on every start() so ended-handoff settle can detect a real next clip. */
+let startGeneration = 0;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -53,13 +57,25 @@ function bind(audio: Playable) {
     if (currentId) setStatus('playing');
   });
   audio.addEventListener('pause', () => {
-    if (currentId && status !== 'error' && status !== 'unavailable') setStatus('paused');
+    if (!currentId || status === 'error' || status === 'unavailable') return;
+    // Natural end fires `pause` before `ended`. Let the ended handler own
+    // line-advance so Play/Pause UI does not flicker mid-playlist.
+    const ended = Boolean((audio as Playable & { ended?: boolean }).ended);
+    if (ended) return;
+    setStatus('paused');
   });
   audio.addEventListener('ended', () => {
-    setStatus('paused');
     const next = continuation;
     continuation = null;
-    next?.();
+    if (next) {
+      // Keep ownership through the handoff so controllers do not treat the gap as a user pause.
+      // Do NOT timer-settle to paused here — line-by-line may still be fetching the next clip.
+      // Callers that finish the sequence must settle explicitly (stopAudio / LBL stopCurrent).
+      setStatus('loading');
+      next();
+      return;
+    }
+    setStatus('paused');
   });
   audio.addEventListener('error', () => {
     if (currentId) setStatus('error');
@@ -98,6 +114,7 @@ function start(then?: () => void): Promise<void> {
     setStatus('unavailable');
     return Promise.resolve();
   }
+  startGeneration += 1;
   if (then) continuation = then;
   stopOthers();
   try {
@@ -181,8 +198,13 @@ export function stopAudio(except?: EventTarget) {
 /** Stop recitation, generated narration, and every other visible player except `except`. */
 export function claimPlayback(except?: EventTarget) {
   const stopEpisode = externalStop;
+  const lost = ownershipLost;
+  ownershipLost = null;
   stopAudio(except);
   stopEpisode?.();
+  // Shared-element owners (line-by-line) register here — not on externalStop —
+  // so resumeAudio → start → stopOthers does not pause them mid-resume.
+  lost?.();
 }
 
 /** Continue the current recitation after a pause or a failed play. Keeps the queued continuation. */
@@ -195,9 +217,17 @@ export function resumeAudio() {
   void start();
 }
 
-/** Episode playback registers this so recitation can stop it, and the reverse. */
+/** Episode / separate-element mix registers this so shared recitation can stop it, and the reverse. */
 export function bindExternalStop(stop: (() => void) | null) {
   externalStop = stop;
+}
+
+/**
+ * Shared-element owners (Studio LBL) register here. Invoked only from claimPlayback
+ * when another player takes ownership — never from start()/resumeAudio stopOthers.
+ */
+export function bindPlaybackOwnershipLost(handler: (() => void) | null) {
+  ownershipLost = handler;
 }
 
 export function installMediaForTests(audio: Playable | null) {
@@ -207,18 +237,27 @@ export function installMediaForTests(audio: Playable | null) {
   currentId = null;
   continuation = null;
   externalStop = null;
+  ownershipLost = null;
+  startGeneration = 0;
   setStatus(audio ? 'idle' : 'unavailable');
 }
 
 export function resetAudioForTests() {
   continuation = null;
   externalStop = null;
+  ownershipLost = null;
+  startGeneration = 0;
   currentId = null;
   if (media) {
     media.pause();
     media.src = '';
   }
   setStatus(media ? 'idle' : 'unavailable');
+}
+
+/** Test helper — current shared-audio status after play/pause/ended handoffs. */
+export function peekAudioStatusForTests(): AudioStatus {
+  return status;
 }
 
 /**

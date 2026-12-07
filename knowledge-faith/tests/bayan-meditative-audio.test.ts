@@ -24,8 +24,8 @@ import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-describe('Meditative Bayan dual-voice script', () => {
-  it('parses 4 movements into presenter headings + scholar narration', () => {
+describe('Meditative Bayan single-voice script', () => {
+  it('parses 4 movements into narrator-only segments (no presenter voice)', () => {
     const segments = parseBayanDualVoiceScript({
       lang: 'en',
       islamicBayan: {
@@ -35,12 +35,13 @@ describe('Meditative Bayan dual-voice script', () => {
         modernForesightNaseehah: 'Modern stress science echoes sabr without replacing revelation — act with dignity.',
       },
     });
-    assert.equal(segments.length, 8);
-    assert.equal(segments.filter(s => s.role === 'presenter').length, 4);
+    assert.equal(segments.length, 4);
+    assert.equal(segments.filter(s => s.role === 'presenter').length, 0);
     assert.equal(segments.filter(s => s.role === 'narrator').length, 4);
-    assert.ok(segments.every(s => s.role !== 'narrator' || s.speakRate === 0.92));
+    assert.ok(segments.every(s => s.speakRate === 0.92));
     assert.equal(segments[0]?.movementId, 'opening');
-    assert.match(segments[0]!.text, /Opening Invocation/i);
+    assert.match(segments[0]!.text, /Bismillah/i);
+    assert.equal(/Opening Invocation/i.test(segments[0]!.text), false);
   });
 
   it('strips markdown and cue tags so TTS never speaks them', () => {
@@ -87,7 +88,13 @@ describe('Classic roundtable voice cast', () => {
     assert.ok(bayanPresenterVoiceId().length > 8);
     assert.ok(bayanNarratorVoiceId().length > 8);
     const spoken = prepBayanElevenV3Speech('Trust Allah and walk with sabr.', 'narrator');
-    assert.match(spoken, /\[reverent\]/);
+    assert.match(spoken, /\[earnestly\]/);
+    const withArabic = prepBayanElevenV3Speech(
+      'Allah says وَلَا تَعَاوَنُوا عَلَى الْإِثْمِ — do not cooperate in sin.',
+      'narrator',
+    );
+    assert.match(withArabic, /\[reverent\]/);
+    assert.match(withArabic, /وَلَا تَعَاوَنُوا/);
     assert.equal(cleanSpeakableBayanText('[reverent] Trust Allah'), 'Trust Allah');
   });
 

@@ -7,54 +7,89 @@ import { fileURLToPath } from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 
-describe('Studio play path + line-by-line TTS + 8 orbs (DD-247)', () => {
+describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', () => {
   const pack = read('src/components/research/UnifiedStudioPack.tsx');
   const stage = read('src/components/research/SevenAgentLiveStudioStage.tsx');
   const board = read('src/components/research/SevenAgentResearchBoard.tsx');
   const desk = read('src/views/ResearchDesk.tsx');
+  const audio = read('src/lib/audio.ts');
+  const bayanAudio = read('src/shared/research/bayanAudio.ts');
 
-  it('plays Card A Bayan line-by-line (does not block Play on full bayan-mix)', () => {
+  it('plays Card A Bayan line-by-line with a single narrator speaker', () => {
     assert.match(pack, /startBayanLineByLine/);
-    assert.match(pack, /bayanSpeakerForRole/);
+    assert.match(pack, /bayanNarratorSpeaker/);
+    assert.match(pack, /Shaykh Yusuf al-Azhari/);
     assert.match(pack, /useLineByLineTts/);
     assert.match(pack, /studio-pack:\$\{dossier\.id/);
     assert.match(pack, /TTS_FIRST_LINE_TIMEOUT_MS/);
-    // Play path must call LBL — full mix is soft-prefetch / download only.
     assert.match(pack, /softPrefetchBayanMix/);
-    assert.match(pack, /Brother Feroz \(Host\)/);
-    assert.match(pack, /Shaykh Yusuf al-Azhari/);
-    const bayanPlayIdx = pack.indexOf("card === 'bayan' && !opts?.chapterSeek");
-    const startLblIdx = pack.indexOf('startBayanLineByLine()');
-    assert.ok(bayanPlayIdx >= 0 && startLblIdx > bayanPlayIdx);
+    assert.equal(pack.includes('Brother Feroz (Host)'), true); // podcast host badge only
+    assert.match(pack, /lineSpeakers: bayanSegments\.map\(\(\) => bayanNarratorSpeaker\(\)\)/);
+    assert.match(bayanAudio, /parseBayanSingleVoiceScript/);
+    assert.match(bayanAudio, /role: 'narrator'/);
   });
 
-  it('starts Card B podcast immediately (warm premix or cold line-by-line)', () => {
+  it('starts Card B podcast immediately without mid-session premix hijack', () => {
     assert.match(pack, /startRoundtableLineByLine/);
     assert.match(pack, /softRequestRoundtableMix/);
     assert.match(pack, /roundtable-studio-play-btn/);
     assert.match(pack, /play-path-podcast-btn/);
+    assert.match(pack, /audioOwnerRef/);
+    assert.match(pack, /intent === 'play'/);
+    assert.match(pack, /audioOwnerRef\.current !== 'lbl'/);
+    assert.match(pack, /claimLblOwnership/);
   });
 
-  it('exposes three clear play paths: agents / podcast / Bayan', () => {
+  it('exposes exclusive mode tabs: Bayan | Podcast | 7 agent voice-over', () => {
     assert.match(pack, /studio-play-path-strip/);
+    assert.match(pack, /data-studio-mode=\{studioMode\}/);
     assert.match(pack, /play-path-agents-btn/);
     assert.match(pack, /play-path-podcast-btn/);
     assert.match(pack, /play-path-bayan-btn/);
-    assert.match(pack, /bayan-studio-play-btn/);
+    assert.match(pack, /studioMode === 'bayan'/);
+    assert.match(pack, /studioMode === 'podcast'/);
+    assert.match(pack, /studioMode === 'agents'/);
+    assert.match(pack, /studio-pack-card-agents/);
+    assert.match(pack, /bayan-solo-orb-stage/);
+    assert.match(pack, /soloCastId="07"/);
+    assert.equal(pack.includes('Dual-voice Bayan'), false);
     assert.match(board, /listen-full-bayan-btn/);
     assert.match(board, /play-path-bayan-btn/);
     assert.match(board, /listen-agent-\$\{agent\.agentNumber\}-btn/);
   });
 
-  it('routes Roundtable/Bayan CTAs through expand-then-play path buttons', () => {
+  it('routes Roundtable/Bayan CTAs through expand-then-play with intent=play', () => {
     assert.match(desk, /play-path-podcast-btn/);
     assert.equal(desk.includes('roundtable-play-all-btn'), false);
     assert.match(board, /play-path-podcast-btn/);
     assert.match(board, /play-path-bayan-btn/);
-    // Path handlers expand cards before requestMix (controls may be unmounted when minimized).
     assert.match(pack, /setRoundtableExpanded\(true\)/);
     assert.match(pack, /setBayanExpanded\(true\)/);
+    assert.match(pack, /intent: 'play'/);
     assert.match(pack, /focusAndPlayPodcast|play-path-podcast-btn/);
+  });
+
+  it('keeps line-advance from looking like a user pause (single audio owner)', () => {
+    const lineTts = read('src/lib/lineByLineTts.ts');
+    assert.match(audio, /ended/);
+    assert.match(audio, /setStatus\('loading'\)/);
+    assert.match(audio, /Natural end fires/);
+    assert.match(audio, /Do NOT timer-settle|must settle explicitly/);
+    assert.match(audio, /bindPlaybackOwnershipLost/);
+    assert.match(audio, /ownershipLost/);
+    assert.match(pack, /bindPlaybackOwnershipLost/);
+    assert.match(pack, /sharedLineTts\.stop\(\)/);
+    assert.match(pack, /resume:\s*true|resume\?: boolean/);
+    assert.match(pack, /pauseDetachedMixIfNeeded/);
+    // LBL must not register on externalStop (resumeAudio → stopOthers would false-pause).
+    assert.match(pack, /bindExternalStop\(null\)/);
+    // SpeechSynthesis fallback: settle shared audio + pause cancels utterance (no onend advance).
+    assert.match(
+      lineTts,
+      /speechSynthesis[\s\S]{0,400}stopCurrent\(\)|stopCurrent\(\)[\s\S]{0,200}speechSynthesis/,
+    );
+    assert.match(lineTts, /speechFallbackActive/);
+    assert.match(lineTts, /clearSpeechFallback\(true\)/);
   });
 
   it('applies speed to active LBL sessions and stops live TTS on cleanup', () => {
@@ -67,17 +102,19 @@ describe('Studio play path + line-by-line TTS + 8 orbs (DD-247)', () => {
     assert.match(pack, /packSessionPrefixRef/);
     assert.match(pack, /ownedLblSessionRef/);
     assert.match(pack, /sharedLineTts\.stop\(\)/);
-    // Speaking pulse only while audio plays; castFocused keeps listening orbs.
     assert.match(pack, /const stagePlaying = roundtableIsPlaying/);
     assert.match(pack, /board-expand-detail-btn/);
   });
 
-  it('renders all 8 glassy orbs in a phone-visible 4×2 grid', () => {
+  it('renders 8 cast orbs for podcast and one solo Bayan orb', () => {
     assert.match(stage, /STUDIO_CAST_ORDER/);
     assert.match(stage, /grid-cols-4/);
     assert.match(stage, /lg:grid-cols-8/);
     assert.match(stage, /seven-agent-orb-grid/);
     assert.match(stage, /data-cast-count=\{seats\.length\}/);
+    assert.match(stage, /soloCastId/);
+    assert.match(stage, /data-solo-orb/);
+    assert.match(stage, /1 main Bayan voice|1 முக்கிய பயான்/);
     assert.match(stage, /castFocused/);
     assert.match(stage, /data-orb-state/);
     assert.match(stage, /backdrop-blur/);
