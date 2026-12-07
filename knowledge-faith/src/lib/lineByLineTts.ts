@@ -1,5 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import { base64ToObjectUrl, pauseAudio, playAudio, stopAudio, useAudioState } from './audio.ts';
+import {
+  base64ToObjectUrl,
+  pauseAudio,
+  playAudio,
+  setAudioPlaybackRate,
+  stopAudio,
+  useAudioState,
+} from './audio.ts';
 import { agentRegistryEntryForSpeaker } from '../shared/agentRegistry.ts';
 import { geminiVoiceNameForSpeaker } from '../shared/geminiVoices.ts';
 import type {
@@ -540,6 +547,33 @@ export class LineByLineTtsController {
     this.emit({ status: 'paused' });
   }
 
+  /**
+   * Update session speed mid-playback. Applies to the shared HTMLAudioElement
+   * immediately; drops future prefetched/resolved clips so the next lines
+   * re-fetch at the new speed (current line keeps stretching via playbackRate).
+   */
+  setSpeed(speed: HadithPlaybackSpeed): void {
+    setAudioPlaybackRate(speed);
+    if (!this.state.sessionId) return;
+    if (this.state.speed === speed) return;
+    const keep = this.state.currentIndex;
+    for (const idx of [...this.resolvedUrls.keys()]) {
+      if (idx > keep) this.resolvedUrls.delete(idx);
+    }
+    for (const idx of [...this.prefetchPromises.keys()]) {
+      if (idx > keep) this.prefetchPromises.delete(idx);
+    }
+    this.emit({
+      speed,
+      prefetchedIndices: this.state.prefetchedIndices.filter(i => i <= keep),
+      requestedIndices: this.state.requestedIndices.filter(i => i <= keep),
+    });
+    // Prefetch the immediate next line at the new rate while current finishes.
+    if (keep >= 0 && keep + 1 < this.state.lines.length) {
+      void this.ensureLineFetch(keep + 1, this.runToken);
+    }
+  }
+
   async jumpToLine(index: number): Promise<void> {
     if (!this.state.sessionId || index < 0 || index >= this.state.lines.length) return;
     // Invalidate the active playback run and drop in-flight prefetch promises so
@@ -643,6 +677,7 @@ export function useLineByLineTts(sessionPrefix?: string) {
       sharedLineTts.startSession(opts),
     pause: () => sharedLineTts.pause(),
     stop: () => sharedLineTts.stop(),
+    setSpeed: (speed: HadithPlaybackSpeed) => sharedLineTts.setSpeed(speed),
     jumpToLine: (idx: number) => sharedLineTts.jumpToLine(idx),
     jumpToSource: (sourceIdx: number) => sharedLineTts.jumpToSource(sourceIdx),
   };

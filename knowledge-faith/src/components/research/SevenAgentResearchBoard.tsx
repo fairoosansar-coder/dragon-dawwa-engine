@@ -1060,9 +1060,16 @@ function IslamicSevenAgentResearchBoard({
     if (next) {
       setDetailExpanded(true);
       window.setTimeout(() => {
-        // scroll-mt on the studio clears the sticky top header (h-14 / z-40).
+        // Expand Card B (if minimized) then play — play-path expands before requestMix.
+        const pathBtn = document.querySelector(
+          '[data-testid="play-path-podcast-btn"]',
+        ) as HTMLButtonElement | null;
+        if (pathBtn) {
+          pathBtn.click();
+          return;
+        }
         document
-          .getElementById('seven-agent-roundtable-studio')
+          .getElementById('studio-pack-card-roundtable')
           ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 60);
     }
@@ -2332,25 +2339,39 @@ function IslamicSevenAgentResearchBoard({
                   {formatAgentConfidenceLabel(bayanAgent.confidenceScore)}
                 </span>
                 {!sourcesOnly && (
-                  <span
+                  <button
+                    type="button"
                     data-testid="listen-full-bayan-btn"
                     title={listenFullBayanLabel}
+                    onClick={() => {
+                      // Expand Card A if minimized, then start Bayan (play-path owns expand).
+                      const pathBtn = document.querySelector(
+                        '[data-testid="play-path-bayan-btn"]',
+                      ) as HTMLButtonElement | null;
+                      if (pathBtn) {
+                        pathBtn.click();
+                        return;
+                      }
+                      document
+                        .getElementById('studio-pack-card-bayan')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
                     style={{
                       backgroundColor: '#ECFDF5',
                       color: '#065F46',
                       borderColor: '#A7F3D0',
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold"
+                    className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold cursor-pointer"
                   >
                     <Headphones className="h-3.5 w-3.5" aria-hidden />
                     <span>
                       {labelLang === 'ta'
-                        ? 'ஸ்டுடியோ பேக் · அட்டை A'
+                        ? 'முழு பயானை இயக்கு'
                         : labelLang === 'si'
-                          ? 'ස්ටුඩියෝ පැකේජය · කාඩ් A'
-                          : 'Studio Pack · Card A'}
+                          ? 'සම්පූර්ණ බයාන් වාදනය'
+                          : 'Play full Bayan'}
                     </span>
-                  </span>
+                  </button>
                 )}
                 {sourcesOnly && onRetrySynthesis && (
                   <button
@@ -2668,8 +2689,9 @@ function IslamicSevenAgentResearchBoard({
         </div>
 
         <div
+          id="seven-agent-cards-grid"
           data-testid="seven-agent-cards-grid"
-          className="grid grid-cols-1 gap-4 lg:grid-cols-2"
+          className="grid scroll-mt-16 grid-cols-1 gap-4 lg:grid-cols-2"
         >
           {specialistAgents.map(agent => {
             const spec = agentVisualSpec(agent.agentId);

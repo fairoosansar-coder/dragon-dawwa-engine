@@ -109,17 +109,17 @@ export function LiveOrbSparkleField({
       ctx.clearRect(0, 0, w, h);
 
       const energy = activeRef.current
-        ? Math.max(0.08, Math.min(1, ampRef.current))
-        : 0.04;
+        ? Math.max(0.12, Math.min(1, ampRef.current))
+        : 0.05;
       const reduced = preferReducedMotion();
 
       if (activeRef.current && !reduced) {
         const burst = Math.floor(
-          6 + energy * 48 + (Math.random() < energy * 0.85 ? 30 : 0),
+          8 + energy * 56 + (Math.random() < energy * 0.9 ? 36 : 0),
         );
         spawn(energy, burst);
-      } else if (!reduced && Math.random() < 0.08) {
-        spawn(0.12, 2);
+      } else if (!reduced && Math.random() < 0.12) {
+        spawn(0.16, 3);
       }
 
       const next: Particle[] = [];

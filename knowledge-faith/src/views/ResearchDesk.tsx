@@ -1048,14 +1048,24 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                           }
                           setRoundtableOpen(true);
                           window.setTimeout(() => {
-                            const studio = document.getElementById('seven-agent-roundtable-studio');
-                            if (studio) {
-                              studio.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                              const playBtn = studio.querySelector(
-                                '[data-testid="roundtable-play-all-btn"]',
-                              ) as HTMLButtonElement | null;
-                              playBtn?.click();
-                            } else if (job && offersPodcast) {
+                            // Expand Card B if minimized, then play (play-path owns expand+play).
+                            const pathBtn = document.querySelector(
+                              '[data-testid="play-path-podcast-btn"]',
+                            ) as HTMLButtonElement | null;
+                            if (pathBtn) {
+                              pathBtn.click();
+                              return;
+                            }
+                            const cardB =
+                              document.getElementById('studio-pack-card-roundtable')
+                              ?? document.querySelector(
+                                '[data-testid="studio-pack-card-roundtable"]',
+                              );
+                            if (cardB) {
+                              cardB.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              return;
+                            }
+                            if (job && offersPodcast) {
                               window.location.hash = `#/podcast?job=${job.id}&lang=${lang}`;
                             }
                           }, 80);
@@ -1509,8 +1519,15 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           setInstantDossier(selected);
           setRoundtableOpen(true);
           window.setTimeout(() => {
+            const pathBtn = document.querySelector(
+              '[data-testid="play-path-podcast-btn"]',
+            ) as HTMLButtonElement | null;
+            if (pathBtn) {
+              pathBtn.click();
+              return;
+            }
             document
-              .getElementById('seven-agent-roundtable-studio')
+              .getElementById('studio-pack-card-roundtable')
               ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }, 80);
         }}
