@@ -1,9 +1,10 @@
 /**
- * Two-card Studio Pack for Islamic Knowledge Hub:
- * Card B first — Live Acoustic Stage orbs + Classic High-Energy 7-Agent Roundtable
- * Card A after — Meditative Bayan (dual-voice / Agent 07)
- * Play uses line-by-line ElevenLabs (first line ASAP + prefetch next); full mixes
- * stay for MP3 download / warm Card B premix. Both cards minimize independently.
+ * Studio Pack for Islamic Knowledge Hub — exclusive mode tabs:
+ * Bayan | Podcast (7-Agent + Host) | 7 agent individual voice-over.
+ * Only the selected mode’s stage/controls render. Bayan uses one main orb + a
+ * single emotional narrator (native EN/TA/SI with Arabic reads). Podcast keeps
+ * the 8-cast stage. Play is line-by-line ElevenLabs; full mixes stay for MP3
+ * download / warm podcast premix. One audio owner — path buttons play, never toggle.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -50,8 +51,10 @@ import { SevenAgentLiveStudioStage } from './SevenAgentLiveStudioStage.tsx';
 import { AudioLoadingSpinner } from '../AudioLoadingSpinner.tsx';
 
 type PackCard = 'bayan' | 'roundtable';
+type StudioMode = 'bayan' | 'podcast' | 'agents';
 type BayanSpeed = 0.9 | 1;
 type RoundtableSpeed = 1 | 1.15;
+type MixIntent = 'toggle' | 'play';
 
 /** Map Card A 0.9× onto Hadith LBL speeds (0.85 | 1 | 1.15). */
 function toLblSpeed(speed: number): HadithPlaybackSpeed {
@@ -60,9 +63,9 @@ function toLblSpeed(speed: number): HadithPlaybackSpeed {
   return 1;
 }
 
-/** Dual-voice Bayan seats → registry Chris (Host) / Brian (Yusuf). */
-function bayanSpeakerForRole(role: BayanVoiceRole): string {
-  return role === 'presenter' ? 'Brother Feroz (Host)' : 'Shaykh Yusuf al-Azhari';
+/** Single-voice Bayan — always Shaykh Yusuf (Brian), never Host dual-voice. */
+function bayanNarratorSpeaker(_role?: BayanVoiceRole): string {
+  return 'Shaykh Yusuf al-Azhari';
 }
 
 const TTS_FIRST_LINE_TIMEOUT_MS = 12_000;
@@ -235,7 +238,9 @@ export function UnifiedStudioPack({
   const [detail, setDetail] = useState<string | null>(null);
   const [bayanSpeed, setBayanSpeed] = useState<BayanSpeed>(1);
   const [rtSpeed, setRtSpeed] = useState<RoundtableSpeed>(1);
-  /** Independent collapse — minimizing one card never hides the other. */
+  /** Exclusive top mode — only one stage/controls surface mounts at a time. */
+  const [studioMode, setStudioMode] = useState<StudioMode>('bayan');
+  /** Collapse within the active mode card (does not reveal other modes). */
   const [roundtableExpanded, setRoundtableExpanded] = useState(true);
   const [bayanExpanded, setBayanExpanded] = useState(true);
   const [chapterLabel, setChapterLabel] = useState('');
@@ -247,6 +252,8 @@ export function UnifiedStudioPack({
     mimeType: string;
   } | null>(null);
   const [podcastFocused, setPodcastFocused] = useState(false);
+  /** Which transport owns audible output — prevents LBL ↔ premix fights. */
+  const audioOwnerRef = useRef<'lbl' | 'mix' | null>(null);
 
   const bayanLblActive =
     lineTts.sessionId === bayanSessionId && lineTts.status !== 'idle';
@@ -275,11 +282,24 @@ export function UnifiedStudioPack({
     setActiveTurn(-1);
     activeCardRef.current = null;
     setActiveCard(null);
+    if (audioOwnerRef.current === 'mix') audioOwnerRef.current = null;
   };
 
   const stopPlayback = () => {
     stopLocalElement();
     bindExternalStop(null);
+  };
+
+  /** Register this pack as the sole audible owner for line-by-line sessions. */
+  const claimLblOwnership = (sessionId: string) => {
+    claimPlayback();
+    stopLocalElement();
+    audioOwnerRef.current = 'lbl';
+    ownedLblSessionRef.current = sessionId;
+    bindExternalStop(() => {
+      sharedLineTts.pause();
+      setPlaying(false);
+    });
   };
 
   const revokeUrl = () => {
@@ -317,6 +337,7 @@ export function UnifiedStudioPack({
     setChapterLabel('');
     setSpeakerLabel('');
     setPodcastFocused(false);
+    audioOwnerRef.current = null;
   };
 
   useEffect(() => {
@@ -476,6 +497,11 @@ export function UnifiedStudioPack({
     // tear down our local element (do not clear the callback before claim).
     claimPlayback();
     stopLocalElement();
+    if (ownedLblSessionRef.current) {
+      sharedLineTts.stop();
+      ownedLblSessionRef.current = null;
+    }
+    audioOwnerRef.current = 'mix';
     revokeUrl();
     timingsRef.current = timings;
     const bytes = Uint8Array.from(atob(audioBase64), c => c.charCodeAt(0));
@@ -610,9 +636,9 @@ export function UnifiedStudioPack({
       );
       return;
     }
-    claimPlayback();
-    stopPlayback();
+    claimLblOwnership(bayanSessionId);
     setBusyCard(null);
+    setStudioMode('bayan');
     setActiveCard('bayan');
     activeCardRef.current = 'bayan';
     setPodcastFocused(false);
@@ -625,11 +651,10 @@ export function UnifiedStudioPack({
     );
     const rate = toLblSpeed(bayanSpeed);
     setAudioPlaybackRate(rate);
-    ownedLblSessionRef.current = bayanSessionId;
     void lineTts.start({
       sessionId: bayanSessionId,
       lines: bayanSegments.map(seg => seg.text),
-      lineSpeakers: bayanSegments.map(seg => bayanSpeakerForRole(seg.role)),
+      lineSpeakers: bayanSegments.map(() => bayanNarratorSpeaker()),
       lang,
       speed: rate,
     });
@@ -640,9 +665,9 @@ export function UnifiedStudioPack({
     const lines = roundtableTurns.map(t => t.text);
     const lineSpeakers = roundtableTurns.map(t => t.speaker);
     if (!lines.some(t => t.trim())) return;
-    claimPlayback();
-    stopPlayback();
+    claimLblOwnership(roundtableLblSessionId);
     setBusyCard(null);
+    setStudioMode('podcast');
     setActiveCard('roundtable');
     activeCardRef.current = 'roundtable';
     setPodcastFocused(true);
@@ -656,7 +681,6 @@ export function UnifiedStudioPack({
     );
     const rate = toLblSpeed(rtSpeed);
     setAudioPlaybackRate(rate);
-    ownedLblSessionRef.current = roundtableLblSessionId;
     void lineTts.start({
       sessionId: roundtableLblSessionId,
       lines,
@@ -666,6 +690,14 @@ export function UnifiedStudioPack({
       speed: rate,
     });
   };
+
+  // Release LBL ownership when the shared session goes idle so a later Play may use warm premix.
+  useEffect(() => {
+    if (!bayanLblActive && !rtLblActive && audioOwnerRef.current === 'lbl') {
+      audioOwnerRef.current = null;
+      ownedLblSessionRef.current = null;
+    }
+  }, [bayanLblActive, rtLblActive]);
 
   /** Fetch Card B premix without blocking Play (download + next warm hit). */
   const softRequestRoundtableMix = () => {
@@ -732,13 +764,20 @@ export function UnifiedStudioPack({
   const requestMix = async (
     card: PackCard,
     seekTurnIndex = 0,
-    opts?: { chapterSeek?: boolean },
+    opts?: { chapterSeek?: boolean; intent?: MixIntent },
   ) => {
     if (disabled) return;
+    const intent: MixIntent = opts?.intent ?? 'toggle';
+
+    // Path / CTA callers use intent=play so an already-playing session is never toggled off.
+    if (intent === 'play' && !opts?.chapterSeek) {
+      if (card === 'bayan' && (bayanIsPlaying || bayanIsLoading)) return;
+      if (card === 'roundtable' && (roundtableIsPlaying || roundtableIsLoading)) return;
+    }
 
     // —— Card A Bayan: always line-by-line ElevenLabs (never wait for full mix) ——
     if (card === 'bayan' && !opts?.chapterSeek) {
-      if (bayanLblPlaying) {
+      if (intent === 'toggle' && bayanLblPlaying) {
         lineTts.pause();
         return;
       }
@@ -746,10 +785,11 @@ export function UnifiedStudioPack({
         lineTts.sessionId === bayanSessionId
         && lineTts.status === 'paused'
       ) {
+        claimLblOwnership(bayanSessionId);
         void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
         return;
       }
-      if (playing && activeCard === 'bayan' && audioRef.current) {
+      if (intent === 'toggle' && playing && activeCard === 'bayan' && audioRef.current) {
         audioRef.current.pause();
         setPlaying(false);
         return;
@@ -796,8 +836,14 @@ export function UnifiedStudioPack({
       return;
     }
 
-    // Pause / resume continuous premix.
-    if (!opts?.chapterSeek && playing && activeCard === card && audioRef.current) {
+    // Pause / resume continuous premix (Play button toggle only).
+    if (
+      intent === 'toggle'
+      && !opts?.chapterSeek
+      && playing
+      && activeCard === card
+      && audioRef.current
+    ) {
       audioRef.current.pause();
       setPlaying(false);
       return;
@@ -809,7 +855,7 @@ export function UnifiedStudioPack({
 
     // Card B line-by-line pause / resume.
     if (card === 'roundtable' && !opts?.chapterSeek) {
-      if (rtLblPlaying) {
+      if (intent === 'toggle' && rtLblPlaying) {
         lineTts.pause();
         return;
       }
@@ -817,19 +863,26 @@ export function UnifiedStudioPack({
         lineTts.sessionId === roundtableLblSessionId
         && lineTts.status === 'paused'
       ) {
+        claimLblOwnership(roundtableLblSessionId);
         void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
         return;
       }
     }
 
-    // Card B: play continuous premix immediately when Stage-2 prefetch already landed.
-    if (card === 'roundtable' && roundtablePremixRef.current) {
+    // Card B: play continuous premix immediately when Stage-2 prefetch already landed
+    // AND LBL is not already the active owner for this session (never hijack mid-LBL).
+    if (
+      card === 'roundtable'
+      && roundtablePremixRef.current
+      && audioOwnerRef.current !== 'lbl'
+    ) {
       if (rtLblActive || bayanLblActive) {
         lineTts.stop();
         ownedLblSessionRef.current = null;
       }
       const cached = roundtablePremixRef.current;
       setDetail(cached.detail);
+      setStudioMode('podcast');
       setPodcastFocused(true);
       setRoundtableExpanded(true);
       const seekSec =
@@ -846,7 +899,8 @@ export function UnifiedStudioPack({
       return;
     }
 
-    // Cold Card B: start voice immediately (line-by-line); premix continues in background.
+    // Cold Card B (or LBL already owns audio): start/continue voice immediately;
+    // premix stays download-only and must not steal playback mid-session.
     if (card === 'roundtable') {
       startRoundtableLineByLine(seekTurnIndex);
       softRequestRoundtableMix();
@@ -866,6 +920,7 @@ export function UnifiedStudioPack({
     || Boolean(roundtablePremixRef.current);
 
   const focusAgents = () => {
+    setStudioMode('agents');
     // Agent cards live under board detailExpanded — expand first if grid is unmounted.
     const grid = document.getElementById('seven-agent-cards-grid');
     if (grid) {
@@ -886,23 +941,50 @@ export function UnifiedStudioPack({
   };
 
   const focusAndPlayPodcast = () => {
+    setStudioMode('podcast');
     setRoundtableExpanded(true);
     setPodcastFocused(true);
     window.setTimeout(() => {
       document
         .getElementById('studio-pack-card-roundtable')
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      void requestMix('roundtable');
+      // Never toggle-off an already playing podcast (CTA / path ownership).
+      void requestMix('roundtable', 0, { intent: 'play' });
     }, 40);
   };
 
   const focusAndPlayBayan = () => {
+    setStudioMode('bayan');
     setBayanExpanded(true);
     window.setTimeout(() => {
       document
         .getElementById('studio-pack-card-bayan')
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      void requestMix('bayan');
+      void requestMix('bayan', 0, { intent: 'play' });
+    }, 40);
+  };
+
+  const selectMode = (mode: StudioMode) => {
+    setStudioMode(mode);
+    if (mode === 'agents') {
+      focusAgents();
+      return;
+    }
+    if (mode === 'podcast') {
+      setRoundtableExpanded(true);
+      setPodcastFocused(true);
+      window.setTimeout(() => {
+        document
+          .getElementById('studio-pack-card-roundtable')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }, 40);
+      return;
+    }
+    setBayanExpanded(true);
+    window.setTimeout(() => {
+      document
+        .getElementById('studio-pack-card-bayan')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }, 40);
   };
 
@@ -923,10 +1005,10 @@ export function UnifiedStudioPack({
           className="text-[11px] font-extrabold uppercase tracking-widest"
         >
           {label === 'ta'
-            ? 'ஸ்டுடியோ பேக் · இரண்டு அட்டைகள்'
+            ? 'ஆராய்ச்சி ஸ்டுடியோ · பயன்முறை'
             : label === 'si'
-              ? 'ස්ටුඩියෝ පැකේජය · කාඩ් දෙක'
-              : 'Studio Pack · Two Cards'}
+              ? 'පර්යේෂණ ස්ටුඩියෝ · ප්‍රකාර'
+              : 'Research Studio · Mode'}
         </p>
         {detail && (
           <p className="text-[11px] text-stone-500" data-testid="studio-pack-status">
@@ -935,56 +1017,95 @@ export function UnifiedStudioPack({
         )}
       </div>
 
-      {/* Three clear play paths — Agents / Podcast / Bayan */}
+      {/* Exclusive mode tabs — Bayan | Podcast | 7 agent individual voice-over */}
       <div
         data-testid="studio-play-path-strip"
+        data-studio-mode={studioMode}
+        role="tablist"
+        aria-label={
+          label === 'ta'
+            ? 'ஸ்டுடியோ பயன்முறை'
+            : label === 'si'
+              ? 'ස්ටුඩියෝ ප්‍රකාර'
+              : 'Studio mode'
+        }
         className="grid grid-cols-3 gap-1.5"
       >
         <button
           type="button"
+          role="tab"
+          aria-selected={studioMode === 'bayan'}
+          data-testid="play-path-bayan-btn"
+          data-mode-tab="bayan"
+          disabled={disabled || !bayanReady}
+          onClick={() => {
+            selectMode('bayan');
+            focusAndPlayBayan();
+          }}
+          className={`inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[10px] font-extrabold disabled:opacity-50 ${
+            studioMode === 'bayan'
+              ? 'border-emerald-800 bg-[#073C30] text-[#F9E7B9] shadow-sm'
+              : 'border-stone-300 bg-white text-stone-700'
+          }`}
+        >
+          <Sparkles
+            className={`h-3.5 w-3.5 ${studioMode === 'bayan' ? 'text-amber-200' : 'text-emerald-800'}`}
+            aria-hidden
+          />
+          {label === 'ta' ? 'பயான்' : label === 'si' ? 'බයාන්' : 'Bayan'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioMode === 'podcast'}
+          data-testid="play-path-podcast-btn"
+          data-mode-tab="podcast"
+          disabled={disabled || !roundtableReady}
+          onClick={() => {
+            selectMode('podcast');
+            focusAndPlayPodcast();
+          }}
+          className={`inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[10px] font-extrabold disabled:opacity-50 ${
+            studioMode === 'podcast'
+              ? 'border-amber-500/60 bg-[#0B3B2E] text-amber-50 shadow-sm'
+              : 'border-stone-300 bg-white text-stone-700'
+          }`}
+        >
+          <Headphones
+            className={`h-3.5 w-3.5 ${studioMode === 'podcast' ? 'text-amber-200' : 'text-emerald-800'}`}
+            aria-hidden
+          />
+          {label === 'ta'
+            ? 'பாட்காஸ்ட்'
+            : label === 'si'
+              ? 'පොඩ්කාස්ට්'
+              : 'Podcast'}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={studioMode === 'agents'}
           data-testid="play-path-agents-btn"
+          data-mode-tab="agents"
           disabled={disabled}
-          onClick={focusAgents}
-          className="inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border border-stone-300 bg-white px-1.5 py-1.5 text-center text-[10px] font-extrabold text-stone-800 disabled:opacity-50"
+          onClick={() => selectMode('agents')}
+          className={`inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[10px] font-extrabold disabled:opacity-50 ${
+            studioMode === 'agents'
+              ? 'border-emerald-700 bg-emerald-50 text-emerald-950 shadow-sm'
+              : 'border-stone-300 bg-white text-stone-700'
+          }`}
         >
           <Users className="h-3.5 w-3.5 text-emerald-800" aria-hidden />
           {label === 'ta'
-            ? 'முகவர் ஆய்வு'
+            ? '7 முகவர் குரல்'
             : label === 'si'
-              ? 'නියෝජිත පර්යේෂණ'
-              : 'Agent research'}
-        </button>
-        <button
-          type="button"
-          data-testid="play-path-podcast-btn"
-          disabled={disabled || !roundtableReady}
-          onClick={focusAndPlayPodcast}
-          className="inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border border-amber-500/50 bg-[#0B3B2E] px-1.5 py-1.5 text-center text-[10px] font-extrabold text-amber-50 disabled:opacity-50"
-        >
-          <Headphones className="h-3.5 w-3.5 text-amber-200" aria-hidden />
-          {label === 'ta'
-            ? 'பாட்காஸ்ட் · 7+Host'
-            : label === 'si'
-              ? 'පොඩ්කාස්ට් · 7+Host'
-              : 'Podcast · 7+Host'}
-        </button>
-        <button
-          type="button"
-          data-testid="play-path-bayan-btn"
-          disabled={disabled || !bayanReady}
-          onClick={focusAndPlayBayan}
-          className="inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border border-emerald-800 bg-[#073C30] px-1.5 py-1.5 text-center text-[10px] font-extrabold text-[#F9E7B9] disabled:opacity-50"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-amber-200" aria-hidden />
-          {label === 'ta'
-            ? 'முழு பயான்'
-            : label === 'si'
-              ? 'සම්පූර්ණ බයාන්'
-              : 'Full Bayan'}
+              ? 'නියෝජිත 7 හඬ'
+              : '7 agent voice-over'}
         </button>
       </div>
 
-      {/* Card B first — Live Acoustic Stage orbs, then Roundtable controls under them */}
+      {studioMode === 'podcast' && (
+      /* Podcast mode only — Live Acoustic Stage orbs + Roundtable controls */
       <article
         id="studio-pack-card-roundtable"
         data-testid="studio-pack-card-roundtable"
@@ -1180,8 +1301,10 @@ export function UnifiedStudioPack({
           </div>
         )}
       </article>
+      )}
 
-      {/* Card A after Roundtable — Meditative Bayan (Agent 07) */}
+      {studioMode === 'bayan' && (
+      /* Bayan mode only — one main orb + single emotional narrator controls */
       <article
         id="studio-pack-card-bayan"
         data-testid="studio-pack-card-bayan"
@@ -1198,17 +1321,17 @@ export function UnifiedStudioPack({
             <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
               <Sparkles className="h-3 w-3" aria-hidden />
               {label === 'ta'
-                ? 'அட்டை A · தியான பயான்'
+                ? 'பயான் · ஒரே குரல்'
                 : label === 'si'
-                  ? 'කාඩ් A · භාවනා බයාන්'
-                  : 'Card A · Meditative Bayan'}
+                  ? 'බයාන් · එකම හඬ'
+                  : 'Bayan · Single voice'}
             </p>
             <h4 style={{ color: '#073C30' }} className="mt-0.5 text-sm font-extrabold">
               {label === 'ta'
-                ? 'இரட்டை குரல் பயான்'
+                ? 'உணர்ச்சிமிக்க பயான் · அரபு வாசிப்புடன்'
                 : label === 'si'
-                  ? 'ද්විත්ව හඬ බයාන්'
-                  : 'Dual-voice Bayan'}
+                  ? 'චිත්තවේගී බයාන් · අරාබි කියවීම් සමඟ'
+                  : 'Expressive Bayan · Arabic reads'}
             </h4>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1251,6 +1374,24 @@ export function UnifiedStudioPack({
             id="studio-pack-bayan-body"
             data-testid="studio-pack-bayan-body"
           >
+            <div className="mt-2" data-testid="bayan-solo-orb-stage">
+              <SevenAgentLiveStudioStage
+                lang={lang}
+                turns={[]}
+                studioCues={[]}
+                activeTurnIndex={-1}
+                playing={bayanIsPlaying}
+                castFocused={bayanIsPlaying || bayanIsLoading || studioMode === 'bayan'}
+                soloCastId="07"
+                atmosphereDetail={
+                  label === 'ta'
+                    ? 'ஒரே குரல் · உணர்ச்சி · அரபு'
+                    : label === 'si'
+                      ? 'එකම හඬ · හැඟීම් · අරාබි'
+                      : 'Single voice · Emotion · Arabic'
+                }
+              />
+            </div>
             <div
               data-testid="bayan-studio-bar"
               className="mt-2.5 flex flex-wrap items-center gap-1.5"
@@ -1352,6 +1493,51 @@ export function UnifiedStudioPack({
           </div>
         )}
       </article>
+      )}
+
+      {studioMode === 'agents' && (
+        <article
+          id="studio-pack-card-agents"
+          data-testid="studio-pack-card-agents"
+          className={`${cardShell} scroll-mt-16 border-stone-300 bg-white`}
+        >
+          <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
+            <Users className="h-3 w-3" aria-hidden />
+            {label === 'ta'
+              ? '7 முகவர் · தனி குரல்'
+              : label === 'si'
+                ? 'නියෝජිත 7 · තනි හඬ'
+                : '7 agents · Individual voice-over'}
+          </p>
+          <h4 style={{ color: '#073C30' }} className="mt-0.5 text-sm font-extrabold">
+            {label === 'ta'
+              ? 'ஒவ்வொரு முகவர் அட்டையிலும் Listen'
+              : label === 'si'
+                ? 'එක් එක් නියෝජිත කාඩ්පතේ Listen'
+                : 'Listen on each specialist agent card'}
+          </h4>
+          <p className="mt-1.5 text-[12px] leading-snug text-stone-600">
+            {label === 'ta'
+              ? 'பாட்காஸ்ட்/பயான் மேடை இங்கே மறைக்கப்பட்டுள்ளது — கீழே உள்ள 7 முகவர் அட்டைகளில் தனிப்பட்ட வரிக்கு வரி குரலை இயக்கவும்.'
+              : label === 'si'
+                ? 'පොඩ්කාස්ට්/බයාන් වේදිකාව මෙහි සඟවා ඇත — පහත නියෝජිත කාඩ් 7හි තනි පේළි-අනුව හඬ වාදනය කරන්න.'
+                : 'Podcast and Bayan stages stay hidden here — play line-by-line voice-over on each of the 7 agent cards below.'}
+          </p>
+          <button
+            type="button"
+            data-testid="agents-mode-focus-btn"
+            onClick={focusAgents}
+            className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-800 bg-[#073C30] px-3 py-1.5 text-[11px] font-bold text-[#F9E7B9]"
+          >
+            <Users className="h-3.5 w-3.5 text-amber-200" aria-hidden />
+            {label === 'ta'
+              ? 'முகவர் அட்டைகளுக்குச் செல்'
+              : label === 'si'
+                ? 'නියෝජිත කාඩ් වෙත යන්න'
+                : 'Go to agent cards'}
+          </button>
+        </article>
+      )}
 
     </section>
   );

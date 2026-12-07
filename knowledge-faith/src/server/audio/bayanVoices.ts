@@ -1,7 +1,8 @@
 /**
- * Card A — Agent 07 Meditative Bayan dual-voice TTS.
+ * Card A — Agent 07 Meditative Bayan single-voice TTS.
  * EN / TA / SI → ElevenLabs only (`ELEVENLABS_BAYAN_MODEL_ID` || eleven_v3).
- * Narrator Brian + presenter Chris with expressive cue conditioning.
+ * One expressive narrator (Brian / Shaykh Yusuf); presenter role maps to the
+ * same narrator voice so leftover dual-voice segments never split cast.
  * Google Cloud TTS is reserved for Card B Roundtable (see roundtableVoices.ts).
  */
 
@@ -71,7 +72,9 @@ export function bayanNarratorVoiceId(): string {
 }
 
 export function bayanVoiceIdForRole(role: BayanVoiceRole): string {
-  return role === 'presenter' ? bayanPresenterVoiceId() : bayanNarratorVoiceId();
+  // Single-voice Bayan — always narrator (Brian), even if a legacy presenter segment appears.
+  void role;
+  return bayanNarratorVoiceId();
 }
 
 function elevenSpeakRate(role: BayanVoiceRole, requested?: number): number {

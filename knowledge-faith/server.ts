@@ -733,7 +733,7 @@ app.post(
 );
 
 /**
- * Agent 07 Meditative Bayan dual-voice package:
+ * Agent 07 Meditative Bayan single-voice package:
  * presenter headings + scholar narration, vocal/duff bed, heading chimes.
  */
 app.post(

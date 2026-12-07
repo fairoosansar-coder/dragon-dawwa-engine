@@ -1,5 +1,5 @@
 /**
- * Orchestrate Agent 07 Meditative Bayan: dual-voice script → TTS → master mix.
+ * Orchestrate Agent 07 Meditative Bayan: single-narrator script → TTS → master mix.
  */
 
 import {
@@ -75,7 +75,7 @@ export async function buildMeditativeBayanPackage(input: {
   }
 
   if (segments.length > MAX_SEGMENTS) {
-    throw new Error(`Bayan package supports at most ${MAX_SEGMENTS} dual-voice segments.`);
+    throw new Error(`Bayan package supports at most ${MAX_SEGMENTS} Bayan segments.`);
   }
   const totalChars = segments.reduce((n, s) => n + s.text.length, 0);
   if (totalChars > MAX_TOTAL_CHARS) {

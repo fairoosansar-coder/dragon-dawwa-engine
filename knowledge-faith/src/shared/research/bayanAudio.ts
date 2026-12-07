@@ -1,7 +1,9 @@
 /**
- * Agent 07 dual-voice Bayan audio — shared script parsing + movement labels.
- * Headings are spoken by the presenter; narration by the scholar.
- * Cue tags / markdown are never spoken.
+ * Agent 07 single-voice Bayan audio — shared script parsing + movement labels.
+ * One expressive narrator (Shaykh Yusuf) speaks every movement in the user's
+ * native language, keeping Arabic scripture reads intact. Movement headings are
+ * UI chapter labels only — they are not spoken as a second voice.
+ * Cue tags / markdown are never spoken on-screen.
  */
 
 import type { Lang } from '../sources.ts';
@@ -121,14 +123,18 @@ export function prepSpokenBroadcastProsody(raw: string): string {
 
 /**
  * Card A Bayan eleven_v3 conditioning: warm pauses, emphasis dashes, expressive cues.
- * Cues are injected when missing so delivery stays meditative without showing on-screen.
+ * Cues are injected when missing so delivery stays emotional without showing on-screen.
+ * Arabic scripture spans stay intact for native-language Bayan with Arabic reads.
  */
-export function prepBayanElevenV3Speech(raw: string, role: BayanVoiceRole): string {
+export function prepBayanElevenV3Speech(raw: string, role: BayanVoiceRole = 'narrator'): string {
   let text = cleanBayanTextKeepingExpressiveCues(raw);
   if (!text) return '';
   text = applyBreathProsody(text);
+  // Prefer a reverent cue when the line carries Arabic scripture; otherwise emotional warmth.
   if (!/\[(?:warmly|thoughtful|reverent|earnestly)\]/i.test(text)) {
-    const cue = role === 'presenter' ? '[warmly]' : '[reverent]';
+    const hasArabic = /[\u0600-\u06FF]/.test(text);
+    const cue =
+      hasArabic ? '[reverent]' : role === 'presenter' ? '[warmly]' : '[earnestly]';
     text = `${cue} ${text}`;
   }
   return text.replace(/\s+/g, ' ').trim();
@@ -175,16 +181,14 @@ export function bayanMovementHeading(
 }
 
 export function bayanSpeakerBadge(
-  role: BayanVoiceRole,
+  role: BayanVoiceRole = 'narrator',
   lang: Lang = 'en',
 ): string {
-  if (lang === 'ta') {
-    return role === 'presenter' ? 'முன்வைப்பாளர்' : 'அறிஞர்';
-  }
-  if (lang === 'si') {
-    return role === 'presenter' ? 'ඉදිරිපත්කරු' : 'විද්වතා';
-  }
-  return role === 'presenter' ? 'Presenter' : 'Scholar';
+  // Single-voice Bayan — always the scholar narrator (role kept for type compat).
+  void role;
+  if (lang === 'ta') return 'ஷெய்க் யூசுப் · ஒரே குரல்';
+  if (lang === 'si') return 'ෂෙයික් යූසුෆ් · එකම හඬ';
+  return 'Shaykh Yusuf · Single voice';
 }
 
 export function bayanAmbientPillLabel(lang: Lang = 'en'): string {
@@ -193,8 +197,22 @@ export function bayanAmbientPillLabel(lang: Lang = 'en'): string {
   return 'Vocal & Duff';
 }
 
-/** Parse 4-movement Bayan into dual-voice heading + narration segments. */
+/**
+ * Parse 4-movement Bayan into a single-narrator script (no presenter/host voice).
+ * Movement headings stay as chapter labels only — not spoken TTS segments.
+ * Kept export name for call-site compatibility with the former dual-voice path.
+ */
 export function parseBayanDualVoiceScript(input: {
+  lang?: Lang;
+  islamicBayan?: IslamicBayanDiscourse | null;
+  verdictHeadline?: string;
+  executiveSummary?: string;
+}): BayanScriptSegment[] {
+  return parseBayanSingleVoiceScript(input);
+}
+
+/** Single expressive narrator — one voice across all Bayan movements. */
+export function parseBayanSingleVoiceScript(input: {
   lang?: Lang;
   islamicBayan?: IslamicBayanDiscourse | null;
   verdictHeadline?: string;
@@ -205,35 +223,21 @@ export function parseBayanDualVoiceScript(input: {
   const segments: BayanScriptSegment[] = [];
 
   for (const movement of movements) {
-    const headingSpeak = cleanBayanTextKeepingExpressiveCues(movement.heading);
     const narrationSpeak = cleanBayanTextKeepingExpressiveCues(movement.narration);
-    const headingDisplay = cleanSpeakableBayanText(movement.heading);
     const narrationDisplay = cleanSpeakableBayanText(movement.narration);
-    if (!headingSpeak && !narrationSpeak) continue;
-    const chapterLabel = headingDisplay || bayanMovementHeading(movement.id, lang);
+    if (!narrationSpeak) continue;
+    const chapterLabel =
+      cleanSpeakableBayanText(movement.heading) || bayanMovementHeading(movement.id, lang);
 
-    if (headingSpeak) {
-      segments.push({
-        id: `bayan:${movement.id}:heading`,
-        movementId: movement.id,
-        role: 'presenter',
-        text: headingSpeak,
-        displayText: headingDisplay || headingSpeak,
-        speakRate: 1,
-        chapterLabel,
-      });
-    }
-    if (narrationSpeak) {
-      segments.push({
-        id: `bayan:${movement.id}:narration`,
-        movementId: movement.id,
-        role: 'narrator',
-        text: narrationSpeak,
-        displayText: narrationDisplay || narrationSpeak,
-        speakRate: 0.92,
-        chapterLabel,
-      });
-    }
+    segments.push({
+      id: `bayan:${movement.id}:narration`,
+      movementId: movement.id,
+      role: 'narrator',
+      text: narrationSpeak,
+      displayText: narrationDisplay || narrationSpeak,
+      speakRate: 0.92,
+      chapterLabel,
+    });
   }
 
   return segments;

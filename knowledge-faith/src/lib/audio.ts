@@ -53,13 +53,23 @@ function bind(audio: Playable) {
     if (currentId) setStatus('playing');
   });
   audio.addEventListener('pause', () => {
-    if (currentId && status !== 'error' && status !== 'unavailable') setStatus('paused');
+    if (!currentId || status === 'error' || status === 'unavailable') return;
+    // Natural end fires `pause` before `ended`. Let the ended handler own
+    // line-advance so Play/Pause UI does not flicker mid-playlist.
+    const ended = Boolean((audio as Playable & { ended?: boolean }).ended);
+    if (ended) return;
+    setStatus('paused');
   });
   audio.addEventListener('ended', () => {
-    setStatus('paused');
     const next = continuation;
     continuation = null;
-    next?.();
+    if (next) {
+      // Keep ownership through the handoff so controllers do not treat the gap as a user pause.
+      setStatus('loading');
+      next();
+      return;
+    }
+    setStatus('paused');
   });
   audio.addEventListener('error', () => {
     if (currentId) setStatus('error');
