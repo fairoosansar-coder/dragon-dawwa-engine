@@ -79,6 +79,9 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     assert.match(bayan, /prepSpokenBroadcastProsody/);
     assert.match(bayan, /chunkSpeechForGoogleTts/);
     assert.match(bayan, /GOOGLE_TTS_MAX_INPUT_BYTES|GEMINI_CLOUD_TTS_MAX_INPUT_BYTES/);
+    assert.match(bayan, /stitchMp3Parts/);
+    assert.match(bayan, /concat.*-safe|'-f',\s*'concat'/);
+    assert.equal(/Buffer\.concat\(mp3Parts\)/.test(bayan), false);
   });
 
   it('does not treat per-attempt TTS timeouts as client cancel', () => {
