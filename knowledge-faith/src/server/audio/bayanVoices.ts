@@ -12,6 +12,7 @@ import path from 'node:path';
 import { toLang, type Lang } from '../../shared/sources.ts';
 import {
   prepBayanElevenV3Speech,
+  prepSpokenBroadcastProsody,
   type BayanVoiceRole,
 } from '../../shared/research/bayanAudio.ts';
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
@@ -19,6 +20,7 @@ import { geminiConfigured, narrate } from '../gemini.ts';
 import { persistRoot } from '../persist.ts';
 import {
   GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
+  GOOGLE_TTS_MAX_INPUT_BYTES,
   STUDIO_TTS_MAX_CHARS,
   chunkSpeechForGoogleTts,
 } from './ttsUtf8.ts';
@@ -305,6 +307,7 @@ export function bayanOfflineTtsAllowed(explicit?: boolean): boolean {
 /**
  * Fast Google Cloud TTS rescue when ElevenLabs times out (12s) or errors.
  * TA/EN use Classic Wavenet/Neural2; SI uses Gemini-TTS prebuilts (no Classic catalog).
+ * Input is cue-stripped and split by UTF-8 byte budget before synthesize.
  */
 async function synthesizeBayanGoogleCloudFallback(input: {
   text: string;
@@ -318,70 +321,90 @@ async function synthesizeBayanGoogleCloudFallback(input: {
   if (input.signal?.aborted) {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
+  // Strip [earnestly]/[warmly]/… so Google never speaks ElevenLabs delivery tags.
+  const spoken = prepSpokenBroadcastProsody(input.text);
+  if (!spoken) return null;
   const profile = BAYAN_GOOGLE_VOICES[input.lang];
-  const attempts =
-    input.lang === 'si'
-      ? [profile.primary, profile.fallback]
-      : [profile.primary, profile.fallback];
+  const budget =
+    input.lang === 'si' ? GEMINI_CLOUD_TTS_MAX_INPUT_BYTES : GOOGLE_TTS_MAX_INPUT_BYTES;
+  const pieces = chunkSpeechForGoogleTts(spoken, budget);
+  if (!pieces.length) return null;
+  const attempts = [profile.primary, profile.fallback];
 
   for (const voiceName of attempts) {
     if (input.signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
     try {
-      const body =
-        input.lang === 'si'
-          ? {
-              input: {
-                prompt:
-                  'Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent, unhurried scholarly cadence.',
-                text: input.text,
-              },
-              voice: {
-                languageCode: 'si-LK',
-                name: voiceName,
-                model_name: 'gemini-2.5-flash-tts',
-              },
-              audioConfig: {
-                audioEncoding: 'MP3',
-                sampleRateHertz: 24000,
-              },
-            }
-          : {
-              input: { text: input.text },
-              voice: {
-                languageCode: profile.languageCode,
-                name: voiceName,
-              },
-              audioConfig: {
-                audioEncoding: 'MP3',
-                sampleRateHertz: 44100,
-                speakingRate: input.speakRate || profile.rate,
-                pitch: profile.pitch,
-              },
-            };
-      const res = await fetch(
-        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: signalWithTimeout(input.signal, 35_000),
-          body: JSON.stringify(body),
-        },
-      );
-      if (!res.ok) {
-        console.warn(
-          `[bayan-tts] Google Cloud TTS HTTP ${res.status} role=${input.role} lang=${input.lang} voice=${voiceName}`,
+      const mp3Parts: Buffer[] = [];
+      for (const piece of pieces) {
+        if (input.signal?.aborted) {
+          throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+        }
+        const body =
+          input.lang === 'si'
+            ? {
+                input: {
+                  prompt:
+                    'Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent, unhurried scholarly cadence.',
+                  text: piece,
+                },
+                voice: {
+                  languageCode: 'si-LK',
+                  name: voiceName,
+                  model_name: 'gemini-2.5-flash-tts',
+                },
+                audioConfig: {
+                  audioEncoding: 'MP3',
+                  sampleRateHertz: 24000,
+                },
+              }
+            : {
+                input: { text: piece },
+                voice: {
+                  languageCode: profile.languageCode,
+                  name: voiceName,
+                },
+                audioConfig: {
+                  audioEncoding: 'MP3',
+                  sampleRateHertz: 44100,
+                  speakingRate: input.speakRate || profile.rate,
+                  pitch: profile.pitch,
+                },
+              };
+        const res = await fetch(
+          `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: signalWithTimeout(input.signal, 35_000),
+            body: JSON.stringify(body),
+          },
         );
-        continue;
+        if (!res.ok) {
+          console.warn(
+            `[bayan-tts] Google Cloud TTS HTTP ${res.status} role=${input.role} lang=${input.lang} voice=${voiceName}`,
+          );
+          mp3Parts.length = 0;
+          break;
+        }
+        const json = (await res.json()) as { audioContent?: string };
+        if (!json.audioContent || json.audioContent.length < 32) {
+          mp3Parts.length = 0;
+          break;
+        }
+        mp3Parts.push(Buffer.from(json.audioContent, 'base64'));
       }
-      const json = (await res.json()) as { audioContent?: string };
-      if (!json.audioContent || json.audioContent.length < 32) continue;
+      if (!mp3Parts.length) continue;
+      const audioBase64 =
+        mp3Parts.length === 1
+          ? mp3Parts[0]!.toString('base64')
+          : Buffer.concat(mp3Parts).toString('base64');
       console.info(
-        `[bayan-tts] provider=google role=${input.role} lang=${input.lang} voice=${voiceName} (ElevenLabs fallback)`,
+        `[bayan-tts] provider=google role=${input.role} lang=${input.lang} voice=${voiceName} pieces=${mp3Parts.length} (ElevenLabs fallback)`,
       );
       return {
-        audioBase64: json.audioContent,
+        audioBase64,
         mimeType: 'audio/mpeg',
         provider: 'google',
         modelId: voiceName,
@@ -392,12 +415,8 @@ async function synthesizeBayanGoogleCloudFallback(input: {
         cached: false,
       };
     } catch (err) {
-      const name = String((err as { name?: string })?.name || '');
-      if (
-        name === 'AbortError'
-        || name === 'TimeoutError'
-        || input.signal?.aborted
-      ) {
+      // Caller cancel aborts the package; per-voice timeouts try the next voice / Gemini.
+      if (input.signal?.aborted) {
         throw Object.assign(new Error('aborted'), { name: 'AbortError' });
       }
       console.warn(
@@ -462,8 +481,7 @@ async function synthesizeBayanGeminiAiFallback(input: {
       cached: false,
     };
   } catch (err) {
-    const name = String((err as { name?: string })?.name || '');
-    if (name === 'AbortError' || input.signal?.aborted) {
+    if (input.signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
     console.warn(
@@ -523,6 +541,7 @@ export async function synthesizeBayanVoice(input: {
   }
 
   // Fast Google Cloud TTS when ElevenLabs exceeds 12s or errors.
+  // Pass raw cleaned text; fallback strips expressive cues + splits by UTF-8 budget.
   const google = await synthesizeBayanGoogleCloudFallback({
     text: cleaned,
     role,

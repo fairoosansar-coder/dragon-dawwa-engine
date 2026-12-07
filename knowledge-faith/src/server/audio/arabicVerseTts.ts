@@ -85,8 +85,9 @@ async function synthesizeArabicAttempt(
       cached: false,
     };
   } catch (err) {
-    const name = String((err as { name?: string })?.name || '');
-    if (name === 'AbortError' || name === 'TimeoutError' || signal?.aborted) {
+    // Only the caller's cancel aborts the pool — per-attempt timeouts fall through
+    // so ar-XA-Standard-B / narrator rescue can still run.
+    if (signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
     console.warn(

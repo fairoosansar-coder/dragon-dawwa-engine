@@ -74,6 +74,21 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     assert.equal(BAYAN_ELEVENLABS_TIMEOUT_MS, 12_000);
   });
 
+  it('strips expressive cues and chunks Google Bayan fallback by UTF-8 budget', () => {
+    const bayan = read('src/server/audio/bayanVoices.ts');
+    assert.match(bayan, /prepSpokenBroadcastProsody/);
+    assert.match(bayan, /chunkSpeechForGoogleTts/);
+    assert.match(bayan, /GOOGLE_TTS_MAX_INPUT_BYTES|GEMINI_CLOUD_TTS_MAX_INPUT_BYTES/);
+  });
+
+  it('does not treat per-attempt TTS timeouts as client cancel', () => {
+    const arabic = read('src/server/audio/arabicVerseTts.ts');
+    const bayan = read('src/server/audio/bayanVoices.ts');
+    assert.match(arabic, /if \(signal\?\.aborted\)/);
+    assert.equal(/TimeoutError.*AbortError|AbortError.*TimeoutError/.test(arabic), false);
+    assert.match(bayan, /Caller cancel aborts the package/);
+  });
+
   it('wires normalizer + arabic + parallel Bayan + continuous Play', () => {
     const premix = read('src/server/audio/roundtablePremix.ts');
     const bayanPkg = read('src/server/audio/bayanPackage.ts');

@@ -87,31 +87,34 @@ function chapterPillsForTurns(
   const stamped = stampRoundtableChapters(turns ?? []);
   const seen = new Set<string>();
   const pills: Array<{ id: string; label: string; turnIndex: number }> = [];
+  // Labels track the true 5-act remapping in actIdForRoundtableChapter:
+  // opening_scene=Cold Open · tradition_seat=Host Welcome · islamic_seat=Scriptural
+  // common_seat=Climax · closing=Takeaway / Du’a
   const labels: Record<string, { en: string; ta: string; si: string }> = {
     opening_scene: {
-      en: 'Opening',
-      ta: 'திறப்பு',
-      si: 'ආරම්භය',
+      en: 'Cold Open',
+      ta: 'திடீர் தொடக்கம்',
+      si: 'සීතල ආරම්භය',
     },
     tradition_seat: {
+      en: 'Welcome',
+      ta: 'வரவேற்பு',
+      si: 'පිළිගැනීම',
+    },
+    islamic_seat: {
       en: 'Scriptural',
       ta: 'நூல் ஆதாரம்',
       si: 'ශාස්ත්‍රීය',
     },
-    islamic_seat: {
-      en: 'Fiqh',
-      ta: 'ஃபிக்ஹ்',
-      si: 'ෆික්හ්',
-    },
     common_seat: {
-      en: 'Science',
-      ta: 'அறிவியல்',
-      si: 'විද්‍යාව',
+      en: 'Climax',
+      ta: 'உச்சம்',
+      si: 'උච්චතමය',
     },
     closing: {
-      en: 'Close',
+      en: 'Takeaway',
       ta: 'முடிவு',
-      si: 'අවසානය',
+      si: 'ගෙනයාම',
     },
   };
   stamped.forEach((turn, idx) => {
@@ -222,6 +225,7 @@ export function UnifiedStudioPack({
     mimeType: string;
     timings: MixTiming[];
     detail: string | null;
+    lang: Lang;
   } | null>(null);
   /** Soft-prefetched Card A continuous MP3 — Play prefers this for zero-stall. */
   const bayanMixRef = useRef<{
@@ -229,9 +233,11 @@ export function UnifiedStudioPack({
     mimeType: string;
     timings: MixTiming[];
     detail: string | null;
+    lang: Lang;
   } | null>(null);
   const prefetchGenRef = useRef(0);
   const bayanPrefetchGenRef = useRef(0);
+  const bayanPrefetchAbortRef = useRef<AbortController | null>(null);
 
   const [activeCard, setActiveCard] = useState<PackCard | null>(null);
   const [busyCard, setBusyCard] = useState<PackCard | null>(null);
@@ -369,6 +375,8 @@ export function UnifiedStudioPack({
     bayanPrefetchGenRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
+    bayanPrefetchAbortRef.current?.abort();
+    bayanPrefetchAbortRef.current = null;
     stopPlayback();
     revokeUrl();
     timingsRef.current = [];
@@ -500,6 +508,7 @@ export function UnifiedStudioPack({
             lineId: t.lineId,
           })),
           detail: mix.detail || null,
+          lang,
         };
       } catch {
         /* soft prefetch — Play path still requests on demand */
@@ -632,21 +641,24 @@ export function UnifiedStudioPack({
 
   /** Fetch continuous Card A MP3 (shared by soft-prefetch + Play await). */
   const fetchBayanMix = async (signal?: AbortSignal) => {
-    if (bayanMixRef.current) {
+    const cached = bayanMixRef.current;
+    if (cached?.lang === lang) {
       setDownloadPayload({
         card: 'bayan',
-        audioBase64: bayanMixRef.current.audioBase64,
-        mimeType: bayanMixRef.current.mimeType,
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
       });
-      return bayanMixRef.current;
+      return cached;
     }
+    if (cached) bayanMixRef.current = null;
+    const requestLang = lang;
     const res = await fetch('/api/research/seven-agents/bayan-mix', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
       signal,
       body: JSON.stringify({
-        lang,
+        lang: requestLang,
         dossierId: dossier.id,
         islamicBayan: dossier.islamicBayan,
         verdictHeadline: dossier.verdictHeadline,
@@ -669,7 +681,10 @@ export function UnifiedStudioPack({
       mimeType: (mix.mimeType || 'audio/mpeg') as string,
       timings: (mix.speechTimings || []).map((t: MixTiming) => t) as MixTiming[],
       detail: (mix.detail || null) as string | null,
+      lang: requestLang,
     };
+    // Drop late responses after language / dossier reset.
+    if (signal?.aborted || requestLang !== lang) return payload;
     bayanMixRef.current = payload;
     setDownloadPayload({
       card: 'bayan',
@@ -681,16 +696,19 @@ export function UnifiedStudioPack({
 
   const softPrefetchBayanMix = () => {
     if (disabled || !bayanSegments.length) return;
-    if (bayanMixRef.current) {
+    const cached = bayanMixRef.current;
+    if (cached?.lang === lang) {
       setDownloadPayload({
         card: 'bayan',
-        audioBase64: bayanMixRef.current.audioBase64,
-        mimeType: bayanMixRef.current.mimeType,
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
       });
       return;
     }
     const gen = ++bayanPrefetchGenRef.current;
+    bayanPrefetchAbortRef.current?.abort();
     const abort = new AbortController();
+    bayanPrefetchAbortRef.current = abort;
     void (async () => {
       try {
         const payload = await fetchBayanMix(abort.signal);
@@ -704,21 +722,24 @@ export function UnifiedStudioPack({
 
   /** Fetch continuous Card B MP3 (shared by soft-prefetch + Play await). */
   const fetchRoundtableMix = async (signal?: AbortSignal) => {
-    if (roundtablePremixRef.current) {
+    const cached = roundtablePremixRef.current;
+    if (cached?.lang === lang) {
       setDownloadPayload({
         card: 'roundtable',
-        audioBase64: roundtablePremixRef.current.audioBase64,
-        mimeType: roundtablePremixRef.current.mimeType,
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
       });
-      return roundtablePremixRef.current;
+      return cached;
     }
+    if (cached) roundtablePremixRef.current = null;
+    const requestLang = lang;
     const res = await fetch('/api/research/seven-agents/studio-mix', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
       signal,
       body: JSON.stringify({
-        lang,
+        lang: requestLang,
         dossierId: dossier.id,
         turns: roundtableTurns,
       }),
@@ -743,7 +764,9 @@ export function UnifiedStudioPack({
       mimeType: (mix.mimeType || 'audio/mpeg') as string,
       timings,
       detail: (mix.detail || null) as string | null,
+      lang: requestLang,
     };
+    if (signal?.aborted || requestLang !== lang) return payload;
     roundtablePremixRef.current = payload;
     setDownloadPayload({
       card: 'roundtable',
@@ -763,14 +786,16 @@ export function UnifiedStudioPack({
 
   /** Soft-prefetch Card B premix (warm cache for zero-stall Play). */
   const softRequestRoundtableMix = () => {
-    if (roundtablePremixRef.current) {
+    const cached = roundtablePremixRef.current;
+    if (cached?.lang === lang) {
       setDownloadPayload({
         card: 'roundtable',
-        audioBase64: roundtablePremixRef.current.audioBase64,
-        mimeType: roundtablePremixRef.current.mimeType,
+        audioBase64: cached.audioBase64,
+        mimeType: cached.mimeType,
       });
       return;
     }
+    if (cached) roundtablePremixRef.current = null;
     const gen = ++requestGenRef.current;
     abortRef.current?.abort();
     const abort = new AbortController();
@@ -875,6 +900,14 @@ export function UnifiedStudioPack({
       abortRef.current?.abort();
       const abort = new AbortController();
       abortRef.current = abort;
+      // While awaiting mix, claim ownership so another desk/agent claim cancels us.
+      claimPlayback();
+      bindExternalStop(() => {
+        cancelPendingMixPlayback();
+      });
+      bindPlaybackOwnershipLost(() => {
+        cancelPendingMixPlayback();
+      });
       try {
         const payload =
           card === 'bayan'
@@ -927,7 +960,16 @@ export function UnifiedStudioPack({
     setPlaying(false);
   };
 
+  /** Invalidate in-flight Bayan/Roundtable mix so a late response never autoplays. */
+  const cancelPendingMixPlayback = () => {
+    requestGenRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusyCard(null);
+  };
+
   const focusAgents = () => {
+    cancelPendingMixPlayback();
     pauseDetachedMixIfNeeded();
     setStudioMode('agents');
     // Agent cards live under board detailExpanded — expand first if grid is unmounted.
@@ -974,13 +1016,18 @@ export function UnifiedStudioPack({
   };
 
   const selectMode = (mode: StudioMode) => {
-    if (mode !== 'podcast') pauseDetachedMixIfNeeded();
-    setStudioMode(mode);
+    // Leaving the mode that owns a pending mix must abort autoplay.
     if (mode === 'agents') {
       focusAgents();
       return;
     }
     if (mode === 'podcast') {
+      // Switching into Podcast cancels a pending Bayan mix; keep Roundtable warm.
+      if (busyCard === 'bayan' || activeCardRef.current === 'bayan') {
+        cancelPendingMixPlayback();
+        pauseDetachedMixIfNeeded();
+      }
+      setStudioMode(mode);
       setRoundtableExpanded(true);
       setPodcastFocused(true);
       window.setTimeout(() => {
@@ -990,6 +1037,12 @@ export function UnifiedStudioPack({
       }, 40);
       return;
     }
+    // Bayan mode — cancel a pending Roundtable mix so it cannot steal ownership.
+    if (busyCard === 'roundtable' || activeCardRef.current === 'roundtable') {
+      cancelPendingMixPlayback();
+      pauseDetachedMixIfNeeded();
+    }
+    setStudioMode(mode);
     setBayanExpanded(true);
     window.setTimeout(() => {
       document

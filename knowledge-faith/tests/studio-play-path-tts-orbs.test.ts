@@ -21,6 +21,8 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /Shaykh Yusuf al-Azhari/);
     assert.match(pack, /studio-pack:\$\{dossier\.id/);
     assert.match(pack, /Preparing continuous audio|தொடர்ச்சியான ஒலி/);
+    assert.match(pack, /cancelPendingMixPlayback/);
+    assert.match(pack, /Cold Open|Welcome|Climax|Takeaway/);
     assert.equal(/startBayanLineByLine/.test(pack), false);
     assert.equal(pack.includes('Brother Feroz (Host)'), true); // podcast host badge only
     assert.match(bayanAudio, /parseBayanSingleVoiceScript/);

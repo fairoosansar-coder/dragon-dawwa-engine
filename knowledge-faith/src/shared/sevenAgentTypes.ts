@@ -349,9 +349,12 @@ function guestChapterAnchors(
     const role = turns[index].role ?? '';
     const blob = `${speaker} ${role}`;
     const scienceLane = /science|foresight|modern(?:[-\s]?world|[-\s]?science)?/i.test(blob);
-    const welcomeLane = /welcome|panel|introduction|introduc/i.test(
-      `${turns[index].chapter ?? ''} ${turns[index].text ?? ''}`,
-    );
+    // Host welcome only — do not stamp guest lines that merely say "introduces".
+    const welcomeLane =
+      isRoundtableHostSpeaker(speaker)
+      && /welcome|panel|introduction/i.test(
+        `${turns[index].chapter ?? ''} ${turns[index].text ?? ''}`,
+      );
     if (welcomeLane && index <= 2) {
       anchors.push({ index, chapter: 'Host Welcome & Panel' });
     } else if (/zainab/i.test(speaker) || /zainab/i.test(role)) {

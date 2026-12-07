@@ -1243,52 +1243,10 @@ export function citedRoundtableFromAgents(
     en:{open:'When people hear the hadith about Ajwa dates, one question comes up. Is a promise of protection an invitation to test it?',follow:'Hang on. What if someone hears that and says, “I’ll try it myself”?',law:'No. Nobody needs to put themselves in danger to prove their faith.',science:'What if someone thinks they may already have been exposed?',answer:'Don’t eat dates and wait to see what happens. Contact a poison center or emergency medical service right away.',close:'That’s the distinction I’d keep. Take the report seriously without turning it into a dare.'},
     si:{open:'අජ්වා රටඉඳි ගැන හදීසය ඇහුවාම ප්‍රශ්නයක් මතු වෙනවා. ආරක්ෂාව ගැන සඳහන් කිරීම ඒක අත්හදා බලන්න කියන එකද?',follow:'පොඩ්ඩක් ඉන්න. කෙනෙක් ඒක තමන්ම අත්හදා බලන්න හිතුවොත්?',law:'නැහැ. විශ්වාසය ඔප්පු කරන්න තමන් අනතුරකට දාගන්න ඕනෑ නැහැ.',science:'එහෙම නම් දැනටමත් විෂක් ශරීරගත වී ඇතැයි සැක නම්?',answer:'රටඉඳි කාලා බලාගෙන ඉන්න එපා. වහාම විෂ තොරතුරු මධ්‍යස්ථානයකට හෝ හදිසි වෛද්‍ය සේවාවකට කතා කරන්න.',close:'ඒ වෙනස වැදගත්. හදීසය තේරුම් ගන්න එකයි, තමන් අනතුරකට දාලා ඒක පරීක්ෂා කරන එකයි දෙකක්.'},
   }[language];
-  const brief=(id:SpecialistAgentFinding['agentId'],summary:string)=>{
-    const agent = agents.find(a => a.agentId === id);
-    const options=[summary,...(agent?.keyPoints??[])].filter(Boolean);
-    let body = '';
-    for (const option of options) {
-      const spoken = spokenFinding(option, language);
-      if (spoken && spoken !== c.limit) {
-        body = spoken;
-        break;
-      }
-    }
-    if (!body) body = spokenFinding(summary, language) || c.limit;
-    // Native Arabic verse / short Hadith before vernacular (ar-XA TTS clips).
-    const arabic = String(agent?.arabicQuote || '').trim();
-    if (arabic && /[\u0600-\u06FF]{8,}/.test(arabic) && !body.includes(arabic)) {
-      return `${arabic} — ${body}`;
-    }
-    return body;
-  };
-  const hostOpen=ajwaSafety?safety.open:spokenHostOpen(cleanQ,language);
-  const closeSpoken=spokenFinding(generated.executiveSummary ?? '',language);
-  const hostClose=ajwaSafety?safety.close:(closeSpoken && closeSpoken!==c.limit?closeSpoken:c.end);
-  const hadithBridge=ajwaSafety?{
-    ta:'இல்லை, இரண்டுக்கும் வேறுபாடு இருக்கிறது. ஹதீஸ் பாதுகாப்பைப் பற்றிப் பேசுகிறது. “விஷத்தைச் சாப்பிட்டுப் பார்” என்பது அதன் வாசகம் அல்ல.',
-    en:'Those are two different things. The report speaks of protection. “Try taking poison” is not what it says.',
-    si:'නැහැ, ඒ දෙක වෙනස්. හදීසයේ සඳහන් වෙන්නේ ආරක්ෂාව ගැන. විෂ අරගෙන බලන්න කියලා එහි කියන්නේ නැහැ.',
-  }[language]:brief('hadith_sunnah',generated.hadithSummary ?? '');
-  const quranBridge=brief('quran_tafsir',generated.quransummary ?? '');
-  const isnadBridge=brief('isnad_rijal',generated.isnadSummary ?? '');
-  const fiqhBridge=brief('fiqh_consensus',generated.fiqhSummary ?? '');
-  const maqasidBridge=brief('linguistic_maqasid',generated.maqasidSummary ?? '');
-  const scienceBridge=ajwaSafety?safety.answer:brief('modern_science',generated.scienceSummary ?? '');
-  const bayanBridge=brief('executive_synthesis',generated.executiveSummary ?? '');
-  /** Prefixed guest↔guest cue only when the combined beat stays speakable. */
-  const handoff=(prefix:string,body:string):string=>{
-    const combined=`${prefix} ${body}`.replace(/\s+/g,' ').trim();
-    if(speakableTurn(combined,language))return combined;
-    // Keep the evidence body; turn order already signals the guest handoff.
-    if(speakableTurn(body,language))return body;
-    const clipped=spokenFinding(combined,language);
-    if(clipped && clipped!==c.limit && speakableTurn(clipped,language))return clipped;
-    return body;
-  };
   /**
    * True for limitation / unavailability lines (empty, studioCopy.limit, or clear denial).
    * Allows positive findings that happen to mention “no chain break” etc.
+   * Declared before `brief` so Arabic decoration can skip stubs without claiming audits.
    */
   const isLimitationStub=(body:string):boolean=>{
     const t=body.trim();
@@ -1322,6 +1280,52 @@ export function citedRoundtableFromAgents(
       return true;
     }
     return false;
+  };
+  const brief=(id:SpecialistAgentFinding['agentId'],summary:string)=>{
+    const agent = agents.find(a => a.agentId === id);
+    const options=[summary,...(agent?.keyPoints??[])].filter(Boolean);
+    let body = '';
+    for (const option of options) {
+      const spoken = spokenFinding(option, language);
+      if (spoken && spoken !== c.limit) {
+        body = spoken;
+        break;
+      }
+    }
+    if (!body) body = spokenFinding(summary, language) || c.limit;
+    // Evaluate evidence readiness on the vernacular finding BEFORE Arabic decoration
+    // so start-anchored limitation stubs still trip isLimitationStub / handoffIf.
+    if (isLimitationStub(body)) return body;
+    // Native Arabic verse / short Hadith before vernacular (ar-XA TTS clips).
+    const arabic = String(agent?.arabicQuote || '').trim();
+    if (arabic && /[\u0600-\u06FF]{8,}/.test(arabic) && !body.includes(arabic)) {
+      return `${arabic} — ${body}`;
+    }
+    return body;
+  };
+  const hostOpen=ajwaSafety?safety.open:spokenHostOpen(cleanQ,language);
+  const closeSpoken=spokenFinding(generated.executiveSummary ?? '',language);
+  const hostClose=ajwaSafety?safety.close:(closeSpoken && closeSpoken!==c.limit?closeSpoken:c.end);
+  const hadithBridge=ajwaSafety?{
+    ta:'இல்லை, இரண்டுக்கும் வேறுபாடு இருக்கிறது. ஹதீஸ் பாதுகாப்பைப் பற்றிப் பேசுகிறது. “விஷத்தைச் சாப்பிட்டுப் பார்” என்பது அதன் வாசகம் அல்ல.',
+    en:'Those are two different things. The report speaks of protection. “Try taking poison” is not what it says.',
+    si:'නැහැ, ඒ දෙක වෙනස්. හදීසයේ සඳහන් වෙන්නේ ආරක්ෂාව ගැන. විෂ අරගෙන බලන්න කියලා එහි කියන්නේ නැහැ.',
+  }[language]:brief('hadith_sunnah',generated.hadithSummary ?? '');
+  const quranBridge=brief('quran_tafsir',generated.quransummary ?? '');
+  const isnadBridge=brief('isnad_rijal',generated.isnadSummary ?? '');
+  const fiqhBridge=brief('fiqh_consensus',generated.fiqhSummary ?? '');
+  const maqasidBridge=brief('linguistic_maqasid',generated.maqasidSummary ?? '');
+  const scienceBridge=ajwaSafety?safety.answer:brief('modern_science',generated.scienceSummary ?? '');
+  const bayanBridge=brief('executive_synthesis',generated.executiveSummary ?? '');
+  /** Prefixed guest↔guest cue only when the combined beat stays speakable. */
+  const handoff=(prefix:string,body:string):string=>{
+    const combined=`${prefix} ${body}`.replace(/\s+/g,' ').trim();
+    if(speakableTurn(combined,language))return combined;
+    // Keep the evidence body; turn order already signals the guest handoff.
+    if(speakableTurn(body,language))return body;
+    const clipped=spokenFinding(combined,language);
+    if(clipped && clipped!==c.limit && speakableTurn(clipped,language))return clipped;
+    return body;
   };
   const evidenceReady=(body:string):boolean=>!isLimitationStub(body);
   /** Credit a prior scholar only when BOTH this turn and that prior turn have real evidence. */

@@ -82,4 +82,52 @@ describe('7-agent documentary studio cues', () => {
       1,
     );
   });
+
+  it('keeps distinct Fiqh and Science chimes on the shared climax chapter', () => {
+    const turns = stampRoundtableChapters([
+      {
+        speaker: 'Brother Feroz (Host)',
+        role: 'Host',
+        voiceProfile: 'tariq',
+        text: 'Hook — what survives scrutiny?',
+      },
+      {
+        speaker: 'Brother Feroz (Host)',
+        role: 'Host',
+        voiceProfile: 'tariq',
+        text: 'Welcome to Dragon Dawwa Live. Tonight our panel opens the evidence.',
+      },
+      {
+        speaker: 'Dr. Tariq al-Mansoor',
+        role: 'Hadith',
+        voiceProfile: 'tariq',
+        text: 'Surah 9:60 anchors the zakat lane.',
+      },
+      {
+        speaker: 'Shaykh Farhan al-Rashed',
+        role: 'Fiqh',
+        voiceProfile: 'yusuf',
+        text: 'The schools treat this as obligation.',
+        chapter: 'Climax · Fiqh & Science',
+      },
+      {
+        speaker: 'Dr. Zainab al-Mubarak',
+        role: 'Science',
+        voiceProfile: 'noor',
+        text: 'One step ahead of modern physiology.',
+        chapter: 'Climax · Fiqh & Science',
+      },
+      {
+        speaker: 'Brother Feroz (Host)',
+        role: 'Host',
+        voiceProfile: 'tariq',
+        text: 'Takeaway and du’a.',
+      },
+    ]);
+    const cues = buildGuaranteedSevenAgentStudioCues(turns);
+    assert.ok(cues.some(c => c.id.includes('transition-fiqh')));
+    assert.ok(cues.some(c => c.id.includes('transition-modern')));
+    const guest = turns.find(t => /tariq/i.test(t.speaker));
+    assert.equal(guest?.chapter, 'Scriptural Evidence & Cross-Exam');
+  });
 });

@@ -121,6 +121,37 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.doesNotMatch(turns[8]!.text, /Shaykh Farhan’s limit seriously|ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்:/i);
   });
 
+  it('does not claim Isnad audits when Arabic quote decorates a limitation stub', () => {
+    const turns = citedRoundtableFromAgents(
+      'Is a gift really a loan?',
+      {
+        ...fixture,
+        isnadSummary: 'No reliable chain evidence is available.',
+      } as Payload,
+      [
+        {
+          agentNumber: 3,
+          agentId: 'isnad_rijal',
+          title: 'Isnad',
+          personaName: 'Shaykh Imran al-Hasani',
+          roleBadge: 'Isnad',
+          verdictBadge: 'SOURCES FOUND',
+          confidenceScore: '—',
+          summary: 'No reliable chain evidence is available.',
+          arabicQuote: 'إِنَّمَا الْأَعْمَالُ بِالنِّيَّاتِ',
+          keyPoints: [],
+          citations: [],
+        },
+      ],
+      'en',
+    );
+    const imran = turns.find(t => t.speaker === 'Shaykh Imran al-Hasani')!;
+    const farhan = turns.find(t => t.speaker === 'Shaykh Farhan al-Rashed')!;
+    assert.doesNotMatch(imran.text, /[\u0600-\u06FF]/);
+    assert.match(imran.text, /No reliable chain evidence/i);
+    assert.doesNotMatch(farhan.text, /Imran just audited/i);
+  });
+
   it('leaves limitation stubs unprefixed instead of claiming opened evidence', () => {
     const empty = {
       ...fixture,
