@@ -73,11 +73,13 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(audio, /ended/);
     assert.match(audio, /setStatus\('loading'\)/);
     assert.match(audio, /Natural end fires/);
-    assert.match(audio, /startGeneration/);
+    assert.match(audio, /Do NOT timer-settle|must settle explicitly/);
     assert.match(audio, /bindPlaybackOwnershipLost/);
     assert.match(audio, /ownershipLost/);
     assert.match(pack, /bindPlaybackOwnershipLost/);
-    assert.match(pack, /sharedLineTts\.pause\(\)/);
+    assert.match(pack, /sharedLineTts\.stop\(\)/);
+    assert.match(pack, /resume:\s*true|resume\?: boolean/);
+    assert.match(pack, /pauseDetachedMixIfNeeded/);
     // LBL must not register on externalStop (resumeAudio → stopOthers would false-pause).
     assert.match(pack, /bindExternalStop\(null\)/);
   });

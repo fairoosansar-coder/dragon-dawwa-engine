@@ -69,16 +69,10 @@ function bind(audio: Playable) {
     continuation = null;
     if (next) {
       // Keep ownership through the handoff so controllers do not treat the gap as a user pause.
-      const handoffGen = startGeneration;
+      // Do NOT timer-settle to paused here — line-by-line may still be fetching the next clip.
+      // Callers that finish the sequence must settle explicitly (stopAudio / LBL stopCurrent).
       setStatus('loading');
       next();
-      // Last-clip continuations (LBL idle, QuranReader final verse) often do not call
-      // playAudio/start. Restore a terminal status once it is clear no next clip began.
-      setTimeout(() => {
-        if (startGeneration !== handoffGen) return;
-        if (status !== 'loading') return;
-        setStatus(currentId ? 'paused' : 'idle');
-      }, 0);
       return;
     }
     setStatus('paused');

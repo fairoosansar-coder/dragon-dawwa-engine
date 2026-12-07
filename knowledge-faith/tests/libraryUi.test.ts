@@ -150,18 +150,33 @@ test('recitation and another player cannot stay running together', async () => {
   bindExternalStop(null);
 });
 
-test('empty continuation restores terminal status instead of stuck loading', async () => {
+test('line handoff stays loading until next start; finishers must settle explicitly', async () => {
   resetAudioForTests();
-  await playAudio('ayah-last', 'https://example.test/last.mp3', () => {
-    /* sequence finished — no further playAudio */
+  let advanced = false;
+  await playAudio('ayah-1', 'https://example.test/1.mp3', () => {
+    // Simulate async next-clip fetch gap (must NOT timer-settle to paused).
+    setTimeout(() => {
+      advanced = true;
+      void playAudio('ayah-2', 'https://example.test/2.mp3');
+    }, 5);
   });
   media.end();
   assert.equal(peekAudioStatusForTests(), 'loading');
   await new Promise<void>(resolve => setTimeout(resolve, 0));
-  assert.equal(peekAudioStatusForTests(), 'paused');
+  assert.equal(peekAudioStatusForTests(), 'loading', 'must not mark paused while next clip is still pending');
+  await new Promise<void>(resolve => setTimeout(resolve, 20));
+  assert.equal(advanced, true);
+  assert.equal(peekAudioStatusForTests(), 'playing');
+
+  resetAudioForTests();
+  await playAudio('ayah-last', 'https://example.test/last.mp3', () => {
+    stopAudio(); // sequence callers settle explicitly (LBL stopCurrent / QuranReader)
+  });
+  media.end();
+  assert.equal(peekAudioStatusForTests(), 'idle');
 });
 
-test('ownership-lost pauses LBL owners; resumeAudio does not', async () => {
+test('ownership-lost fires on claimPlayback; resumeAudio does not', async () => {
   resetAudioForTests();
   let lost = 0;
   bindPlaybackOwnershipLost(() => {

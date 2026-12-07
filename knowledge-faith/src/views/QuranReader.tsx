@@ -632,7 +632,12 @@ function Edition({
     const index = list.findIndex(item => item.ayah === verse.ayah);
     void playAudio(`ayah-${verse.number}`, recitationUrl(reciter, verse.number), () => {
       const next = versesRef.current[index + 1];
-      if (next) playRef.current(next.ayah);
+      if (next) {
+        playRef.current(next.ayah);
+        return;
+      }
+      // Sequence finished — settle shared audio (do not leave MiniPlayer on loading).
+      stopAudio();
     });
   };
   const repeatRef = useRef<(n: number) => void>(() => undefined);

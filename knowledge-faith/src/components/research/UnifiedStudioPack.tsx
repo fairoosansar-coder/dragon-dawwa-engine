@@ -295,17 +295,63 @@ export function UnifiedStudioPack({
   /**
    * Register this pack as the sole audible owner for line-by-line sessions.
    * Ownership-lost (not externalStop) so mini-player resumeAudio → start →
-   * stopOthers does not pause the LBL controller while shared audio continues.
+   * stopOthers does not touch the LBL controller. External claimPlayback must
+   * `stop()` (not `pause`) so pending loading fetches are invalidated.
+   * `resume: true` soft-reclaims without wiping the paused session / active orb.
    */
-  const claimLblOwnership = (sessionId: string) => {
-    claimPlayback();
-    stopLocalElement();
+  const claimLblOwnership = (
+    sessionId: string,
+    opts?: { resume?: boolean },
+  ) => {
+    const resume = Boolean(opts?.resume);
+    const preservedTurn = resume ? Math.max(0, lineTts.currentSourceIndex) : -1;
+    const preservedCard: PackCard | null = resume
+      ? sessionId === bayanSessionId
+        ? 'bayan'
+        : 'roundtable'
+      : null;
+
+    if (!resume) {
+      claimPlayback();
+      stopLocalElement();
+    } else {
+      // Soft reclaim — do not claimPlayback (would fire ownershipLost → stop session).
+      bindPlaybackOwnershipLost(null);
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      if (audioOwnerRef.current === 'mix') audioOwnerRef.current = null;
+      bindExternalStop(null);
+    }
+
     audioOwnerRef.current = 'lbl';
     ownedLblSessionRef.current = sessionId;
+
+    if (resume && preservedCard && preservedTurn >= 0) {
+      setActiveCard(preservedCard);
+      activeCardRef.current = preservedCard;
+      setActiveTurn(preservedTurn);
+      if (preservedCard === 'bayan') {
+        const seg = bayanSegments[preservedTurn];
+        if (seg) {
+          setChapterLabel(bayanMovementHeading(seg.movementId, lang));
+          setSpeakerLabel(bayanSpeakerBadge('narrator', lang));
+        }
+      } else {
+        const turn = roundtableTurns[preservedTurn];
+        setChapterLabel(turn?.chapter || chapterPills[0]?.label || 'Opening');
+        setSpeakerLabel(turn?.speaker || 'Brother Feroz (Host)');
+        setPodcastFocused(true);
+      }
+    }
+
     bindExternalStop(null);
     bindPlaybackOwnershipLost(() => {
-      sharedLineTts.pause();
+      // Must stop (not pause) so in-flight line fetches cannot play over new audio.
+      sharedLineTts.stop();
       setPlaying(false);
+      ownedLblSessionRef.current = null;
       if (audioOwnerRef.current === 'lbl') audioOwnerRef.current = null;
     });
   };
@@ -793,7 +839,7 @@ export function UnifiedStudioPack({
         lineTts.sessionId === bayanSessionId
         && lineTts.status === 'paused'
       ) {
-        claimLblOwnership(bayanSessionId);
+        claimLblOwnership(bayanSessionId, { resume: true });
         void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
         return;
       }
@@ -871,7 +917,7 @@ export function UnifiedStudioPack({
         lineTts.sessionId === roundtableLblSessionId
         && lineTts.status === 'paused'
       ) {
-        claimLblOwnership(roundtableLblSessionId);
+        claimLblOwnership(roundtableLblSessionId, { resume: true });
         void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
         return;
       }
@@ -927,7 +973,15 @@ export function UnifiedStudioPack({
     Boolean(downloadPayload?.card === 'roundtable')
     || Boolean(roundtablePremixRef.current);
 
+  /** Warm premix uses a detached Audio element — pause it when leaving Podcast UI. */
+  const pauseDetachedMixIfNeeded = () => {
+    if (audioOwnerRef.current !== 'mix' || !audioRef.current) return;
+    audioRef.current.pause();
+    setPlaying(false);
+  };
+
   const focusAgents = () => {
+    pauseDetachedMixIfNeeded();
     setStudioMode('agents');
     // Agent cards live under board detailExpanded — expand first if grid is unmounted.
     const grid = document.getElementById('seven-agent-cards-grid');
@@ -973,6 +1027,7 @@ export function UnifiedStudioPack({
   };
 
   const selectMode = (mode: StudioMode) => {
+    if (mode !== 'podcast') pauseDetachedMixIfNeeded();
     setStudioMode(mode);
     if (mode === 'agents') {
       focusAgents();

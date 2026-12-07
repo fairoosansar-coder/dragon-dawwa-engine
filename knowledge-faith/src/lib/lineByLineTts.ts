@@ -523,7 +523,19 @@ export class LineByLineTtsController {
           /* continue */
         }
       }
-      this.emit({ status: 'idle', currentIndex: -1 });
+      // No audio for this line — settle shared transport and end the session.
+      this.deps.stopCurrent();
+      this.emit({
+        status: 'idle',
+        currentIndex: -1,
+        sessionId: null,
+        lines: [],
+        lineSpeakers: [],
+        lineSourceIndices: [],
+        sourceStartLineIndices: [],
+        prefetchedIndices: [],
+        requestedIndices: [],
+      });
       return;
     }
 
