@@ -121,6 +121,38 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.doesNotMatch(turns[8]!.text, /Shaykh Farhan’s limit seriously|ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்:/i);
   });
 
+  it('accepts multiword Arabic quotations without an 8-char unbroken run', () => {
+    const shortWords = 'وَقُل رَّبِّ زِدْنِى عِلْمًا';
+    assert.equal(/[\u0600-\u06FF]{8,}/.test(shortWords), false);
+    assert.ok(((shortWords.match(/[\u0600-\u06FF]/g) || []).length >= 8));
+    const turns = citedRoundtableFromAgents(
+      'Increase me in knowledge?',
+      {
+        ...fixture,
+        isnadSummary: 'The chain is sound and widely attested.',
+      } as Payload,
+      [
+        {
+          agentNumber: 3,
+          agentId: 'isnad_rijal',
+          title: 'Isnad',
+          personaName: 'Shaykh Imran al-Hasani',
+          roleBadge: 'Isnad',
+          verdictBadge: 'SOURCES FOUND',
+          confidenceScore: '—',
+          summary: 'The chain is sound and widely attested.',
+          arabicQuote: shortWords,
+          keyPoints: [],
+          citations: [],
+        },
+      ],
+      'en',
+    );
+    const imran = turns.find(t => t.speaker === 'Shaykh Imran al-Hasani')!;
+    assert.match(imran.text, /[\u0600-\u06FF]/);
+    assert.match(imran.text, /chain is sound/i);
+  });
+
   it('does not claim Isnad audits when Arabic quote decorates a limitation stub', () => {
     const turns = citedRoundtableFromAgents(
       'Is a gift really a loan?',

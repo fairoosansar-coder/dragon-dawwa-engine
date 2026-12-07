@@ -878,6 +878,9 @@ export function UnifiedStudioPack({
         ownedLblSessionRef.current = null;
         audioOwnerRef.current = null;
       }
+      // Drop any prior mix element/ownership before flipping activeCard so a failed
+      // request cannot resume the previous card's buffer under the new card.
+      stopPlayback();
       setBusyCard(card);
       setStudioMode(card === 'bayan' ? 'bayan' : 'podcast');
       setActiveCard(card);
@@ -914,6 +917,9 @@ export function UnifiedStudioPack({
             ? await fetchBayanMix(abort.signal)
             : await fetchRoundtableMix(abort.signal);
         if (gen !== requestGenRef.current) return;
+        // Drop the loading-time ownership handlers; playMixBuffer reclaims for the MP3.
+        bindExternalStop(null);
+        bindPlaybackOwnershipLost(null);
         setDetail(payload.detail);
         setBusyCard(null);
         const seekSec =

@@ -1184,7 +1184,10 @@ function agentsFromGeneratedPayload(
 }
 
 function islamicBayanFromGenerated(generated: GeneratedDossierPayload) {
-  const hasArabic = (text: string) => /[\u0600-\u06FF]{8,}/.test(text);
+  // Count Arabic code points across whitespace — multiword quotes like
+  // وَقُل رَّبِّ زِدْنِى عِلْمًا have no 8-char run without spaces.
+  const hasArabic = (text: string) =>
+    ((String(text || '').match(/[\u0600-\u06FF]/g) || []).length >= 8);
   const arabicPool = [
     generated.quranArabic,
     generated.hadithArabic,
@@ -1298,7 +1301,11 @@ export function citedRoundtableFromAgents(
     if (isLimitationStub(body)) return body;
     // Native Arabic verse / short Hadith before vernacular (ar-XA TTS clips).
     const arabic = String(agent?.arabicQuote || '').trim();
-    if (arabic && /[\u0600-\u06FF]{8,}/.test(arabic) && !body.includes(arabic)) {
+    if (
+      arabic
+      && ((arabic.match(/[\u0600-\u06FF]/g) || []).length >= 8)
+      && !body.includes(arabic)
+    ) {
       return `${arabic} — ${body}`;
     }
     return body;
