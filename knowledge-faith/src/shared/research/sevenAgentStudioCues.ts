@@ -62,15 +62,21 @@ export function buildGuaranteedSevenAgentStudioCues(
   const lastId = turnId(turns[turns.length - 1]!, turns.length - 1);
   const scripturalIdx = firstIndexMatching(
     turns,
-    t => /scriptural|hadith|evidence/i.test(t.chapter ?? '') || /tariq/i.test(t.speaker),
+    t =>
+      /scriptural|hadith|evidence|cross-exam/i.test(t.chapter ?? '')
+      || /tariq|layla/i.test(t.speaker),
   );
   const fiqhIdx = firstIndexMatching(
     turns,
-    t => /jurisprudence|hikmah|fiqh/i.test(t.chapter ?? '') || /farhan/i.test(t.speaker),
+    t =>
+      /jurisprudence|hikmah|fiqh|climax/i.test(t.chapter ?? '')
+      || /farhan/i.test(t.speaker),
   );
   const modernIdx = firstIndexMatching(
     turns,
-    t => /modern|application|science/i.test(t.chapter ?? '') || /zainab/i.test(t.speaker),
+    t =>
+      /modern|application|science|climax/i.test(t.chapter ?? '')
+      || /zainab/i.test(t.speaker),
   );
 
   if (!has('opening-chime')) {

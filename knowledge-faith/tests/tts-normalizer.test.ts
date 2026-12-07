@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+  countArabicScriptBlocks,
+  normalizeHadithNumberForSpeech,
+  normalizeSurahAyahForSpeech,
+  normalizeTextForTts,
+  splitArabicAndVernacular,
+} from '../src/server/audio/ttsNormalizer.ts';
+import { ARABIC_TTS_VOICE } from '../src/server/audio/arabicVerseTts.ts';
+import { BAYAN_ELEVENLABS_TIMEOUT_MS } from '../src/server/audio/bayanVoices.ts';
+import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
+
+describe('TTS normalizer — Surah:Ayah & Hadith numbers', () => {
+  it('speaks Surah:Ayah without clock-time reading', () => {
+    assert.equal(normalizeSurahAyahForSpeech('See 9:60 carefully.', 'en'), 'See Surah 9, verse 60 carefully.');
+    assert.equal(
+      normalizeSurahAyahForSpeech('பார்க்க 9:60', 'ta'),
+      'பார்க்க சூரா 9, வசனம் 60',
+    );
+    assert.equal(
+      normalizeSurahAyahForSpeech('බලන්න 9:60', 'si'),
+      'බලන්න සූරා 9, වාක්‍ය 60',
+    );
+  });
+
+  it('speaks Hadith collection numbers as localized speech', () => {
+    assert.match(normalizeHadithNumberForSpeech('Bukhari 7563 says…', 'en'), /Hadith 7563/);
+    assert.match(normalizeHadithNumberForSpeech('Bukhari 7563 says…', 'ta'), /புகாரி ஹதீஸ் 7563/);
+    assert.match(normalizeHadithNumberForSpeech('Bukhari 7563 says…', 'si'), /බුහාරි හදීස් 7563/);
+  });
+
+  it('transliterates Islamic names for ta/si TTS while preserving Arabic', () => {
+    const ta = normalizeTextForTts(
+      'Brother Feroz asks Shaykh Yusuf al-Azhari about Sahih al-Bukhari 1 and 2:255.',
+      'ta',
+    );
+    assert.match(ta, /சகோதரர் ஃபெரோஸ்/);
+    assert.match(ta, /ஷேக் யூசுப் அல்-அஸ்ஹரி/);
+    assert.match(ta, /ஸஹீஹ் அல்-புகாரி ஹதீஸ் 1|ஸஹீஹ் அல்-புகாரி/);
+    assert.match(ta, /சூரா 2, வசனம் 255/);
+
+    const withArabic = normalizeTextForTts(
+      'Dr. Layla recited وَقُل رَّبِّ زِدْنِى عِلْمًا then explained 96:1.',
+      'ta',
+    );
+    assert.match(withArabic, /[\u0600-\u06FF]/);
+    assert.match(withArabic, /சூரா 96, வசனம் 1/);
+  });
+});
+
+describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
+  it('splits Arabic blocks ahead of vernacular translation', () => {
+    const parts = splitArabicAndVernacular(
+      'Anchor: إِنَّ مَعَ الْعُسْرِ يُسْرًا — with hardship comes ease (94:5).',
+    );
+    assert.ok(parts.some(p => p.kind === 'arabic'));
+    assert.ok(parts.some(p => p.kind === 'vernacular'));
+    assert.equal(parts.find(p => p.kind === 'arabic')!.text.includes('عُسْر'), true);
+    assert.equal(countArabicScriptBlocks([parts.map(p => p.text).join(' ')]), 1);
+  });
+
+  it('keeps ar-XA Wavenet-B / Standard-B reverent settings', () => {
+    assert.equal(ARABIC_TTS_VOICE.primary, 'ar-XA-Wavenet-B');
+    assert.equal(ARABIC_TTS_VOICE.fallback, 'ar-XA-Standard-B');
+    assert.equal(ARABIC_TTS_VOICE.speakingRate, 0.85);
+    assert.equal(ARABIC_TTS_VOICE.pitch, -2.0);
+    assert.equal(BAYAN_ELEVENLABS_TIMEOUT_MS, 12_000);
+  });
+
+  it('wires normalizer + arabic + parallel Bayan + continuous Play', () => {
+    const premix = read('src/server/audio/roundtablePremix.ts');
+    const bayanPkg = read('src/server/audio/bayanPackage.ts');
+    const bayanVoices = read('src/server/audio/bayanVoices.ts');
+    const pack = read('src/components/research/UnifiedStudioPack.tsx');
+    const native = read('src/server/nativeRoundtable.ts');
+    assert.match(premix, /normalizeTextForTts/);
+    assert.match(premix, /synthesizeArabicVerseClip/);
+    assert.match(premix, /bedDb:\s*-20\.5/);
+    assert.match(bayanPkg, /mapWithConcurrency/);
+    assert.match(bayanPkg, /synthesizeArabicVerseClip/);
+    assert.match(bayanPkg, /normalizeTextForTts/);
+    assert.match(bayanVoices, /BAYAN_ELEVENLABS_TIMEOUT_MS/);
+    assert.match(bayanVoices, /synthesizeBayanGoogleCloudFallback/);
+    assert.match(pack, /fetchBayanMix|fetchRoundtableMix/);
+    assert.match(pack, /Preparing continuous audio|தொடர்ச்சியான ஒலி/);
+    assert.equal(/startBayanLineByLine|startRoundtableLineByLine/.test(pack), false);
+    assert.match(native, /True 5-act documentary arc|Cold Open Hook/);
+  });
+
+  it('stamps the true 5-act documentary chapters', () => {
+    const stamped = stampRoundtableChapters([
+      { speaker: 'Brother Feroz (Host)', role: 'Host', voiceProfile: 'tariq', text: 'Hook.' },
+      { speaker: 'Brother Feroz (Host)', role: 'Host', voiceProfile: 'tariq', text: 'Welcome panel.' },
+      { speaker: 'Dr. Tariq al-Mansoor', role: 'Hadith', voiceProfile: 'tariq', text: 'Evidence.' },
+      { speaker: 'Shaykh Farhan al-Rashed', role: 'Fiqh', voiceProfile: 'yusuf', text: 'Ruling.' },
+      { speaker: 'Dr. Zainab al-Mubarak', role: 'Science Foresight', voiceProfile: 'noor', text: 'Foresight.' },
+      { speaker: 'Brother Feroz (Host)', role: 'Host', voiceProfile: 'tariq', text: 'Du’a.' },
+    ]);
+    assert.equal(stamped[0]!.chapter, 'Cold Open Hook');
+    assert.equal(stamped[0]!.actId, 'opening_scene');
+    assert.equal(stamped[1]!.chapter, 'Host Welcome & Panel');
+    assert.match(stamped[2]!.chapter || '', /Scriptural Evidence/);
+    assert.match(stamped[3]!.chapter || '', /Climax/);
+    assert.match(stamped[4]!.chapter || '', /Climax|Science/);
+    assert.match(stamped[5]!.chapter || '', /Closing Takeaway/);
+    assert.equal(stamped[5]!.actId, 'closing');
+  });
+});

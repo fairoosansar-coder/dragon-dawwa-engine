@@ -15,29 +15,26 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
   const audio = read('src/lib/audio.ts');
   const bayanAudio = read('src/shared/research/bayanAudio.ts');
 
-  it('plays Card A Bayan line-by-line with a single narrator speaker', () => {
-    assert.match(pack, /startBayanLineByLine/);
-    assert.match(pack, /bayanNarratorSpeaker/);
-    assert.match(pack, /Shaykh Yusuf al-Azhari/);
-    assert.match(pack, /useLineByLineTts/);
-    assert.match(pack, /studio-pack:\$\{dossier\.id/);
-    assert.match(pack, /TTS_FIRST_LINE_TIMEOUT_MS/);
+  it('plays Card A Bayan as one continuous zero-stall MP3', () => {
+    assert.match(pack, /fetchBayanMix/);
     assert.match(pack, /softPrefetchBayanMix/);
+    assert.match(pack, /Shaykh Yusuf al-Azhari/);
+    assert.match(pack, /studio-pack:\$\{dossier\.id/);
+    assert.match(pack, /Preparing continuous audio|தொடர்ச்சியான ஒலி/);
+    assert.equal(/startBayanLineByLine/.test(pack), false);
     assert.equal(pack.includes('Brother Feroz (Host)'), true); // podcast host badge only
-    assert.match(pack, /lineSpeakers: bayanSegments\.map\(\(\) => bayanNarratorSpeaker\(\)\)/);
     assert.match(bayanAudio, /parseBayanSingleVoiceScript/);
     assert.match(bayanAudio, /role: 'narrator'/);
   });
 
-  it('starts Card B podcast immediately without mid-session premix hijack', () => {
-    assert.match(pack, /startRoundtableLineByLine/);
+  it('plays Card B podcast as continuous premix without line-by-line stall', () => {
+    assert.match(pack, /fetchRoundtableMix/);
     assert.match(pack, /softRequestRoundtableMix/);
     assert.match(pack, /roundtable-studio-play-btn/);
     assert.match(pack, /play-path-podcast-btn/);
     assert.match(pack, /audioOwnerRef/);
     assert.match(pack, /intent === 'play'/);
-    assert.match(pack, /audioOwnerRef\.current !== 'lbl'/);
-    assert.match(pack, /claimLblOwnership/);
+    assert.equal(/startRoundtableLineByLine/.test(pack), false);
   });
 
   it('exposes exclusive mode tabs: Bayan | Podcast | 7 agent voice-over', () => {

@@ -1,9 +1,9 @@
 /**
  * Card A — Agent 07 Meditative Bayan single-voice TTS.
- * EN / TA / SI → ElevenLabs only (`ELEVENLABS_BAYAN_MODEL_ID` || eleven_v3).
+ * EN / TA / SI → ElevenLabs primary (`ELEVENLABS_BAYAN_MODEL_ID` || eleven_v3)
+ * with automatic fast Google Cloud TTS fallback when ElevenLabs exceeds 12s or errors.
  * One expressive narrator (Brian / Shaykh Yusuf); presenter role maps to the
  * same narrator voice so leftover dual-voice segments never split cast.
- * Google Cloud TTS is reserved for Card B Roundtable (see roundtableVoices.ts).
  */
 
 import { createHash } from 'node:crypto';
@@ -41,6 +41,35 @@ export interface BayanVoiceClip {
 const DEFAULT_PRESENTER_VOICE = 'iP95p4xoKVk53GoZ742B'; // Chris
 const DEFAULT_NARRATOR_VOICE = 'nPczCjzI2devNBz1zQrb'; // Brian
 const DEFAULT_BAYAN_MODEL = 'eleven_v3';
+/** Hard ceiling for Card A ElevenLabs — then fall through to Google Cloud TTS. */
+export const BAYAN_ELEVENLABS_TIMEOUT_MS = 12_000;
+
+const BAYAN_GOOGLE_VOICES: Record<
+  Lang,
+  { primary: string; fallback: string; languageCode: string; rate: number; pitch: number }
+> = {
+  en: {
+    primary: 'en-US-Neural2-J',
+    fallback: 'en-US-Standard-J',
+    languageCode: 'en-US',
+    rate: 0.92,
+    pitch: -1.0,
+  },
+  ta: {
+    primary: 'ta-IN-Wavenet-B',
+    fallback: 'ta-IN-Standard-B',
+    languageCode: 'ta-IN',
+    rate: 0.92,
+    pitch: -1.0,
+  },
+  si: {
+    primary: 'Leda',
+    fallback: 'Puck',
+    languageCode: 'si-LK',
+    rate: 0.92,
+    pitch: -1.0,
+  },
+};
 
 function resolveElevenLabsApiKey(): string {
   return (
@@ -208,7 +237,7 @@ async function synthesizeElevenV3(input: {
         'xi-api-key': apiKey,
         Accept: 'audio/mpeg',
       },
-      signal: signalWithTimeout(input.signal, 35_000),
+      signal: signalWithTimeout(input.signal, BAYAN_ELEVENLABS_TIMEOUT_MS),
       body: JSON.stringify({
         text: input.text,
         model_id: modelId,
@@ -239,14 +268,23 @@ async function synthesizeElevenV3(input: {
       cached: false,
     };
   } catch (err) {
+    // Client cancel → abort the whole Bayan package.
+    if (input.signal?.aborted) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
+    // 12s hard ceiling / network abort → fall through to Google Cloud TTS.
     const name = String((err as { name?: string })?.name || '');
     if (
       name === 'AbortError'
       || name === 'TimeoutError'
-      || input.signal?.aborted
-      || /aborted|The operation was aborted/i.test(err instanceof Error ? err.message : String(err))
+      || /aborted|The operation was aborted|timeout/i.test(
+        err instanceof Error ? err.message : String(err),
+      )
     ) {
-      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      console.warn(
+        `[bayan-tts] ElevenLabs exceeded ${BAYAN_ELEVENLABS_TIMEOUT_MS}ms or aborted — trying Google Cloud TTS`,
+      );
+      return null;
     }
     console.warn(
       `[bayan-tts] ElevenLabs error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
@@ -262,6 +300,112 @@ export function bayanOfflineTtsAllowed(explicit?: boolean): boolean {
   if (explicit === true) return true;
   const flag = String(process.env.DD_BAYAN_OFFLINE_TTS || '').trim().toLowerCase();
   return flag === '1' || flag === 'true' || flag === 'yes';
+}
+
+/**
+ * Fast Google Cloud TTS rescue when ElevenLabs times out (12s) or errors.
+ * TA/EN use Classic Wavenet/Neural2; SI uses Gemini-TTS prebuilts (no Classic catalog).
+ */
+async function synthesizeBayanGoogleCloudFallback(input: {
+  text: string;
+  role: BayanVoiceRole;
+  lang: Lang;
+  speakRate: number;
+  signal?: AbortSignal;
+}): Promise<BayanVoiceClip | null> {
+  const apiKey = resolveGoogleTtsApiKey();
+  if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) return null;
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+  const profile = BAYAN_GOOGLE_VOICES[input.lang];
+  const attempts =
+    input.lang === 'si'
+      ? [profile.primary, profile.fallback]
+      : [profile.primary, profile.fallback];
+
+  for (const voiceName of attempts) {
+    if (input.signal?.aborted) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
+    try {
+      const body =
+        input.lang === 'si'
+          ? {
+              input: {
+                prompt:
+                  'Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent, unhurried scholarly cadence.',
+                text: input.text,
+              },
+              voice: {
+                languageCode: 'si-LK',
+                name: voiceName,
+                model_name: 'gemini-2.5-flash-tts',
+              },
+              audioConfig: {
+                audioEncoding: 'MP3',
+                sampleRateHertz: 24000,
+              },
+            }
+          : {
+              input: { text: input.text },
+              voice: {
+                languageCode: profile.languageCode,
+                name: voiceName,
+              },
+              audioConfig: {
+                audioEncoding: 'MP3',
+                sampleRateHertz: 44100,
+                speakingRate: input.speakRate || profile.rate,
+                pitch: profile.pitch,
+              },
+            };
+      const res = await fetch(
+        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: signalWithTimeout(input.signal, 35_000),
+          body: JSON.stringify(body),
+        },
+      );
+      if (!res.ok) {
+        console.warn(
+          `[bayan-tts] Google Cloud TTS HTTP ${res.status} role=${input.role} lang=${input.lang} voice=${voiceName}`,
+        );
+        continue;
+      }
+      const json = (await res.json()) as { audioContent?: string };
+      if (!json.audioContent || json.audioContent.length < 32) continue;
+      console.info(
+        `[bayan-tts] provider=google role=${input.role} lang=${input.lang} voice=${voiceName} (ElevenLabs fallback)`,
+      );
+      return {
+        audioBase64: json.audioContent,
+        mimeType: 'audio/mpeg',
+        provider: 'google',
+        modelId: voiceName,
+        voiceId: voiceName,
+        role: input.role,
+        lang: input.lang,
+        speakRate: input.speakRate,
+        cached: false,
+      };
+    } catch (err) {
+      const name = String((err as { name?: string })?.name || '');
+      if (
+        name === 'AbortError'
+        || name === 'TimeoutError'
+        || input.signal?.aborted
+      ) {
+        throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      }
+      console.warn(
+        `[bayan-tts] Google Cloud TTS error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+      );
+    }
+  }
+  return null;
 }
 
 async function synthesizeBayanGeminiAiFallback(input: {
@@ -350,7 +494,7 @@ export async function synthesizeBayanVoice(input: {
   const modelId = bayanModelId();
   const voiceKey = `${modelId}:${bayanVoiceIdForRole(role)}`;
   const hash = cacheHash([
-    'bayan-v3-eleven-only',
+    'bayan-v4-eleven-12s-google',
     role,
     lang,
     String(speakRate),
@@ -373,12 +517,29 @@ export async function synthesizeBayanVoice(input: {
     return eleven;
   }
 
-  // If ElevenLabs aborted, do not start a paid Gemini rescue.
+  // If the outer client aborted, do not start paid Google / Gemini rescue.
   if (input.signal?.aborted) {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
 
-  // Card A stays ElevenLabs-primary; Gemini AI rescues SI (and other langs) when EL fails.
+  // Fast Google Cloud TTS when ElevenLabs exceeds 12s or errors.
+  const google = await synthesizeBayanGoogleCloudFallback({
+    text: cleaned,
+    role,
+    lang,
+    speakRate,
+    signal: input.signal,
+  });
+  if (google) {
+    writeCache(hash, google);
+    return google;
+  }
+
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+
+  // Last paid rescue: Gemini AI narrate (SI-friendly).
   const gemini = await synthesizeBayanGeminiAiFallback({
     text: cleaned,
     role,
@@ -390,14 +551,13 @@ export async function synthesizeBayanVoice(input: {
     if (input.signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
-    // Cache real speech so a transient ElevenLabs outage does not re-pay Gemini every hit.
     writeCache(hash, gemini);
     return gemini;
   }
 
   if (!bayanOfflineTtsAllowed(input.allowOffline)) {
     throw new Error(
-      'Bayan TTS unavailable (ElevenLabs + Gemini AI failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
+      'Bayan TTS unavailable (ElevenLabs + Google Cloud TTS + Gemini AI failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
     );
   }
 
@@ -425,5 +585,9 @@ export function bayanTtsRouteSummary(lang: Lang): {
   fallback?: BayanTtsProvider;
 } {
   void lang;
-  return { primary: 'elevenlabs', model: bayanModelId() };
+  return {
+    primary: 'elevenlabs',
+    model: bayanModelId(),
+    fallback: googleTtsConfigured() ? 'google' : undefined,
+  };
 }

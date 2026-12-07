@@ -27,6 +27,7 @@ import {
   chunkSpeechForGoogleTts,
   truncateUtf8Bytes,
 } from './ttsUtf8.ts';
+import { normalizeTextForTts } from './ttsNormalizer.ts';
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
 import { stitchMonoWavBase64 } from '../wav.ts';
@@ -479,7 +480,9 @@ export async function synthesizeRoundtableStudioVoice(input: {
   const lang = toLang(input.lang);
   // Do not byte-truncate here — upstream premix already splits; Gemini Cloud/AI
   // paths enforce their own budgets without discarding sibling chunks.
-  const cleaned = prepSpokenBroadcastProsody(input.text).slice(0, STUDIO_TTS_MAX_CHARS);
+  // Numbers / Islamic names are normalized upstream in premix; re-apply lightly for direct callers.
+  const normalized = normalizeTextForTts(input.text, lang);
+  const cleaned = prepSpokenBroadcastProsody(normalized || input.text).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!cleaned) throw new Error('Roundtable text is required for voice synthesis.');
   const cast = roundtableVoiceForSpeaker(input.speaker);
 

@@ -103,7 +103,8 @@ describe('two-stage deep synthesis + podcast realism', () => {
 
   it('builds an ordinary 8-voice documentary roundtable from the registry cast', () => {
     const turns = citedRoundtableFromAgents('Is a gift really a loan?', fixture, [], 'en');
-    assert.equal(turns.length, 10);
+    // Cold open + Host welcome + 7 specialists + Host probe + Host close = 11 beats.
+    assert.equal(turns.length, 11);
     const speakers = new Set(turns.map(t => t.speaker));
     assert.equal(speakers.size, 8);
     for (const id of STUDIO_CAST_ORDER) {
@@ -111,11 +112,13 @@ describe('two-stage deep synthesis + podcast realism', () => {
     }
     assert.equal(turns.some(t => /^(HOST|HADITH|FIQH|SCIENCE)$/i.test(t.speaker)), false);
     assert.equal(turns.some(t => /Chris|Daniel|Bill|Sarah/i.test(t.speaker)), false);
+    assert.match(turns[0]!.chapter || '', /Cold Open/);
+    assert.match(turns[1]!.text, /Dragon Dawwa Live|Welcome/i);
     // Sequence-correct handoffs: Farhan after Imran; Zainab after Amina — never stale Tariq/Farhan labels.
-    assert.match(turns[4]!.text, /Imran|இம்ரான்|ඉම්රාන්/i);
-    assert.doesNotMatch(turns[4]!.text, /Dr\. Tariq just opened|டாக்டர் தாரிக் குறிப்பிட்ட/i);
-    assert.match(turns[7]!.text, /Amina|அமீனா|අමීනා/i);
-    assert.doesNotMatch(turns[7]!.text, /Shaykh Farhan’s limit seriously|ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்:/i);
+    assert.match(turns[5]!.text, /Imran|இம்ரான்|ඉම්රාන්/i);
+    assert.doesNotMatch(turns[5]!.text, /Dr\. Tariq just opened|டாக்டர் தாரிக் குறிப்பிட்ட/i);
+    assert.match(turns[8]!.text, /Amina|அமீனா|අමීනා/i);
+    assert.doesNotMatch(turns[8]!.text, /Shaykh Farhan’s limit seriously|ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்:/i);
   });
 
   it('leaves limitation stubs unprefixed instead of claiming opened evidence', () => {
@@ -180,8 +183,9 @@ describe('two-stage deep synthesis + podcast realism', () => {
       'Wait a second... the ayah itself says trust. Then we act with dignity. That is the takeaway.';
     assert.equal(speakableTurn(withBreath, 'en'), true);
     const base = citedRoundtableFromAgents('Is a gift really a loan?', fixture, [], 'en');
+    // Index 2 is Layla (after cold open + Host welcome) — keep Host welcome intact for merge.
     const breathed = base.map((t, i) =>
-      i === 1 ? { ...t, text: withBreath } : t,
+      i === 2 ? { ...t, text: withBreath } : t,
     );
     assert.equal(mergePostSynthesisTurns(base, breathed, 'en')?.length, base.length);
   });
@@ -209,7 +213,7 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.equal(board.includes('Studio mix unavailable — using voice-only playback'), false);
     assert.match(server, /buildClassicRoundtablePremix/);
     const premix = read('src/server/audio/roundtablePremix.ts');
-    assert.match(premix, /bedDb: -21/);
+    assert.match(premix, /bedDb: -20\.5/);
     assert.match(premix, /chimeDb: -15/);
     assert.match(premix, /mapWithConcurrency|ROUNDTABLE_TTS_CONCURRENCY/);
     assert.match(service, /maxTokens:\s*16384/);
