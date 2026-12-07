@@ -290,3 +290,71 @@ test('currentSourceIndex stays on the original paragraph while multi-sentence ch
   assert.equal(controller.getSnapshot().lineSourceIndices[controller.getSnapshot().currentIndex], 1);
   assert.ok(sourceTrail.includes(1));
 });
+
+test('speechSynthesis fallback: pause cancels utterance and blocks onend advance', async () => {
+  type Handler = (() => void) | null;
+  const uttered: string[] = [];
+  let lastUtterance: { onend: Handler; onerror: Handler; text: string } | null = null;
+  let cancelCount = 0;
+
+  // Minimal browser SpeechSynthesis stubs for Node.
+  // @ts-expect-error test stub
+  globalThis.SpeechSynthesisUtterance = class {
+    text: string;
+    lang = '';
+    rate = 1;
+    onend: Handler = null;
+    onerror: Handler = null;
+    constructor(text: string) {
+      this.text = text;
+      lastUtterance = this;
+      uttered.push(text);
+    }
+  };
+  // @ts-expect-error test stub
+  globalThis.speechSynthesis = {
+    cancel: () => {
+      cancelCount += 1;
+      const u = lastUtterance;
+      lastUtterance = null;
+      // Browsers fire end/error after cancel — must not advance when paused.
+      u?.onend?.();
+    },
+    speak: () => {
+      /* leave utterance pending until cancel/onend */
+    },
+  };
+  // @ts-expect-error test stub
+  globalThis.window = globalThis;
+
+  const controller = new LineByLineTtsController({
+    fetchLineAudio: async () => null, // force speechSynthesis fallback
+    playAudioLine: async () => {
+      assert.fail('HTML audio must not play when fetch returns null');
+    },
+    pauseCurrent: () => {},
+    stopCurrent: () => {},
+  });
+
+  await controller.startSession({
+    sessionId: 'speech-fallback-pause',
+    lines: ['First fallback line.', 'Second fallback line.'],
+    lang: 'en',
+  });
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.equal(controller.getSnapshot().status, 'playing');
+  assert.equal(controller.getSnapshot().currentIndex, 0);
+  assert.equal(uttered.length, 1);
+
+  const beforeCancel = cancelCount;
+  controller.pause();
+  assert.equal(controller.getSnapshot().status, 'paused');
+  assert.ok(cancelCount > beforeCancel, 'pause must cancel speechSynthesis');
+  assert.equal(
+    controller.getSnapshot().currentIndex,
+    0,
+    'cancel→onend must not advance while paused',
+  );
+  assert.equal(uttered.length, 1, 'must not start the next utterance after pause');
+});

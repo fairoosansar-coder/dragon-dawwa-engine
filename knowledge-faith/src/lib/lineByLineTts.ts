@@ -329,6 +329,8 @@ export class LineByLineTtsController {
   private resolvedUrls = new Map<number, string>();
   private listeners = new Set<() => void>();
   private deps: LineByLineDeps;
+  /** True while the browser SpeechSynthesis fallback owns the current line. */
+  private speechFallbackActive = false;
 
   constructor(deps?: Partial<LineByLineDeps>) {
     this.deps = {
@@ -337,6 +339,19 @@ export class LineByLineTtsController {
       pauseCurrent: deps?.pauseCurrent ?? pauseAudio,
       stopCurrent: deps?.stopCurrent ?? (() => stopAudio()),
     };
+  }
+
+  /** Cancel browser speech and optionally bump runToken so utterance onend cannot advance. */
+  private clearSpeechFallback(invalidate: boolean): void {
+    this.speechFallbackActive = false;
+    if (invalidate) this.runToken += 1;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -493,10 +508,12 @@ export class LineByLineTtsController {
       // Fallback to browser SpeechSynthesis for this line if audio URL is unavailable.
       // Settle shared HTMLAudio first — ended-handoff leaves it on `loading`, and
       // useLineByLineTts treats playing+loading as loading (mini-player / 12s watchdog).
+      // Track speechFallbackActive so pause()/stop() cancel the utterance and bump
+      // runToken — cancel fires onend/onerror which must not advance the playlist.
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
           this.deps.stopCurrent();
-          window.speechSynthesis.cancel();
+          this.clearSpeechFallback(false);
           const u = new SpeechSynthesisUtterance(this.state.lines[index]);
           u.lang =
             this.state.lang === 'ar'
@@ -507,6 +524,7 @@ export class LineByLineTtsController {
                   ? 'si-LK'
                   : 'en-US';
           u.rate = this.state.speed;
+          this.speechFallbackActive = true;
           this.emit({ currentIndex: index, status: 'playing' });
           // Prefetch next line `index + 1` as soon as current line starts reading
           if (index + 1 < this.state.lines.length) {
@@ -514,15 +532,18 @@ export class LineByLineTtsController {
           }
           u.onend = () => {
             if (token !== this.runToken) return;
+            this.speechFallbackActive = false;
             void this.playLineAtIndex(index + 1, token, onComplete);
           };
           u.onerror = () => {
             if (token !== this.runToken) return;
+            this.speechFallbackActive = false;
             void this.playLineAtIndex(index + 1, token, onComplete);
           };
           window.speechSynthesis.speak(u);
           return;
         } catch {
+          this.speechFallbackActive = false;
           /* continue */
         }
       }
@@ -542,6 +563,7 @@ export class LineByLineTtsController {
       return;
     }
 
+    this.speechFallbackActive = false;
     const audioId = `line-tts:${this.state.sessionId}:${index}`;
 
     // Step 2: Start playing line `index`. Inside `onStarted`, prefetch ONLY line `index + 1` and wait until `onEnded`.
@@ -567,6 +589,12 @@ export class LineByLineTtsController {
 
   pause(): void {
     if (this.state.status !== 'playing') return;
+    if (this.speechFallbackActive) {
+      // Cancel utterance and invalidate so cancel→onend cannot advance lines.
+      this.clearSpeechFallback(true);
+      this.emit({ status: 'paused' });
+      return;
+    }
     this.deps.pauseCurrent();
     this.emit({ status: 'paused' });
   }
@@ -604,13 +632,7 @@ export class LineByLineTtsController {
     // a seek cannot reuse a promise that resolves to null after the token bump.
     // Keep resolvedUrls so already-fetched lines still play from cache.
     this.deps.stopCurrent();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        /* ignore */
-      }
-    }
+    this.clearSpeechFallback(false);
     const token = ++this.runToken;
     this.prefetchPromises.clear();
     await this.playLineAtIndex(index, token);
@@ -629,9 +651,17 @@ export class LineByLineTtsController {
 
   stop(): void {
     this.runToken++;
+    this.speechFallbackActive = false;
     this.prefetchPromises.clear();
     this.resolvedUrls.clear();
     this.deps.stopCurrent();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
     this.emit({
       sessionId: null,
       lines: [],

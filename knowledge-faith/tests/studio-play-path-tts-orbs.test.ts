@@ -83,11 +83,13 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /pauseDetachedMixIfNeeded/);
     // LBL must not register on externalStop (resumeAudio → stopOthers would false-pause).
     assert.match(pack, /bindExternalStop\(null\)/);
-    // SpeechSynthesis fallback must settle shared audio (ended-handoff leaves loading).
+    // SpeechSynthesis fallback: settle shared audio + pause cancels utterance (no onend advance).
     assert.match(
       lineTts,
       /speechSynthesis[\s\S]{0,400}stopCurrent\(\)|stopCurrent\(\)[\s\S]{0,200}speechSynthesis/,
     );
+    assert.match(lineTts, /speechFallbackActive/);
+    assert.match(lineTts, /clearSpeechFallback\(true\)/);
   });
 
   it('applies speed to active LBL sessions and stops live TTS on cleanup', () => {
