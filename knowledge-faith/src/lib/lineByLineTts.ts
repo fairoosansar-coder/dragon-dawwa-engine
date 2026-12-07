@@ -1,5 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import { base64ToObjectUrl, pauseAudio, playAudio, stopAudio, useAudioState } from './audio.ts';
+import {
+  base64ToObjectUrl,
+  pauseAudio,
+  playAudio,
+  setAudioPlaybackRate,
+  stopAudio,
+  useAudioState,
+} from './audio.ts';
 import { agentRegistryEntryForSpeaker } from '../shared/agentRegistry.ts';
 import { geminiVoiceNameForSpeaker } from '../shared/geminiVoices.ts';
 import type {
@@ -540,6 +547,21 @@ export class LineByLineTtsController {
     this.emit({ status: 'paused' });
   }
 
+  /**
+   * Update session speed mid-playback. Applies to the shared HTMLAudioElement
+   * immediately and to subsequent SpeechSynthesis / fetch-keyed lines.
+   */
+  setSpeed(speed: HadithPlaybackSpeed): void {
+    if (!this.state.sessionId) {
+      setAudioPlaybackRate(speed);
+      return;
+    }
+    if (this.state.speed !== speed) {
+      this.emit({ speed });
+    }
+    setAudioPlaybackRate(speed);
+  }
+
   async jumpToLine(index: number): Promise<void> {
     if (!this.state.sessionId || index < 0 || index >= this.state.lines.length) return;
     // Invalidate the active playback run and drop in-flight prefetch promises so
@@ -643,6 +665,7 @@ export function useLineByLineTts(sessionPrefix?: string) {
       sharedLineTts.startSession(opts),
     pause: () => sharedLineTts.pause(),
     stop: () => sharedLineTts.stop(),
+    setSpeed: (speed: HadithPlaybackSpeed) => sharedLineTts.setSpeed(speed),
     jumpToLine: (idx: number) => sharedLineTts.jumpToLine(idx),
     jumpToSource: (sourceIdx: number) => sharedLineTts.jumpToSource(sourceIdx),
   };

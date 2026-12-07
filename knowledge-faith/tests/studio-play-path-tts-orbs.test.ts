@@ -40,17 +40,31 @@ describe('Studio play path + line-by-line TTS + 8 orbs (DD-247)', () => {
     assert.match(pack, /play-path-agents-btn/);
     assert.match(pack, /play-path-podcast-btn/);
     assert.match(pack, /play-path-bayan-btn/);
+    assert.match(pack, /bayan-studio-play-btn/);
     assert.match(board, /listen-full-bayan-btn/);
-    assert.match(board, /bayan-studio-play-btn/);
+    assert.match(board, /play-path-bayan-btn/);
     assert.match(board, /listen-agent-\$\{agent\.agentNumber\}-btn/);
   });
 
-  it('scrolls Roundtable CTAs to Card B play (not removed roundtable-play-all-btn)', () => {
-    assert.match(desk, /roundtable-studio-play-btn/);
-    assert.match(desk, /studio-pack-card-roundtable/);
+  it('routes Roundtable/Bayan CTAs through expand-then-play path buttons', () => {
+    assert.match(desk, /play-path-podcast-btn/);
     assert.equal(desk.includes('roundtable-play-all-btn'), false);
-    assert.match(board, /studio-pack-card-roundtable/);
-    assert.match(board, /roundtable-studio-play-btn/);
+    assert.match(board, /play-path-podcast-btn/);
+    assert.match(board, /play-path-bayan-btn/);
+    // Path handlers expand cards before requestMix (controls may be unmounted when minimized).
+    assert.match(pack, /setRoundtableExpanded\(true\)/);
+    assert.match(pack, /setBayanExpanded\(true\)/);
+    assert.match(pack, /focusAndPlayPodcast|play-path-podcast-btn/);
+  });
+
+  it('applies speed to active LBL sessions and stops live TTS on cleanup', () => {
+    const lineTts = read('src/lib/lineByLineTts.ts');
+    assert.match(lineTts, /setSpeed\(speed: HadithPlaybackSpeed\)/);
+    assert.match(lineTts, /setAudioPlaybackRate/);
+    assert.match(pack, /lineTts\.setSpeed/);
+    assert.match(pack, /sharedLineTts\.getSnapshot\(\)/);
+    assert.match(pack, /packSessionPrefixRef/);
+    assert.match(pack, /sharedLineTts\.stop\(\)/);
   });
 
   it('renders all 8 glassy orbs in a phone-visible 4×2 grid', () => {

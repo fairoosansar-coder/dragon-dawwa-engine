@@ -1048,7 +1048,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                           }
                           setRoundtableOpen(true);
                           window.setTimeout(() => {
-                            // Card B owns Play — scroll to Studio Pack Roundtable and click Play.
+                            // Expand Card B if minimized, then play (play-path owns expand+play).
+                            const pathBtn = document.querySelector(
+                              '[data-testid="play-path-podcast-btn"]',
+                            ) as HTMLButtonElement | null;
+                            if (pathBtn) {
+                              pathBtn.click();
+                              return;
+                            }
                             const cardB =
                               document.getElementById('studio-pack-card-roundtable')
                               ?? document.querySelector(
@@ -1056,17 +1063,6 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                               );
                             if (cardB) {
                               cardB.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                              const playBtn = document.querySelector(
-                                '[data-testid="roundtable-studio-play-btn"]',
-                              ) as HTMLButtonElement | null;
-                              playBtn?.click();
-                              return;
-                            }
-                            const pathBtn = document.querySelector(
-                              '[data-testid="play-path-podcast-btn"]',
-                            ) as HTMLButtonElement | null;
-                            if (pathBtn) {
-                              pathBtn.click();
                               return;
                             }
                             if (job && offersPodcast) {
@@ -1523,19 +1519,15 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           setInstantDossier(selected);
           setRoundtableOpen(true);
           window.setTimeout(() => {
-            const cardB =
-              document.getElementById('studio-pack-card-roundtable')
-              ?? document.querySelector('[data-testid="studio-pack-card-roundtable"]');
-            if (cardB) {
-              cardB.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              const playBtn = document.querySelector(
-                '[data-testid="roundtable-studio-play-btn"]',
-              ) as HTMLButtonElement | null;
-              playBtn?.click();
+            const pathBtn = document.querySelector(
+              '[data-testid="play-path-podcast-btn"]',
+            ) as HTMLButtonElement | null;
+            if (pathBtn) {
+              pathBtn.click();
               return;
             }
             document
-              .getElementById('unified-studio-pack')
+              .getElementById('studio-pack-card-roundtable')
               ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           }, 80);
         }}

@@ -1060,20 +1060,16 @@ function IslamicSevenAgentResearchBoard({
     if (next) {
       setDetailExpanded(true);
       window.setTimeout(() => {
-        // Card B owns live Play — land on orbs + podcast controls (not transcript-only).
-        const cardB =
-          document.getElementById('studio-pack-card-roundtable')
-          ?? document.querySelector('[data-testid="studio-pack-card-roundtable"]');
-        if (cardB) {
-          cardB.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          const playBtn = document.querySelector(
-            '[data-testid="roundtable-studio-play-btn"]',
-          ) as HTMLButtonElement | null;
-          playBtn?.click();
+        // Expand Card B (if minimized) then play — play-path expands before requestMix.
+        const pathBtn = document.querySelector(
+          '[data-testid="play-path-podcast-btn"]',
+        ) as HTMLButtonElement | null;
+        if (pathBtn) {
+          pathBtn.click();
           return;
         }
         document
-          .getElementById('seven-agent-roundtable-studio')
+          .getElementById('studio-pack-card-roundtable')
           ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 60);
     }
@@ -2348,15 +2344,17 @@ function IslamicSevenAgentResearchBoard({
                     data-testid="listen-full-bayan-btn"
                     title={listenFullBayanLabel}
                     onClick={() => {
+                      // Expand Card A if minimized, then start Bayan (play-path owns expand).
+                      const pathBtn = document.querySelector(
+                        '[data-testid="play-path-bayan-btn"]',
+                      ) as HTMLButtonElement | null;
+                      if (pathBtn) {
+                        pathBtn.click();
+                        return;
+                      }
                       document
                         .getElementById('studio-pack-card-bayan')
                         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      window.setTimeout(() => {
-                        const playBtn = document.querySelector(
-                          '[data-testid="bayan-studio-play-btn"]',
-                        ) as HTMLButtonElement | null;
-                        playBtn?.click();
-                      }, 80);
                     }}
                     style={{
                       backgroundColor: '#ECFDF5',

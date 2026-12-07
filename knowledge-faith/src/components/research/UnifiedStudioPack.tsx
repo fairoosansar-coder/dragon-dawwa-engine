@@ -22,8 +22,10 @@ import {
 import {
   bindExternalStop,
   claimPlayback,
+  setAudioPlaybackRate,
 } from '../../lib/audio.ts';
 import {
+  sharedLineTts,
   useLineByLineTts,
 } from '../../lib/lineByLineTts.ts';
 import { profileFontClass } from '../../lib/typography.ts';
@@ -198,6 +200,9 @@ export function UnifiedStudioPack({
   const bayanSessionId = `${packSessionPrefix}bayan`;
   const roundtableLblSessionId = `${packSessionPrefix}roundtable-lbl`;
   const lineTts = useLineByLineTts(packSessionPrefix);
+  /** Stable prefix for unmount cleanup — avoid stale null sessionId from initial render. */
+  const packSessionPrefixRef = useRef(packSessionPrefix);
+  packSessionPrefixRef.current = packSessionPrefix;
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
@@ -292,10 +297,10 @@ export function UnifiedStudioPack({
     timingsRef.current = [];
     roundtablePremixRef.current = null;
     bayanMixRef.current = null;
-    if (
-      lineTts.sessionId?.startsWith(packSessionPrefix)
-    ) {
-      lineTts.stop();
+    // Read live controller snapshot — unmount closure must not rely on stale lineTts.
+    const liveSessionId = sharedLineTts.getSnapshot().sessionId;
+    if (liveSessionId?.startsWith(packSessionPrefixRef.current)) {
+      sharedLineTts.stop();
     }
     setBusyCard(null);
     setDetail(null);
@@ -428,14 +433,28 @@ export function UnifiedStudioPack({
     };
   }, [disabled, dossier.id, lang, roundtableTurns]);
 
+  // Premix element + line-by-line shared audio must both honor the visible speed.
   useEffect(() => {
-    if (!audioRef.current || !activeCard) return;
-    try {
-      audioRef.current.playbackRate = activeCard === 'bayan' ? bayanSpeed : rtSpeed;
-    } catch {
-      /* ignore */
+    if (audioRef.current && activeCard) {
+      try {
+        audioRef.current.playbackRate = activeCard === 'bayan' ? bayanSpeed : rtSpeed;
+      } catch {
+        /* ignore */
+      }
     }
-  }, [bayanSpeed, rtSpeed, activeCard]);
+    if (bayanLblActive) {
+      const rate = toLblSpeed(bayanSpeed);
+      setAudioPlaybackRate(rate);
+      lineTts.setSpeed(rate);
+      return;
+    }
+    if (rtLblActive) {
+      const rate = toLblSpeed(rtSpeed);
+      setAudioPlaybackRate(rate);
+      lineTts.setSpeed(rate);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lineTts identity churns each render
+  }, [bayanSpeed, rtSpeed, activeCard, bayanLblActive, rtLblActive]);
 
   const playMixBuffer = (
     card: PackCard,
@@ -595,12 +614,14 @@ export function UnifiedStudioPack({
           ? 'පේළි අනුව හඬ…'
           : 'Line-by-line voice…',
     );
+    const rate = toLblSpeed(bayanSpeed);
+    setAudioPlaybackRate(rate);
     void lineTts.start({
       sessionId: bayanSessionId,
       lines: bayanSegments.map(seg => seg.text),
       lineSpeakers: bayanSegments.map(seg => bayanSpeakerForRole(seg.role)),
       lang,
-      speed: toLblSpeed(bayanSpeed),
+      speed: rate,
     });
     softPrefetchBayanMix();
   };
@@ -623,13 +644,15 @@ export function UnifiedStudioPack({
           ? 'පේළි අනුව වටමේසය…'
           : 'Line-by-line roundtable…',
     );
+    const rate = toLblSpeed(rtSpeed);
+    setAudioPlaybackRate(rate);
     void lineTts.start({
       sessionId: roundtableLblSessionId,
       lines,
       lineSpeakers,
       startIndex: startTurnIdx,
       lang,
-      speed: toLblSpeed(rtSpeed),
+      speed: rate,
     });
   };
 
