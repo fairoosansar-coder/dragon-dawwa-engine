@@ -61,9 +61,11 @@ describe('Studio play path + line-by-line TTS + 8 orbs (DD-247)', () => {
     const lineTts = read('src/lib/lineByLineTts.ts');
     assert.match(lineTts, /setSpeed\(speed: HadithPlaybackSpeed\)/);
     assert.match(lineTts, /setAudioPlaybackRate/);
+    assert.match(lineTts, /resolvedUrls\.delete|prefetchPromises\.delete/);
     assert.match(pack, /lineTts\.setSpeed/);
     assert.match(pack, /sharedLineTts\.getSnapshot\(\)/);
     assert.match(pack, /packSessionPrefixRef/);
+    assert.match(pack, /ownedLblSessionRef/);
     assert.match(pack, /sharedLineTts\.stop\(\)/);
     // Speaking pulse only while audio plays; castFocused keeps listening orbs.
     assert.match(pack, /const stagePlaying = roundtableIsPlaying/);

@@ -203,6 +203,8 @@ export function UnifiedStudioPack({
   /** Stable prefix for unmount cleanup — avoid stale null sessionId from initial render. */
   const packSessionPrefixRef = useRef(packSessionPrefix);
   packSessionPrefixRef.current = packSessionPrefix;
+  /** Set while this pack owns a shared LBL session; unmount reads this, not a stale hook snap. */
+  const ownedLblSessionRef = useRef<string | null>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
@@ -298,11 +300,17 @@ export function UnifiedStudioPack({
     timingsRef.current = [];
     roundtablePremixRef.current = null;
     bayanMixRef.current = null;
-    // Read live controller snapshot — unmount closure must not rely on stale lineTts.
+    // Read live controller + ownership ref — unmount must not rely on stale lineTts snap.
+    const prefix = packSessionPrefixRef.current;
+    const owned = ownedLblSessionRef.current;
     const liveSessionId = sharedLineTts.getSnapshot().sessionId;
-    if (liveSessionId?.startsWith(packSessionPrefixRef.current)) {
+    if (
+      (owned && owned.startsWith(prefix))
+      || liveSessionId?.startsWith(prefix)
+    ) {
       sharedLineTts.stop();
     }
+    ownedLblSessionRef.current = null;
     setBusyCard(null);
     setDetail(null);
     setDownloadPayload(null);
@@ -617,6 +625,7 @@ export function UnifiedStudioPack({
     );
     const rate = toLblSpeed(bayanSpeed);
     setAudioPlaybackRate(rate);
+    ownedLblSessionRef.current = bayanSessionId;
     void lineTts.start({
       sessionId: bayanSessionId,
       lines: bayanSegments.map(seg => seg.text),
@@ -647,6 +656,7 @@ export function UnifiedStudioPack({
     );
     const rate = toLblSpeed(rtSpeed);
     setAudioPlaybackRate(rate);
+    ownedLblSessionRef.current = roundtableLblSessionId;
     void lineTts.start({
       sessionId: roundtableLblSessionId,
       lines,
@@ -760,7 +770,10 @@ export function UnifiedStudioPack({
       && audioRef.current
       && timingsRef.current.length
     ) {
-      if (rtLblActive) lineTts.stop();
+      if (rtLblActive) {
+        lineTts.stop();
+        ownedLblSessionRef.current = null;
+      }
       const seekSec = offsetForTurn(timingsRef.current, roundtableTurns, seekTurnIndex);
       try {
         audioRef.current.currentTime = seekSec;
@@ -811,7 +824,10 @@ export function UnifiedStudioPack({
 
     // Card B: play continuous premix immediately when Stage-2 prefetch already landed.
     if (card === 'roundtable' && roundtablePremixRef.current) {
-      if (rtLblActive || bayanLblActive) lineTts.stop();
+      if (rtLblActive || bayanLblActive) {
+        lineTts.stop();
+        ownedLblSessionRef.current = null;
+      }
       const cached = roundtablePremixRef.current;
       setDetail(cached.detail);
       setPodcastFocused(true);

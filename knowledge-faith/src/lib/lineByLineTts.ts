@@ -549,17 +549,29 @@ export class LineByLineTtsController {
 
   /**
    * Update session speed mid-playback. Applies to the shared HTMLAudioElement
-   * immediately and to subsequent SpeechSynthesis / fetch-keyed lines.
+   * immediately; drops future prefetched/resolved clips so the next lines
+   * re-fetch at the new speed (current line keeps stretching via playbackRate).
    */
   setSpeed(speed: HadithPlaybackSpeed): void {
-    if (!this.state.sessionId) {
-      setAudioPlaybackRate(speed);
-      return;
-    }
-    if (this.state.speed !== speed) {
-      this.emit({ speed });
-    }
     setAudioPlaybackRate(speed);
+    if (!this.state.sessionId) return;
+    if (this.state.speed === speed) return;
+    const keep = this.state.currentIndex;
+    for (const idx of [...this.resolvedUrls.keys()]) {
+      if (idx > keep) this.resolvedUrls.delete(idx);
+    }
+    for (const idx of [...this.prefetchPromises.keys()]) {
+      if (idx > keep) this.prefetchPromises.delete(idx);
+    }
+    this.emit({
+      speed,
+      prefetchedIndices: this.state.prefetchedIndices.filter(i => i <= keep),
+      requestedIndices: this.state.requestedIndices.filter(i => i <= keep),
+    });
+    // Prefetch the immediate next line at the new rate while current finishes.
+    if (keep >= 0 && keep + 1 < this.state.lines.length) {
+      void this.ensureLineFetch(keep + 1, this.runToken);
+    }
   }
 
   async jumpToLine(index: number): Promise<void> {
