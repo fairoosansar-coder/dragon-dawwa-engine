@@ -231,6 +231,20 @@ export function bayanAmbientPillLabel(lang: Lang = 'en'): string {
 }
 
 /**
+ * Segment speakRate aligned with BAYAN_GOOGLE_VOICES warmer defaults
+ * (presenter ~0.96–0.97, narrator ~0.91–0.93). bayanPackage forwards these
+ * explicitly — keep them in sync with the Google profile map.
+ */
+export function bayanSegmentSpeakRate(role: BayanVoiceRole, lang: Lang = 'en'): number {
+  if (role === 'presenter') {
+    return lang === 'si' ? 0.96 : 0.97;
+  }
+  if (lang === 'ta') return 0.92;
+  if (lang === 'si') return 0.91;
+  return 0.93;
+}
+
+/**
  * Parse 4-movement Bayan into dual-male TTS segments:
  * Presenter speaks each chapter heading; Narrator speaks the Bayan body.
  * Content remains one scholarly Bayan (never Host+Yusuf dual cast).
@@ -256,7 +270,7 @@ export function parseBayanDualVoiceScript(input: {
         role: 'presenter',
         text: headingSpeak,
         displayText: chapterLabel,
-        speakRate: lang === 'en' ? 0.95 : 0.94,
+        speakRate: bayanSegmentSpeakRate('presenter', lang),
         chapterLabel,
       });
     }
@@ -270,7 +284,7 @@ export function parseBayanDualVoiceScript(input: {
       role: 'narrator',
       text: narrationSpeak,
       displayText: narrationDisplay || narrationSpeak,
-      speakRate: lang === 'ta' ? 0.88 : lang === 'si' ? 0.87 : 0.89,
+      speakRate: bayanSegmentSpeakRate('narrator', lang),
       chapterLabel,
     });
   }

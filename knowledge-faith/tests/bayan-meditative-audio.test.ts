@@ -50,6 +50,19 @@ describe('Meditative Bayan dual-male Google script', () => {
     assert.equal(segments[1]?.movementId, 'opening');
     assert.match(segments[1]!.text, /Bismillah/i);
     assert.match(segments[0]!.text, /Opening Invocation/i);
+    assert.equal(segments[0]?.speakRate, 0.97);
+    assert.equal(segments[1]?.speakRate, 0.93);
+    const ta = parseBayanDualVoiceScript({
+      lang: 'ta',
+      islamicBayan: {
+        openingInvocation: 'பிஸ்மில்லாஹ் — தேடுபவர்.',
+        quranicPropheticAnchor: 'குர்ஆன் வழி.',
+        fiqhHikmah: 'ஃபிக்ஹ் தெளிவு.',
+        modernForesightNaseehah: 'நவீன நஸீஹா.',
+      },
+    });
+    assert.equal(ta.find(s => s.role === 'presenter')?.speakRate, 0.97);
+    assert.equal(ta.find(s => s.role === 'narrator')?.speakRate, 0.92);
   });
 
   it('strips markdown and cue tags so TTS never speaks them', () => {
