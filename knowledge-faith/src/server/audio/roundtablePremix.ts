@@ -331,8 +331,8 @@ async function buildClassicRoundtablePremixUncached(input: {
           lang,
           speaker: job.speaker,
           signal: poolSignal,
-          // Verification / CI fixtures only — gated by DD_BAYAN_OFFLINE_TTS inside synthesizer.
-          allowOffline: true,
+          // Never force fixtures here — offline synth only when DD_BAYAN_OFFLINE_TTS is set
+          // (verification scripts / CI). Production must fail closed without paid Google speech.
         });
         return {
           lineId: job.lineId,
