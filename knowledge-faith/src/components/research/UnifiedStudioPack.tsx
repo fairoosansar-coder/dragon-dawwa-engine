@@ -506,7 +506,7 @@ export function UnifiedStudioPack({
     };
   }, [disabled, dossier.id, lang, roundtableTurns]);
 
-  // Premix element + line-by-line shared audio must both honor the visible speed.
+  // Visible speed stretches playback only — Card A/B synthesize at 1.0 to avoid compounding.
   useEffect(() => {
     if (audioRef.current && activeCard) {
       try {
@@ -516,15 +516,11 @@ export function UnifiedStudioPack({
       }
     }
     if (bayanLblActive) {
-      const rate = toLblSpeed(bayanSpeed);
-      setAudioPlaybackRate(rate);
-      lineTts.setSpeed(rate);
+      setAudioPlaybackRate(toLblSpeed(bayanSpeed));
       return;
     }
     if (rtLblActive) {
-      const rate = toLblSpeed(rtSpeed);
-      setAudioPlaybackRate(rate);
-      lineTts.setSpeed(rate);
+      setAudioPlaybackRate(toLblSpeed(rtSpeed));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- lineTts identity churns each render
   }, [bayanSpeed, rtSpeed, activeCard, bayanLblActive, rtLblActive]);
@@ -729,8 +725,8 @@ export function UnifiedStudioPack({
     setActiveCard('bayan');
     activeCardRef.current = 'bayan';
     claimLblOwnership(bayanSessionId);
-    const speed = toLblSpeed(bayanSpeed);
-    setAudioPlaybackRate(speed);
+    // Synth at 1.0; stretch with playbackRate only (no compound speed).
+    setAudioPlaybackRate(toLblSpeed(bayanSpeed));
     void lineTts.start({
       sessionId: bayanSessionId,
       lines: segmentRows.map(r => r.text),
@@ -738,7 +734,7 @@ export function UnifiedStudioPack({
       startIndex: Math.max(0, startSegIndex),
       lang,
       voiceProfile: 'tariq',
-      speed,
+      speed: 1,
     });
   };
 
@@ -758,8 +754,8 @@ export function UnifiedStudioPack({
     setActiveCard('roundtable');
     activeCardRef.current = 'roundtable';
     claimLblOwnership(roundtableLblSessionId);
-    const speed = toLblSpeed(rtSpeed);
-    setAudioPlaybackRate(speed);
+    // Synth at 1.0; stretch with playbackRate only (no compound speed).
+    setAudioPlaybackRate(toLblSpeed(rtSpeed));
     void lineTts.start({
       sessionId: roundtableLblSessionId,
       lines,
@@ -767,7 +763,7 @@ export function UnifiedStudioPack({
       startIndex: Math.max(0, startTurnIdx),
       lang,
       voiceProfile: 'tariq',
-      speed,
+      speed: 1,
     });
   };
 
@@ -780,6 +776,7 @@ export function UnifiedStudioPack({
     const intent: MixIntent = opts?.intent ?? 'toggle';
 
     // Path / CTA callers use intent=play so an already-playing session is never toggled off.
+    // Paused sessions resume for either intent (preserve progress — Codex P2).
     if (intent === 'play' && !opts?.chapterSeek) {
       if (card === 'bayan' && (bayanIsPlaying || bayanIsLoading)) return;
       if (card === 'roundtable' && (roundtableIsPlaying || roundtableIsLoading)) return;
@@ -797,12 +794,12 @@ export function UnifiedStudioPack({
         return;
       }
       if (
-        intent === 'toggle'
-        && !opts?.chapterSeek
+        !opts?.chapterSeek
         && lineTts.sessionId === bayanSessionId
         && lineTts.status === 'paused'
       ) {
         claimLblOwnership(bayanSessionId, { resume: true });
+        setAudioPlaybackRate(toLblSpeed(bayanSpeed));
         void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
         return;
       }
@@ -836,12 +833,12 @@ export function UnifiedStudioPack({
         return;
       }
       if (
-        intent === 'toggle'
-        && !opts?.chapterSeek
+        !opts?.chapterSeek
         && lineTts.sessionId === roundtableLblSessionId
         && lineTts.status === 'paused'
       ) {
         claimLblOwnership(roundtableLblSessionId, { resume: true });
+        setAudioPlaybackRate(toLblSpeed(rtSpeed));
         void lineTts.jumpToLine(Math.max(0, lineTts.currentIndex));
         return;
       }
@@ -910,6 +907,21 @@ export function UnifiedStudioPack({
     setPlaying(false);
   };
 
+  /** Stop owned Card A/B LBL (incl. pending first-line fetch) when leaving for Agents. */
+  const stopOwnedLblIfNeeded = () => {
+    const prefix = packSessionPrefixRef.current;
+    const owned = ownedLblSessionRef.current;
+    const liveId = sharedLineTts.getSnapshot().sessionId;
+    const packOwns =
+      (owned && owned.startsWith(prefix))
+      || (liveId && liveId.startsWith(prefix));
+    if (!packOwns && audioOwnerRef.current !== 'lbl') return;
+    sharedLineTts.stop();
+    ownedLblSessionRef.current = null;
+    if (audioOwnerRef.current === 'lbl') audioOwnerRef.current = null;
+    setPlaying(false);
+  };
+
   /** Invalidate in-flight Bayan/Roundtable mix so a late response never autoplays. */
   const cancelPendingMixPlayback = () => {
     requestGenRef.current += 1;
@@ -921,6 +933,7 @@ export function UnifiedStudioPack({
   const focusAgents = () => {
     cancelPendingMixPlayback();
     pauseDetachedMixIfNeeded();
+    stopOwnedLblIfNeeded();
     setStudioMode('agents');
     // Agent cards live under board detailExpanded — expand first if grid is unmounted.
     const grid = document.getElementById('seven-agent-cards-grid');
@@ -972,10 +985,11 @@ export function UnifiedStudioPack({
       return;
     }
     if (mode === 'podcast') {
-      // Switching into Podcast cancels a pending Bayan mix; keep Roundtable warm.
-      if (busyCard === 'bayan' || activeCardRef.current === 'bayan') {
+      // Switching into Podcast cancels a pending Bayan mix / LBL; keep Roundtable warm.
+      if (busyCard === 'bayan' || activeCardRef.current === 'bayan' || bayanLblActive) {
         cancelPendingMixPlayback();
         pauseDetachedMixIfNeeded();
+        if (bayanLblActive) stopOwnedLblIfNeeded();
       }
       setStudioMode(mode);
       setRoundtableExpanded(true);
@@ -987,10 +1001,11 @@ export function UnifiedStudioPack({
       }, 40);
       return;
     }
-    // Bayan mode — cancel a pending Roundtable mix so it cannot steal ownership.
-    if (busyCard === 'roundtable' || activeCardRef.current === 'roundtable') {
+    // Bayan mode — cancel a pending Roundtable mix / LBL so it cannot steal ownership.
+    if (busyCard === 'roundtable' || activeCardRef.current === 'roundtable' || rtLblActive) {
       cancelPendingMixPlayback();
       pauseDetachedMixIfNeeded();
+      if (rtLblActive) stopOwnedLblIfNeeded();
     }
     setStudioMode(mode);
     setBayanExpanded(true);

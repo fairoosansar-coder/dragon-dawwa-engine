@@ -24,7 +24,10 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /softPrefetchBayanMix/); // Download master only
     assert.match(pack, /fetchBayanMix/);
     assert.match(pack, /cancelPendingMixPlayback/);
+    assert.match(pack, /stopOwnedLblIfNeeded/);
     assert.match(pack, /Cold Open|Welcome|Climax|Takeaway/);
+    // Synth fixed at 1.0 — visible rate is playbackRate only (no compound).
+    assert.match(pack, /speed:\s*1/);
     assert.equal(pack.includes('Brother Feroz (Host)'), true); // podcast host badge only
     assert.match(bayanAudio, /parseBayanSingleVoiceScript/);
     assert.match(bayanAudio, /role: 'narrator'/);
@@ -40,6 +43,12 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /audioOwnerRef/);
     assert.match(pack, /intent === 'play'/);
     assert.match(pack, /jumpToSource/);
+    assert.match(pack, /stopOwnedLblIfNeeded/);
+    // Paused LBL resumes for play-intent (not only toggle).
+    assert.match(
+      pack,
+      /!opts\?\.chapterSeek[\s\S]{0,120}status === 'paused'/,
+    );
   });
 
   it('exposes exclusive mode tabs: Bayan | Podcast | 7 agent voice-over', () => {
@@ -99,7 +108,9 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(lineTts, /setSpeed\(speed: HadithPlaybackSpeed\)/);
     assert.match(lineTts, /setAudioPlaybackRate/);
     assert.match(lineTts, /resolvedUrls\.delete|prefetchPromises\.delete/);
-    assert.match(pack, /lineTts\.setSpeed/);
+    // Card A/B stretch via playbackRate only (synth stays speed: 1) — no compound setSpeed.
+    assert.match(pack, /setAudioPlaybackRate\(toLblSpeed/);
+    assert.equal(/lineTts\.setSpeed/.test(pack), false);
     assert.match(pack, /sharedLineTts\.getSnapshot\(\)/);
     assert.match(pack, /packSessionPrefixRef/);
     assert.match(pack, /ownedLblSessionRef/);
