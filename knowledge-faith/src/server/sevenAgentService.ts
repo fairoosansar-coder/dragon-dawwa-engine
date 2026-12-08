@@ -93,6 +93,9 @@ import {
 } from './research/jobs.ts';
 import { consultParallel } from './research/parallelTask.ts';
 import {
+  CREATIVE_WRITER_TEMPERATURE,
+  resolveCreativeWriterAnthropicFallback,
+  resolveCreativeWriterModels,
   resolveGeminiSynthesisModels,
   SYNTHESIS_PREFERRED_PER_MODEL_MS,
 } from './synthesisModels.ts';
@@ -1599,44 +1602,47 @@ async function generateRoundtableAfterSynthesis(
     return native ?? turns;
   }
 
-  if (anthropicConfigured()) {
-    try {
-      const { value } = await completeAnthropicJson<{ turns?: Array<{ speaker?: string; text?: string }> }>({
-        system,
-        user,
-        // Stage 2 documentary 8-voice script needs more headroom than a short stub.
-        maxTokens: 8192,
-      });
-      const merged = mergePostSynthesisTurns(fallback, value?.turns,language);
-      if (merged) {
-        console.info('Seven-agent roundtable: Anthropic post-synthesis script ok.');
-        return finalizeTurns(merged);
-      }
-      console.error(
-        'Anthropic→Gemini roundtable fallback reason: Claude returned unusable post-synthesis turns.',
-      );
-    } catch (err) {
-      console.error('Anthropic→Gemini roundtable fallback reason:', (err as Error)?.message ?? err);
-    }
-  } else {
-    console.error('Anthropic→Gemini roundtable fallback reason: ANTHROPIC_API_KEY not configured');
-  }
-
+  // Stage-2 creative writer: Gemini CREATIVE_WRITER_MODEL @ 0.72, Claude fallback.
   if (geminiConfigured()) {
     try {
       const { value } = await generateJsonWithModels<{ turns: Array<{ speaker: string; text: string }> }>(
         `${system}\n\n${user}`,
         roundtableAfterSynthesisSchema,
-        resolveGeminiSynthesisModels(),
+        resolveCreativeWriterModels(),
+        undefined,
+        { temperature: CREATIVE_WRITER_TEMPERATURE },
       );
-      const merged = mergePostSynthesisTurns(fallback, value?.turns,language);
+      const merged = mergePostSynthesisTurns(fallback, value?.turns, language);
       if (merged) {
-        console.info('Seven-agent roundtable: Gemini post-synthesis script ok.');
+        console.info('Seven-agent roundtable: creative Gemini post-synthesis script ok.');
         return finalizeTurns(merged);
       }
     } catch (err) {
-      console.error('Gemini post-synthesis roundtable failed:', (err as Error)?.message ?? err);
+      console.error('Creative Gemini post-synthesis roundtable failed:', (err as Error)?.message ?? err);
     }
+  }
+
+  if (anthropicConfigured()) {
+    try {
+      const { value } = await completeAnthropicJson<{ turns?: Array<{ speaker?: string; text?: string }> }>({
+        system,
+        user,
+        maxTokens: 8192,
+        models: resolveCreativeWriterAnthropicFallback(),
+      });
+      const merged = mergePostSynthesisTurns(fallback, value?.turns, language);
+      if (merged) {
+        console.info('Seven-agent roundtable: creative Claude post-synthesis script ok.');
+        return finalizeTurns(merged);
+      }
+      console.error(
+        'Claude creative roundtable fallback reason: returned unusable post-synthesis turns.',
+      );
+    } catch (err) {
+      console.error('Claude creative roundtable fallback reason:', (err as Error)?.message ?? err);
+    }
+  } else {
+    console.error('Claude creative roundtable fallback reason: ANTHROPIC_API_KEY not configured');
   }
 
   console.info('Seven-agent roundtable: using citation-woven deterministic script after synthesis.');
@@ -2498,14 +2504,12 @@ export async function runSevenAgentResearch(
   const cacheIdentity = modernMatch
     ? `modern:${modernMatch.id}`
     : `q:${normalizeResearchQuestion(cleanQ)}`;
-  // v11: Stage-2 Logical Discovery Arc + heart-stirring Agent 07 orator Bayan
-  // (busts v10 committee-summary script caches).
+  // v12: Google TTS male Bayan + creative writer (temp 0.72) + gender-locked Card B.
   // Tamil-only Bayan revision: invalidate disk-cached ta dossiers so Pechu Tamizh style regenerates
   // without busting en/si cache entries.
-  // v4: narrative orator Bayan + Logical Discovery Arc for ta.
-  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v4' : '';
+  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v5' : '';
   const hash = createHash('sha256')
-    .update(`seven-agent-v11|${lang}|${cacheIdentity}${taBayanRevision}`)
+    .update(`seven-agent-v12|${lang}|${cacheIdentity}${taBayanRevision}`)
     .digest('hex')
     .slice(0, 32);
   const stableId = modernMatch

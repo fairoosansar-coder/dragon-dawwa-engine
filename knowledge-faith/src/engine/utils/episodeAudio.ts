@@ -19,6 +19,40 @@ export function episodeSpeakerElevenLabsVoiceId(speaker: string): string {
   return episodeSpeakerCast(speaker).elevenLabsVoiceId;
 }
 
+/**
+ * Card A Bayan female-voice ban list from product brief:
+ * Classic suffix `*-A` / `*-C` / `*-E` / `*-F`, plus Lily / Alice / Sarah.
+ * Does NOT ban `*-B` / `*-D` / `*-J` / `*-I` (male Classic seats).
+ */
+const FEMALE_BAYAN_NAME_RE = /^(?:Lily|Alice|Sarah)$/i;
+const FEMALE_BAYAN_SUFFIX_RE = /-(?:A|C|E|F)$/i;
+/** Known female Gemini / Chirp prebuilts that must never land on Card A. */
+const FEMALE_BAYAN_PREBUILT_RE = /^(?:Kore|Aoede|Zephyr|Callirrhoe|Autonoe|Despina|Erinome|Gacrux|Laomedeia|Pulcherrima|Sulafat|Vindemiatrix|Leda)$/i;
+
+export function isFemaleBannedBayanVoice(voiceName: string | null | undefined): boolean {
+  const v = String(voiceName || '').trim();
+  if (!v) return false;
+  if (FEMALE_BAYAN_NAME_RE.test(v)) return true;
+  if (FEMALE_BAYAN_PREBUILT_RE.test(v)) return true;
+  // Classic Google names like ta-IN-Wavenet-A / en-US-Neural2-F
+  if (FEMALE_BAYAN_SUFFIX_RE.test(v)) return true;
+  return false;
+}
+
+/**
+ * Runtime assertion — Card A Bayan must never synthesize with a female voice.
+ * Throws when the voice name matches the banned set.
+ */
+export function assertMaleOnlyBayanVoice(voiceName: string | null | undefined): void {
+  const v = String(voiceName || '').trim();
+  if (!v) return;
+  if (isFemaleBannedBayanVoice(v)) {
+    throw new Error(
+      `Card A Bayan forbids female voice "${v}" (*-A/*-C/*-E/*-F, Lily, Alice, Sarah, or female Gemini prebuilts).`,
+    );
+  }
+}
+
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise(resolve => {

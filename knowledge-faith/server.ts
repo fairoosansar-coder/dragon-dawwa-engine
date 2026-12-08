@@ -733,7 +733,7 @@ app.post(
 );
 
 /**
- * Agent 07 Meditative Bayan single-voice package:
+ * Agent 07 Meditative Bayan dual-male Google TTS package:
  * presenter headings + scholar narration, vocal/duff bed, heading chimes.
  */
 app.post(

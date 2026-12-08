@@ -93,8 +93,12 @@ if (!(Number.isFinite(bayanMean) && bayanMean > -50 && bayanMean < -3)) {
   console.error('FAIL: Bayan unexpected mean volume');
   process.exit(1);
 }
-if (!bayan.voiceCast.some(v => v.modelId === 'eleven_v3' || v.provider === 'elevenlabs' || v.provider === 'offline-synth')) {
-  console.error('FAIL: expected eleven_v3 / elevenlabs path for ta');
+if (!bayan.voiceCast.some(v => v.provider === 'google' || v.provider === 'offline-synth')) {
+  console.error('FAIL: expected Google Cloud TTS (or offline fixture) path for ta Bayan');
+  process.exit(1);
+}
+if (bayan.voiceCast.some(v => /-(?:A|C|E|F)$|Lily|Alice|Sarah|Kore|Aoede|Zephyr|Leda/i.test(v.voiceId))) {
+  console.error('FAIL: female voice leaked onto Card A Bayan cast');
   process.exit(1);
 }
 if (!(bayan.mix.cuesUsed.length >= 1)) {
@@ -194,14 +198,15 @@ if (mix.cuesUsed.length < 2) {
   process.exit(1);
 }
 
-// SI routing smoke (may fall back to eleven_v3 when Google key absent).
+// SI routing smoke (Google Classic Standard-B; offline fixture when keys absent).
 const siVoice = await synthesizeRoundtableStudioVoice({
   text: 'පොඩ්ඩක් ඉන්න — තවක්කුල් කියන්නේ කම්මැලිකම නෙවෙයි.',
   speaker: 'Brother Feroz (Host)',
   lang: 'si',
+  allowOffline: true,
 });
 console.log(`SI host path: provider=${siVoice.provider} model=${siVoice.modelId} voice=${siVoice.voiceId}`);
-if (!['google', 'elevenlabs', 'offline-synth'].includes(siVoice.provider)) {
+if (!['google', 'offline-synth'].includes(siVoice.provider)) {
   console.error('FAIL: unexpected SI provider');
   process.exit(1);
 }

@@ -11,7 +11,11 @@ import type { Lang } from '../shared/sources.ts';
 import { anthropicConfigured, completeAnthropicJson } from './anthropic.ts';
 import { generateJsonWithModels, geminiConfigured } from './gemini.ts';
 import { looksLikeMetaCacheIsolationDialogue } from './modernWorldNativeRoundtables.ts';
-import { resolveGeminiSynthesisModels } from './synthesisModels.ts';
+import {
+  CREATIVE_WRITER_TEMPERATURE,
+  resolveCreativeWriterAnthropicFallback,
+  resolveCreativeWriterModels,
+} from './synthesisModels.ts';
 
 const turnSchema: Schema = {
   type: Type.OBJECT,
@@ -101,27 +105,34 @@ export async function composeNativeRoundtableTurns(
   const system = systemPrompt(lang);
   const user = userPrompt(turns, lang);
 
-  if (anthropicConfigured()) {
-    try {
-      const { value } = await completeAnthropicJson<{
-        turns?: Array<{ speaker?: string; text?: string }>;
-      }>({ system, user });
-      const next = mergeNativeTurns(turns, value?.turns,lang);
-      if (next) return next;
-    } catch (err) {
-      console.error('Native roundtable (Claude) failed:', (err as Error)?.message ?? err);
-    }
-  }
-
+  // Stage-2 creative writer: Gemini first (temp 0.72), Claude Sonnet fallback.
   if (geminiConfigured()) {
     try {
       const { value } = await generateJsonWithModels<{
         turns: Array<{ speaker: string; text: string }>;
-      }>(`${system}\n\n${user}`, turnSchema, resolveGeminiSynthesisModels());
-      const next = mergeNativeTurns(turns, value?.turns,lang);
+      }>(`${system}\n\n${user}`, turnSchema, resolveCreativeWriterModels(), undefined, {
+        temperature: CREATIVE_WRITER_TEMPERATURE,
+      });
+      const next = mergeNativeTurns(turns, value?.turns, lang);
       if (next) return next;
     } catch (err) {
-      console.error('Native roundtable (Gemini) failed:', (err as Error)?.message ?? err);
+      console.error('Native roundtable (creative Gemini) failed:', (err as Error)?.message ?? err);
+    }
+  }
+
+  if (anthropicConfigured()) {
+    try {
+      const { value } = await completeAnthropicJson<{
+        turns?: Array<{ speaker?: string; text?: string }>;
+      }>({
+        system,
+        user,
+        models: resolveCreativeWriterAnthropicFallback(),
+      });
+      const next = mergeNativeTurns(turns, value?.turns, lang);
+      if (next) return next;
+    } catch (err) {
+      console.error('Native roundtable (creative Claude) failed:', (err as Error)?.message ?? err);
     }
   }
 

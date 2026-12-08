@@ -40,9 +40,9 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /parallelRequestForDesk\('knowledge'/);
     assert.match(sevenAgentSource, /generateRoundtableAfterSynthesis/);
     assert.match(sevenAgentSource, /sevenAgentLiveSynthesisEnabled/);
-    assert.match(sevenAgentSource, /Anthropic→Gemini roundtable fallback reason/);
-    assert.match(sevenAgentSource, /seven-agent-v11/);
-    assert.match(sevenAgentSource, /ta-bayan-pechu-v4/);
+    assert.match(sevenAgentSource, /Claude creative roundtable fallback reason|creative Gemini post-synthesis/);
+    assert.match(sevenAgentSource, /seven-agent-v12/);
+    assert.match(sevenAgentSource, /ta-bayan-pechu-v5/);
     assert.match(sevenAgentSource, /maxTokens:\s*16384/);
     assert.match(sevenAgentSource, /seekerSubQuestionOutline/);
     assert.match(sevenAgentSource, /Ibn Kath/);

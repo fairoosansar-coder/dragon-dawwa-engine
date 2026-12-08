@@ -1,9 +1,8 @@
 /**
- * Agent 07 single-voice Bayan audio — shared script parsing + movement labels.
- * One expressive narrator (Shaykh Yusuf) speaks every movement in the user's
- * native language, keeping Arabic scripture reads intact. Movement headings are
- * UI chapter labels only — they are not spoken as a second voice.
- * Cue tags / markdown are never spoken on-screen.
+ * Agent 07 dual-male Bayan audio — shared script parsing + movement labels.
+ * Chapter-heading Presenter (male Google voice) + deep meditative Narrator
+ * (distinct male Google voice). Content remains Shaykh Yusuf’s Bayan — never
+ * a Host+Yusuf dual-cast split. Cue tags / markdown are never spoken on-screen.
  */
 
 import type { Lang } from '../sources.ts';
@@ -184,11 +183,14 @@ export function bayanSpeakerBadge(
   role: BayanVoiceRole = 'narrator',
   lang: Lang = 'en',
 ): string {
-  // Single-voice Bayan — always the scholar narrator (role kept for type compat).
-  void role;
-  if (lang === 'ta') return 'ஷெய்க் யூசுப் · ஒரே குரல்';
-  if (lang === 'si') return 'ෂෙයික් යූසුෆ් · එකම හඬ';
-  return 'Shaykh Yusuf · Single voice';
+  if (role === 'presenter') {
+    if (lang === 'ta') return 'அத்தியாயத் தலைப்பு · ஆண் குரல்';
+    if (lang === 'si') return 'පරිච්ඡේද ශීර්ෂය · පුරුෂ හඬ';
+    return 'Chapter heading · Male voice';
+  }
+  if (lang === 'ta') return 'ஷெய்க் யூசுப் · தியான பயான்';
+  if (lang === 'si') return 'ෂෙයික් යූසුෆ් · භාවනා බයාන්';
+  return 'Shaykh Yusuf · Meditative Bayan';
 }
 
 export function bayanAmbientPillLabel(lang: Lang = 'en'): string {
@@ -198,21 +200,11 @@ export function bayanAmbientPillLabel(lang: Lang = 'en'): string {
 }
 
 /**
- * Parse 4-movement Bayan into a single-narrator script (no presenter/host voice).
- * Movement headings stay as chapter labels only — not spoken TTS segments.
- * Kept export name for call-site compatibility with the former dual-voice path.
+ * Parse 4-movement Bayan into dual-male TTS segments:
+ * Presenter speaks each chapter heading; Narrator speaks the Bayan body.
+ * Content remains one scholarly Bayan (never Host+Yusuf dual cast).
  */
 export function parseBayanDualVoiceScript(input: {
-  lang?: Lang;
-  islamicBayan?: IslamicBayanDiscourse | null;
-  verdictHeadline?: string;
-  executiveSummary?: string;
-}): BayanScriptSegment[] {
-  return parseBayanSingleVoiceScript(input);
-}
-
-/** Single expressive narrator — one voice across all Bayan movements. */
-export function parseBayanSingleVoiceScript(input: {
   lang?: Lang;
   islamicBayan?: IslamicBayanDiscourse | null;
   verdictHeadline?: string;
@@ -223,24 +215,46 @@ export function parseBayanSingleVoiceScript(input: {
   const segments: BayanScriptSegment[] = [];
 
   for (const movement of movements) {
+    const chapterLabel =
+      cleanSpeakableBayanText(movement.heading) || bayanMovementHeading(movement.id, lang);
+    const headingSpeak = prepSpokenBroadcastProsody(chapterLabel);
+    if (headingSpeak) {
+      segments.push({
+        id: `bayan:${movement.id}:heading`,
+        movementId: movement.id,
+        role: 'presenter',
+        text: headingSpeak,
+        displayText: chapterLabel,
+        speakRate: lang === 'en' ? 0.95 : 0.94,
+        chapterLabel,
+      });
+    }
+
     const narrationSpeak = cleanBayanTextKeepingExpressiveCues(movement.narration);
     const narrationDisplay = cleanSpeakableBayanText(movement.narration);
     if (!narrationSpeak) continue;
-    const chapterLabel =
-      cleanSpeakableBayanText(movement.heading) || bayanMovementHeading(movement.id, lang);
-
     segments.push({
       id: `bayan:${movement.id}:narration`,
       movementId: movement.id,
       role: 'narrator',
       text: narrationSpeak,
       displayText: narrationDisplay || narrationSpeak,
-      speakRate: 0.92,
+      speakRate: lang === 'ta' ? 0.88 : lang === 'si' ? 0.87 : 0.89,
       chapterLabel,
     });
   }
 
   return segments;
+}
+
+/** @deprecated Prefer parseBayanDualVoiceScript — dual male Presenter + Narrator. */
+export function parseBayanSingleVoiceScript(input: {
+  lang?: Lang;
+  islamicBayan?: IslamicBayanDiscourse | null;
+  verdictHeadline?: string;
+  executiveSummary?: string;
+}): BayanScriptSegment[] {
+  return parseBayanDualVoiceScript(input);
 }
 
 function collectMovements(

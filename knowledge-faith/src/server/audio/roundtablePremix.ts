@@ -59,7 +59,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v6-zero-stall-ar-xa-normalizer';
+const PREMIX_CACHE_VERSION = 'rt-premix-v7-google-male-bayan-gender-lock';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -331,6 +331,8 @@ async function buildClassicRoundtablePremixUncached(input: {
           lang,
           speaker: job.speaker,
           signal: poolSignal,
+          // Verification / CI fixtures only — gated by DD_BAYAN_OFFLINE_TTS inside synthesizer.
+          allowOffline: true,
         });
         return {
           lineId: job.lineId,

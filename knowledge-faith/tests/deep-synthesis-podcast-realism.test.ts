@@ -296,7 +296,7 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(premix, /mapWithConcurrency|ROUNDTABLE_TTS_CONCURRENCY/);
     assert.match(service, /maxTokens:\s*16384/);
     assert.match(service, /maxTokens:\s*8192/);
-    assert.match(service, /seven-agent-v11/);
+    assert.match(service, /seven-agent-v12/);
     assert.match(service, /LOGICAL_DISCOVERY_ARC/);
     assert.match(dossierLanguageInstruction('en'), /Logical Discovery Arc|LOGICAL DISCOVERY ARC/);
     assert.match(dossierLanguageInstruction('ta'), /Logical Discovery Arc|LOGICAL DISCOVERY ARC/);
