@@ -32,6 +32,7 @@ import {
   synthesizeRoundtableStudioVoice,
 } from './roundtableVoices.ts';
 import type { BayanTtsProvider } from './bayanVoices.ts';
+import { elevenlabsConfigured } from '../elevenlabsTts.ts';
 import {
   normalizeTextForTts,
   splitArabicAndVernacular,
@@ -47,7 +48,7 @@ export interface RoundtablePremixResult {
   timingMs: number;
   cached: boolean;
   ttsConcurrency: number;
-  route: 'google-parallel-premix';
+  route: 'elevenlabs-parallel-premix' | 'google-parallel-premix';
 }
 
 type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> & {
@@ -59,7 +60,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v8-natural-voice-creative';
+const PREMIX_CACHE_VERSION = 'rt-premix-v12-all-studio-el';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -88,9 +89,11 @@ function cacheDir(): string {
 
 function voiceSettingsFingerprint(lang: Lang): string {
   return STUDIO_CAST_ORDER.map(seat => {
-    const g = ROUNDTABLE_STUDIO_CAST[seat].google[lang];
+    const cast = ROUNDTABLE_STUDIO_CAST[seat];
+    const g = cast.google[lang];
     return [
       seat,
+      cast.elevenLabsVoiceId,
       g.voiceName,
       g.fallbackVoiceName || '',
       g.rate,
@@ -102,6 +105,8 @@ function voiceSettingsFingerprint(lang: Lang): string {
 export function roundtableScriptDigest(
   turns: RoundtableTurn[],
   lang: Lang,
+  /** Actual synthesized provider — never fingerprint Google mixes as ElevenLabs. */
+  actualProvider?: 'elevenlabs' | 'google',
 ): string {
   // Include stamped line ids + chapter/act so cue offsets / orb seeks stay aligned.
   const body = turns
@@ -116,11 +121,14 @@ export function roundtableScriptDigest(
     )
     .join('\n');
   const voices = voiceSettingsFingerprint(lang);
+  const provider = actualProvider
+    ?? (elevenlabsConfigured() ? 'elevenlabs' : 'google');
   return createHash('sha256')
     .update(
       [
         PREMIX_CACHE_VERSION,
         lang,
+        `provider=${provider}`,
         'bed=-20.5',
         'chime=-15',
         'gap=280',
@@ -280,7 +288,7 @@ async function buildClassicRoundtablePremixUncached(input: {
       timingMs: Date.now() - started,
       cached: false,
       ttsConcurrency: ROUNDTABLE_TTS_CONCURRENCY,
-      route: 'google-parallel-premix',
+      route: elevenlabsConfigured() ? 'elevenlabs-parallel-premix' : 'google-parallel-premix',
     };
   }
 
@@ -370,6 +378,18 @@ async function buildClassicRoundtablePremixUncached(input: {
     `[roundtable-premix] mastered ok=${mix.ok} totalMs=${timingMs} synthMs=${synthMs} detail=${mix.detail.slice(0, 120)}`,
   );
 
+  // Only label/cache as ElevenLabs when every studio seat used EL.
+  // Arabic ar-XA clips may still be Google without demoting a full EL cast;
+  // partial seat fallback must never be stored as a full ElevenLabs mix.
+  const studioProviders = clips
+    .filter((_, i) => jobs[i]?.kind !== 'arabic')
+    .map(c => c.provider);
+  const allStudioElevenLabs =
+    studioProviders.length > 0
+    && studioProviders.every(p => p === 'elevenlabs');
+  const actualProvider: 'elevenlabs' | 'google' = allStudioElevenLabs
+    ? 'elevenlabs'
+    : 'google';
   const result: RoundtablePremixResult = {
     ok: mix.ok,
     dossierId,
@@ -380,7 +400,7 @@ async function buildClassicRoundtablePremixUncached(input: {
     timingMs,
     cached: false,
     ttsConcurrency: ROUNDTABLE_TTS_CONCURRENCY,
-    route: 'google-parallel-premix',
+    route: allStudioElevenLabs ? 'elevenlabs-parallel-premix' : 'google-parallel-premix',
   };
 
   const usedOffline = clips.some(c => c.provider === 'offline-synth');
@@ -389,11 +409,17 @@ async function buildClassicRoundtablePremixUncached(input: {
     mix.ok
     && mix.speechTimings.length === jobs.length
     && !/soft-skipped|silence pad/i.test(mix.detail || '');
-  if (!input.bypassCache && !usedOffline && speechComplete) {
-    writePremixCache(dossierId, lang, digest, result);
-  } else if (usedOffline || !speechComplete) {
+  const mixedStudioFallback =
+    elevenlabsConfigured()
+    && studioProviders.some(p => p === 'elevenlabs')
+    && studioProviders.some(p => p !== 'elevenlabs');
+  if (!input.bypassCache && !usedOffline && speechComplete && !mixedStudioFallback) {
+    // Fingerprint by actual provider so Google/mixed never lands under an EL digest.
+    const writeDigest = roundtableScriptDigest(input.turns, lang, actualProvider);
+    writePremixCache(dossierId, lang, writeDigest, result);
+  } else if (usedOffline || !speechComplete || mixedStudioFallback) {
     console.warn(
-      `[roundtable-premix] skipping durable cache — offline=${usedOffline} complete=${speechComplete} timings=${mix.speechTimings.length}/${jobs.length}`,
+      `[roundtable-premix] skipping durable cache — offline=${usedOffline} complete=${speechComplete} mixedStudio=${mixedStudioFallback} timings=${mix.speechTimings.length}/${jobs.length}`,
     );
   }
 
@@ -417,15 +443,31 @@ export async function buildClassicRoundtablePremix(input: {
   const lang = input.lang;
   const dossierId = input.dossierId?.trim() || null;
   const stamped = stampRoundtableChapters(input.turns);
-  const digest = roundtableScriptDigest(stamped, lang);
+  // Prefer configured provider for lookup; reject Google mixes stored under an EL attempt path.
+  const preferredProvider: 'elevenlabs' | 'google' = elevenlabsConfigured()
+    ? 'elevenlabs'
+    : 'google';
+  const digest = roundtableScriptDigest(stamped, lang, preferredProvider);
 
   if (!input.bypassCache) {
     const cached = readPremixCache(dossierId, lang, digest);
-    if (cached) {
+    const cacheMatchesPreferred =
+      cached
+      && (
+        preferredProvider === 'google'
+          ? cached.route !== 'elevenlabs-parallel-premix'
+          : cached.route === 'elevenlabs-parallel-premix'
+      );
+    if (cacheMatchesPreferred) {
       console.info(
         `[roundtable-premix] cache-hit dossier=${dossierId} lang=${lang} digest=${digest}`,
       );
       return cached;
+    }
+    if (cached && !cacheMatchesPreferred) {
+      console.warn(
+        `[roundtable-premix] ignoring stale cache route=${cached.route} preferred=${preferredProvider}`,
+      );
     }
   }
 

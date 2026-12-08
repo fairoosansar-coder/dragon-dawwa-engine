@@ -208,6 +208,12 @@ async function writeR2Cache(hash: string, audioBase64: string, mimeType: string)
 /**
  * Primary Tier: ElevenLabs v4 API with automatic fallback to eleven_v3 -> eleven_multilingual_v2.
  */
+function elevenLabsFetchSignal(outer?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(25_000);
+  if (!outer) return timeout;
+  return typeof AbortSignal.any === 'function' ? AbortSignal.any([outer, timeout]) : outer;
+}
+
 async function synthesizeWithElevenLabs(
   text: string,
   voiceProfileId: string,
@@ -217,9 +223,13 @@ async function synthesizeWithElevenLabs(
   apiKey?: string,
   /** Override profile UUID — used for distinct Comparative Studio cast. */
   voiceIdOverride?: string,
+  signal?: AbortSignal,
 ): Promise<{ audioBase64: string; mimeType: string; modelUsed: string; engine: 'elevenlabs-v4' | 'elevenlabs' } | null> {
   const resolvedKey = resolveElevenLabsApiKey(apiKey);
   if (!elevenlabsConfigured(resolvedKey)) return null;
+  if (signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
   const profile = resolveHadithVoiceProfile(voiceProfileId);
   const voiceId = (voiceIdOverride || profile.elevenlabsVoiceId).trim();
   // Prefer Multilingual v2 / Flash for comparative multi-voice when override is set.
@@ -239,6 +249,9 @@ async function synthesizeWithElevenLabs(
       : [...ELEVENLABS_HADITH_MODELS];
 
   for (const modelId of models) {
+    if (signal?.aborted) {
+      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+    }
     try {
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
         voiceId,
@@ -250,7 +263,7 @@ async function synthesizeWithElevenLabs(
           'xi-api-key': resolvedKey,
           Accept: 'audio/mpeg',
         },
-        signal: AbortSignal.timeout(25_000),
+        signal: elevenLabsFetchSignal(signal),
         body: JSON.stringify({
           text,
           model_id: modelId,
@@ -276,11 +289,66 @@ async function synthesizeWithElevenLabs(
         modelUsed: modelId,
         engine: modelId === 'eleven_v4' ? 'elevenlabs-v4' : 'elevenlabs',
       };
-    } catch {
+    } catch (err) {
+      // Only rethrow on caller cancel — request timeouts continue remaining models.
+      if (signal?.aborted) {
+        throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      }
       continue;
     }
   }
   return null;
+}
+
+/** True when speech came from real ElevenLabs (not neural-stream tone / Gemini). */
+export function isElevenLabsSpeechEngine(engine: string | null | undefined): boolean {
+  return engine === 'elevenlabs' || engine === 'elevenlabs-v4';
+}
+
+/**
+ * Strict Download-path helper: only the requested registry voice_id via ElevenLabs.
+ * Returns null on failure — never Gemini, neural-stream tones, or alternate Hadith profile voices.
+ */
+export async function synthesizeRegistryElevenLabsVoice(input: {
+  text: string;
+  lang?: unknown;
+  voiceId: string;
+  modelId?: string;
+  speed?: unknown;
+  signal?: AbortSignal;
+}): Promise<{
+  audioBase64: string;
+  mimeType: string;
+  modelUsed: string;
+  engine: 'elevenlabs' | 'elevenlabs-v4';
+  voiceId: string;
+} | null> {
+  const voiceId = String(input.voiceId || '').trim();
+  if (!voiceId) return null;
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+  const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
+  const preserveDeliveryTags = /eleven_v3/i.test(modelId || 'eleven_v3');
+  const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
+  if (!cleaned) return null;
+  const lang = normalizeHadithSpeechLang(input.lang);
+  const speed = normalizeSpeed(input.speed);
+  const result = await synthesizeWithElevenLabs(
+    cleaned,
+    'yusuf',
+    lang,
+    speed,
+    modelId || 'eleven_v3',
+    undefined,
+    voiceId,
+    input.signal,
+  );
+  if (!result || !isElevenLabsSpeechEngine(result.engine)) return null;
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+  return { ...result, voiceId };
 }
 
 /**
@@ -415,7 +483,12 @@ export async function synthesizeHadithVoice(input: {
   voiceName?: string;
   /** Canonical ElevenLabs voice_id (7-agent registry / Card B studio cast). */
   voiceId?: string;
+  /** Cancel in-flight ElevenLabs / fallback attempts (Download mix abort). */
+  signal?: AbortSignal;
 }): Promise<HadithTtsResponse> {
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
   const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
   const preserveDeliveryTags = /eleven_v3/i.test(modelId);
   const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
@@ -496,6 +569,7 @@ export async function synthesizeHadithVoice(input: {
       input.modelId || 'eleven_v3',
       undefined,
       sevenAgentRegistryVoice,
+      input.signal,
     );
     if (elevenAgent) {
       const entry: HadithTtsResponse = {
@@ -531,6 +605,7 @@ export async function synthesizeHadithVoice(input: {
       input.modelId || 'eleven_multilingual_v2',
       undefined,
       comparativeCast.elevenLabsVoiceId,
+      input.signal,
     );
     if (elevenCast) {
       const entry: HadithTtsResponse = {
@@ -552,6 +627,10 @@ export async function synthesizeHadithVoice(input: {
       void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
       return entry;
     }
+  }
+
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
 
   // Speaker-aware Gemini fallback (distinct prebuilt voices when ElevenLabs unavailable).
@@ -590,7 +669,16 @@ export async function synthesizeHadithVoice(input: {
   }
 
   // 1. Try ElevenLabs v4 -> v3 -> multilingual_v2
-  const eleven = await synthesizeWithElevenLabs(cleaned, profile.id, lang, speed, input.modelId);
+  const eleven = await synthesizeWithElevenLabs(
+    cleaned,
+    profile.id,
+    lang,
+    speed,
+    input.modelId,
+    undefined,
+    undefined,
+    input.signal,
+  );
   if (eleven) {
     const entry: HadithTtsResponse = {
       audioBase64: eleven.audioBase64,
@@ -633,6 +721,10 @@ export async function synthesizeHadithVoice(input: {
     writeDiskCache(hash, entry);
     void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
     return entry;
+  }
+
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
 
   // 3. Neural Speech Stream / Offline Synth fallback

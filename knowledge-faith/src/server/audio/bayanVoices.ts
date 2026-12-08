@@ -1,8 +1,8 @@
 /**
  * Card A — Agent 07 Meditative Bayan TTS.
- * 100% Google Cloud TTS for speech (ta-IN / si-LK / en-US).
- * Dual male cast: chapter-heading Presenter + deep meditative Narrator.
- * ElevenLabs is NEVER used for Bayan speech (SFX beds/chimes only elsewhere).
+ * Download MP3 uses the same ElevenLabs registry voice pipeline as live Play
+ * (Shaykh Yusuf / Brian) so spoken identity matches what the user heard.
+ * Google Cloud TTS remains a fallback; mastering/beds stay in bayanMeditativeMix.
  */
 
 import { createHash } from 'node:crypto';
@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { AGENT_REGISTRY } from '../../shared/agentRegistry.ts';
 import { toLang, type Lang } from '../../shared/sources.ts';
 import {
   isChirp3HdVoice,
@@ -25,6 +26,10 @@ import {
   isFemaleBannedBayanVoice,
 } from '../../engine/utils/episodeAudio.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
+import {
+  elevenlabsConfigured,
+  synthesizeRegistryElevenLabsVoice,
+} from '../elevenlabsTts.ts';
 import { persistRoot } from '../persist.ts';
 import { stitchMp3Parts } from './ffmpegTools.ts';
 import {
@@ -36,7 +41,11 @@ import {
 import { normalizeTextForTts } from './ttsNormalizer.ts';
 import { stitchMonoWavBase64 } from '../wav.ts';
 
-export type BayanTtsProvider = 'google' | 'offline-synth';
+export type BayanTtsProvider = 'elevenlabs' | 'google' | 'offline-synth';
+
+/** Live Play Bayan is single-voice Yusuf — Download must match that identity. */
+export const BAYAN_ELEVENLABS_NARRATOR_VOICE_ID = AGENT_REGISTRY['07'].elevenLabsVoiceId;
+export const BAYAN_ELEVENLABS_PRESENTER_VOICE_ID = AGENT_REGISTRY['07'].elevenLabsVoiceId;
 
 export interface BayanVoiceClip {
   audioBase64: string;
@@ -478,19 +487,81 @@ export async function synthesizeBayanVoice(input: {
     typeof input.speakRate === 'number' && Number.isFinite(input.speakRate) && input.speakRate > 0
       ? Math.min(1.2, Math.max(0.7, input.speakRate))
       : profile.rate;
-  const voiceKey = `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
-  const hash = cacheHash([
-    'bayan-v6-natural-voice-ssml',
+  const elVoiceId = role === 'presenter'
+    ? BAYAN_ELEVENLABS_PRESENTER_VOICE_ID
+    : BAYAN_ELEVENLABS_NARRATOR_VOICE_ID;
+  const googleVoiceKey = `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
+  // Fingerprint by actual provider slot — never store Google under an ElevenLabs key.
+  const elHash = cacheHash([
+    'bayan-v9-actual-provider',
     role,
     lang,
     String(speakRate),
-    voiceKey,
+    'elevenlabs',
+    `el:${elVoiceId}:eleven_v3`,
     cleaned,
   ]);
-  const cached = readCache(hash);
-  if (cached && cached.provider !== 'offline-synth') {
-    assertMaleOnlyBayanVoice(cached.voiceId);
-    return cached;
+  const googleHash = cacheHash([
+    'bayan-v9-actual-provider',
+    role,
+    lang,
+    String(speakRate),
+    'google',
+    googleVoiceKey,
+    cleaned,
+  ]);
+  if (elevenlabsConfigured()) {
+    const cachedEl = readCache(elHash);
+    if (cachedEl?.provider === 'elevenlabs') {
+      assertMaleOnlyBayanVoice(cachedEl.voiceId);
+      return cachedEl;
+    }
+  } else {
+    const cachedGoogle = readCache(googleHash);
+    if (cachedGoogle && cachedGoogle.provider !== 'offline-synth') {
+      assertMaleOnlyBayanVoice(cachedGoogle.voiceId);
+      return cachedGoogle;
+    }
+  }
+
+  // Strict registry-voice ElevenLabs only (same id as Card A live Play) — no alternate EL/tone.
+  if (elevenlabsConfigured() && !input.signal?.aborted) {
+    try {
+      const el = await synthesizeRegistryElevenLabsVoice({
+        text: cleaned,
+        lang,
+        voiceId: elVoiceId,
+        modelId: 'eleven_v3',
+        speed: speakRate,
+        signal: input.signal,
+      });
+      if (input.signal?.aborted) {
+        throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      }
+      if (el?.audioBase64 && el.audioBase64.length > 32) {
+        const clip: BayanVoiceClip = {
+          audioBase64: el.audioBase64,
+          mimeType: el.mimeType || 'audio/mpeg',
+          provider: 'elevenlabs',
+          modelId: el.modelUsed || 'eleven_v3',
+          voiceId: el.voiceId || elVoiceId,
+          role,
+          lang,
+          speakRate,
+          cached: false,
+        };
+        writeCache(elHash, clip);
+        return clip;
+      }
+    } catch (err) {
+      // Caller cancel only — request timeouts fall through to Google.
+      if (input.signal?.aborted) {
+        throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      }
+      console.warn(
+        `[bayan-tts] ElevenLabs failed (${err instanceof Error ? err.message.slice(0, 120) : 'error'}); falling back to Google`,
+      );
+    }
   }
 
   const google = await synthesizeBayanGoogleCloud({
@@ -502,7 +573,7 @@ export async function synthesizeBayanVoice(input: {
   });
   if (google) {
     assertMaleOnlyBayanVoice(google.voiceId);
-    writeCache(hash, google);
+    writeCache(googleHash, google);
     return google;
   }
 
@@ -522,13 +593,13 @@ export async function synthesizeBayanVoice(input: {
     if (input.signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
-    writeCache(hash, rescue);
+    writeCache(googleHash, rescue);
     return rescue;
   }
 
   if (!bayanOfflineTtsAllowed(input.allowOffline)) {
     throw new Error(
-      'Bayan TTS unavailable (Google Cloud TTS failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
+      'Bayan TTS unavailable (ElevenLabs + Google Cloud TTS failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
     );
   }
 
@@ -555,6 +626,15 @@ export function bayanTtsRouteSummary(lang: Lang): {
   presenter: string;
   narrator: string;
 } {
+  if (elevenlabsConfigured()) {
+    return {
+      primary: 'elevenlabs',
+      model: 'eleven_v3',
+      fallback: 'google',
+      presenter: BAYAN_ELEVENLABS_PRESENTER_VOICE_ID,
+      narrator: BAYAN_ELEVENLABS_NARRATOR_VOICE_ID,
+    };
+  }
   const presenter = bayanGoogleProfile('presenter', lang).primary;
   const narrator = bayanGoogleProfile('narrator', lang).primary;
   return {

@@ -27,3 +27,38 @@ export type {
   TraditionSourceAdapter,
 } from './types.ts';
 export { missingEditionResult, unavailableResult } from './types.ts';
+
+/** Islamic Knowledge Hub primary connectors (not usul.ai). */
+export {
+  searchDorarHadith,
+  parseDorarHtmlResult,
+  classifyDorarGrade,
+  detectFabricatedCitationWarnings,
+  formatDorarEvidenceLines,
+  DORAR_DEFAULT_API_URL,
+  type DorarHadithHit,
+  type DorarSearchResult,
+} from './dorarClient.ts';
+export {
+  searchTurath,
+  parseTurathSearchBody,
+  formatTurathEvidenceLines,
+  clearTurathMemoryCache,
+  TURATH_DEFAULT_API_URL,
+  type TurathPassage,
+  type TurathSearchResult,
+} from './turathClient.ts';
+export {
+  searchPubMed,
+  parsePubMedEsummary,
+  formatPubMedEvidenceLines,
+  PUBMED_ESEARCH_URL,
+  PUBMED_ESUMMARY_URL,
+  type PubMedArticle,
+  type PubMedSearchResult,
+} from './pubmedClient.ts';
+export {
+  collectPrimarySourceEvidence,
+  pubmedQueryFromQuestion,
+  type PrimaryEvidencePacket,
+} from './primaryEvidence.ts';

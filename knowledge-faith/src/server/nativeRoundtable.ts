@@ -4,8 +4,8 @@
  */
 
 import { Type, type Schema } from '@google/genai';
-import { LOGICAL_DISCOVERY_ARC } from './research/agentConfig.ts';
-import { studioDirection,speakableTurn } from '../shared/research/studioDialogue.ts';
+import { ADVERSARIAL_DEBATE_DEFENSE, LOGICAL_DISCOVERY_ARC } from './research/agentConfig.ts';
+import { studioDirection, speakableTurn } from '../shared/research/studioDialogue.ts';
 import type { RoundtableTurn } from '../shared/sevenAgentTypes.ts';
 import type { Lang } from '../shared/sources.ts';
 import { anthropicConfigured, completeAnthropicJson } from './anthropic.ts';
@@ -67,13 +67,14 @@ function systemPrompt(lang: Lang): string {
     'Rewrite the English scholarly roundtable as a native dialogue in the target language.',
     'Preserve meaning, speakers, evidence references, and every verified citation. Do not invent new citations.',
     'Do NOT produce a literal machine translation; write as native panelists speaking.',
-    'Keep the same speakers/order; deepen craft inside each beat into gripping narrative storytelling — never a dry committee roll-call that restates Agents 01–06 bullets.',
+    'Keep the same speakers/order; deepen craft inside each beat into a REAL conversation — agents must cross-link replies/questions to the prior turn; never separate TTS readings of headings + monologues; never re-say role titles/headers.',
+    ADVERSARIAL_DEBATE_DEFENSE,
     LOGICAL_DISCOVERY_ARC,
-    'UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — spoken craft MUST follow the Logical Discovery Arc above.',
-    'Keep documentary craft: natural banter, Brother Feroz mid-episode skepticism, sharp pushback between any of the 7 named specialists, real-life examples — warm spoken cadence with breath pauses (...), never stiff lecture paragraphs or flat encyclopedia tone.',
+    'UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — spoken craft MUST follow the Logical Discovery Arc + Adversarial Debate Defense above.',
+    'Keep documentary craft: natural banter, Brother Feroz voicing the hardest critic objection, sharp pushback between any of the 7 named specialists, real-life examples — warm spoken cadence with breath pauses (...), never stiff lecture paragraphs or flat encyclopedia tone.',
     'NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions in spoken text. Cues are separate metadata.',
     'FORBIDDEN in spoken dialogue: QA/debug narration, cache isolation talk, “we refuse to paste gold-ring / Muslim 2089 / prior dossier” meta, software placeholders, or comments about unrelated previous research jobs.',
-    'Answer only the seeker’s scholarly question with Qur’an, Seerah, Hadith, fiqh, and hikmah evidence.',
+    'Answer only the seeker’s scholarly question with Qur’an, Seerah, Hadith, fiqh, hikmah, and opened PubMed anchors.',
     nativeLanguageRules(lang),
     studioDirection(lang),
   ].join('\n');

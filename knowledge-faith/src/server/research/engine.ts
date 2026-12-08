@@ -115,6 +115,14 @@ const SCIENCE_RIGHTS = {
   checkedOn: '2026-10-21',
 } as const;
 
+const PUBMED_RIGHTS = {
+  source: 'PubMed / NCBI E-utilities',
+  conditions:
+    'Bibliographic metadata from NCBI PubMed (esearch/esummary). This is a catalogue record only — the full paper/abstract was not fetched unless a mechanism field is present. It is not a religious verdict.',
+  generatedWork: false,
+  checkedOn: '2026-12-08',
+} as const;
+
 const SPELLING: Record<string, readonly string[]> = {
   neighbor: ['neighbor', 'neighbour'],
   neighbour: ['neighbor', 'neighbour'],
@@ -2352,12 +2360,13 @@ function cataloguePassage(book: { id: number; title: string; url: string | null 
 
 function sciencePassage(work: ScienceWork, text: string, retrievedAt: string, hash: string): EvidencePassage {
   const authors = work.authors.join(', ');
+  const fromPubMed = work.provider === 'pubmed' || work.id.startsWith('pmid:');
   return {
     contractVersion: VERSION,
     id: `S${contentHash(work.id)}`,
     source: source({
       id: work.id,
-      provider: 'OpenAlex',
+      provider: fromPubMed ? 'PubMed' : 'OpenAlex',
       language: 'en',
       edition: null,
       version: work.year ? String(work.year) : null,
@@ -2365,7 +2374,7 @@ function sciencePassage(work: ScienceWork, text: string, retrievedAt: string, ha
       credits: work.authors.map(name => ({ role: 'author', name })),
       canonicalUrl: work.url,
       contentType: 'science',
-      rights: SCIENCE_RIGHTS,
+      rights: fromPubMed ? PUBMED_RIGHTS : SCIENCE_RIGHTS,
       retrievedAt,
       contentHash: hash,
     }),
