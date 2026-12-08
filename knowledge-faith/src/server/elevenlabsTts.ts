@@ -290,7 +290,8 @@ async function synthesizeWithElevenLabs(
         engine: modelId === 'eleven_v4' ? 'elevenlabs-v4' : 'elevenlabs',
       };
     } catch (err) {
-      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      // Only rethrow on caller cancel — request timeouts continue remaining models.
+      if (signal?.aborted) {
         throw Object.assign(new Error('aborted'), { name: 'AbortError' });
       }
       continue;

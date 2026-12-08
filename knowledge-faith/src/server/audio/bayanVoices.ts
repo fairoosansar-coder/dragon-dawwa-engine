@@ -490,23 +490,38 @@ export async function synthesizeBayanVoice(input: {
   const elVoiceId = role === 'presenter'
     ? BAYAN_ELEVENLABS_PRESENTER_VOICE_ID
     : BAYAN_ELEVENLABS_NARRATOR_VOICE_ID;
-  const voiceKey = elevenlabsConfigured()
-    ? `el:${elVoiceId}:eleven_v3`
-    : `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
-  const selectedProvider = elevenlabsConfigured() ? 'elevenlabs' : 'google';
-  const hash = cacheHash([
-    'bayan-v8-registry-el-strict',
+  const googleVoiceKey = `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
+  // Fingerprint by actual provider slot — never store Google under an ElevenLabs key.
+  const elHash = cacheHash([
+    'bayan-v9-actual-provider',
     role,
     lang,
     String(speakRate),
-    selectedProvider,
-    voiceKey,
+    'elevenlabs',
+    `el:${elVoiceId}:eleven_v3`,
     cleaned,
   ]);
-  const cached = readCache(hash);
-  if (cached && cached.provider !== 'offline-synth') {
-    assertMaleOnlyBayanVoice(cached.voiceId);
-    return cached;
+  const googleHash = cacheHash([
+    'bayan-v9-actual-provider',
+    role,
+    lang,
+    String(speakRate),
+    'google',
+    googleVoiceKey,
+    cleaned,
+  ]);
+  if (elevenlabsConfigured()) {
+    const cachedEl = readCache(elHash);
+    if (cachedEl?.provider === 'elevenlabs') {
+      assertMaleOnlyBayanVoice(cachedEl.voiceId);
+      return cachedEl;
+    }
+  } else {
+    const cachedGoogle = readCache(googleHash);
+    if (cachedGoogle && cachedGoogle.provider !== 'offline-synth') {
+      assertMaleOnlyBayanVoice(cachedGoogle.voiceId);
+      return cachedGoogle;
+    }
   }
 
   // Strict registry-voice ElevenLabs only (same id as Card A live Play) — no alternate EL/tone.
@@ -535,11 +550,12 @@ export async function synthesizeBayanVoice(input: {
           speakRate,
           cached: false,
         };
-        writeCache(hash, clip);
+        writeCache(elHash, clip);
         return clip;
       }
     } catch (err) {
-      if (input.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      // Caller cancel only — request timeouts fall through to Google.
+      if (input.signal?.aborted) {
         throw Object.assign(new Error('aborted'), { name: 'AbortError' });
       }
       console.warn(
@@ -557,7 +573,7 @@ export async function synthesizeBayanVoice(input: {
   });
   if (google) {
     assertMaleOnlyBayanVoice(google.voiceId);
-    writeCache(hash, google);
+    writeCache(googleHash, google);
     return google;
   }
 
@@ -577,7 +593,7 @@ export async function synthesizeBayanVoice(input: {
     if (input.signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
-    writeCache(hash, rescue);
+    writeCache(googleHash, rescue);
     return rescue;
   }
 

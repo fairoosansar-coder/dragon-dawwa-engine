@@ -503,7 +503,8 @@ export async function synthesizeRoundtableStudioVoice(input: {
         };
       }
     } catch (err) {
-      if (err instanceof RoundtableMixCancelledError || (err instanceof Error && err.name === 'AbortError')) {
+      // Caller cancel only — EL request timeouts fall through to Google.
+      if (err instanceof RoundtableMixCancelledError || input.signal?.aborted) {
         throw new RoundtableMixCancelledError();
       }
       console.warn(

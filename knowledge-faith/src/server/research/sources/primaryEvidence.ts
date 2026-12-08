@@ -19,9 +19,18 @@ export interface PrimaryEvidencePacket {
 export function pubmedQueryFromQuestion(question: string): string {
   const q = question.replace(/\s+/g, ' ').trim();
   const biomed = '(physiology OR metabolism OR neuroscience OR psychology)';
-  // Topic AND parenthesized biomedical disjunction — never ungrouped OR terms alone.
-  const room = Math.max(40, 280 - biomed.length - 5);
-  return `${q.slice(0, room)} AND ${biomed}`.slice(0, 300);
+  // Strip Arabic / Tamil / Sinhala runs so PubMed is not ANDing non-indexed scripts.
+  const latin = q
+    .replace(/[\u0600-\u06FF]+/g, ' ')
+    .replace(/[\u0B80-\u0BFF]+/g, ' ')
+    .replace(/[\u0D80-\u0DFF]+/g, ' ')
+    .replace(/[^\p{L}\p{N}\s\-']/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const topic = (latin || 'health').slice(0, 120);
+  // Phrase-quote multi-word topics so words are not each required as AND terms.
+  const phrase = /\s/.test(topic) ? `"${topic}"` : topic;
+  return `${phrase} AND ${biomed}`.slice(0, 300);
 }
 
 export async function collectPrimarySourceEvidence(

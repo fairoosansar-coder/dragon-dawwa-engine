@@ -193,8 +193,15 @@ describe('primary source clients (mocked under NODE_TEST_CONTEXT)', () => {
 
   it('builds PubMed queries as topic AND (biomed OR …)', () => {
     const q = pubmedQueryFromQuestion('intermittent fasting benefits');
-    assert.match(q, /intermittent fasting benefits\s+AND\s+\(physiology OR metabolism OR neuroscience OR psychology\)/);
+    assert.match(q, /"intermittent fasting benefits"\s+AND\s+\(physiology OR metabolism OR neuroscience OR psychology\)/);
     assert.doesNotMatch(q, /^[^()]*physiology OR metabolism/);
+  });
+
+  it('strips non-English scripts from PubMed topic before biomed AND', () => {
+    const q = pubmedQueryFromQuestion('هل الصيام المتقطع مفيد intermittent fasting');
+    assert.match(q, /intermittent fasting/);
+    assert.doesNotMatch(q, /الصيام/);
+    assert.match(q, /AND\s+\(physiology/);
   });
 
   it('collectPrimarySourceEvidence aggregates fixture-safe connectors', async () => {
@@ -249,16 +256,18 @@ describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => 
     assert.match(bayanSrc, /synthesizeRegistryElevenLabsVoice/);
     assert.match(bayanSrc, /eleven_v3/);
     assert.match(bayanSrc, /BAYAN_ELEVENLABS_NARRATOR_VOICE_ID/);
-    assert.match(bayanSrc, /selectedProvider/);
+    assert.match(bayanSrc, /elHash/);
+    assert.match(bayanSrc, /googleHash/);
     assert.match(bayanSrc, /signal:\s*input\.signal/);
     assert.match(rtSrc, /synthesizeRegistryElevenLabsVoice/);
     assert.match(rtSrc, /elevenLabsVoiceId/);
     assert.match(rtSrc, /signal:\s*input\.signal/);
     assert.match(elSrc, /synthesizeRegistryElevenLabsVoice/);
     assert.match(elSrc, /signal\?: AbortSignal/);
+    assert.match(elSrc, /Only rethrow on caller cancel/);
     assert.match(premix, /elevenlabs-parallel-premix/);
-    assert.match(premix, /rt-premix-v10-provider-fingerprint/);
-    assert.match(premix, /provider=\$\{selectedProvider\}/);
+    assert.match(premix, /rt-premix-v11-actual-provider/);
+    assert.match(premix, /actualProvider/);
     assert.match(pack, /same ElevenLabs voice identity/);
     assert.match(read('supabase/migrations/20261208_turath_lookup_cache.sql'), /turath_lookup_cache/);
     assert.match(read('src/server/research/engine.ts'), /PUBMED_RIGHTS/);

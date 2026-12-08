@@ -319,10 +319,8 @@ export async function searchDorarHadith(
     html = bodyText;
   }
 
+  // Keep seeker-question fabricated flags at result level only — do not stain authentic hits.
   const hits = parseDorarHtmlResult(html, url.toString());
-  for (const hit of hits) {
-    hit.citationFlags = [...new Set([...fabricatedCitationWarnings, ...hit.citationFlags])];
-  }
   return {
     ok: true,
     query: phrase,
