@@ -70,7 +70,7 @@ function systemPrompt(lang: Lang): string {
     'Keep the same speakers/order; deepen craft inside each beat into gripping narrative storytelling — never a dry committee roll-call that restates Agents 01–06 bullets.',
     LOGICAL_DISCOVERY_ARC,
     'UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — spoken craft MUST follow the Logical Discovery Arc above.',
-    'Keep documentary craft: natural banter, Brother Feroz mid-episode skepticism, sharp pushback between any of the 7 named specialists, real-life examples — never stiff lecture paragraphs.',
+    'Keep documentary craft: natural banter, Brother Feroz mid-episode skepticism, sharp pushback between any of the 7 named specialists, real-life examples — warm spoken cadence with breath pauses (...), never stiff lecture paragraphs or flat encyclopedia tone.',
     'NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions in spoken text. Cues are separate metadata.',
     'FORBIDDEN in spoken dialogue: QA/debug narration, cache isolation talk, “we refuse to paste gold-ring / Muslim 2089 / prior dossier” meta, software placeholders, or comments about unrelated previous research jobs.',
     'Answer only the seeker’s scholarly question with Qur’an, Seerah, Hadith, fiqh, and hikmah evidence.',
@@ -105,7 +105,7 @@ export async function composeNativeRoundtableTurns(
   const system = systemPrompt(lang);
   const user = userPrompt(turns, lang);
 
-  // Stage-2 creative writer: Gemini first (temp 0.72), Claude Sonnet fallback.
+  // Stage-2 creative writer: Gemini first (temp 0.78), Claude Sonnet fallback.
   if (geminiConfigured()) {
     try {
       const { value } = await generateJsonWithModels<{

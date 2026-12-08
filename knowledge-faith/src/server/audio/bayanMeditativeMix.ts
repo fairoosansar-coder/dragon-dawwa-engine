@@ -314,7 +314,7 @@ export async function mixMeditativeBayanEpisode(input: {
           movementId: c.movementId as BayanScriptSegment['movementId'],
           role: c.role,
           text: '',
-          speakRate: c.role === 'narrator' ? 0.92 : 1,
+          speakRate: c.role === 'narrator' ? 0.92 : 0.97,
           chapterLabel: c.movementId,
         }));
 

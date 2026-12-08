@@ -33,20 +33,27 @@ export function truncateUtf8Bytes(text: string, maxBytes: number): string {
 
 /**
  * Byte-aware splitter for Google Cloud / Gemini-TTS sync limits.
+ * Optional `serialize` measures the final request payload (e.g. SSML) so expansion
+ * from breath marks / XML escapes cannot exceed the provider byte ceiling.
  */
 export function chunkSpeechForGoogleTts(
   raw: string,
   maxBytes = GOOGLE_TTS_MAX_INPUT_BYTES,
+  serialize?: (plain: string) => string,
 ): string[] {
   const cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
   if (!cleaned) return [];
   const enc = new TextEncoder();
-  if (enc.encode(cleaned).byteLength <= maxBytes) return [cleaned];
+  const measure = (plain: string): number => {
+    const payload = serialize ? serialize(plain) : plain;
+    return enc.encode(payload || plain).byteLength;
+  };
+  if (measure(cleaned) <= maxBytes) return [cleaned];
 
   const chunks: string[] = [];
   let remaining = cleaned;
   while (remaining) {
-    if (enc.encode(remaining).byteLength <= maxBytes) {
+    if (measure(remaining) <= maxBytes) {
       chunks.push(remaining);
       break;
     }
@@ -54,16 +61,21 @@ export function chunkSpeechForGoogleTts(
     let hi = remaining.length;
     while (lo < hi) {
       const mid = Math.ceil((lo + hi) / 2);
-      if (enc.encode(remaining.slice(0, mid)).byteLength <= maxBytes) lo = mid;
+      if (measure(remaining.slice(0, mid)) <= maxBytes) lo = mid;
       else hi = mid - 1;
     }
     let cut = Math.max(1, lo);
+    // If even a single grapheme cluster overshoots after serialize, hard-cut by plain bytes.
+    if (cut <= 1 && measure(remaining.slice(0, 1)) > maxBytes) {
+      cut = Math.max(1, truncateUtf8Bytes(remaining, Math.max(32, Math.floor(maxBytes / 2))).length);
+    }
     const window = remaining.slice(0, cut);
     const breakAt = Math.max(
       window.lastIndexOf('. '),
       window.lastIndexOf('? '),
       window.lastIndexOf('! '),
       window.lastIndexOf('। '),
+      window.lastIndexOf('... '),
       window.lastIndexOf(' '),
     );
     if (breakAt > cut * 0.4) cut = breakAt + 1;
@@ -77,4 +89,16 @@ export function chunkSpeechForGoogleTts(
     remaining = remaining.slice(cut).trim();
   }
   return chunks.filter(Boolean);
+}
+
+/** Truncate plain speech so serialize(plain) stays under maxBytes. */
+export function truncateSpeechForSerializedUtf8(
+  raw: string,
+  maxBytes: number,
+  serialize: (plain: string) => string,
+): string {
+  const cleaned = String(raw || '').trim();
+  if (!cleaned) return '';
+  const chunks = chunkSpeechForGoogleTts(cleaned, maxBytes, serialize);
+  return chunks[0] || '';
 }

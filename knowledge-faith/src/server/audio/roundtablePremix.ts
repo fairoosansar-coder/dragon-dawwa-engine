@@ -59,7 +59,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v7-google-male-bayan-gender-lock';
+const PREMIX_CACHE_VERSION = 'rt-premix-v8-natural-voice-creative';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,

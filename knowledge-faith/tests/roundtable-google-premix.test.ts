@@ -30,7 +30,7 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'si-LK-Standard-B');
     assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'si-LK-Standard-A');
     assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.si.voiceName, 'si-LK-Standard-B');
-    assert.match(ROUNDTABLE_STUDIO_CAST['01'].google.en.voiceName, /Neural2-C/);
+    assert.match(ROUNDTABLE_STUDIO_CAST['01'].google.en.voiceName, /Chirp3-HD-Aoede/);
     assert.equal(ROUNDTABLE_TTS_CONCURRENCY, 5);
     assert.equal(roundtableTtsRouteSummary('en').primary, 'google');
   });
@@ -88,7 +88,7 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     // Card A is 100% Google Cloud TTS (male-only map).
     assert.match(bayan, /synthesizeBayanGoogleCloud|BAYAN_GOOGLE_VOICES/);
     assert.match(bayan, /assertMaleOnlyBayanVoice/);
-    assert.match(bayan, /ta-IN-Wavenet-D|en-US-Neural2-J|si-LK-Standard-B/);
+    assert.match(bayan, /ta-IN-Wavenet-D|en-US-Chirp3-HD-Charon|si-LK-Standard-B/);
     // Chirp3 attempts must omit speakingRate/pitch so fallback EN voices are not rejected.
     assert.match(rtVoices, /Chirp3-HD rejects speakingRate\/pitch|buildGoogleAttempts/);
     assert.match(rtVoices, /RoundtableMixCancelledError/);
@@ -112,6 +112,21 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     const enc = new TextEncoder();
     for (const chunk of chunks) {
       assert.ok(enc.encode(chunk).byteLength <= GOOGLE_TTS_MAX_INPUT_BYTES);
+    }
+  });
+
+  it('chunks breath-marked Tamil so final SSML stays under the Cloud byte budget', async () => {
+    const { toGoogleCloudSsml } = await import('../src/shared/research/bayanAudio.ts');
+    const unit = 'இது ஒரு சோதனை... ';
+    const long = unit.repeat(100);
+    const plainChunks = chunkSpeechForGoogleTts(long);
+    assert.equal(plainChunks.length, 1, 'plain text fits in one Classic chunk');
+    const enc = new TextEncoder();
+    assert.ok(enc.encode(toGoogleCloudSsml(long)).byteLength > GOOGLE_TTS_MAX_INPUT_BYTES);
+    const ssmlChunks = chunkSpeechForGoogleTts(long, GOOGLE_TTS_MAX_INPUT_BYTES, toGoogleCloudSsml);
+    assert.ok(ssmlChunks.length > 1);
+    for (const chunk of ssmlChunks) {
+      assert.ok(enc.encode(toGoogleCloudSsml(chunk)).byteLength <= GOOGLE_TTS_MAX_INPUT_BYTES);
     }
   });
 

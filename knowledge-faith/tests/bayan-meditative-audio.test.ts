@@ -6,6 +6,7 @@ import {
   containsUnspeakableBayanMarkup,
   parseBayanDualVoiceScript,
   prepBayanElevenV3Speech,
+  toGoogleCloudSsml,
 } from '../src/shared/research/bayanAudio.ts';
 import {
   assertDistinctRoundtableVoiceIds,
@@ -13,6 +14,7 @@ import {
   roundtableSeatForSpeaker,
   roundtableTtsRouteSummary,
 } from '../src/server/audio/roundtableVoices.ts';
+import { STUDIO_CAST_ORDER } from '../src/shared/agentRegistry.ts';
 import {
   bayanModelId,
   bayanNarratorVoiceId,
@@ -95,8 +97,13 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(bayanTtsRouteSummary('ta').presenter, 'ta-IN-Wavenet-B');
     assert.equal(bayanTtsRouteSummary('ta').narrator, 'ta-IN-Wavenet-D');
     assert.equal(bayanTtsRouteSummary('si').presenter, 'si-LK-Standard-B');
-    assert.equal(bayanTtsRouteSummary('en').presenter, 'en-US-Neural2-D');
-    assert.equal(bayanTtsRouteSummary('en').narrator, 'en-US-Neural2-J');
+    assert.equal(bayanTtsRouteSummary('en').presenter, 'en-US-Chirp3-HD-Orus');
+    assert.equal(bayanTtsRouteSummary('en').narrator, 'en-US-Chirp3-HD-Charon');
+    const ssml = toGoogleCloudSsml('Pause here... then — ask yourself? Next.');
+    assert.match(ssml, /^<speak>/);
+    assert.match(ssml, /<break time="450ms"\/>/);
+    assert.match(ssml, /<break time="280ms"\/>/);
+    assert.match(ssml, /\?<break time="320ms"\/>/);
     const voices = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanVoices.ts'),
       'utf8',
@@ -141,9 +148,14 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.ta.voiceName, 'ta-IN-Wavenet-A');
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'si-LK-Standard-B');
     assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'si-LK-Standard-A');
-    assert.match(ROUNDTABLE_STUDIO_CAST.host.google.en.voiceName, /Neural2/);
+    assert.match(ROUNDTABLE_STUDIO_CAST.host.google.en.voiceName, /Chirp3-HD-Orus/);
+    assert.match(ROUNDTABLE_STUDIO_CAST['01'].google.en.voiceName, /Chirp3-HD-Aoede/);
+    assert.match(ROUNDTABLE_STUDIO_CAST['04'].google.en.voiceName, /Chirp3-HD-Algenib/);
+    assert.match(ROUNDTABLE_STUDIO_CAST['07'].google.en.voiceName, /Chirp3-HD-Umbriel/);
+    const enChirp = STUDIO_CAST_ORDER.map(id => ROUNDTABLE_STUDIO_CAST[id].google.en.voiceName);
+    assert.equal(new Set(enChirp).size, enChirp.length, 'EN Chirp primaries must be distinct per seat');
     assert.equal(roundtableTtsRouteSummary('ta').primary, 'google');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['04'].google.en.pitch, -3.0);
+    assert.equal(ROUNDTABLE_STUDIO_CAST['04'].google.en.pitch, -1.8);
     assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-D');
   });
 
@@ -233,6 +245,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(registry, /ta-IN-Wavenet-A/);
     assert.match(registry, /si-LK-Standard-B/);
     assert.match(registry, /si-LK-Standard-A/);
+    assert.match(registry, /en-US-Chirp3-HD-/);
     assert.match(registry, /en-US-Neural2-/);
     const premix = readFileSync(
       path.join(process.cwd(), 'src/server/audio/roundtablePremix.ts'),
@@ -251,7 +264,9 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(bayanVoices, /ephemeral fixture — not cached|Do NOT persist offline/);
     assert.match(bayanVoices, /assertMaleOnlyBayanVoice|BAYAN_GOOGLE_VOICES/);
     assert.match(bayanVoices, /synthesizeBayanGoogleCloud/);
-    assert.match(bayanVoices, /pitch:\s*-2\.5/);
+    assert.match(bayanVoices, /toGoogleCloudSsml|piecePitchBias/);
+    assert.match(bayanVoices, /en-US-Chirp3-HD-Orus|en-US-Chirp3-HD-Charon/);
+    assert.match(bayanVoices, /pitch:\s*-1\.6/);
     assert.match(bayanVoices, /ta-IN-Wavenet-D/);
     const episodeAudio = readFileSync(
       path.join(process.cwd(), 'src/engine/utils/episodeAudio.ts'),

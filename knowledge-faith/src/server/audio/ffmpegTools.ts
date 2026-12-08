@@ -8,11 +8,16 @@ import { spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  mkdtempSync,
   openSync,
+  readFileSync,
   readSync,
   closeSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { pcmToWav } from '../wav.ts';
 
 export type MixFailCode =
@@ -393,6 +398,79 @@ export function summarizeFfmpegStderr(stderr: string, max = 220): string {
     .trim();
   if (!cleaned) return '';
   return cleaned.slice(0, max);
+}
+
+/**
+ * Join Google Cloud TTS MP3 frames safely. Raw Buffer.concat drops later frames
+ * in toPcmWav / ffmpeg demux — use concat demuxer (copy, then re-encode fallback).
+ */
+export async function stitchMp3Parts(
+  parts: Buffer[],
+  signal?: AbortSignal,
+  logPrefix = '[studio-tts]',
+): Promise<Buffer | null> {
+  if (!parts.length) return null;
+  if (parts.length === 1) return parts[0]!;
+  if (!ffmpegAvailable()) {
+    console.warn(`${logPrefix} ffmpeg unavailable — cannot stitch multi-chunk Google MP3`);
+    return null;
+  }
+  const work = mkdtempSync(path.join(tmpdir(), 'google-mp3-'));
+  try {
+    const listLines: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const file = path.join(work, `p${i}.mp3`);
+      writeFileSync(file, parts[i]!);
+      listLines.push(`file '${file.replace(/'/g, "'\\''")}'`);
+    }
+    const listFile = path.join(work, 'concat.txt');
+    writeFileSync(listFile, listLines.join('\n'), 'utf8');
+    const out = path.join(work, 'out.mp3');
+    let result = await runFfmpeg(
+      ['-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', out],
+      signal,
+    );
+    if (result.code !== 0 || !existsSync(out)) {
+      try {
+        rmSync(out, { force: true });
+      } catch {
+        /* ignore */
+      }
+      result = await runFfmpeg(
+        [
+          '-f',
+          'concat',
+          '-safe',
+          '0',
+          '-i',
+          listFile,
+          '-c:a',
+          'libmp3lame',
+          '-b:a',
+          '128k',
+          '-ar',
+          '44100',
+          '-ac',
+          '1',
+          out,
+        ],
+        signal,
+      );
+    }
+    if (result.code !== 0 || !existsSync(out)) {
+      console.warn(
+        `${logPrefix} MP3 stitch failed (${summarizeFfmpegStderr(result.stderr, 160)})`,
+      );
+      return null;
+    }
+    return readFileSync(out);
+  } finally {
+    try {
+      rmSync(work, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  }
 }
 
 export { SAMPLE_RATE as MIX_SAMPLE_RATE };
