@@ -15,6 +15,8 @@ export interface BusSnapshot {
   currentTime: number;
   duration: number;
   analysing: boolean;
+  /** Set only when a clip ends naturally (not on pause/stop). Cleared on next play. */
+  lastEnded: { channel: AudioChannel; key: string; seq: number } | null;
 }
 
 type Listener = (s: BusSnapshot) => void;
@@ -30,6 +32,7 @@ function emptySnapshot(): BusSnapshot {
     currentTime: 0,
     duration: NaN,
     analysing: false,
+    lastEnded: null,
   };
 }
 
@@ -43,6 +46,9 @@ class AudioBusImpl {
   private timeTimer: number | null = null;
   private speechWatch: number | null = null;
   private generation = 0;
+  /** Bumped only when speech is cancelled/replaced — not on pause/resume. */
+  private speechSession = 0;
+  private endSeq = 0;
   private usingSpeech = false;
 
   get analyser(): AnalyserNode | null {
@@ -74,7 +80,19 @@ class AudioBusImpl {
     el.preload = 'auto';
     el.addEventListener('ended', () => {
       this.stopTimeTick();
-      this.emit({ state: 'idle', currentTime: 0, key: null, channel: null, analysing: false });
+      const endedChannel = this.snap.channel;
+      const endedKey = this.snap.key;
+      this.emit({
+        state: 'idle',
+        currentTime: 0,
+        channel: null,
+        key: null,
+        analysing: false,
+        lastEnded:
+          endedChannel && endedKey
+            ? { channel: endedChannel, key: endedKey, seq: ++this.endSeq }
+            : null,
+      });
     });
     this.audio = el;
     return el;
@@ -119,19 +137,47 @@ class AudioBusImpl {
   }
 
   private stopSpeech() {
+    this.speechSession += 1;
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
     this.usingSpeech = false;
   }
 
+  /** Bump generation so in-flight media play() aborts after pause. */
+  private invalidatePendingMedia() {
+    this.generation += 1;
+  }
+
   pause(): void {
+    // Keep speech-session completion handlers alive across pause/resume.
+    if (this.usingSpeech && typeof window !== 'undefined') {
+      window.speechSynthesis.pause();
+      this.stopTimeTick();
+      if (this.snap.state === 'speaking' || this.snap.state === 'preparing') {
+        this.emit({ state: 'paused', lastEnded: null });
+      }
+      return;
+    }
+    this.invalidatePendingMedia();
     const el = this.audio;
     if (el && !el.paused) el.pause();
-    if (this.usingSpeech && typeof window !== 'undefined') window.speechSynthesis.pause();
     this.stopTimeTick();
-    if (this.snap.state === 'speaking' || this.snap.state === 'preparing') {
-      this.emit({ state: 'paused' });
+    // Cancelled prep has nothing resumable — clear so the next click restarts play().
+    if (this.snap.state === 'preparing') {
+      this.emit({
+        state: 'idle',
+        channel: null,
+        key: null,
+        analysing: false,
+        currentTime: 0,
+        duration: NaN,
+        lastEnded: null,
+      });
+      return;
+    }
+    if (this.snap.state === 'speaking') {
+      this.emit({ state: 'paused', lastEnded: null });
     }
   }
 
@@ -139,20 +185,40 @@ class AudioBusImpl {
     const el = this.audio;
     if (this.usingSpeech && typeof window !== 'undefined') {
       window.speechSynthesis.resume();
-      this.emit({ state: 'speaking', analysing: false });
+      this.emit({ state: 'speaking', analysing: false, lastEnded: null });
       return;
     }
     if (el && el.paused && el.src) {
       void el.play().then(() => {
-        this.emit({ state: 'speaking', analysing: Boolean(this.analyserNode) });
+        this.emit({ state: 'speaking', analysing: Boolean(this.analyserNode), lastEnded: null });
         this.startTimeTick(el);
       });
     }
   }
 
   pauseAll(): void {
-    this.pause();
+    const wasPreparing = this.snap.state === 'preparing';
+    this.invalidatePendingMedia();
+    const el = this.audio;
+    if (el && !el.paused) el.pause();
     this.stopSpeech();
+    this.stopTimeTick();
+    // Leaving mid-fetch must not leave a resumable paused key with no audio.
+    if (wasPreparing || this.snap.state === 'preparing') {
+      this.emit({
+        state: 'idle',
+        channel: null,
+        key: null,
+        analysing: false,
+        currentTime: 0,
+        duration: NaN,
+        lastEnded: null,
+      });
+      return;
+    }
+    if (this.snap.state === 'speaking') {
+      this.emit({ state: 'paused', lastEnded: null });
+    }
   }
 
   seek(sec: number): void {
@@ -195,6 +261,7 @@ class AudioBusImpl {
       currentTime: 0,
       duration: NaN,
       analysing: false,
+      lastEnded: null,
     });
 
     let b64 = cache.get(key);
@@ -215,7 +282,10 @@ class AudioBusImpl {
       this.ensureGraph(el);
       el.src = `data:audio/wav;base64,${b64}`;
       await el.play();
-      if (gen !== this.generation) return;
+      if (gen !== this.generation) {
+        el.pause();
+        return;
+      }
       this.usingSpeech = false;
       this.emit({
         state: 'speaking',
@@ -223,6 +293,7 @@ class AudioBusImpl {
         key,
         analysing: Boolean(this.analyserNode),
         duration: Number.isFinite(el.duration) ? el.duration : NaN,
+        lastEnded: null,
       });
       this.startTimeTick(el);
     } catch {
@@ -233,39 +304,59 @@ class AudioBusImpl {
 
   /** Speak via speechSynthesis (preview / TTS failure). Keeps speechSynthesis fallback behaviour. */
   async speakText(channel: AudioChannel, key: string, text: string, speaker?: CastKey): Promise<void> {
-    const gen = ++this.generation;
+    this.invalidatePendingMedia();
     this.stopSpeech();
+    const session = ++this.speechSession;
     this.ensureAudio().pause();
-    if (gen !== this.generation) return;
     const cast = CAST[speaker ?? 'Narrator'];
     if (typeof window === 'undefined' || !window.speechSynthesis) {
-      this.emit({ state: 'idle', channel: null, key: null });
+      this.emit({ state: 'idle', channel: null, key: null, lastEnded: null });
       return;
     }
     const utter = new SpeechSynthesisUtterance(text);
     utter.pitch = cast.pitch;
     utter.rate = cast.rate;
     this.usingSpeech = true;
-    this.emit({ state: 'speaking', channel, key, analysing: false, duration: NaN });
+    this.emit({ state: 'speaking', channel, key, analysing: false, duration: NaN, lastEnded: null });
     await new Promise<void>(resolve => {
       utter.onend = () => resolve();
       utter.onerror = () => resolve();
       window.speechSynthesis.speak(utter);
     });
-    if (gen !== this.generation) return;
+    // Pause must not cancel completion; only a new session / stopSpeech does.
+    if (session !== this.speechSession) return;
     this.usingSpeech = false;
-    this.emit({ state: 'idle', channel: null, key: null, analysing: false });
+    this.emit({
+      state: 'idle',
+      channel: null,
+      key: null,
+      analysing: false,
+      lastEnded: { channel, key, seq: ++this.endSeq },
+    });
   }
 }
 
 export const audioBus = new AudioBusImpl();
 
-/** Fetch helper matching existing POST /api/tts contract — do not change body shape. */
-export async function fetchStudioTts(text: string, speaker: string): Promise<string> {
+/**
+ * Fetch helper matching existing POST /api/tts contract.
+ * `speaker` = persona id; `voiceName` = Gemini prebuilt voice override.
+ */
+export async function fetchStudioTts(
+  text: string,
+  speaker: string,
+  voiceName?: string,
+  lang?: string,
+): Promise<string> {
   const res = await fetch('/api/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, speaker }),
+    body: JSON.stringify({
+      text,
+      speaker,
+      ...(voiceName ? { voiceName } : {}),
+      ...(lang ? { lang } : {}),
+    }),
   });
   if (!res.ok) throw new Error(`tts ${res.status}`);
   const data = (await res.json()) as { audioBase64?: string };

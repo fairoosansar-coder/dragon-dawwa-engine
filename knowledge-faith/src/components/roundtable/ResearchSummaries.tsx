@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { CAST } from './cast.ts';
 import { getSummaries } from './composeSummaries.ts';
@@ -17,6 +17,26 @@ function fmt(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+/** Short stable fingerprint so cache keys change when summary text changes. */
+function contentFingerprint(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function summaryKey(sections: StudioSections, row: ResearchSummary | undefined): string {
+  const fp = row?.text ? contentFingerprint(row.text) : 'none';
+  return `summary:${sections.analysisId || 'local'}:${row?.id || 'none'}:${fp}`;
+}
+
+function ttsFor(row: ResearchSummary) {
+  const voiceName = CAST[row.speaker].geminiVoice;
+  return () => fetchStudioTts(row.text, row.speaker, voiceName);
+}
+
 export function ResearchSummaries({ sections }: { sections: StudioSections }) {
   const summaries = useMemo(() => getSummaries(sections), [sections]);
   const availableCount = summaries.filter(s => s.available).length;
@@ -29,6 +49,7 @@ export function ResearchSummaries({ sections }: { sections: StudioSections }) {
     }
   });
   const bus = useAudioBus();
+  const handledEnded = useRef<string | null>(null);
   const current = summaries[index];
   const onThisChannel = bus.channel === 'summary';
   const playing = onThisChannel && bus.state === 'speaking' && bus.key === summaryKey(sections, current);
@@ -42,15 +63,26 @@ export function ResearchSummaries({ sections }: { sections: StudioSections }) {
     }
   }, [autoNext]);
 
+  // Advance from natural completion via bus.lastEnded (survives key/channel clear).
   useEffect(() => {
-    if (!onThisChannel) return;
-    if (bus.state !== 'idle' || !bus.key) return;
-    if (!autoNext || !current) return;
-    const next = nextAvailable(summaries, index);
-    if (next == null || next === index) return;
+    const ended = bus.lastEnded;
+    if (!ended) {
+      // New play clears lastEnded — allow the same clip to complete again later.
+      handledEnded.current = null;
+      return;
+    }
+    if (ended.channel !== 'summary') return;
+    const token = `${ended.seq}:${ended.key}@${ended.channel}`;
+    if (handledEnded.current === token) return;
+    handledEnded.current = token;
+    if (!autoNext) return;
+    const endedIdx = summaries.findIndex(row => summaryKey(sections, row) === ended.key);
+    if (endedIdx < 0) return;
+    const next = nextAvailable(summaries, endedIdx);
+    if (next == null || next === endedIdx) return;
     void playAt(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bus.state, bus.key]);
+  }, [bus.lastEnded, autoNext, summaries, sections]);
 
   const orbState: OrbState = preparing
     ? 'preparing'
@@ -65,13 +97,12 @@ export function ResearchSummaries({ sections }: { sections: StudioSections }) {
     if (!row?.available) return;
     setIndex(i);
     const key = summaryKey(sections, row);
-    const voice = CAST[row.speaker].geminiVoice;
     const next = nextAvailable(summaries, i);
     if (next != null) {
       const n = summaries[next];
-      audioBus.preload(summaryKey(sections, n), () => fetchStudioTts(n.text, CAST[n.speaker].geminiVoice));
+      audioBus.preload(summaryKey(sections, n), ttsFor(n));
     }
-    await audioBus.play('summary', key, () => fetchStudioTts(row.text, voice), {
+    await audioBus.play('summary', key, ttsFor(row), {
       speaker: row.speaker,
       speechText: row.text,
     });
@@ -99,8 +130,15 @@ export function ResearchSummaries({ sections }: { sections: StudioSections }) {
   return (
     <div
       className="rt-studio space-y-5"
+      tabIndex={0}
       onKeyDown={e => {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        const t = e.target;
+        if (
+          t instanceof HTMLElement &&
+          t.closest('button, a, input, select, textarea, [role="button"]')
+        ) {
+          return;
+        }
         if (e.code === 'Space') {
           e.preventDefault();
           void toggleRow(index);
@@ -222,10 +260,6 @@ export function ResearchSummaries({ sections }: { sections: StudioSections }) {
       </div>
     </div>
   );
-}
-
-function summaryKey(sections: StudioSections, row: ResearchSummary | undefined): string {
-  return `summary:${sections.analysisId || 'local'}:${row?.id || 'none'}`;
 }
 
 function nextAvailable(rows: ResearchSummary[], from: number): number | null {

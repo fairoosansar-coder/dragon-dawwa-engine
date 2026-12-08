@@ -12,10 +12,13 @@ const PREVIEW =
 export function SeatMoreButton({
   speaker,
   imranVoiceLabel,
+  onPauseBroadcast,
 }: {
   speaker: CastKey;
   /** When Imran's selected Gemini voice changes, show that name in the tag. */
   imranVoiceLabel?: string;
+  /** Pause the live broadcast player (owns its own Audio, not AudioBus). */
+  onPauseBroadcast?: () => void;
 }) {
   const cast = CAST[speaker];
   const [open, setOpen] = useState(false);
@@ -23,7 +26,10 @@ export function SeatMoreButton({
   const panelId = useId();
   const hoverTimer = useRef<number | null>(null);
   const bus = useAudioBus();
-  const playingPreview = bus.channel === 'preview' && bus.state === 'speaking' && bus.key === `preview:${speaker}`;
+  const voiceName =
+    speaker === 'Shaykh Imran al-Hasani' && imranVoiceLabel ? imranVoiceLabel : cast.geminiVoice;
+  const previewKey = `preview:${speaker}:${voiceName}`;
+  const playingPreview = bus.channel === 'preview' && bus.state === 'speaking' && bus.key === previewKey;
 
   useEffect(() => {
     if (!open) return;
@@ -51,17 +57,18 @@ export function SeatMoreButton({
       : cast.voiceTag;
 
   const hearVoice = async () => {
+    onPauseBroadcast?.();
     audioBus.pauseAll();
     const text = PREVIEW;
     try {
       await audioBus.play(
         'preview',
-        `preview:${speaker}`,
-        () => fetchStudioTts(text, cast.geminiVoice),
+        previewKey,
+        () => fetchStudioTts(text, speaker, voiceName),
         { speaker, speechText: text },
       );
     } catch {
-      await audioBus.speakText('preview', `preview:${speaker}`, text, speaker);
+      await audioBus.speakText('preview', previewKey, text, speaker);
     }
   };
 

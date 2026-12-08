@@ -8,6 +8,7 @@ let latest: BusSnapshot = {
   currentTime: 0,
   duration: NaN,
   analysing: false,
+  lastEnded: null,
 };
 
 audioBus.subscribe(s => {

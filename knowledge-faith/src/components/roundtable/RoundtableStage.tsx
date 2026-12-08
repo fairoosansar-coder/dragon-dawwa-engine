@@ -18,6 +18,8 @@ export interface RoundtableStageProps {
   onNext: () => void;
   onRestart: () => void;
   onJumpToSpeaker: (speaker: CastKey) => void;
+  /** Pause live broadcast before Hear Voice preview (player owns its own Audio). */
+  onPauseBroadcast?: () => void;
   /** Optional secondary controls (rate, FX, etc.) rendered under the main row. */
   secondaryControls?: React.ReactNode;
 }
@@ -39,6 +41,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
     onNext,
     onRestart,
     onJumpToSpeaker,
+    onPauseBroadcast,
     secondaryControls,
   } = props;
 
@@ -90,6 +93,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
           liveLevels={liveLevels}
           imranVoiceLabel={imranVoiceLabel}
           onJumpToSpeaker={onJumpToSpeaker}
+          onPauseBroadcast={onPauseBroadcast}
           speakerLabel={cast ? `${cast.name} is speaking` : orbState === 'paused' ? 'Broadcast paused' : 'Roundtable idle'}
         />
       </div>
@@ -141,6 +145,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
             liveLevels={liveLevels}
             imranVoiceLabel={imranVoiceLabel}
             onJumpToSpeaker={onJumpToSpeaker}
+            onPauseBroadcast={onPauseBroadcast}
             speakerLabel={cast ? `${cast.name} is speaking` : orbState === 'paused' ? 'Broadcast paused' : 'Roundtable idle'}
             compact
           />
@@ -216,6 +221,7 @@ function StageCanvas(props: {
   liveLevels?: boolean;
   imranVoiceLabel?: string;
   onJumpToSpeaker: (speaker: CastKey) => void;
+  onPauseBroadcast?: () => void;
   speakerLabel: string;
   compact?: boolean;
 }) {
@@ -238,6 +244,7 @@ function StageCanvas(props: {
     liveLevels,
     imranVoiceLabel,
     onJumpToSpeaker,
+    onPauseBroadcast,
     speakerLabel,
     compact,
   } = props;
@@ -344,7 +351,11 @@ function StageCanvas(props: {
               ) : null}
             </button>
             <div className="-mt-1">
-              <SeatMoreButton speaker={key} imranVoiceLabel={imranVoiceLabel} />
+              <SeatMoreButton
+                speaker={key}
+                imranVoiceLabel={imranVoiceLabel}
+                onPauseBroadcast={onPauseBroadcast}
+              />
             </div>
           </div>
         );

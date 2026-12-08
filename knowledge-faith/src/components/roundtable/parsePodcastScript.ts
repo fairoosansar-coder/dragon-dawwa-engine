@@ -1,12 +1,5 @@
+import { withoutVanakkam } from '../../engine/utils/tamilGreeting.ts';
 import type { CastKey, ScriptLine } from './types.ts';
-
-/** Strip Tamil Vanakkam greeting lines the player already drops. */
-function withoutVanakkam(script: string): string {
-  return script
-    .split('\n')
-    .filter(line => !/^\s*வணக்கம்\b/i.test(line))
-    .join('\n');
-}
 
 function detectSpeaker(line: string): { speaker: CastKey; text: string } {
   const upper = line.toUpperCase();
@@ -92,7 +85,10 @@ function detectSpeaker(line: string): { speaker: CastKey; text: string } {
   return { speaker, text: text.trim() };
 }
 
-/** Parse podcast_script text into typed lines (never throws). */
+/**
+ * Parse podcast_script into typed lines (never throws).
+ * Aligns with PodcastScriptPlayer: keep line count, scrub வணக்கம் in-place via withoutVanakkam.
+ */
 export function parsePodcastScript(script: string | null | undefined): ScriptLine[] {
   const spoken = withoutVanakkam(String(script ?? ''));
   if (!spoken.trim()) return [];
