@@ -26,7 +26,11 @@ import {
   isFemaleBannedBayanVoice,
 } from '../../engine/utils/episodeAudio.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
-import { elevenlabsConfigured, synthesizeHadithVoice } from '../elevenlabsTts.ts';
+import {
+  elevenlabsConfigured,
+  isElevenLabsSpeechEngine,
+  synthesizeHadithVoice,
+} from '../elevenlabsTts.ts';
 import { persistRoot } from '../persist.ts';
 import { stitchMp3Parts } from './ffmpegTools.ts';
 import {
@@ -514,8 +518,17 @@ export async function synthesizeBayanVoice(input: {
         voiceId: elVoiceId,
         modelId: 'eleven_v3',
         speed: speakRate,
+        signal: input.signal,
       });
-      if (el.audioBase64 && el.audioBase64.length > 32) {
+      if (input.signal?.aborted) {
+        throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      }
+      // Reject neural-stream offline tones — never cache as ElevenLabs when allowOffline is false.
+      if (
+        el.audioBase64
+        && el.audioBase64.length > 32
+        && isElevenLabsSpeechEngine(el.engine)
+      ) {
         const clip: BayanVoiceClip = {
           audioBase64: el.audioBase64,
           mimeType: el.mimeType || 'audio/mpeg',
@@ -530,7 +543,15 @@ export async function synthesizeBayanVoice(input: {
         writeCache(hash, clip);
         return clip;
       }
+      if (el.engine === 'neural-stream') {
+        console.warn(
+          `[bayan-tts] rejecting neural-stream tone as ElevenLabs role=${role}; falling back to Google`,
+        );
+      }
     } catch (err) {
+      if (input.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      }
       console.warn(
         `[bayan-tts] ElevenLabs failed (${err instanceof Error ? err.message.slice(0, 120) : 'error'}); falling back to Google`,
       );

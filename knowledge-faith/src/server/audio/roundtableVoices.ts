@@ -33,7 +33,11 @@ import {
 } from './ttsUtf8.ts';
 import { normalizeTextForTts } from './ttsNormalizer.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
-import { elevenlabsConfigured, synthesizeHadithVoice } from '../elevenlabsTts.ts';
+import {
+  elevenlabsConfigured,
+  isElevenLabsSpeechEngine,
+  synthesizeHadithVoice,
+} from '../elevenlabsTts.ts';
 import { stitchMonoWavBase64 } from '../wav.ts';
 import { stitchMp3Parts } from './ffmpegTools.ts';
 
@@ -475,6 +479,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
 
   if (elevenlabsConfigured()) {
     try {
+      throwIfAborted(input.signal);
       const el = await synthesizeHadithVoice({
         text: cleaned,
         lang,
@@ -482,8 +487,15 @@ export async function synthesizeRoundtableStudioVoice(input: {
         voiceId: cast.elevenLabsVoiceId,
         modelId: 'eleven_v3',
         speed: cast.google[lang]?.rate ?? 1,
+        signal: input.signal,
       });
-      if (el.audioBase64 && el.audioBase64.length > 32) {
+      throwIfAborted(input.signal);
+      // Reject neural-stream offline tones — fall through to Google / allowOffline guard.
+      if (
+        el.audioBase64
+        && el.audioBase64.length > 32
+        && isElevenLabsSpeechEngine(el.engine)
+      ) {
         return {
           audioBase64: el.audioBase64,
           mimeType: el.mimeType || 'audio/mpeg',
@@ -496,7 +508,15 @@ export async function synthesizeRoundtableStudioVoice(input: {
           cached: Boolean(el.cached),
         };
       }
+      if (el.engine === 'neural-stream') {
+        console.warn(
+          `[roundtable-tts] rejecting neural-stream tone as ElevenLabs seat=${cast.seat}; falling back to Google`,
+        );
+      }
     } catch (err) {
+      if (err instanceof RoundtableMixCancelledError || (err instanceof Error && err.name === 'AbortError')) {
+        throw new RoundtableMixCancelledError();
+      }
       console.warn(
         `[roundtable-tts] ElevenLabs failed seat=${cast.seat} (${err instanceof Error ? err.message.slice(0, 120) : 'error'}); falling back to Google`,
       );

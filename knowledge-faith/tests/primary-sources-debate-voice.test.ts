@@ -53,6 +53,14 @@ describe('primary source clients (mocked under NODE_TEST_CONTEXT)', () => {
     assert.equal(classifyDorarGrade('صحيح'), 'authentic');
   });
 
+  it('does not classify negated Dorar grades as authentic', () => {
+    assert.equal(classifyDorarGrade('ليس بصحيح'), 'weak');
+    assert.equal(classifyDorarGrade('غير صحيح'), 'weak');
+    assert.equal(classifyDorarGrade('ليس بثابت'), 'weak');
+    assert.equal(classifyDorarGrade('لا يصح'), 'weak');
+    assert.notEqual(classifyDorarGrade('ليس بصحيح'), 'authentic');
+  });
+
   it('parses Dorar HTML-in-JSON blocks into Arabic/Rawi/book/grade', () => {
     const html = `
       <div class="hadith">
@@ -195,11 +203,20 @@ describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => 
     const rtSrc = read('src/server/audio/roundtableVoices.ts');
     const premix = read('src/server/audio/roundtablePremix.ts');
     const pack = read('src/components/research/UnifiedStudioPack.tsx');
+    const elSrc = read('src/server/elevenlabsTts.ts');
     assert.match(bayanSrc, /synthesizeHadithVoice/);
     assert.match(bayanSrc, /eleven_v3/);
     assert.match(bayanSrc, /BAYAN_ELEVENLABS_NARRATOR_VOICE_ID/);
+    assert.match(bayanSrc, /isElevenLabsSpeechEngine/);
+    assert.match(bayanSrc, /signal:\s*input\.signal/);
+    assert.match(bayanSrc, /rejecting neural-stream/);
     assert.match(rtSrc, /synthesizeHadithVoice/);
     assert.match(rtSrc, /elevenLabsVoiceId/);
+    assert.match(rtSrc, /isElevenLabsSpeechEngine/);
+    assert.match(rtSrc, /signal:\s*input\.signal/);
+    assert.match(rtSrc, /rejecting neural-stream/);
+    assert.match(elSrc, /isElevenLabsSpeechEngine/);
+    assert.match(elSrc, /signal\?: AbortSignal/);
     assert.match(premix, /elevenlabs-parallel-premix/);
     assert.match(premix, /rt-premix-v9-elevenlabs-match-live-play/);
     assert.match(pack, /same ElevenLabs voice identity/);

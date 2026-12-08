@@ -95,6 +95,12 @@ function decodeBasicEntities(text: string): string {
 export function classifyDorarGrade(grade: string | null | undefined): DorarGradeFlag {
   const g = String(grade || '').trim();
   if (!g) return 'unknown';
+  // Negated authenticity first — "ليس بصحيح" / "غير صحيح" must never match as authentic.
+  if (
+    /ليس\s*ب?صحيح|غير\s*صحيح|لا\s*يصح|ليس\s*ب?ثابت|غير\s*ثابت|not\s+authentic|not\s+sahih|unauthentic/i.test(g)
+  ) {
+    return 'weak';
+  }
   if (/موضوع|مكذوب|fabricat|forged|false/i.test(g)) return 'fabricated';
   if (/ضعيف\s*جدا|واهي|منكر|مطروح|weak|da['’]?if/i.test(g)) return 'weak';
   if (/حسن|hasan/i.test(g) && !/صحيح/i.test(g)) return 'hasan';
