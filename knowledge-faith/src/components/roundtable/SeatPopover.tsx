@@ -26,7 +26,10 @@ export function SeatMoreButton({
   const panelId = useId();
   const hoverTimer = useRef<number | null>(null);
   const bus = useAudioBus();
-  const playingPreview = bus.channel === 'preview' && bus.state === 'speaking' && bus.key === `preview:${speaker}`;
+  const voiceName =
+    speaker === 'Shaykh Imran al-Hasani' && imranVoiceLabel ? imranVoiceLabel : cast.geminiVoice;
+  const previewKey = `preview:${speaker}:${voiceName}`;
+  const playingPreview = bus.channel === 'preview' && bus.state === 'speaking' && bus.key === previewKey;
 
   useEffect(() => {
     if (!open) return;
@@ -57,17 +60,15 @@ export function SeatMoreButton({
     onPauseBroadcast?.();
     audioBus.pauseAll();
     const text = PREVIEW;
-    const voiceName =
-      speaker === 'Shaykh Imran al-Hasani' && imranVoiceLabel ? imranVoiceLabel : cast.geminiVoice;
     try {
       await audioBus.play(
         'preview',
-        `preview:${speaker}`,
+        previewKey,
         () => fetchStudioTts(text, speaker, voiceName),
         { speaker, speechText: text },
       );
     } catch {
-      await audioBus.speakText('preview', `preview:${speaker}`, text, speaker);
+      await audioBus.speakText('preview', previewKey, text, speaker);
     }
   };
 
