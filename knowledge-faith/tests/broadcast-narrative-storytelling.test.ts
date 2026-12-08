@@ -47,7 +47,7 @@ describe('broadcast narrative storytelling (Stage-2)', () => {
     assert.match(native, /LOGICAL_DISCOVERY_ARC/);
     assert.match(service, /LOGICAL_DISCOVERY_ARC/);
     assert.match(service, /AGENT07_ORATOR_BAYAN_CRAFT/);
-    assert.match(service, /seven-agent-v11/);
+    assert.match(service, /seven-agent-v12/);
   });
 
   it('orders the deterministic fallback as Logical Discovery Arc, not agent roll-call', () => {

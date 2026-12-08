@@ -47,12 +47,14 @@ export interface AgentRegistryEntry {
   elevenLabsName: string;
   /**
    * Google Cloud TTS profiles for Card B 8-Voice Roundtable (en/ta/si).
-   * Card A Bayan stays on ElevenLabs and does not read these.
+   * Male seats: Wavenet-B/D / Standard-B (+ Neural2 male EN).
+   * Female seats: Wavenet-A/C / Standard-A (+ Neural2 female EN).
+   * Pitch −3.0…+0.5 (♂) / −1.0…+1.0 (♀); rate 0.90–1.03 (♂) / 0.95–1.02 (♀).
    */
   googleCloud: {
     en: { voiceName: string; fallbackVoiceName: string; rate: number; pitch: number };
     ta: { voiceName: string; fallbackVoiceName: string; rate: number; pitch: number };
-    si: { voiceName: string; rate: number; pitch: number };
+    si: { voiceName: string; fallbackVoiceName?: string; rate: number; pitch: number };
   };
   /** Extra match tokens for speaker → seat resolution (legacy aliases included). */
   matchTokens: readonly string[];
@@ -95,9 +97,9 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: HOST_ELEVENLABS_VOICE_ID,
     elevenLabsName: 'Brother Feroz',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Charon', fallbackVoiceName: 'en-US-Neural2-D', rate: 1.0, pitch: -0.5 },
+      en: { voiceName: 'en-US-Neural2-D', fallbackVoiceName: 'en-US-Standard-B', rate: 1.0, pitch: -0.5 },
       ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 1.0, pitch: -0.5 },
-      si: { voiceName: 'Puck', rate: 1.0, pitch: -0.5 },  // Gemini-TTS si-LK (no Classic Standard catalog)
+      si: { voiceName: 'si-LK-Standard-B', fallbackVoiceName: 'Puck', rate: 1.0, pitch: -0.5 },
     },
     matchTokens: ['feroz', 'host', 'anchor', 'moderator', 'brother'],
   },
@@ -134,9 +136,9 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: 'pFZP5JQG7iQjIQuC4Bku',
     elevenLabsName: 'Dr. Layla al-Kasimi',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Kore', fallbackVoiceName: 'en-US-Neural2-C', rate: 1.02, pitch: 0.8 },
+      en: { voiceName: 'en-US-Neural2-C', fallbackVoiceName: 'en-US-Standard-C', rate: 1.02, pitch: 0.8 },
       ta: { voiceName: 'ta-IN-Wavenet-A', fallbackVoiceName: 'ta-IN-Standard-A', rate: 1.02, pitch: 0.8 },
-      si: { voiceName: 'Kore', rate: 1.02, pitch: 0.8 },  // Gemini-TTS si-LK
+      si: { voiceName: 'si-LK-Standard-A', fallbackVoiceName: 'Kore', rate: 1.02, pitch: 0.8 },
     },
     matchTokens: ['layla', 'kasimi', 'qasimi', 'quran', 'tafsir'],
   },
@@ -173,9 +175,9 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: 'onwK4e9ZLuTAKqWW03F9',
     elevenLabsName: 'Dr. Tariq al-Mansoor',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Fenrir', fallbackVoiceName: 'en-US-Neural2-J', rate: 0.98, pitch: -1.5 },
+      en: { voiceName: 'en-US-Neural2-J', fallbackVoiceName: 'en-US-Standard-D', rate: 0.98, pitch: -1.5 },
       ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.98, pitch: -1.5 },
-      si: { voiceName: 'Fenrir', rate: 0.98, pitch: -1.5 },  // Gemini-TTS si-LK
+      si: { voiceName: 'si-LK-Standard-B', fallbackVoiceName: 'Fenrir', rate: 0.98, pitch: -1.5 },
     },
     matchTokens: ['tariq', 'mansoor', 'hadith', 'sunnah', 'takhrij', 'seerah'],
   },
@@ -212,9 +214,9 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: 'JBFqnCBsd6RMkjVDRZzb',
     elevenLabsName: 'Shaykh Imran al-Hasani',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Orus', fallbackVoiceName: 'en-US-Neural2-I', rate: 0.96, pitch: -1.0 },
-      ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.96, pitch: -1.0 },
-      si: { voiceName: 'Orus', rate: 0.96, pitch: -1.0 },  // Gemini-TTS si-LK
+      en: { voiceName: 'en-US-Neural2-I', fallbackVoiceName: 'en-US-Standard-I', rate: 0.96, pitch: -1.0 },
+      ta: { voiceName: 'ta-IN-Wavenet-D', fallbackVoiceName: 'ta-IN-Wavenet-B', rate: 0.96, pitch: -1.0 },
+      si: { voiceName: 'si-LK-Standard-B', fallbackVoiceName: 'Orus', rate: 0.96, pitch: -1.0 },
     },
     matchTokens: ['imran', 'hasani', 'isnad', 'rijal', 'jarh', 'sheikh imran', 'shaykh imran'],
   },
@@ -251,9 +253,9 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: 'pqHfZKP75CvOlQylNhV4',
     elevenLabsName: 'Shaykh Farhan al-Rashed',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Puck', fallbackVoiceName: 'en-US-Neural2-D', rate: 0.94, pitch: -2.5 },
-      ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.94, pitch: -2.5 },
-      si: { voiceName: 'Charon', rate: 0.94, pitch: -2.0 },  // Gemini-TTS si-LK
+      en: { voiceName: 'en-US-Neural2-D', fallbackVoiceName: 'en-US-Standard-B', rate: 0.90, pitch: -3.0 },
+      ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.90, pitch: -3.0 },
+      si: { voiceName: 'si-LK-Standard-B', fallbackVoiceName: 'Charon', rate: 0.90, pitch: -3.0 },
     },
     matchTokens: ['farhan', 'rashed', 'fiqh', 'usul', 'consensus', 'mantiq'],
   },
@@ -290,9 +292,9 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: 'Xb7hH8MSUJpSbSDYk0k2',
     elevenLabsName: 'Dr. Amina al-Kindi',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Aoede', fallbackVoiceName: 'en-US-Neural2-F', rate: 1.04, pitch: 1.0 },
-      ta: { voiceName: 'ta-IN-Wavenet-A', fallbackVoiceName: 'ta-IN-Standard-A', rate: 1.04, pitch: 1.0 },
-      si: { voiceName: 'Aoede', rate: 1.04, pitch: 1.0 },  // Gemini-TTS si-LK
+      en: { voiceName: 'en-US-Neural2-F', fallbackVoiceName: 'en-US-Standard-F', rate: 1.00, pitch: 1.0 },
+      ta: { voiceName: 'ta-IN-Wavenet-C', fallbackVoiceName: 'ta-IN-Wavenet-A', rate: 1.00, pitch: 1.0 },
+      si: { voiceName: 'si-LK-Standard-A', fallbackVoiceName: 'Aoede', rate: 1.00, pitch: 1.0 },
     },
     matchTokens: ['amina', 'kindi', 'maqasid', 'linguistic', 'morphology'],
   },
@@ -329,9 +331,9 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: 'EXAVITQu4vr4xnSDxMaL',
     elevenLabsName: 'Dr. Zainab al-Mubarak',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Zephyr', fallbackVoiceName: 'en-US-Neural2-E', rate: 1.0, pitch: 0.3 },
-      ta: { voiceName: 'ta-IN-Wavenet-A', fallbackVoiceName: 'ta-IN-Standard-A', rate: 1.0, pitch: 0.3 },
-      si: { voiceName: 'Zephyr', rate: 1.0, pitch: 0.3 },  // Gemini-TTS si-LK
+      en: { voiceName: 'en-US-Neural2-E', fallbackVoiceName: 'en-US-Standard-E', rate: 0.97, pitch: -0.2 },
+      ta: { voiceName: 'ta-IN-Wavenet-A', fallbackVoiceName: 'ta-IN-Standard-A', rate: 0.97, pitch: -0.2 },
+      si: { voiceName: 'si-LK-Standard-A', fallbackVoiceName: 'Zephyr', rate: 0.97, pitch: -0.2 },
     },
     matchTokens: ['zainab', 'mubarak', 'science', 'foresight', 'empirical'],
   },
@@ -368,9 +370,9 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: 'nPczCjzI2devNBz1zQrb',
     elevenLabsName: 'Shaykh Yusuf al-Azhari',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Schedar', fallbackVoiceName: 'en-US-Neural2-J', rate: 0.95, pitch: -2.0 },
-      ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.95, pitch: -2.0 },
-      si: { voiceName: 'Leda', rate: 0.95, pitch: -1.2 },  // Gemini-TTS si-LK
+      en: { voiceName: 'en-US-Neural2-J', fallbackVoiceName: 'en-US-Standard-J', rate: 0.92, pitch: -2.5 },
+      ta: { voiceName: 'ta-IN-Wavenet-D', fallbackVoiceName: 'ta-IN-Wavenet-B', rate: 0.92, pitch: -2.5 },
+      si: { voiceName: 'si-LK-Standard-B', fallbackVoiceName: 'Charon', rate: 0.92, pitch: -2.5 },
     },
     matchTokens: ['yusuf', 'azhari', 'bayan', 'synthesis', 'sheikh yusuf', 'shaykh yusuf'],
   },

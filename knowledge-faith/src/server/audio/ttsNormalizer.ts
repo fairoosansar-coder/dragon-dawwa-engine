@@ -96,6 +96,18 @@ function toTtsLang(lang: Lang | string | undefined): TtsNormalizeLang {
   return 'en';
 }
 
+/** Percentages → spoken form (never "percent" English leak in ta/si). */
+export function normalizePercentageForSpeech(text: string, lang: TtsNormalizeLang): string {
+  return text.replace(
+    /(\d{1,3}(?:[.,]\d+)?)\s*%/g,
+    (_m, num: string) => {
+      if (lang === 'ta') return `${num} சதவீதம்`;
+      if (lang === 'si') return `${num} ප්‍රතිශතය`;
+      return `${num} percent`;
+    },
+  );
+}
+
 /** Surah:Ayah locator → spoken form (never clock-time reading). */
 export function normalizeSurahAyahForSpeech(text: string, lang: TtsNormalizeLang): string {
   return text.replace(
@@ -191,10 +203,11 @@ export function normalizeTextForTts(raw: string, lang: Lang | string | undefined
   });
 
   // Names first so "Sahih al-Bukhari 7563" keeps the full collection title,
-  // then Surah:Ayah / Hadith number speech (never clock-time).
+  // then Surah:Ayah / Hadith / percentage speech (never clock-time).
   text = normalizeIslamicNamesForSpeech(text, target);
   text = normalizeSurahAyahForSpeech(text, target);
   text = normalizeHadithNumberForSpeech(text, target);
+  text = normalizePercentageForSpeech(text, target);
 
   text = text.replace(/\u0000ARAB(\d+)\u0000/g, (_m, idx: string) => arabicHold[Number(idx)] ?? '');
   return text.replace(/\s+/g, ' ').trim();

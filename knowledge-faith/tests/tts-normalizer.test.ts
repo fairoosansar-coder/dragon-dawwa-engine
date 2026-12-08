@@ -71,10 +71,16 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     assert.equal(ARABIC_TTS_VOICE.fallback, 'ar-XA-Standard-B');
     assert.equal(ARABIC_TTS_VOICE.speakingRate, 0.85);
     assert.equal(ARABIC_TTS_VOICE.pitch, -2.0);
-    assert.equal(BAYAN_ELEVENLABS_TIMEOUT_MS, 12_000);
+    assert.equal(BAYAN_ELEVENLABS_TIMEOUT_MS, 0);
   });
 
-  it('strips expressive cues and chunks Google Bayan fallback by UTF-8 budget', () => {
+  it('speaks percentages in ta/si before TTS', () => {
+    assert.match(normalizeTextForTts('Zakat is 2.5% of wealth.', 'ta'), /2\.5 சதவீதம்/);
+    assert.match(normalizeTextForTts('Zakat is 2.5% of wealth.', 'si'), /2\.5 ප්‍රතිශතය/);
+    assert.match(normalizeTextForTts('Zakat is 2.5% of wealth.', 'en'), /2\.5 percent/);
+  });
+
+  it('strips expressive cues and chunks Google Bayan speech by UTF-8 budget', () => {
     const bayan = read('src/server/audio/bayanVoices.ts');
     assert.match(bayan, /prepSpokenBroadcastProsody/);
     assert.match(bayan, /chunkSpeechForGoogleTts/);
@@ -82,6 +88,7 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     assert.match(bayan, /stitchMp3Parts/);
     assert.match(bayan, /concat.*-safe|'-f',\s*'concat'/);
     assert.equal(/Buffer\.concat\(mp3Parts\)/.test(bayan), false);
+    assert.match(bayan, /BAYAN_GOOGLE_VOICES|assertMaleOnlyBayanVoice/);
   });
 
   it('does not treat per-attempt TTS timeouts as client cancel', () => {
@@ -104,8 +111,8 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     assert.match(bayanPkg, /mapWithConcurrency/);
     assert.match(bayanPkg, /synthesizeArabicVerseClip/);
     assert.match(bayanPkg, /normalizeTextForTts/);
-    assert.match(bayanVoices, /BAYAN_ELEVENLABS_TIMEOUT_MS/);
-    assert.match(bayanVoices, /synthesizeBayanGoogleCloudFallback/);
+    assert.match(bayanVoices, /BAYAN_GOOGLE_VOICES|synthesizeBayanGoogleCloud/);
+    assert.match(bayanVoices, /assertMaleOnlyBayanVoice/);
     assert.match(pack, /fetchBayanMix|fetchRoundtableMix/);
     assert.match(pack, /Preparing continuous audio|தொடர்ச்சியான ஒலி/);
     assert.equal(/startBayanLineByLine|startRoundtableLineByLine/.test(pack), false);

@@ -88,12 +88,13 @@ export async function generateJsonWithModels<T>(
   schema: Schema,
   models: readonly string[],
   signal?: AbortSignal,
-  options?: { perModelTimeoutMs?: number; overallBudgetMs?: number },
+  options?: { perModelTimeoutMs?: number; overallBudgetMs?: number; temperature?: number },
 ): Promise<{ value: T; model: string }> {
   const ai = client();
   let preferredError: unknown;
   const preferredPerModelMs = Math.max(5_000, options?.perModelTimeoutMs ?? 30_000);
   const overallBudgetMs = options?.overallBudgetMs;
+  const temperature = typeof options?.temperature === 'number' ? options.temperature : 0.2;
   const budgetStartedAt = Date.now();
   const seed = (models.length ? models : TEXT_MODELS).map(item => sanitizeGeminiModel(item)).filter(Boolean);
   const candidates = [...seed];
@@ -129,7 +130,7 @@ export async function generateJsonWithModels<T>(
           config: {
             responseMimeType: 'application/json',
             responseSchema: schema,
-            temperature: 0.2,
+            temperature,
             abortSignal,
           },
         });

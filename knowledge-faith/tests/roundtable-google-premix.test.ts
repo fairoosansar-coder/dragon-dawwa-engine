@@ -21,19 +21,18 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 
 describe('Roundtable Google Cloud TTS + parallel premix', () => {
-  it('keeps Card A on ElevenLabs and Card B on Google voice map', () => {
-    assert.equal(bayanTtsRouteSummary('en').primary, 'elevenlabs');
-    assert.equal(bayanTtsRouteSummary('ta').primary, 'elevenlabs');
-    assert.equal(bayanTtsRouteSummary('si').primary, 'elevenlabs');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-B');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['05'].google.ta.voiceName, 'ta-IN-Wavenet-A');
-    // SI has no Classic Standard catalog — Card B uses Gemini-TTS prebuilt names.
-    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'Puck');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'Kore');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.si.voiceName, 'Leda');
-    assert.match(ROUNDTABLE_STUDIO_CAST['01'].google.en.voiceName, /Chirp3-HD/);
+  it('keeps Card A + Card B on Google Cloud TTS gender-locked voice map', () => {
+    assert.equal(bayanTtsRouteSummary('en').primary, 'google');
+    assert.equal(bayanTtsRouteSummary('ta').primary, 'google');
+    assert.equal(bayanTtsRouteSummary('si').primary, 'google');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-D');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['05'].google.ta.voiceName, 'ta-IN-Wavenet-C');
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'si-LK-Standard-B');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'si-LK-Standard-A');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.si.voiceName, 'si-LK-Standard-B');
+    assert.match(ROUNDTABLE_STUDIO_CAST['01'].google.en.voiceName, /Neural2-C/);
     assert.equal(ROUNDTABLE_TTS_CONCURRENCY, 5);
-    assert.ok(['google', 'elevenlabs'].includes(roundtableTtsRouteSummary('en').primary));
+    assert.equal(roundtableTtsRouteSummary('en').primary, 'google');
   });
 
   it('mapWithConcurrency preserves order at concurrency 5', async () => {
@@ -86,17 +85,19 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.match(premix, /offline-synth|skipping durable cache/);
     assert.match(pack, /roundtablePremixRef/);
     assert.match(pack, /Invalidate any previous episode|roundtablePremixRef\.current = null/);
-    // Card A may mention Gemini-TTS only as the post-12s Google fallback path.
-    assert.match(bayan, /synthesizeBayanGoogleCloudFallback|BAYAN_ELEVENLABS_TIMEOUT_MS/);
-    assert.match(bayan, /ELEVENLABS_BAYAN_MODEL_ID|eleven_v3/);
-    // Chirp3 attempts must omit speakingRate/pitch so primary EN voices are not rejected.
+    // Card A is 100% Google Cloud TTS (male-only map).
+    assert.match(bayan, /synthesizeBayanGoogleCloud|BAYAN_GOOGLE_VOICES/);
+    assert.match(bayan, /assertMaleOnlyBayanVoice/);
+    assert.match(bayan, /ta-IN-Wavenet-D|en-US-Neural2-J|si-LK-Standard-B/);
+    // Chirp3 attempts must omit speakingRate/pitch so fallback EN voices are not rejected.
     assert.match(rtVoices, /Chirp3-HD rejects speakingRate\/pitch|buildGoogleAttempts/);
     assert.match(rtVoices, /RoundtableMixCancelledError/);
-    // Card B SI routes through Gemini-TTS (not Classic Standard-A/B).
+    // Card B SI prefers Classic Standard-A/B with Gemini-TTS prebuilt fallback.
     assert.match(rtVoices, /synthesizeGoogleGeminiSiSeat|gemini-2\.5-flash-tts/);
-    assert.match(rtVoices, /SI: Gemini-TTS only/);
-    // SI rescue: Gemini AI narrate when Cloud TTS + ElevenLabs fail.
+    assert.match(rtVoices, /si-LK-Standard|isGeminiPrebuiltVoice/);
+    // Gemini AI narrate rescue when Cloud TTS fails — never ElevenLabs speech.
     assert.match(rtVoices, /synthesizeGeminiAiSeat|Gemini AI narrate/);
+    assert.equal(/falling back to ElevenLabs|synthesizeElevenV3Voice/.test(rtVoices), false);
     assert.match(premix, /speechComplete|soft-skipped\|silence pad/);
     assert.match(premix, /poolAbort|AbortSignal\.any/);
     assert.match(premix, /GEMINI_CLOUD_TTS_MAX_INPUT_BYTES|lang === 'si'/);
@@ -135,6 +136,7 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
       offline: process.env.DD_BAYAN_OFFLINE_TTS,
       googleTts: process.env.GOOGLE_TTS_API_KEY,
       googleApi: process.env.GOOGLE_API_KEY,
+      gemini: process.env.GEMINI_API_KEY,
       eleven: process.env.ELEVENLABS_API_KEY,
       leven: process.env.LEVENLABS_API_KEY,
       elevenAlt: process.env.ELEVEN_LABS_API_KEY,
@@ -142,6 +144,7 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     process.env.DD_BAYAN_OFFLINE_TTS = '1';
     delete process.env.GOOGLE_TTS_API_KEY;
     delete process.env.GOOGLE_API_KEY;
+    delete process.env.GEMINI_API_KEY;
     delete process.env.ELEVENLABS_API_KEY;
     delete process.env.LEVENLABS_API_KEY;
     delete process.env.ELEVEN_LABS_API_KEY;
@@ -188,6 +191,7 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
       restore('DD_BAYAN_OFFLINE_TTS', prev.offline);
       restore('GOOGLE_TTS_API_KEY', prev.googleTts);
       restore('GOOGLE_API_KEY', prev.googleApi);
+      restore('GEMINI_API_KEY', prev.gemini);
       restore('ELEVENLABS_API_KEY', prev.eleven);
       restore('LEVENLABS_API_KEY', prev.leven);
       restore('ELEVEN_LABS_API_KEY', prev.elevenAlt);

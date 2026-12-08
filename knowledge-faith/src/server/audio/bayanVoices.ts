@@ -1,9 +1,8 @@
 /**
- * Card A — Agent 07 Meditative Bayan single-voice TTS.
- * EN / TA / SI → ElevenLabs primary (`ELEVENLABS_BAYAN_MODEL_ID` || eleven_v3)
- * with automatic fast Google Cloud TTS fallback when ElevenLabs exceeds 12s or errors.
- * One expressive narrator (Brian / Shaykh Yusuf); presenter role maps to the
- * same narrator voice so leftover dual-voice segments never split cast.
+ * Card A — Agent 07 Meditative Bayan TTS.
+ * 100% Google Cloud TTS for speech (ta-IN / si-LK / en-US).
+ * Dual male cast: chapter-heading Presenter + deep meditative Narrator.
+ * ElevenLabs is NEVER used for Bayan speech (SFX beds/chimes only elsewhere).
  */
 
 import { createHash } from 'node:crypto';
@@ -19,11 +18,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { toLang, type Lang } from '../../shared/sources.ts';
 import {
-  prepBayanElevenV3Speech,
   prepSpokenBroadcastProsody,
   type BayanVoiceRole,
 } from '../../shared/research/bayanAudio.ts';
-import { elevenlabsConfigured } from '../elevenlabsTts.ts';
+import {
+  assertMaleOnlyBayanVoice,
+  isFemaleBannedBayanVoice,
+} from '../../engine/utils/episodeAudio.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
 import { persistRoot } from '../persist.ts';
 import {
@@ -36,9 +37,10 @@ import {
   STUDIO_TTS_MAX_CHARS,
   chunkSpeechForGoogleTts,
 } from './ttsUtf8.ts';
+import { normalizeTextForTts } from './ttsNormalizer.ts';
 import { stitchMonoWavBase64 } from '../wav.ts';
 
-export type BayanTtsProvider = 'elevenlabs' | 'google' | 'offline-synth';
+export type BayanTtsProvider = 'google' | 'offline-synth';
 
 export interface BayanVoiceClip {
   audioBase64: string;
@@ -52,47 +54,70 @@ export interface BayanVoiceClip {
   cached: boolean;
 }
 
-const DEFAULT_PRESENTER_VOICE = 'iP95p4xoKVk53GoZ742B'; // Chris
-const DEFAULT_NARRATOR_VOICE = 'nPczCjzI2devNBz1zQrb'; // Brian
-const DEFAULT_BAYAN_MODEL = 'eleven_v3';
-/** Hard ceiling for Card A ElevenLabs — then fall through to Google Cloud TTS. */
-export const BAYAN_ELEVENLABS_TIMEOUT_MS = 12_000;
+export interface BayanGoogleRoleVoice {
+  primary: string;
+  fallback?: string;
+  languageCode: string;
+  rate: number;
+  pitch: number;
+}
 
-const BAYAN_GOOGLE_VOICES: Record<
-  Lang,
-  { primary: string; fallback: string; languageCode: string; rate: number; pitch: number }
+/**
+ * Exact Card A Google voice map from product brief.
+ * Presenter = chapter heading; Narrator = deep meditative Bayan body.
+ */
+export const BAYAN_GOOGLE_VOICES: Record<
+  BayanVoiceRole,
+  Record<Lang, BayanGoogleRoleVoice>
 > = {
-  en: {
-    primary: 'en-US-Neural2-J',
-    fallback: 'en-US-Standard-J',
-    languageCode: 'en-US',
-    rate: 0.92,
-    pitch: -1.0,
+  presenter: {
+    ta: {
+      primary: 'ta-IN-Wavenet-B',
+      fallback: 'ta-IN-Standard-B',
+      languageCode: 'ta-IN',
+      rate: 0.94,
+      pitch: -1.0,
+    },
+    si: {
+      primary: 'si-LK-Standard-B',
+      languageCode: 'si-LK',
+      rate: 0.94,
+      pitch: -1.0,
+    },
+    en: {
+      primary: 'en-US-Neural2-D',
+      fallback: 'en-US-Chirp3-HD-Orus',
+      languageCode: 'en-US',
+      rate: 0.95,
+      pitch: -1.0,
+    },
   },
-  ta: {
-    primary: 'ta-IN-Wavenet-B',
-    fallback: 'ta-IN-Standard-B',
-    languageCode: 'ta-IN',
-    rate: 0.92,
-    pitch: -1.0,
-  },
-  si: {
-    primary: 'Leda',
-    fallback: 'Puck',
-    languageCode: 'si-LK',
-    rate: 0.92,
-    pitch: -1.0,
+  narrator: {
+    ta: {
+      primary: 'ta-IN-Wavenet-D',
+      fallback: 'ta-IN-Wavenet-B',
+      languageCode: 'ta-IN',
+      rate: 0.88,
+      pitch: -2.5,
+    },
+    si: {
+      primary: 'si-LK-Standard-B',
+      languageCode: 'si-LK',
+      rate: 0.87,
+      pitch: -2.8,
+    },
+    en: {
+      primary: 'en-US-Neural2-J',
+      fallback: 'en-US-Chirp3-HD-Charon',
+      languageCode: 'en-US',
+      rate: 0.89,
+      pitch: -2.5,
+    },
   },
 };
 
-function resolveElevenLabsApiKey(): string {
-  return (
-    process.env.ELEVENLABS_API_KEY
-    ?? process.env.LEVENLABS_API_KEY
-    ?? process.env.ELEVEN_LABS_API_KEY
-    ?? ''
-  ).trim();
-}
+/** @deprecated ElevenLabs no longer serves Card A speech — kept for test/import compatibility. */
+export const BAYAN_ELEVENLABS_TIMEOUT_MS = 0;
 
 function resolveGoogleTtsApiKey(): string {
   return (
@@ -103,47 +128,25 @@ function resolveGoogleTtsApiKey(): string {
 }
 
 export function bayanModelId(): string {
-  return (process.env.ELEVENLABS_BAYAN_MODEL_ID || DEFAULT_BAYAN_MODEL).trim() || DEFAULT_BAYAN_MODEL;
+  return 'google-cloud-tts';
 }
 
+/** Legacy Presenter ElevenLabs id — Card A speech is Google-only. */
 export function bayanPresenterVoiceId(): string {
-  return (process.env.ELEVENLABS_PRESENTER_VOICE_ID || DEFAULT_PRESENTER_VOICE).trim();
+  return BAYAN_GOOGLE_VOICES.presenter.en.primary;
 }
 
+/** Legacy Narrator ElevenLabs id — Card A speech is Google-only. */
 export function bayanNarratorVoiceId(): string {
-  return (process.env.ELEVENLABS_BAYAN_VOICE_ID || DEFAULT_NARRATOR_VOICE).trim();
+  return BAYAN_GOOGLE_VOICES.narrator.en.primary;
 }
 
-export function bayanVoiceIdForRole(role: BayanVoiceRole): string {
-  // Single-voice Bayan — always narrator (Brian), even if a legacy presenter segment appears.
-  void role;
-  return bayanNarratorVoiceId();
+export function bayanVoiceIdForRole(role: BayanVoiceRole, lang: Lang = 'en'): string {
+  return BAYAN_GOOGLE_VOICES[role][lang].primary;
 }
 
-function elevenSpeakRate(role: BayanVoiceRole, requested?: number): number {
-  if (typeof requested === 'number' && Number.isFinite(requested) && requested > 0) {
-    return Math.min(1.2, Math.max(0.7, requested));
-  }
-  return role === 'narrator' ? 0.92 : 1;
-}
-
-function voiceSettingsForRole(role: BayanVoiceRole, speakRate: number) {
-  if (role === 'presenter') {
-    return {
-      stability: 0.52,
-      similarity_boost: 0.78,
-      style: 0.25,
-      use_speaker_boost: true,
-      speed: speakRate,
-    };
-  }
-  return {
-    stability: 0.4,
-    similarity_boost: 0.78,
-    style: 0.4,
-    use_speaker_boost: true,
-    speed: speakRate,
-  };
+export function bayanGoogleProfile(role: BayanVoiceRole, lang: Lang): BayanGoogleRoleVoice {
+  return BAYAN_GOOGLE_VOICES[role][lang];
 }
 
 function cacheDir(): string {
@@ -168,6 +171,9 @@ function readCache(hash: string): BayanVoiceClip | null {
     if (!existsSync(file)) return null;
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as BayanVoiceClip;
     if (parsed?.audioBase64 && parsed.audioBase64.length > 32) {
+      if (isFemaleBannedBayanVoice(parsed.voiceId) || isFemaleBannedBayanVoice(parsed.modelId)) {
+        return null;
+      }
       return { ...parsed, cached: true };
     }
   } catch {
@@ -184,7 +190,6 @@ function writeCache(hash: string, entry: BayanVoiceClip): void {
   }
 }
 
-/** Honor client cancel AND a hard upstream timeout (routes always pass cancel.signal). */
 function signalWithTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {
   const timeout = AbortSignal.timeout(ms);
   if (!signal) return timeout;
@@ -205,7 +210,7 @@ async function stitchMp3Parts(
   if (parts.length === 1) return parts[0]!;
   if (!ffmpegAvailable()) {
     console.warn(
-      '[bayan-tts] ffmpeg unavailable — cannot stitch multi-chunk Google MP3 fallback',
+      '[bayan-tts] ffmpeg unavailable — cannot stitch multi-chunk Google MP3',
     );
     return null;
   }
@@ -303,99 +308,32 @@ function offlineSynthWav(durationSec = 1.1, hz = 196): BayanVoiceClip {
   };
 }
 
-async function synthesizeElevenV3(input: {
-  text: string;
-  role: BayanVoiceRole;
-  lang: Lang;
-  speakRate: number;
-  signal?: AbortSignal;
-}): Promise<BayanVoiceClip | null> {
-  const apiKey = resolveElevenLabsApiKey();
-  if (!elevenlabsConfigured(apiKey)) return null;
-  const voiceId = bayanVoiceIdForRole(input.role);
-  const modelId = bayanModelId();
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
-    voiceId,
-  )}?output_format=mp3_44100_128`;
-  try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'xi-api-key': apiKey,
-        Accept: 'audio/mpeg',
-      },
-      signal: signalWithTimeout(input.signal, BAYAN_ELEVENLABS_TIMEOUT_MS),
-      body: JSON.stringify({
-        text: input.text,
-        model_id: modelId,
-        language_code: input.lang,
-        voice_settings: voiceSettingsForRole(input.role, input.speakRate),
-      }),
-    });
-    if (!res.ok) {
-      console.warn(
-        `[bayan-tts] ElevenLabs ${modelId} HTTP ${res.status} role=${input.role} lang=${input.lang}`,
-      );
-      return null;
-    }
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 64) return null;
-    console.info(
-      `[bayan-tts] provider=elevenlabs model=${modelId} role=${input.role} lang=${input.lang} voice=${voiceId}`,
-    );
-    return {
-      audioBase64: buf.toString('base64'),
-      mimeType: 'audio/mpeg',
-      provider: 'elevenlabs',
-      modelId,
-      voiceId,
-      role: input.role,
-      lang: input.lang,
-      speakRate: input.speakRate,
-      cached: false,
-    };
-  } catch (err) {
-    // Client cancel → abort the whole Bayan package.
-    if (input.signal?.aborted) {
-      throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-    }
-    // 12s hard ceiling / network abort → fall through to Google Cloud TTS.
-    const name = String((err as { name?: string })?.name || '');
-    if (
-      name === 'AbortError'
-      || name === 'TimeoutError'
-      || /aborted|The operation was aborted|timeout/i.test(
-        err instanceof Error ? err.message : String(err),
-      )
-    ) {
-      console.warn(
-        `[bayan-tts] ElevenLabs exceeded ${BAYAN_ELEVENLABS_TIMEOUT_MS}ms or aborted — trying Google Cloud TTS`,
-      );
-      return null;
-    }
-    console.warn(
-      `[bayan-tts] ElevenLabs error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
-    );
-    return null;
-  }
-}
-
 /**
- * Synthesize one Bayan segment — ElevenLabs for en/ta/si (no Google si-LK branch).
+ * Offline beep fixtures require DD_BAYAN_OFFLINE_TTS.
+ * An explicit allowOffline flag alone must NEVER bypass the env gate (production safety).
  */
 export function bayanOfflineTtsAllowed(explicit?: boolean): boolean {
-  if (explicit === true) return true;
+  void explicit;
   const flag = String(process.env.DD_BAYAN_OFFLINE_TTS || '').trim().toLowerCase();
   return flag === '1' || flag === 'true' || flag === 'yes';
 }
 
+function voiceAttemptList(profile: BayanGoogleRoleVoice): string[] {
+  const names = [profile.primary, profile.fallback].filter(
+    (v): v is string => Boolean(v && v.trim()),
+  );
+  return [...new Set(names)];
+}
+
+function isChirpVoice(voiceName: string): boolean {
+  return /Chirp3/i.test(voiceName);
+}
+
 /**
- * Fast Google Cloud TTS rescue when ElevenLabs times out (12s) or errors.
- * TA/EN use Classic Wavenet/Neural2; SI uses Gemini-TTS prebuilts (no Classic catalog).
- * Input is cue-stripped and split by UTF-8 byte budget before synthesize.
+ * Google Cloud TTS for one Bayan role — Classic first (exact map),
+ * then parenthetical fallback in the same bullet.
  */
-async function synthesizeBayanGoogleCloudFallback(input: {
+async function synthesizeBayanGoogleCloud(input: {
   text: string;
   role: BayanVoiceRole;
   lang: Lang;
@@ -407,64 +345,60 @@ async function synthesizeBayanGoogleCloudFallback(input: {
   if (input.signal?.aborted) {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
-  // Strip [earnestly]/[warmly]/… so Google never speaks ElevenLabs delivery tags.
-  const spoken = prepSpokenBroadcastProsody(input.text);
+
+  const spoken = prepSpokenBroadcastProsody(
+    normalizeTextForTts(input.text, input.lang) || input.text,
+  );
   if (!spoken) return null;
-  const profile = BAYAN_GOOGLE_VOICES[input.lang];
+  const profile = bayanGoogleProfile(input.role, input.lang);
+  assertMaleOnlyBayanVoice(profile.primary);
+  if (profile.fallback) assertMaleOnlyBayanVoice(profile.fallback);
+  const speakRate = input.speakRate;
+
   const budget =
-    input.lang === 'si' ? GEMINI_CLOUD_TTS_MAX_INPUT_BYTES : GOOGLE_TTS_MAX_INPUT_BYTES;
+    input.lang === 'si' && /Standard|Wavenet|Neural/i.test(profile.primary)
+      ? GOOGLE_TTS_MAX_INPUT_BYTES
+      : input.lang === 'si'
+        ? GEMINI_CLOUD_TTS_MAX_INPUT_BYTES
+        : GOOGLE_TTS_MAX_INPUT_BYTES;
   const pieces = chunkSpeechForGoogleTts(spoken, budget);
   if (!pieces.length) return null;
-  const attempts = [profile.primary, profile.fallback];
 
-  for (const voiceName of attempts) {
+  for (const voiceName of voiceAttemptList(profile)) {
     if (input.signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
+    assertMaleOnlyBayanVoice(voiceName);
+    const chirp = isChirpVoice(voiceName);
     try {
       const mp3Parts: Buffer[] = [];
       for (const piece of pieces) {
         if (input.signal?.aborted) {
           throw Object.assign(new Error('aborted'), { name: 'AbortError' });
         }
-        const body =
-          input.lang === 'si'
-            ? {
-                input: {
-                  prompt:
-                    'Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent, unhurried scholarly cadence.',
-                  text: piece,
-                },
-                voice: {
-                  languageCode: 'si-LK',
-                  name: voiceName,
-                  model_name: 'gemini-2.5-flash-tts',
-                },
-                audioConfig: {
-                  audioEncoding: 'MP3',
-                  sampleRateHertz: 24000,
-                },
-              }
-            : {
-                input: { text: piece },
-                voice: {
-                  languageCode: profile.languageCode,
-                  name: voiceName,
-                },
-                audioConfig: {
-                  audioEncoding: 'MP3',
-                  sampleRateHertz: 44100,
-                  speakingRate: input.speakRate || profile.rate,
-                  pitch: profile.pitch,
-                },
-              };
+        const audioConfig: Record<string, unknown> = {
+          audioEncoding: 'MP3',
+          sampleRateHertz: 44100,
+        };
+        // Chirp3-HD rejects speakingRate/pitch — omit both.
+        if (!chirp) {
+          audioConfig.speakingRate = speakRate;
+          audioConfig.pitch = profile.pitch;
+        }
         const res = await fetch(
           `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             signal: signalWithTimeout(input.signal, 35_000),
-            body: JSON.stringify(body),
+            body: JSON.stringify({
+              input: { text: piece },
+              voice: {
+                languageCode: profile.languageCode,
+                name: voiceName,
+              },
+              audioConfig,
+            }),
           },
         );
         if (!res.ok) {
@@ -486,7 +420,7 @@ async function synthesizeBayanGoogleCloudFallback(input: {
       if (!stitched || stitched.length < 64) continue;
       const audioBase64 = stitched.toString('base64');
       console.info(
-        `[bayan-tts] provider=google role=${input.role} lang=${input.lang} voice=${voiceName} pieces=${mp3Parts.length} (ElevenLabs fallback)`,
+        `[bayan-tts] provider=google role=${input.role} lang=${input.lang} voice=${voiceName} rate=${chirp ? 'default' : speakRate} pitch=${chirp ? 'default' : profile.pitch} pieces=${mp3Parts.length}`,
       );
       return {
         audioBase64,
@@ -496,11 +430,11 @@ async function synthesizeBayanGoogleCloudFallback(input: {
         voiceId: voiceName,
         role: input.role,
         lang: input.lang,
-        speakRate: input.speakRate,
+        speakRate,
         cached: false,
       };
     } catch (err) {
-      // Caller cancel aborts the package; per-voice timeouts try the next voice / Gemini.
+      // Caller cancel aborts the package; per-voice timeouts try the next voice / rescue.
       if (input.signal?.aborted) {
         throw Object.assign(new Error('aborted'), { name: 'AbortError' });
       }
@@ -512,7 +446,11 @@ async function synthesizeBayanGoogleCloudFallback(input: {
   return null;
 }
 
-async function synthesizeBayanGeminiAiFallback(input: {
+/**
+ * Last-resort Gemini AI narrate when Classic Google voices are unavailable
+ * (e.g. si-LK Classic catalog missing on a key). Male-only prebuilts only.
+ */
+async function synthesizeBayanGeminiAiRescue(input: {
   text: string;
   role: BayanVoiceRole;
   lang: Lang;
@@ -523,20 +461,23 @@ async function synthesizeBayanGeminiAiFallback(input: {
   if (input.signal?.aborted) {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
-  // Keep Card A primary on ElevenLabs; Gemini AI is SI (and general) rescue only.
-  // Leda is in gemini VOICES — narrator stays distinct from Kore (Agent 01).
-  const voiceName = input.role === 'presenter' ? 'Puck' : 'Leda';
+  // Male-only Gemini prebuilts — never Leda/Kore/Aoede/Zephyr on Card A.
+  const voiceName = input.role === 'presenter' ? 'Orus' : 'Charon';
+  assertMaleOnlyBayanVoice(voiceName);
+  const profile = bayanGoogleProfile(input.role, input.lang);
+  const speakRate = input.speakRate;
   const pieces = chunkSpeechForGoogleTts(
-    input.text.slice(0, STUDIO_TTS_MAX_CHARS),
+    prepSpokenBroadcastProsody(normalizeTextForTts(input.text, input.lang) || input.text)
+      .slice(0, STUDIO_TTS_MAX_CHARS),
     GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
   );
   if (!pieces.length) return null;
   const style =
     input.lang === 'si'
-      ? 'Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent, unhurried scholarly cadence.'
+      ? `Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent male scholarly cadence. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
       : input.lang === 'ta'
-        ? 'Speak a warm meditative Tamil Bayan. Reverent, unhurried scholarly cadence.'
-        : 'Speak a warm meditative Islamic Bayan. Reverent, unhurried scholarly cadence.';
+        ? `Speak a warm meditative Tamil Bayan (Pechu Tamizh). Reverent male scholarly cadence. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
+        : `Speak a warm meditative Islamic Bayan. Reverent male scholarly cadence. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`;
   try {
     const wavParts: string[] = [];
     let modelUsed = 'gemini-ai-tts';
@@ -552,7 +493,7 @@ async function synthesizeBayanGeminiAiFallback(input: {
     const audioBase64 =
       wavParts.length === 1 ? wavParts[0]! : stitchMonoWavBase64(wavParts);
     console.info(
-      `[bayan-tts] provider=gemini-ai model=${modelUsed} role=${input.role} lang=${input.lang} voice=${voiceName} pieces=${wavParts.length}`,
+      `[bayan-tts] provider=google model=${modelUsed} role=${input.role} lang=${input.lang} voice=${voiceName} rate=${speakRate} pieces=${wavParts.length} (Classic catalog rescue)`,
     );
     return {
       audioBase64,
@@ -562,7 +503,7 @@ async function synthesizeBayanGeminiAiFallback(input: {
       voiceId: voiceName,
       role: input.role,
       lang: input.lang,
-      speakRate: input.speakRate,
+      speakRate,
       cached: false,
     };
   } catch (err) {
@@ -570,7 +511,7 @@ async function synthesizeBayanGeminiAiFallback(input: {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
     console.warn(
-      `[bayan-tts] Gemini AI fallback error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
+      `[bayan-tts] Gemini AI rescue error (${err instanceof Error ? err.message.slice(0, 120) : 'error'})`,
     );
     return null;
   }
@@ -586,18 +527,23 @@ export async function synthesizeBayanVoice(input: {
   allowOffline?: boolean;
 }): Promise<BayanVoiceClip> {
   const lang = toLang(input.lang);
-  // Do not byte-truncate here — upstream bayanPackage already splits by chars;
-  // Gemini AI rescue splits+stitches on its own UTF-8 budget without dropping tails.
-  const cleaned = prepBayanElevenV3Speech(input.text, input.role).slice(0, STUDIO_TTS_MAX_CHARS);
+  const role = input.role;
+  const profile = bayanGoogleProfile(role, lang);
+  const cleaned = prepSpokenBroadcastProsody(
+    normalizeTextForTts(input.text, lang) || input.text,
+  ).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!cleaned) {
     throw new Error('Bayan text is required for voice synthesis.');
   }
-  const role = input.role;
-  const speakRate = elevenSpeakRate(role, input.speakRate);
-  const modelId = bayanModelId();
-  const voiceKey = `${modelId}:${bayanVoiceIdForRole(role)}`;
+  assertMaleOnlyBayanVoice(profile.primary);
+
+  const speakRate =
+    typeof input.speakRate === 'number' && Number.isFinite(input.speakRate) && input.speakRate > 0
+      ? Math.min(1.2, Math.max(0.7, input.speakRate))
+      : profile.rate;
+  const voiceKey = `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
   const hash = cacheHash([
-    'bayan-v4-eleven-12s-google',
+    'bayan-v5-google-male-only',
     role,
     lang,
     String(speakRate),
@@ -605,29 +551,12 @@ export async function synthesizeBayanVoice(input: {
     cleaned,
   ]);
   const cached = readCache(hash);
-  // Never treat offline placeholder tones as durable speech cache hits.
-  if (cached && cached.provider !== 'offline-synth') return cached;
-
-  const eleven = await synthesizeElevenV3({
-    text: cleaned,
-    role,
-    lang,
-    speakRate,
-    signal: input.signal,
-  });
-  if (eleven) {
-    writeCache(hash, eleven);
-    return eleven;
+  if (cached && cached.provider !== 'offline-synth') {
+    assertMaleOnlyBayanVoice(cached.voiceId);
+    return cached;
   }
 
-  // If the outer client aborted, do not start paid Google / Gemini rescue.
-  if (input.signal?.aborted) {
-    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-  }
-
-  // Fast Google Cloud TTS when ElevenLabs exceeds 12s or errors.
-  // Pass raw cleaned text; fallback strips expressive cues + splits by UTF-8 budget.
-  const google = await synthesizeBayanGoogleCloudFallback({
+  const google = await synthesizeBayanGoogleCloud({
     text: cleaned,
     role,
     lang,
@@ -635,6 +564,7 @@ export async function synthesizeBayanVoice(input: {
     signal: input.signal,
   });
   if (google) {
+    assertMaleOnlyBayanVoice(google.voiceId);
     writeCache(hash, google);
     return google;
   }
@@ -643,41 +573,39 @@ export async function synthesizeBayanVoice(input: {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
 
-  // Last paid rescue: Gemini AI narrate (SI-friendly).
-  const gemini = await synthesizeBayanGeminiAiFallback({
+  const rescue = await synthesizeBayanGeminiAiRescue({
     text: cleaned,
     role,
     lang,
     speakRate,
     signal: input.signal,
   });
-  if (gemini) {
+  if (rescue) {
+    assertMaleOnlyBayanVoice(rescue.voiceId);
     if (input.signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
-    writeCache(hash, gemini);
-    return gemini;
+    writeCache(hash, rescue);
+    return rescue;
   }
 
   if (!bayanOfflineTtsAllowed(input.allowOffline)) {
     throw new Error(
-      'Bayan TTS unavailable (ElevenLabs + Google Cloud TTS + Gemini AI failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
+      'Bayan TTS unavailable (Google Cloud TTS failed). Set DD_BAYAN_OFFLINE_TTS=1 only for verification fixtures.',
     );
   }
 
   console.warn(
     `[bayan-tts] provider=offline-synth role=${role} lang=${lang} (ephemeral fixture — not cached)`,
   );
-  // Do NOT persist offline tones — a transient outage must not poison the speech cache.
   return {
-    ...offlineSynthWav(role === 'presenter' ? 0.9 : 1.25, role === 'presenter' ? 240 : 170),
+    ...offlineSynthWav(role === 'presenter' ? 0.9 : 1.25, role === 'presenter' ? 220 : 160),
     role,
     lang,
     speakRate,
   };
 }
 
-/** Shared Google key probe — Card B Roundtable uses this; Card A Bayan does not. */
 export function googleTtsConfigured(): boolean {
   const key = resolveGoogleTtsApiKey();
   return key.length >= 16 && !/^replace|^your_|^xxx/i.test(key);
@@ -687,11 +615,24 @@ export function bayanTtsRouteSummary(lang: Lang): {
   primary: BayanTtsProvider;
   model: string;
   fallback?: BayanTtsProvider;
+  presenter: string;
+  narrator: string;
 } {
-  void lang;
+  const presenter = bayanGoogleProfile('presenter', lang).primary;
+  const narrator = bayanGoogleProfile('narrator', lang).primary;
   return {
-    primary: 'elevenlabs',
-    model: bayanModelId(),
-    fallback: googleTtsConfigured() ? 'google' : undefined,
+    primary: 'google',
+    model: narrator,
+    presenter,
+    narrator,
   };
+}
+
+/** Runtime gender lock — used by package builders + tests. */
+export function assertBayanCastIsMaleOnly(lang: Lang = 'en'): void {
+  for (const role of ['presenter', 'narrator'] as const) {
+    const profile = bayanGoogleProfile(role, lang);
+    assertMaleOnlyBayanVoice(profile.primary);
+    if (profile.fallback) assertMaleOnlyBayanVoice(profile.fallback);
+  }
 }

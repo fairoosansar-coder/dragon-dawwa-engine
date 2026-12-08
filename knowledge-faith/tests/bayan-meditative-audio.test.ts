@@ -16,16 +16,21 @@ import {
 import {
   bayanModelId,
   bayanNarratorVoiceId,
+  bayanOfflineTtsAllowed,
   bayanPresenterVoiceId,
   bayanTtsRouteSummary,
 } from '../src/server/audio/bayanVoices.ts';
+import {
+  assertMaleOnlyBayanVoice,
+  isFemaleBannedBayanVoice,
+} from '../src/engine/utils/episodeAudio.ts';
 import { buildGuaranteedSevenAgentStudioCues } from '../src/shared/research/sevenAgentStudioCues.ts';
 import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-describe('Meditative Bayan single-voice script', () => {
-  it('parses 4 movements into narrator-only segments (no presenter voice)', () => {
+describe('Meditative Bayan dual-male Google script', () => {
+  it('parses 4 movements into presenter heading + narrator body segments', () => {
     const segments = parseBayanDualVoiceScript({
       lang: 'en',
       islamicBayan: {
@@ -35,13 +40,14 @@ describe('Meditative Bayan single-voice script', () => {
         modernForesightNaseehah: 'Modern stress science echoes sabr without replacing revelation — act with dignity.',
       },
     });
-    assert.equal(segments.length, 4);
-    assert.equal(segments.filter(s => s.role === 'presenter').length, 0);
+    assert.equal(segments.length, 8);
+    assert.equal(segments.filter(s => s.role === 'presenter').length, 4);
     assert.equal(segments.filter(s => s.role === 'narrator').length, 4);
-    assert.ok(segments.every(s => s.speakRate === 0.92));
-    assert.equal(segments[0]?.movementId, 'opening');
-    assert.match(segments[0]!.text, /Bismillah/i);
-    assert.equal(/Opening Invocation/i.test(segments[0]!.text), false);
+    assert.equal(segments[0]?.role, 'presenter');
+    assert.equal(segments[1]?.role, 'narrator');
+    assert.equal(segments[1]?.movementId, 'opening');
+    assert.match(segments[1]!.text, /Bismillah/i);
+    assert.match(segments[0]!.text, /Opening Invocation/i);
   });
 
   it('strips markdown and cue tags so TTS never speaks them', () => {
@@ -79,18 +85,24 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(assertDistinctRoundtableVoiceIds().length, 8);
   });
 
-  it('routes Card A Bayan en/ta/si through ElevenLabs primary (Google fallback)', () => {
-    assert.equal(bayanTtsRouteSummary('en').primary, 'elevenlabs');
-    assert.equal(bayanTtsRouteSummary('ta').primary, 'elevenlabs');
-    assert.equal(bayanTtsRouteSummary('si').primary, 'elevenlabs');
-    assert.equal(bayanTtsRouteSummary('en').model, bayanModelId());
-    assert.equal(bayanTtsRouteSummary('si').model, bayanModelId());
+  it('routes Card A Bayan en/ta/si through Google Cloud TTS male-only map', () => {
+    assert.equal(bayanTtsRouteSummary('en').primary, 'google');
+    assert.equal(bayanTtsRouteSummary('ta').primary, 'google');
+    assert.equal(bayanTtsRouteSummary('si').primary, 'google');
+    assert.equal(bayanTtsRouteSummary('en').model, bayanModelId() === 'google-cloud-tts'
+      ? bayanTtsRouteSummary('en').narrator
+      : bayanModelId());
+    assert.equal(bayanTtsRouteSummary('ta').presenter, 'ta-IN-Wavenet-B');
+    assert.equal(bayanTtsRouteSummary('ta').narrator, 'ta-IN-Wavenet-D');
+    assert.equal(bayanTtsRouteSummary('si').presenter, 'si-LK-Standard-B');
+    assert.equal(bayanTtsRouteSummary('en').presenter, 'en-US-Neural2-D');
+    assert.equal(bayanTtsRouteSummary('en').narrator, 'en-US-Neural2-J');
     const voices = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanVoices.ts'),
       'utf8',
     );
-    assert.match(voices, /BAYAN_ELEVENLABS_TIMEOUT_MS\s*=\s*12_000/);
-    assert.match(voices, /synthesizeBayanGoogleCloudFallback/);
+    assert.match(voices, /BAYAN_GOOGLE_VOICES/);
+    assert.match(voices, /synthesizeBayanGoogleCloud/);
     assert.ok(bayanPresenterVoiceId().length > 8);
     assert.ok(bayanNarratorVoiceId().length > 8);
     const spoken = prepBayanElevenV3Speech('Trust Allah and walk with sabr.', 'narrator');
@@ -124,16 +136,30 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(/\[earnestly\]/.test(naseehah!.displayText), false);
   });
 
-  it('routes Card B Roundtable cast to Google Cloud voice names', () => {
+  it('routes Card B Roundtable cast to gender-locked Google Cloud voices', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.ta.voiceName, 'ta-IN-Wavenet-B');
     assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.ta.voiceName, 'ta-IN-Wavenet-A');
-    // SI Classic Standard voices do not exist — Card B uses Gemini-TTS prebuilts.
-    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'Puck');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'Kore');
-    assert.match(ROUNDTABLE_STUDIO_CAST.host.google.en.voiceName, /Chirp3-HD|Neural2/);
-    assert.ok(
-      ['google', 'elevenlabs'].includes(roundtableTtsRouteSummary('ta').primary),
-    );
+    assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'si-LK-Standard-B');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'si-LK-Standard-A');
+    assert.match(ROUNDTABLE_STUDIO_CAST.host.google.en.voiceName, /Neural2/);
+    assert.equal(roundtableTtsRouteSummary('ta').primary, 'google');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['04'].google.en.pitch, -3.0);
+    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-D');
+  });
+
+  it('rejects Chirp3-HD female prebuilts and keeps offline gated by env only', () => {
+    assert.equal(isFemaleBannedBayanVoice('en-US-Chirp3-HD-Kore'), true);
+    assert.equal(isFemaleBannedBayanVoice('en-US-Chirp3-HD-Aoede'), true);
+    assert.equal(isFemaleBannedBayanVoice('en-US-Chirp3-HD-Orus'), false);
+    assert.equal(isFemaleBannedBayanVoice('ta-IN-Wavenet-B'), false);
+    assert.throws(() => assertMaleOnlyBayanVoice('en-US-Chirp3-HD-Kore'), /forbids female voice/);
+    const prev = process.env.DD_BAYAN_OFFLINE_TTS;
+    delete process.env.DD_BAYAN_OFFLINE_TTS;
+    assert.equal(bayanOfflineTtsAllowed(true), false);
+    process.env.DD_BAYAN_OFFLINE_TTS = '1';
+    assert.equal(bayanOfflineTtsAllowed(false), true);
+    if (prev === undefined) delete process.env.DD_BAYAN_OFFLINE_TTS;
+    else process.env.DD_BAYAN_OFFLINE_TTS = prev;
   });
 
   it('does not treat offline synth as a durable cache provider in source', () => {
@@ -141,7 +167,7 @@ describe('Classic roundtable voice cast', () => {
       path.join(process.cwd(), 'src/server/audio/bayanVoices.ts'),
       'utf8',
     );
-    assert.match(voices, /Do NOT persist offline tones|ephemeral — not cached/);
+    assert.match(voices, /ephemeral fixture — not cached|Do NOT persist offline/);
     assert.match(voices, /provider !== 'offline-synth'/);
     assert.equal(/writeCache\(hash, offline\)/.test(voices), false);
   });
@@ -205,9 +231,9 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     );
     assert.match(registry, /ta-IN-Wavenet-B/);
     assert.match(registry, /ta-IN-Wavenet-A/);
-    assert.match(registry, /Gemini-TTS si-LK|voiceName: 'Puck'/);
-    assert.equal(/si-LK-Standard-[AB]/.test(registry), false);
-    assert.match(registry, /en-US-Chirp3-HD-/);
+    assert.match(registry, /si-LK-Standard-B/);
+    assert.match(registry, /si-LK-Standard-A/);
+    assert.match(registry, /en-US-Neural2-/);
     const premix = readFileSync(
       path.join(process.cwd(), 'src/server/audio/roundtablePremix.ts'),
       'utf8',
@@ -223,11 +249,16 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(bayanVoices, /AbortSignal\.any|signalWithTimeout/);
     assert.match(bayanVoices, /DD_BAYAN_OFFLINE_TTS|bayanOfflineTtsAllowed/);
     assert.match(bayanVoices, /ephemeral fixture — not cached|Do NOT persist offline/);
-    assert.match(bayanVoices, /prepBayanElevenV3Speech/);
-    // Card A may use Gemini-TTS / Google Cloud only as fast fallback after ElevenLabs 12s.
-    assert.match(bayanVoices, /synthesizeBayanGoogleCloudFallback|BAYAN_ELEVENLABS_TIMEOUT_MS/);
-    assert.match(bayanVoices, /stability:\s*0\.4/);
-    assert.match(bayanVoices, /stability:\s*0\.52/);
+    assert.match(bayanVoices, /assertMaleOnlyBayanVoice|BAYAN_GOOGLE_VOICES/);
+    assert.match(bayanVoices, /synthesizeBayanGoogleCloud/);
+    assert.match(bayanVoices, /pitch:\s*-2\.5/);
+    assert.match(bayanVoices, /ta-IN-Wavenet-D/);
+    const episodeAudio = readFileSync(
+      path.join(process.cwd(), 'src/engine/utils/episodeAudio.ts'),
+      'utf8',
+    );
+    assert.match(episodeAudio, /assertMaleOnlyBayanVoice/);
+    assert.match(episodeAudio, /\*-A|\*-C|Lily|Alice|Sarah/);
     const bayanPkg = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanPackage.ts'),
       'utf8',

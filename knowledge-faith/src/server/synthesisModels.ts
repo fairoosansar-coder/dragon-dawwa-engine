@@ -220,3 +220,35 @@ export function resolveAnthropicSynthesisModels(env: NodeJS.ProcessEnv = process
 export function resolveAnthropicSynthesisModel(env: NodeJS.ProcessEnv = process.env): string {
   return resolveAnthropicSynthesisModels(env)[0] ?? DEFAULT_ANTHROPIC_SYNTHESIS_MODELS[0];
 }
+
+/** Stage-2 native creative broadcast writer temperature (Pechu Tamizh / Kathā Sinhala / EN). */
+export const CREATIVE_WRITER_TEMPERATURE = 0.72;
+
+/**
+ * Stage-2 creative writer model chain.
+ * Primary: CREATIVE_WRITER_MODEL || gemini-2.5-pro (sanitized for current keys).
+ * Fallback: Claude Sonnet 4.6 when already patterned / Gemini unavailable.
+ */
+export function resolveCreativeWriterModels(env: NodeJS.ProcessEnv = process.env): string[] {
+  const primary = (env.CREATIVE_WRITER_MODEL || 'gemini-2.5-pro').trim();
+  const geminiChain = uniqPreserve([
+    sanitizeGeminiModel(primary),
+    ...resolveGeminiSynthesisModels(env),
+  ]);
+  const claudeFallback = uniqPreserve([
+    sanitizeAnthropicModel(env.CREATIVE_WRITER_FALLBACK_MODEL || 'claude-sonnet-4-6'),
+    ...resolveAnthropicSynthesisModels(env),
+  ]);
+  // Callers that prefer Gemini first still get Claude ids separately via
+  // resolveCreativeWriterAnthropicFallback — return Gemini-shaped chain here.
+  return geminiChain.length ? geminiChain : claudeFallback;
+}
+
+export function resolveCreativeWriterAnthropicFallback(
+  env: NodeJS.ProcessEnv = process.env,
+): string[] {
+  return uniqPreserve([
+    sanitizeAnthropicModel(env.CREATIVE_WRITER_FALLBACK_MODEL || 'claude-sonnet-4-6'),
+    ...resolveAnthropicSynthesisModels(env),
+  ]);
+}
