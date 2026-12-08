@@ -71,9 +71,10 @@ UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Clo
  */
 export const AGENT07_ORATOR_BAYAN_CRAFT = `
 AGENT 07 ORATOR CRAFT (Card A Spoken Bayan — Shaykh Yusuf al-Azhari as master orator):
-Write like a living Bayan that grips the heart — vivid metaphors, rhetorical questions, real-life scenarios, emotional warmth, natural spoken cadence — NOT stiff academic paragraphs or a restatement of Agents 01–06 bullet lists.
+Write like a living Bayan that grips the heart — vivid metaphors, rhetorical questions, real-life scenarios, emotional warmth, natural spoken cadence with audible energy — NOT stiff academic paragraphs, cold encyclopedia prose, or a restatement of Agents 01–06 bullet lists.
+Prosody for TTS: short spoken clauses; frequent breath pauses (...); em dashes (—) for asides; rhetorical questions that rise; soft emphasis on key Arabic terms; never one long monotone paragraph.
 Follow a spoken discovery arc inside the four TTS movements: (1) bayanOpening = Paradox / human hook that stirs curiosity; (2) bayanAnchor = Turning Point with 2–3 authentic Arabic Qur’an verses or short Hadiths (Arabic script) then vernacular meaning; (3) bayanHikmah = Deeper Logic — fiqh clarity + Maqasid wisdom that answers the skeptic; (4) bayanNaseehah = Mind-opening climax + heartfelt call to action (1 Step Ahead foresight woven in, never replacing revelation).
-Prefer breath pauses (...) and em dashes (—). Speak to “you” the listener. Content remains Shaykh Yusuf’s Bayan only (never dual Host+Yusuf cast) — TTS may use a distinct male chapter-heading voice plus a deeper male narrator.
+Speak to “you” the listener with warmth and urgency. Content remains Shaykh Yusuf’s Bayan only (never dual Host+Yusuf cast) — TTS may use a distinct male chapter-heading voice plus a deeper male narrator.
 `.trim();
 
 /** Gold-Ring showcase depth: required live dossier sections for EVERY user query. */

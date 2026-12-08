@@ -14,7 +14,11 @@ import {
   studioCastIdForSpeaker,
   type StudioCastId,
 } from '../../shared/agentRegistry.ts';
-import { prepSpokenBroadcastProsody } from '../../shared/research/bayanAudio.ts';
+import {
+  isChirp3HdVoice,
+  prepSpokenBroadcastProsody,
+  toGoogleCloudSsml,
+} from '../../shared/research/bayanAudio.ts';
 import {
   googleTtsConfigured,
   synthesizeBayanVoice,
@@ -162,8 +166,7 @@ function buildGoogleAttempts(profile: RoundtableGoogleLangVoice): GoogleAttempt[
       });
       return;
     }
-    const isChirp = /Chirp3/i.test(voiceName);
-    if (isChirp) {
+    if (isChirp3HdVoice(voiceName)) {
       attempts.push({ voiceName });
     } else {
       attempts.push({
@@ -195,7 +198,8 @@ async function synthesizeGoogleGeminiSiSeat(input: {
   if (!apiKey || apiKey.length < 16 || /^replace|^your_|^xxx/i.test(apiKey)) return null;
   throwIfAborted(input.signal);
   const pacePrompt = truncateUtf8Bytes(
-    `Speak natural conversational Sinhala (Kathā Sinhala) for a scholarly roundtable. `
+    `Speak warm, lively conversational Sinhala (Kathā Sinhala) for a scholarly roundtable — `
+      + `natural cadence, emotional energy, soft emphasis, breath between thoughts. `
       + `Seat=${input.seat}. Relative pace ${input.rate}, pitch bias ${input.pitch}.`,
     GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
   );
@@ -287,10 +291,10 @@ async function synthesizeGeminiAiSeat(input: {
   if (!pieces.length) return null;
   const style =
     input.lang === 'si'
-      ? `Speak natural conversational Sinhala (Kathā Sinhala) for a scholarly Islamic roundtable. Relative pace ${si.rate}, pitch bias ${si.pitch}.`
+      ? `Speak warm, lively conversational Sinhala (Kathā Sinhala) for a scholarly Islamic roundtable — natural rise/fall, emotional energy, breath between thoughts. Relative pace ${si.rate}, pitch bias ${si.pitch}.`
       : input.lang === 'ta'
-        ? 'Speak natural conversational Tamil for a scholarly Islamic roundtable.'
-        : 'Speak clearly for a scholarly Islamic roundtable.';
+        ? 'Speak warm, lively conversational Tamil (Pechu Tamizh) for a scholarly Islamic roundtable — natural rise/fall, emotional energy, breath between thoughts.'
+        : 'Speak warm, lively conversational English for a scholarly Islamic roundtable — natural rise/fall, emotional energy, breath between thoughts.';
   try {
     const wavParts: string[] = [];
     let modelUsed = 'gemini-ai-tts';
@@ -364,11 +368,15 @@ async function synthesizeGoogleCloudSeat(input: {
       audioEncoding: 'MP3',
       sampleRateHertz: 44100,
     };
-    if (typeof attempt.speakingRate === 'number') {
+    const chirp = isChirp3HdVoice(attempt.voiceName);
+    if (!chirp && typeof attempt.speakingRate === 'number') {
       audioConfig.speakingRate = attempt.speakingRate;
     }
-    if (typeof attempt.pitch === 'number') {
+    if (!chirp && typeof attempt.pitch === 'number') {
       audioConfig.pitch = attempt.pitch;
+    }
+    if (!chirp) {
+      audioConfig.effectsProfileId = ['headphone-class-device'];
     }
     try {
       // Cap Classic SI input to the shared Google byte budget.
@@ -377,6 +385,12 @@ async function synthesizeGoogleCloudSeat(input: {
           ? truncateUtf8Bytes(input.text, GOOGLE_TTS_MAX_INPUT_BYTES)
           : input.text;
       if (!spoken) continue;
+      const requestInput = chirp
+        ? { text: spoken }
+        : (() => {
+            const ssml = toGoogleCloudSsml(spoken);
+            return ssml ? { ssml } : { text: spoken };
+          })();
       const res = await fetch(
         `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
         {
@@ -384,7 +398,7 @@ async function synthesizeGoogleCloudSeat(input: {
           headers: { 'Content-Type': 'application/json' },
           signal: signalWithTimeout(input.signal, 35_000),
           body: JSON.stringify({
-            input: { text: spoken },
+            input: requestInput,
             voice: {
               languageCode,
               name: attempt.voiceName,

@@ -1578,7 +1578,7 @@ async function generateRoundtableAfterSynthesis(
     DIRECT_MORAL_AND_LEGAL_CLARITY,
     'Stage-2 Roundtable: Agents 01, 02, 04, and 07 must keep the classical Halal/Haram ruling audible and unsoftened when DIRECT MORAL & LEGAL CLARITY applies; never omit the prohibition of same-sex acts or assisting in sin when that is the seeker’s ask. Speak the ruling from the completed synthesis cards; cite only locators already printed there — never invent a new collection number to satisfy clarity.',
     'Audio cues travel as separate metadata — NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions inside spoken turn text. TTS must never read cues aloud.',
-    'Spoken prosody: breath pauses as ellipses (...) and em dashes (—) for conversational asides — never SSML or [pause] tags.',
+    'Spoken prosody: short clauses, audible energy, breath pauses as ellipses (...) and em dashes (—) for conversational asides — never flat encyclopedia monologues, never SSML or [pause] tags.',
     'Use a brief locator from the evidence when it matters. Keep citations and full quotations in the report rather than reciting a bibliography.',
     dossierLanguageInstruction(language),
     'Never invent citations absent from the synthesis. Never use generic placeholders like "awaiting live synthesis" or "opened sources only".',
@@ -1602,7 +1602,7 @@ async function generateRoundtableAfterSynthesis(
     return native ?? turns;
   }
 
-  // Stage-2 creative writer: Gemini CREATIVE_WRITER_MODEL @ 0.72, Claude fallback.
+  // Stage-2 creative writer: Gemini CREATIVE_WRITER_MODEL @ 0.78, Claude fallback.
   if (geminiConfigured()) {
     try {
       const { value } = await generateJsonWithModels<{ turns: Array<{ speaker: string; text: string }> }>(
@@ -2504,12 +2504,12 @@ export async function runSevenAgentResearch(
   const cacheIdentity = modernMatch
     ? `modern:${modernMatch.id}`
     : `q:${normalizeResearchQuestion(cleanQ)}`;
-  // v12: Google TTS male Bayan + creative writer (temp 0.72) + gender-locked Card B.
+  // v13: natural-voice Chirp3/SSML prosody + creative writer (temp 0.78).
   // Tamil-only Bayan revision: invalidate disk-cached ta dossiers so Pechu Tamizh style regenerates
   // without busting en/si cache entries.
-  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v5' : '';
+  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v6' : '';
   const hash = createHash('sha256')
-    .update(`seven-agent-v12|${lang}|${cacheIdentity}${taBayanRevision}`)
+    .update(`seven-agent-v13|${lang}|${cacheIdentity}${taBayanRevision}`)
     .digest('hex')
     .slice(0, 32);
   const stableId = modernMatch

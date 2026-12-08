@@ -18,7 +18,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { toLang, type Lang } from '../../shared/sources.ts';
 import {
+  isChirp3HdVoice,
   prepSpokenBroadcastProsody,
+  toGoogleCloudSsml,
   type BayanVoiceRole,
 } from '../../shared/research/bayanAudio.ts';
 import {
@@ -63,8 +65,10 @@ export interface BayanGoogleRoleVoice {
 }
 
 /**
- * Exact Card A Google voice map from product brief.
+ * Card A Google voice map — warmer Neural2/Chirp3 where available; male-only.
  * Presenter = chapter heading; Narrator = deep meditative Bayan body.
+ * EN prefers Chirp3-HD for natural presence (Neural2 keeps rate/pitch fallback).
+ * TA/SI use Classic + SSML breath breaks (no Chirp catalog).
  */
 export const BAYAN_GOOGLE_VOICES: Record<
   BayanVoiceRole,
@@ -75,21 +79,21 @@ export const BAYAN_GOOGLE_VOICES: Record<
       primary: 'ta-IN-Wavenet-B',
       fallback: 'ta-IN-Standard-B',
       languageCode: 'ta-IN',
-      rate: 0.94,
-      pitch: -1.0,
+      rate: 0.97,
+      pitch: -0.6,
     },
     si: {
       primary: 'si-LK-Standard-B',
       languageCode: 'si-LK',
-      rate: 0.94,
-      pitch: -1.0,
+      rate: 0.96,
+      pitch: -0.8,
     },
     en: {
-      primary: 'en-US-Neural2-D',
-      fallback: 'en-US-Chirp3-HD-Orus',
+      primary: 'en-US-Chirp3-HD-Orus',
+      fallback: 'en-US-Neural2-D',
       languageCode: 'en-US',
-      rate: 0.95,
-      pitch: -1.0,
+      rate: 0.97,
+      pitch: -0.8,
     },
   },
   narrator: {
@@ -97,21 +101,21 @@ export const BAYAN_GOOGLE_VOICES: Record<
       primary: 'ta-IN-Wavenet-D',
       fallback: 'ta-IN-Wavenet-B',
       languageCode: 'ta-IN',
-      rate: 0.88,
-      pitch: -2.5,
+      rate: 0.92,
+      pitch: -1.6,
     },
     si: {
       primary: 'si-LK-Standard-B',
       languageCode: 'si-LK',
-      rate: 0.87,
-      pitch: -2.8,
+      rate: 0.91,
+      pitch: -1.8,
     },
     en: {
-      primary: 'en-US-Neural2-J',
-      fallback: 'en-US-Chirp3-HD-Charon',
+      primary: 'en-US-Chirp3-HD-Charon',
+      fallback: 'en-US-Neural2-J',
       languageCode: 'en-US',
-      rate: 0.89,
-      pitch: -2.5,
+      rate: 0.93,
+      pitch: -1.6,
     },
   },
 };
@@ -326,7 +330,13 @@ function voiceAttemptList(profile: BayanGoogleRoleVoice): string[] {
 }
 
 function isChirpVoice(voiceName: string): boolean {
-  return /Chirp3/i.test(voiceName);
+  return isChirp3HdVoice(voiceName);
+}
+
+/** Micro pitch sway across Classic pieces so long Bayans do not sound monotone. */
+function piecePitchBias(basePitch: number, pieceIndex: number): number {
+  const sway = ((pieceIndex % 3) - 1) * 0.28;
+  return Math.max(-4.5, Math.min(1.5, basePitch + sway));
 }
 
 /**
@@ -372,7 +382,8 @@ async function synthesizeBayanGoogleCloud(input: {
     const chirp = isChirpVoice(voiceName);
     try {
       const mp3Parts: Buffer[] = [];
-      for (const piece of pieces) {
+      for (let pieceIndex = 0; pieceIndex < pieces.length; pieceIndex++) {
+        const piece = pieces[pieceIndex]!;
         if (input.signal?.aborted) {
           throw Object.assign(new Error('aborted'), { name: 'AbortError' });
         }
@@ -380,11 +391,16 @@ async function synthesizeBayanGoogleCloud(input: {
           audioEncoding: 'MP3',
           sampleRateHertz: 44100,
         };
-        // Chirp3-HD rejects speakingRate/pitch — omit both.
-        if (!chirp) {
-          audioConfig.speakingRate = speakRate;
-          audioConfig.pitch = profile.pitch;
-        }
+        // Chirp3-HD rejects speakingRate/pitch/SSML — plain text only.
+        const requestInput = chirp
+          ? { text: piece }
+          : (() => {
+              audioConfig.speakingRate = speakRate;
+              audioConfig.pitch = piecePitchBias(profile.pitch, pieceIndex);
+              audioConfig.effectsProfileId = ['headphone-class-device'];
+              const ssml = toGoogleCloudSsml(piece);
+              return ssml ? { ssml } : { text: piece };
+            })();
         const res = await fetch(
           `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
           {
@@ -392,7 +408,7 @@ async function synthesizeBayanGoogleCloud(input: {
             headers: { 'Content-Type': 'application/json' },
             signal: signalWithTimeout(input.signal, 35_000),
             body: JSON.stringify({
-              input: { text: piece },
+              input: requestInput,
               voice: {
                 languageCode: profile.languageCode,
                 name: voiceName,
@@ -474,10 +490,10 @@ async function synthesizeBayanGeminiAiRescue(input: {
   if (!pieces.length) return null;
   const style =
     input.lang === 'si'
-      ? `Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent male scholarly cadence. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
+      ? `Speak a warm, living Sinhala Bayan (Kathā Sinhala) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. Male scholarly warmth, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
       : input.lang === 'ta'
-        ? `Speak a warm meditative Tamil Bayan (Pechu Tamizh). Reverent male scholarly cadence. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
-        : `Speak a warm meditative Islamic Bayan. Reverent male scholarly cadence. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`;
+        ? `Speak a warm, living Tamil Bayan (Pechu Tamizh) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. Male scholarly warmth, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
+        : `Speak a warm, living Islamic Bayan with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. Male scholarly warmth, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`;
   try {
     const wavParts: string[] = [];
     let modelUsed = 'gemini-ai-tts';
@@ -543,7 +559,7 @@ export async function synthesizeBayanVoice(input: {
       : profile.rate;
   const voiceKey = `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
   const hash = cacheHash([
-    'bayan-v5-google-male-only',
+    'bayan-v6-natural-voice-ssml',
     role,
     lang,
     String(speakRate),

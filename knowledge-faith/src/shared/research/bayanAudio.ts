@@ -120,6 +120,37 @@ export function prepSpokenBroadcastProsody(raw: string): string {
   return applyBreathProsody(text);
 }
 
+function escapeXmlForSsml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * Convert breath-marked plain speech into Google Cloud Classic SSML.
+ * Chirp3-HD rejects SSML — callers must keep plain `text` for Chirp voices.
+ * Ellipses / em dashes become audible breaks; question marks get a short tail pause.
+ */
+export function toGoogleCloudSsml(raw: string): string {
+  const plain = prepSpokenBroadcastProsody(raw);
+  if (!plain) return '';
+  let body = escapeXmlForSsml(plain);
+  body = body.replace(/\.\.\./g, '<break time="450ms"/>');
+  body = body.replace(/\s*—\s*/g, ' <break time="280ms"/> ');
+  body = body.replace(/\?\s+/g, '?<break time="320ms"/> ');
+  body = body.replace(/!\s+/g, '!<break time="220ms"/> ');
+  body = body.replace(/\s+/g, ' ').trim();
+  return `<speak>${body}</speak>`;
+}
+
+/** True when Google Cloud voice cannot take SSML / speakingRate / pitch. */
+export function isChirp3HdVoice(voiceName: string | null | undefined): boolean {
+  return /Chirp3/i.test(String(voiceName || ''));
+}
+
 /**
  * Card A Bayan eleven_v3 conditioning: warm pauses, emphasis dashes, expressive cues.
  * Cues are injected when missing so delivery stays emotional without showing on-screen.
