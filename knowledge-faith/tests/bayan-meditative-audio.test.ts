@@ -16,6 +16,7 @@ import {
 } from '../src/server/audio/roundtableVoices.ts';
 import { STUDIO_CAST_ORDER } from '../src/shared/agentRegistry.ts';
 import {
+  BAYAN_GOOGLE_VOICES,
   bayanModelId,
   bayanNarratorVoiceId,
   bayanOfflineTtsAllowed,
@@ -101,18 +102,28 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(assertDistinctRoundtableVoiceIds().length, 8);
   });
 
-  it('routes Card A Bayan en/ta/si through Google Cloud TTS male-only map', () => {
-    assert.equal(bayanTtsRouteSummary('en').primary, 'google');
-    assert.equal(bayanTtsRouteSummary('ta').primary, 'google');
-    assert.equal(bayanTtsRouteSummary('si').primary, 'google');
-    assert.equal(bayanTtsRouteSummary('en').model, bayanModelId() === 'google-cloud-tts'
-      ? bayanTtsRouteSummary('en').narrator
-      : bayanModelId());
-    assert.equal(bayanTtsRouteSummary('ta').presenter, 'ta-IN-Wavenet-B');
-    assert.equal(bayanTtsRouteSummary('ta').narrator, 'ta-IN-Wavenet-D');
-    assert.equal(bayanTtsRouteSummary('si').presenter, 'si-LK-Standard-B');
-    assert.equal(bayanTtsRouteSummary('en').presenter, 'en-US-Chirp3-HD-Orus');
-    assert.equal(bayanTtsRouteSummary('en').narrator, 'en-US-Chirp3-HD-Charon');
+  it('routes Card A Bayan Download through ElevenLabs (match live Play) with Google male-only fallback map', () => {
+    const route = bayanTtsRouteSummary('en');
+    assert.ok(route.primary === 'elevenlabs' || route.primary === 'google');
+    if (route.primary === 'elevenlabs') {
+      assert.equal(route.model, 'eleven_v3');
+      assert.equal(route.narrator, ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId);
+    } else {
+      assert.equal(route.model, bayanModelId() === 'google-cloud-tts'
+        ? route.narrator
+        : bayanModelId());
+      assert.equal(bayanTtsRouteSummary('ta').presenter, 'ta-IN-Wavenet-B');
+      assert.equal(bayanTtsRouteSummary('ta').narrator, 'ta-IN-Wavenet-D');
+      assert.equal(bayanTtsRouteSummary('si').presenter, 'si-LK-Standard-B');
+      assert.equal(bayanTtsRouteSummary('en').presenter, 'en-US-Chirp3-HD-Orus');
+      assert.equal(bayanTtsRouteSummary('en').narrator, 'en-US-Chirp3-HD-Charon');
+    }
+    // Google fallback map remains gender-locked for when ElevenLabs is absent.
+    assert.equal(BAYAN_GOOGLE_VOICES.presenter.ta.primary, 'ta-IN-Wavenet-B');
+    assert.equal(BAYAN_GOOGLE_VOICES.narrator.ta.primary, 'ta-IN-Wavenet-D');
+    assert.equal(BAYAN_GOOGLE_VOICES.presenter.si.primary, 'si-LK-Standard-B');
+    assert.equal(BAYAN_GOOGLE_VOICES.presenter.en.primary, 'en-US-Chirp3-HD-Orus');
+    assert.equal(BAYAN_GOOGLE_VOICES.narrator.en.primary, 'en-US-Chirp3-HD-Charon');
     const ssml = toGoogleCloudSsml('Pause here... then — ask yourself? Next.');
     assert.match(ssml, /^<speak>/);
     assert.match(ssml, /<break time="450ms"\/>/);
@@ -124,6 +135,7 @@ describe('Classic roundtable voice cast', () => {
     );
     assert.match(voices, /BAYAN_GOOGLE_VOICES/);
     assert.match(voices, /synthesizeBayanGoogleCloud/);
+    assert.match(voices, /synthesizeHadithVoice/);
     assert.ok(bayanPresenterVoiceId().length > 8);
     assert.ok(bayanNarratorVoiceId().length > 8);
     const spoken = prepBayanElevenV3Speech('Trust Allah and walk with sabr.', 'narrator');
@@ -178,7 +190,10 @@ describe('Classic roundtable voice cast', () => {
     assert.match(ROUNDTABLE_STUDIO_CAST['07'].google.en.voiceName, /Chirp3-HD-Umbriel/);
     const enChirp = STUDIO_CAST_ORDER.map(id => ROUNDTABLE_STUDIO_CAST[id].google.en.voiceName);
     assert.equal(new Set(enChirp).size, enChirp.length, 'EN Chirp primaries must be distinct per seat');
-    assert.equal(roundtableTtsRouteSummary('ta').primary, 'google');
+    assert.ok(
+      roundtableTtsRouteSummary('ta').primary === 'elevenlabs'
+      || roundtableTtsRouteSummary('ta').primary === 'google',
+    );
     assert.equal(ROUNDTABLE_STUDIO_CAST['04'].google.en.pitch, -1.8);
     assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-D');
   });

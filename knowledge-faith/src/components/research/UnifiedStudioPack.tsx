@@ -6,10 +6,11 @@
  * the 8-cast stage.
  *
  * Live Play for Card A/B uses the same line-by-line ElevenLabs `eleven_v3`
- * pipeline as 7-agent Listen (`/api/tts/hadith` + registry voice ids). Google
- * continuous MP3 (`bayan-mix` / `studio-mix`) remains for soft-prefetch Download
- * only — not the audible Play path. One audio owner — path buttons play, never
- * toggle-off an already-playing session when intent=play.
+ * pipeline as 7-agent Listen (`/api/tts/hadith` + registry voice ids). Download
+ * MP3 (`bayan-mix` / `studio-mix`) uses that same ElevenLabs voice identity
+ * (registry ids), with beds/chimes mastering kept — not a Google-only premix
+ * mismatch. One audio owner — path buttons play, never toggle-off an
+ * already-playing session when intent=play.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';

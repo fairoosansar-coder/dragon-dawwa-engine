@@ -75,6 +75,7 @@ function withSevenAgentStudioAudio(
   };
 }
 import {
+  ADVERSARIAL_DEBATE_DEFENSE,
   AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS,
   AGENT07_ORATOR_BAYAN_CRAFT,
   AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
@@ -92,6 +93,7 @@ import {
   getSharedResearchJob,
 } from './research/jobs.ts';
 import { consultParallel } from './research/parallelTask.ts';
+import { collectPrimarySourceEvidence } from './research/sources/primaryEvidence.ts';
 import {
   CREATIVE_WRITER_TEMPERATURE,
   resolveCreativeWriterAnthropicFallback,
@@ -807,10 +809,11 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     'Analyze with rigorous classical Islamic scholarship (Qur’an, Kutub al-Sittah, Isnad authenticity, 4 Sunni Fiqh schools, Arabic Maqasid) AND Modern Science foresight (1 step ahead).',
     DIRECT_MORAL_AND_LEGAL_CLARITY,
     AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS,
+    ADVERSARIAL_DEBATE_DEFENSE,
     RATIONAL_CIVILIZATIONAL_PROOF_DNA,
     LIVE_DOSSIER_OUTPUT_SCHEMA,
     dossierLanguageInstruction(language),
-    'Cite specific Qur’an ayahs, Hadiths, and classical sources from the OPENED EVIDENCE PACKET when present. DIRECT MORAL clarity still requires stating the classical ruling in prose when applicable, but never invent a collection number, Arabic matn, or Surah:Ayah quote that was not opened.',
+    'Cite specific Qur’an ayahs, Hadiths, Dorar/Turath/PubMed openings, and classical sources from the OPENED EVIDENCE PACKET when present. Flag fabricated/weak citations before answering. DIRECT MORAL clarity still requires stating the classical ruling in prose when applicable, but never invent a collection number, Arabic matn, or Surah:Ayah quote that was not opened.',
     'confidenceScore: return a 0–100 percent (e.g. 98.5). If you return a fraction ≤1 (e.g. 0.98), it will be treated as 98%. Never invent a score when synthesis is incomplete.',
     `Seeker Question (user-facing only): ${JSON.stringify(seekerQ)}`,
     `Active UI language code: ${language} (${LANGUAGE_NAMES[language]?.english ?? language}).`,
@@ -831,10 +834,25 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
 }
 
 async function retrieveSevenAgentEvidencePacket(question: string, language: Lang): Promise<string> {
+  const lines: string[] = [];
+
+  // Direct primary connectors (Dorar / Turath / PubMed) — never usul.ai.
+  try {
+    const primary = await collectPrimarySourceEvidence(question);
+    if (primary.lines.length) {
+      lines.push(...primary.lines);
+      console.info(
+        `Seven-agent retrieval: primary connectors dorar=${primary.dorarOk} turath=${primary.turathOk} pubmed=${primary.pubmedOk} flags=${primary.fabricatedCitationWarnings.length}`,
+      );
+    }
+  } catch (err) {
+    console.error('Seven-agent primary connectors failed (continuing):', (err as Error)?.message ?? err);
+  }
+
   const request = parallelRequestForDesk('knowledge', question, language);
   if (!request) {
     console.info('Seven-agent retrieval: no Parallel desk request for knowledge; continuing with synthesis.');
-    return '';
+    return lines.join('\n');
   }
   try {
     const consult = await consultParallel({
@@ -849,9 +867,9 @@ async function retrieveSevenAgentEvidencePacket(question: string, language: Lang
       console.info(
         `Seven-agent retrieval: Parallel status=${consult.status}; findings=${consult.findings.length}; setup=${consult.setup ?? 'none'}`,
       );
-      return '';
+      return lines.join('\n');
     }
-    const lines: string[] = [];
+    if (lines.length) lines.push('— Parallel.ai non-hadith web retrieval —');
     for (const finding of consult.findings.slice(0, 12)) {
       lines.push(`- ${finding.title}: ${finding.excerpt}${finding.url ? ` (${finding.url})` : ''}`);
     }
@@ -866,7 +884,7 @@ async function retrieveSevenAgentEvidencePacket(question: string, language: Lang
     return lines.join('\n');
   } catch (err) {
     console.error('Seven-agent Parallel retrieval failed (continuing to Claude/Gemini):', (err as Error)?.message ?? err);
-    return '';
+    return lines.join('\n');
   }
 }
 
@@ -1572,9 +1590,10 @@ async function generateRoundtableAfterSynthesis(
     'You are the Dragon Dawwa Roundtable Studio Director for a world-class documentary broadcast (Stage 2 after deep primary-text dossiers).',
     'Keep 100% of verified Qur’an, Hadith/Isnad, Fiqh, Maqasid, and 1-Step-Ahead-of-Modern-Science depth — never dilute scholarship for drama.',
     'Documentary craft: Classic High-Energy 8-Voice Scholarly Roundtable as gripping narrative storytelling — BAN committee roll-call summaries that restate Agents 01–06 bullets in sequence.',
+    ADVERSARIAL_DEBATE_DEFENSE,
     LOGICAL_DISCOVERY_ARC,
-    'UI chapters may still read Cold Open / Welcome / Scriptural / Climax / Closing — spoken craft MUST follow the Logical Discovery Arc.',
-    'Restore energetic roles: Brother Feroz (Host) cross-examines with Investigation & Pushback (“Wait a second…” / “ஒரு நிமிஷம் ஷேக்…” / “පොඩ්ඩක් ඉන්න…”). Include ALL 7 named specialists when their cards have opened evidence — each voiced by their canonical voice: Dr. Layla al-Kasimi (Qur’an & Tafsir), Dr. Tariq al-Mansoor (Hadith & Sunnah), Shaykh Imran al-Hasani (Isnad & Rijal — evaluate Agent 02’s specific chain), Shaykh Farhan al-Rashed (Fiqh & Usul), Dr. Amina al-Kindi (Maqasid & Arabic), Dr. Zainab al-Mubarak (Modern Science), Shaykh Yusuf al-Azhari (Master Bayan & Synthesis). Specialists may answer each other directly. Natural banter and sharp pushback — never stiff lecture paragraphs or EN stubs when lang is ta/si. Never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah.',
+    'UI chapters may still read Cold Open / Welcome / Scriptural / Climax / Closing — spoken craft MUST follow the Logical Discovery Arc + Adversarial Debate Defense.',
+    'Restore energetic roles: Brother Feroz (Host) voices the hardest critic objection (“Wait a second…” / “ஒரு நிமிஷம் ஷேக்…” / “පොඩ්ඩක් ඉන්න…”). Include ALL 7 named specialists when their cards have opened evidence — each voiced by their canonical voice: Dr. Layla al-Kasimi, Dr. Tariq al-Mansoor, Shaykh Imran al-Hasani, Shaykh Farhan al-Rashed, Dr. Amina al-Kindi, Dr. Zainab al-Mubarak, Shaykh Yusuf al-Azhari. Specialists MUST cross-link prior turns and may answer each other directly. Compact pacing — never stiff lecture paragraphs, never re-say titles/headers, never EN stubs when lang is ta/si. Never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah.',
     DIRECT_MORAL_AND_LEGAL_CLARITY,
     'Stage-2 Roundtable: Agents 01, 02, 04, and 07 must keep the classical Halal/Haram ruling audible and unsoftened when DIRECT MORAL & LEGAL CLARITY applies; never omit the prohibition of same-sex acts or assisting in sin when that is the seeker’s ask. Speak the ruling from the completed synthesis cards; cite only locators already printed there — never invent a new collection number to satisfy clarity.',
     'Audio cues travel as separate metadata — NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions inside spoken turn text. TTS must never read cues aloud.',
@@ -1592,7 +1611,7 @@ async function generateRoundtableAfterSynthesis(
     'Suggested exchanges (Logical Discovery Arc scaffold — deepen into gripping narrative; keep any safety advice; prefer Host + all 7 named specialists when their cards have opened evidence):',
     ...fallback.map(turn=>`${turn.speaker}: ${turn.text}`),
     '',
-    `Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] }. Follow Paradox → Investigation & Pushback → Turning Point (Arabic + Isnad) → Deeper Logic → Mind-Opening Climax. Prefer guest-to-guest handoffs and one critics’-objection beat when the evidence warrants it. Never invent a study. Never emit a committee roll-call that restates Agents 01–06 bullets in sequence.`,
+    `Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] }. Follow Adversarial Debate Defense + Paradox → hardest critic objection (Feroz) → Turning Point (Arabic + Isnad) → Deeper Logic (Jam‘/Takhsis/Asbab) → PubMed Mind-Opening Climax. Prefer guest-to-guest handoffs; each turn cross-links the previous. Never invent a study. Never emit a committee roll-call that restates Agents 01–06 bullets or re-says section titles/headers.`,
     'Every turn text MUST be written natively in the active UI language (keep Arabic quotes in Arabic). Warm broadcast punctuation only (… / —) — no bracketed stage directions, no sfx/music labels, no cue prompts in speech.',
   ].join('\n');
 

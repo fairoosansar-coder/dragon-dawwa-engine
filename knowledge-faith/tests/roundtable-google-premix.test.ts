@@ -21,10 +21,11 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 
 describe('Roundtable Google Cloud TTS + parallel premix', () => {
-  it('keeps Card A + Card B on Google Cloud TTS gender-locked voice map', () => {
-    assert.equal(bayanTtsRouteSummary('en').primary, 'google');
-    assert.equal(bayanTtsRouteSummary('ta').primary, 'google');
-    assert.equal(bayanTtsRouteSummary('si').primary, 'google');
+  it('keeps Card A + Card B Google fallback map + ElevenLabs Download route when configured', () => {
+    const bayanPrimary = bayanTtsRouteSummary('en').primary;
+    const rtPrimary = roundtableTtsRouteSummary('en').primary;
+    assert.ok(bayanPrimary === 'elevenlabs' || bayanPrimary === 'google');
+    assert.ok(rtPrimary === 'elevenlabs' || rtPrimary === 'google');
     assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-D');
     assert.equal(ROUNDTABLE_STUDIO_CAST['05'].google.ta.voiceName, 'ta-IN-Wavenet-C');
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.google.si.voiceName, 'si-LK-Standard-B');
@@ -32,7 +33,6 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.si.voiceName, 'si-LK-Standard-B');
     assert.match(ROUNDTABLE_STUDIO_CAST['01'].google.en.voiceName, /Chirp3-HD-Aoede/);
     assert.equal(ROUNDTABLE_TTS_CONCURRENCY, 5);
-    assert.equal(roundtableTtsRouteSummary('en').primary, 'google');
   });
 
   it('mapWithConcurrency preserves order at concurrency 5', async () => {

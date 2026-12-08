@@ -1,9 +1,8 @@
 /**
  * Card B — 8-Voice Roundtable cast TTS.
- * 100% Google Cloud TTS for speech (en Neural2, ta Wavenet/Standard,
- * si Classic Standard-A/B with Gemini-TTS prebuilt fallback).
- * Distinct pitch/rate per seat; male vs female gender lock via agentRegistry.
- * ElevenLabs is NEVER used for Roundtable speech (SFX beds/chimes only).
+ * Download MP3 uses the same ElevenLabs registry voice_ids as live Play
+ * (Host + Agents 01–07). Google Cloud TTS remains a fallback; beds/chimes stay
+ * in roundtablePremix / comparativeEpisodeMix mastering.
  */
 
 import { toLang, type Lang } from '../../shared/sources.ts';
@@ -34,6 +33,7 @@ import {
 } from './ttsUtf8.ts';
 import { normalizeTextForTts } from './ttsNormalizer.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
+import { elevenlabsConfigured, synthesizeHadithVoice } from '../elevenlabsTts.ts';
 import { stitchMonoWavBase64 } from '../wav.ts';
 import { stitchMp3Parts } from './ffmpegTools.ts';
 
@@ -455,8 +455,8 @@ async function synthesizeGoogleCloudSeat(input: {
 }
 
 /**
- * Synthesize one roundtable turn — 100% Google Cloud TTS for Host + Agents 01–07.
- * ElevenLabs is never used for speech.
+ * Synthesize one roundtable turn — ElevenLabs registry voices first (match live Play),
+ * then Google Cloud / Gemini rescue. Beds/chimes are applied by the premix masterer.
  */
 export async function synthesizeRoundtableStudioVoice(input: {
   text: string;
@@ -472,6 +472,37 @@ export async function synthesizeRoundtableStudioVoice(input: {
   const cleaned = prepSpokenBroadcastProsody(normalized || input.text).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!cleaned) throw new Error('Roundtable text is required for voice synthesis.');
   const cast = roundtableVoiceForSpeaker(input.speaker);
+
+  if (elevenlabsConfigured()) {
+    try {
+      const el = await synthesizeHadithVoice({
+        text: cleaned,
+        lang,
+        speaker: cast.label,
+        voiceId: cast.elevenLabsVoiceId,
+        modelId: 'eleven_v3',
+        speed: cast.google[lang]?.rate ?? 1,
+      });
+      if (el.audioBase64 && el.audioBase64.length > 32) {
+        return {
+          audioBase64: el.audioBase64,
+          mimeType: el.mimeType || 'audio/mpeg',
+          provider: 'elevenlabs',
+          modelId: el.modelUsed || 'eleven_v3',
+          voiceId: cast.elevenLabsVoiceId,
+          role: cast.seat === 'host' ? 'presenter' : 'narrator',
+          lang,
+          speakRate: cast.google[lang]?.rate ?? 1,
+          cached: Boolean(el.cached),
+        };
+      }
+    } catch (err) {
+      console.warn(
+        `[roundtable-tts] ElevenLabs failed seat=${cast.seat} (${err instanceof Error ? err.message.slice(0, 120) : 'error'}); falling back to Google`,
+      );
+    }
+  }
+  throwIfAborted(input.signal);
 
   const google = await synthesizeGoogleCloudSeat({
     text: cleaned,
@@ -512,6 +543,16 @@ export function roundtableTtsRouteSummary(lang: Lang): {
   model: string;
   cast: Array<{ seat: StudioCastId; voice: string }>;
 } {
+  if (elevenlabsConfigured()) {
+    return {
+      primary: 'elevenlabs',
+      model: 'eleven_v3',
+      cast: STUDIO_CAST_ORDER.map(seat => ({
+        seat,
+        voice: ROUNDTABLE_STUDIO_CAST[seat].elevenLabsVoiceId,
+      })),
+    };
+  }
   const cast = STUDIO_CAST_ORDER.map(seat => {
     const profile = ROUNDTABLE_STUDIO_CAST[seat].google[lang];
     return {

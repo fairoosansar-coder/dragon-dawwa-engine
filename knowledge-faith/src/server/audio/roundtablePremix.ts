@@ -32,6 +32,7 @@ import {
   synthesizeRoundtableStudioVoice,
 } from './roundtableVoices.ts';
 import type { BayanTtsProvider } from './bayanVoices.ts';
+import { elevenlabsConfigured } from '../elevenlabsTts.ts';
 import {
   normalizeTextForTts,
   splitArabicAndVernacular,
@@ -47,7 +48,7 @@ export interface RoundtablePremixResult {
   timingMs: number;
   cached: boolean;
   ttsConcurrency: number;
-  route: 'google-parallel-premix';
+  route: 'elevenlabs-parallel-premix' | 'google-parallel-premix';
 }
 
 type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> & {
@@ -59,7 +60,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v8-natural-voice-creative';
+const PREMIX_CACHE_VERSION = 'rt-premix-v9-elevenlabs-match-live-play';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -88,9 +89,11 @@ function cacheDir(): string {
 
 function voiceSettingsFingerprint(lang: Lang): string {
   return STUDIO_CAST_ORDER.map(seat => {
-    const g = ROUNDTABLE_STUDIO_CAST[seat].google[lang];
+    const cast = ROUNDTABLE_STUDIO_CAST[seat];
+    const g = cast.google[lang];
     return [
       seat,
+      cast.elevenLabsVoiceId,
       g.voiceName,
       g.fallbackVoiceName || '',
       g.rate,
@@ -280,7 +283,7 @@ async function buildClassicRoundtablePremixUncached(input: {
       timingMs: Date.now() - started,
       cached: false,
       ttsConcurrency: ROUNDTABLE_TTS_CONCURRENCY,
-      route: 'google-parallel-premix',
+      route: elevenlabsConfigured() ? 'elevenlabs-parallel-premix' : 'google-parallel-premix',
     };
   }
 
@@ -380,7 +383,9 @@ async function buildClassicRoundtablePremixUncached(input: {
     timingMs,
     cached: false,
     ttsConcurrency: ROUNDTABLE_TTS_CONCURRENCY,
-    route: 'google-parallel-premix',
+    route: clips.some(c => c.provider === 'elevenlabs') || elevenlabsConfigured()
+      ? 'elevenlabs-parallel-premix'
+      : 'google-parallel-premix',
   };
 
   const usedOffline = clips.some(c => c.provider === 'offline-synth');
