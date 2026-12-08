@@ -79,13 +79,15 @@ describe('broadcast narrative storytelling (Stage-2)', () => {
       [],
       'en',
     );
-    // Probe sits after Tariq when only Hadith is evidence-ready.
-    assert.equal(turns[3]!.speaker, 'Dr. Tariq al-Mansoor');
-    assert.match(turns[3]!.text, /gift|Bukhari|exchange/i);
-    const probe = turns[4]!;
+    // Probe still precedes Turning Point so Tariq → Imran stay contiguous.
+    const probe = turns[3]!;
     assert.equal(probe.speaker, 'Brother Feroz (Host)');
     assert.doesNotMatch(probe.text, /short spoken version|not available from the opened/i);
     assert.match(probe.text, /Wait\.|passage itself|how you read it|which words/i);
+    assert.equal(turns[4]!.speaker, 'Dr. Tariq al-Mansoor');
+    assert.match(turns[4]!.text, /gift|Bukhari|exchange/i);
+    assert.equal(turns[5]!.speaker, 'Shaykh Imran al-Hasani');
+    assert.match(turns[5]!.text, /Tariq just opened|chain/i);
   });
 
   it('omits Investigation & Pushback when neither Qur’an nor Hadith evidence is ready', () => {

@@ -1434,31 +1434,27 @@ export function citedRoundtableFromAgents(
     en: 'Welcome to Dragon Dawwa Live. I am Brother Feroz — tonight we chase one living tension down to its proof, then up into wisdom.',
     si: 'ඩ්‍රැගන් දඃවා සජීවී වෙත සාදරයෙන් පිළිගනිමු. මම ෆෙරෝස් සහෝදරයා — අද එක ජීවමාන ආතතියක් සාක්ෂිය දක්වා හඹා ගොස්, ඥානය දක්වා ඔසවමු.',
   }[language];
-  // Pushback sits after the speaker whose evidence-ready claim is challenged.
-  // Prefer Qur'an; else Hadith; omit the probe when neither card has opened evidence.
+  // Investigation & Pushback always precedes the Turning Point (Tariq → Imran stay contiguous).
+  // Prefer an evidence-ready Qur'an claim; else Hadith; omit when neither card opened.
   const quranReady = evidenceReady(quranBridge);
   const hadithReady = evidenceReady(hadithBridge);
   const investigationClaim = quranReady ? quranBridge : hadithReady ? hadithBridge : '';
   const investigationProbe = investigationClaim
     ? host(listenerProbe(language, investigationClaim, 'source'))
     : null;
-  const beats: RoundtableTurn[] = [
+  return stampRoundtableChapters([
     host(hostOpen),
     host(welcome),
     specialist('01', 'noor', quranBridge),
-  ];
-  if (quranReady && investigationProbe) beats.push(investigationProbe);
-  beats.push(specialist('02', 'tariq', hadithBridge));
-  if (!quranReady && hadithReady && investigationProbe) beats.push(investigationProbe);
-  beats.push(
+    ...(investigationProbe ? [investigationProbe] : []),
+    specialist('02', 'tariq', hadithBridge),
     specialist('03', 'yusuf', isnadHandoff),
     specialist('04', 'yusuf', guestHandoff),
     specialist('05', 'noor', maqasidHandoff),
     specialist('06', 'noor', scienceHandoff),
     specialist('07', 'yusuf', bayanBridge),
     host(hostClose),
-  );
-  return stampRoundtableChapters(beats);
+  ]);
 }
 
 /**
