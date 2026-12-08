@@ -66,8 +66,13 @@ export function ResearchSummaries({ sections }: { sections: StudioSections }) {
   // Advance from natural completion via bus.lastEnded (survives key/channel clear).
   useEffect(() => {
     const ended = bus.lastEnded;
-    if (!ended || ended.channel !== 'summary') return;
-    const token = `${ended.key}@${ended.channel}`;
+    if (!ended) {
+      // New play clears lastEnded — allow the same clip to complete again later.
+      handledEnded.current = null;
+      return;
+    }
+    if (ended.channel !== 'summary') return;
+    const token = `${ended.seq}:${ended.key}@${ended.channel}`;
     if (handledEnded.current === token) return;
     handledEnded.current = token;
     if (!autoNext) return;
