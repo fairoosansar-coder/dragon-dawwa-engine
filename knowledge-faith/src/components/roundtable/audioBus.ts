@@ -163,7 +163,20 @@ class AudioBusImpl {
     const el = this.audio;
     if (el && !el.paused) el.pause();
     this.stopTimeTick();
-    if (this.snap.state === 'speaking' || this.snap.state === 'preparing') {
+    // Cancelled prep has nothing resumable — clear so the next click restarts play().
+    if (this.snap.state === 'preparing') {
+      this.emit({
+        state: 'idle',
+        channel: null,
+        key: null,
+        analysing: false,
+        currentTime: 0,
+        duration: NaN,
+        lastEnded: null,
+      });
+      return;
+    }
+    if (this.snap.state === 'speaking') {
       this.emit({ state: 'paused', lastEnded: null });
     }
   }
@@ -184,12 +197,26 @@ class AudioBusImpl {
   }
 
   pauseAll(): void {
+    const wasPreparing = this.snap.state === 'preparing';
     this.invalidatePendingMedia();
     const el = this.audio;
     if (el && !el.paused) el.pause();
     this.stopSpeech();
     this.stopTimeTick();
-    if (this.snap.state === 'speaking' || this.snap.state === 'preparing') {
+    // Leaving mid-fetch must not leave a resumable paused key with no audio.
+    if (wasPreparing || this.snap.state === 'preparing') {
+      this.emit({
+        state: 'idle',
+        channel: null,
+        key: null,
+        analysing: false,
+        currentTime: 0,
+        duration: NaN,
+        lastEnded: null,
+      });
+      return;
+    }
+    if (this.snap.state === 'speaking') {
       this.emit({ state: 'paused', lastEnded: null });
     }
   }
