@@ -803,16 +803,21 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
     stopForVoiceError();
   };
 
+  const pauseBroadcast = () => {
+    generationRef.current += 1;
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+    if (currentAudioRef.current) {
+      currentAudioRef.current.pause();
+      currentAudioRef.current = null;
+    }
+    cancelBrowserSpeech();
+  };
+
   const handleTogglePlay = () => {
     setVoiceError(null);
     if (isPlayingRef.current) {
-      isPlayingRef.current = false;
-      setIsPlaying(false);
-      if (currentAudioRef.current) {
-        currentAudioRef.current.pause();
-        currentAudioRef.current = null;
-      }
-      cancelBrowserSpeech();
+      pauseBroadcast();
     } else {
       isPlayingRef.current = true;
       setIsPlaying(true);
@@ -1125,6 +1130,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
               onNext={handleNextLine}
               onRestart={handleReset}
               onJumpToSpeaker={jumpToSpeaker}
+              onPauseBroadcast={pauseBroadcast}
               secondaryControls={
                 <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-950 px-3 py-2">
                   <label className="flex items-center gap-2 text-[12px] text-slate-300">
@@ -1170,6 +1176,31 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
                     className="rounded-lg border border-slate-700 bg-[var(--surface-raised)] px-3 py-1.5 text-[12px] text-slate-200"
                   >
                     {copied ? 'Copied' : 'Copy script'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadTranscript}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[var(--surface-raised)] px-3 py-1.5 text-[12px] text-slate-200"
+                  >
+                    <FileText className="h-3.5 w-3.5" aria-hidden />
+                    Transcript
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadEpisode()}
+                    disabled={downloadProgress !== null}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[var(--surface-raised)] px-3 py-1.5 text-[12px] text-slate-200 disabled:opacity-60"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden />
+                    {downloadProgress !== null ? `Episode ${downloadProgress}%` : 'Episode WAV'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handlePublishPodcastToWall()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[12px] text-amber-100"
+                  >
+                    <Share2 className="h-3.5 w-3.5" aria-hidden />
+                    {wallPosted ? 'Posted to Faith Wall' : 'Faith Wall'}
                   </button>
                   {onShare && (
                     <button
