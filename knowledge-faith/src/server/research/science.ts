@@ -10,6 +10,8 @@ export interface ScienceWork {
   studyType: string | null;
   authors: string[];
   abstract: string | null;
+  /** Bibliographic provider — PubMed vs OpenAlex (rights/attribution). */
+  provider?: 'pubmed' | 'openalex';
 }
 
 const HOST = 'api.openalex.org';
@@ -55,7 +57,9 @@ export async function searchOpenAlex(query: string, signal: AbortSignal): Promis
         url: article.url,
         studyType: 'pubmed-article',
         authors: article.authors,
+        // Bibliographic only — do not treat title as mechanism/abstract.
         abstract: article.mechanism,
+        provider: 'pubmed',
       });
     }
   } catch (err) {
@@ -120,6 +124,7 @@ export async function searchOpenAlex(query: string, signal: AbortSignal): Promis
       studyType: typeof work.type === 'string' ? work.type : null,
       authors: authors.slice(0, 8),
       abstract: abstractFrom(work.abstract_inverted_index),
+      provider: 'openalex',
     });
   }
   return works;

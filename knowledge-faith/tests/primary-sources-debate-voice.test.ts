@@ -28,7 +28,11 @@ import {
   parsePubMedEsummary,
   searchPubMed,
 } from '../src/server/research/sources/pubmedClient.ts';
-import { collectPrimarySourceEvidence } from '../src/server/research/sources/primaryEvidence.ts';
+import {
+  collectPrimarySourceEvidence,
+  pubmedQueryFromQuestion,
+} from '../src/server/research/sources/primaryEvidence.ts';
+import { formatPubMedEvidenceLines } from '../src/server/research/sources/pubmedClient.ts';
 import { bayanTtsRouteSummary } from '../src/server/audio/bayanVoices.ts';
 import { roundtableTtsRouteSummary } from '../src/server/audio/roundtableVoices.ts';
 import { AGENT_REGISTRY } from '../src/shared/agentRegistry.ts';
@@ -57,8 +61,14 @@ describe('primary source clients (mocked under NODE_TEST_CONTEXT)', () => {
     assert.equal(classifyDorarGrade('ليس بصحيح'), 'weak');
     assert.equal(classifyDorarGrade('غير صحيح'), 'weak');
     assert.equal(classifyDorarGrade('ليس بثابت'), 'weak');
+    assert.equal(classifyDorarGrade('غير ثابت'), 'weak');
     assert.equal(classifyDorarGrade('لا يصح'), 'weak');
     assert.notEqual(classifyDorarGrade('ليس بصحيح'), 'authentic');
+  });
+
+  it('marks compound weak+صحيح Dorar grades as unknown (not authentic)', () => {
+    assert.equal(classifyDorarGrade('ضعيف وفي متنه شيء صحيح'), 'unknown');
+    assert.notEqual(classifyDorarGrade('ضعيف وفي متنه شيء صحيح'), 'authentic');
   });
 
   it('parses Dorar HTML-in-JSON blocks into Arabic/Rawi/book/grade', () => {
@@ -72,6 +82,21 @@ describe('primary source clients (mocked under NODE_TEST_CONTEXT)', () => {
     assert.match(hits[0]!.arabic, /الأعمال/);
     assert.match(String(hits[0]!.rawi), /عمر/);
     assert.equal(hits[0]!.gradeFlag, 'authentic');
+  });
+
+  it('keeps the first of two adjacent Dorar hadith divs', () => {
+    const html = `
+      <div class="hadith">
+        <p>الحديث الأول الأعمال بالنيات</p>
+        الراوي : عمر بن الخطاب | المحدث : البخاري | المصدر : صحيح البخاري | الصفحة أو الرقم : 1 | خلاصة حكم المحدث : صحيح
+      </div>
+      <div class="hadith">
+        <p>الحديث الثاني الدين النصيحة</p>
+        الراوي : تميم الداري | المحدث : مسلم | المصدر : صحيح مسلم | الصفحة أو الرقم : 55 | خلاصة حكم المحدث : صحيح
+      </div>`;
+    const hits = parseDorarHtmlResult(html, 'https://dorar.net/dorar_api.json?skey=test');
+    assert.ok(hits.length >= 2, `expected ≥2 hits, got ${hits.length}`);
+    assert.match(hits[0]!.arabic, /الأول|الأعمال/);
   });
 
   it('searchDorarHadith uses fixtureHits without live HTTP', async () => {
@@ -148,11 +173,28 @@ describe('primary source clients (mocked under NODE_TEST_CONTEXT)', () => {
     assert.equal(articles.length, 1);
     assert.equal(articles[0]!.pmid, '123');
     assert.equal(articles[0]!.year, 2024);
+    assert.equal(articles[0]!.mechanism, null);
     assert.match(articles[0]!.url, /pubmed/);
+
+    const lines = formatPubMedEvidenceLines({
+      ok: true,
+      query: 'fasting',
+      articles,
+      detail: 'ok',
+      liveCallMade: false,
+    });
+    assert.ok(lines.some(l => /bibliographic record/i.test(l)));
+    assert.doesNotMatch(lines.join('\n'), /mechanism=Intermittent fasting/);
 
     const skipped = await searchPubMed('fasting');
     assert.equal(skipped.liveCallMade, false);
     assert.match(skipped.detail, /NODE_TEST_CONTEXT/);
+  });
+
+  it('builds PubMed queries as topic AND (biomed OR …)', () => {
+    const q = pubmedQueryFromQuestion('intermittent fasting benefits');
+    assert.match(q, /intermittent fasting benefits\s+AND\s+\(physiology OR metabolism OR neuroscience OR psychology\)/);
+    assert.doesNotMatch(q, /^[^()]*physiology OR metabolism/);
   });
 
   it('collectPrimarySourceEvidence aggregates fixture-safe connectors', async () => {
@@ -204,22 +246,22 @@ describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => 
     const premix = read('src/server/audio/roundtablePremix.ts');
     const pack = read('src/components/research/UnifiedStudioPack.tsx');
     const elSrc = read('src/server/elevenlabsTts.ts');
-    assert.match(bayanSrc, /synthesizeHadithVoice/);
+    assert.match(bayanSrc, /synthesizeRegistryElevenLabsVoice/);
     assert.match(bayanSrc, /eleven_v3/);
     assert.match(bayanSrc, /BAYAN_ELEVENLABS_NARRATOR_VOICE_ID/);
-    assert.match(bayanSrc, /isElevenLabsSpeechEngine/);
+    assert.match(bayanSrc, /selectedProvider/);
     assert.match(bayanSrc, /signal:\s*input\.signal/);
-    assert.match(bayanSrc, /rejecting neural-stream/);
-    assert.match(rtSrc, /synthesizeHadithVoice/);
+    assert.match(rtSrc, /synthesizeRegistryElevenLabsVoice/);
     assert.match(rtSrc, /elevenLabsVoiceId/);
-    assert.match(rtSrc, /isElevenLabsSpeechEngine/);
     assert.match(rtSrc, /signal:\s*input\.signal/);
-    assert.match(rtSrc, /rejecting neural-stream/);
-    assert.match(elSrc, /isElevenLabsSpeechEngine/);
+    assert.match(elSrc, /synthesizeRegistryElevenLabsVoice/);
     assert.match(elSrc, /signal\?: AbortSignal/);
     assert.match(premix, /elevenlabs-parallel-premix/);
-    assert.match(premix, /rt-premix-v9-elevenlabs-match-live-play/);
+    assert.match(premix, /rt-premix-v10-provider-fingerprint/);
+    assert.match(premix, /provider=\$\{selectedProvider\}/);
     assert.match(pack, /same ElevenLabs voice identity/);
+    assert.match(read('supabase/migrations/20261208_turath_lookup_cache.sql'), /turath_lookup_cache/);
+    assert.match(read('src/server/research/engine.ts'), /PUBMED_RIGHTS/);
     // Route summary returns elevenlabs only when key present; google otherwise.
     const bayanRoute = bayanTtsRouteSummary('en');
     const rtRoute = roundtableTtsRouteSummary('en');

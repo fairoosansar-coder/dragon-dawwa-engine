@@ -135,7 +135,7 @@ describe('Classic roundtable voice cast', () => {
     );
     assert.match(voices, /BAYAN_GOOGLE_VOICES/);
     assert.match(voices, /synthesizeBayanGoogleCloud/);
-    assert.match(voices, /synthesizeHadithVoice/);
+    assert.match(voices, /synthesizeRegistryElevenLabsVoice/);
     assert.ok(bayanPresenterVoiceId().length > 8);
     assert.ok(bayanNarratorVoiceId().length > 8);
     const spoken = prepBayanElevenV3Speech('Trust Allah and walk with sabr.', 'narrator');

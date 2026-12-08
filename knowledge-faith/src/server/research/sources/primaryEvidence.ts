@@ -18,8 +18,10 @@ export interface PrimaryEvidencePacket {
 /** Build English-biased science query from seeker ask (keeps Arabic/TA/SI terms). */
 export function pubmedQueryFromQuestion(question: string): string {
   const q = question.replace(/\s+/g, ' ').trim();
-  // Prefer biomedical framing without inventing a conclusion.
-  return `${q.slice(0, 160)} physiology OR metabolism OR neuroscience OR psychology`.slice(0, 220);
+  const biomed = '(physiology OR metabolism OR neuroscience OR psychology)';
+  // Topic AND parenthesized biomedical disjunction — never ungrouped OR terms alone.
+  const room = Math.max(40, 280 - biomed.length - 5);
+  return `${q.slice(0, room)} AND ${biomed}`.slice(0, 300);
 }
 
 export async function collectPrimarySourceEvidence(

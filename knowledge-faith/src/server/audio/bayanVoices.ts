@@ -28,8 +28,7 @@ import {
 import { geminiConfigured, narrate } from '../gemini.ts';
 import {
   elevenlabsConfigured,
-  isElevenLabsSpeechEngine,
-  synthesizeHadithVoice,
+  synthesizeRegistryElevenLabsVoice,
 } from '../elevenlabsTts.ts';
 import { persistRoot } from '../persist.ts';
 import { stitchMp3Parts } from './ffmpegTools.ts';
@@ -494,11 +493,13 @@ export async function synthesizeBayanVoice(input: {
   const voiceKey = elevenlabsConfigured()
     ? `el:${elVoiceId}:eleven_v3`
     : `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
+  const selectedProvider = elevenlabsConfigured() ? 'elevenlabs' : 'google';
   const hash = cacheHash([
-    'bayan-v7-elevenlabs-match-live-play',
+    'bayan-v8-registry-el-strict',
     role,
     lang,
     String(speakRate),
+    selectedProvider,
     voiceKey,
     cleaned,
   ]);
@@ -508,13 +509,12 @@ export async function synthesizeBayanVoice(input: {
     return cached;
   }
 
-  // Same ElevenLabs pipeline as Card A live Play (Yusuf / Brian registry id).
+  // Strict registry-voice ElevenLabs only (same id as Card A live Play) — no alternate EL/tone.
   if (elevenlabsConfigured() && !input.signal?.aborted) {
     try {
-      const el = await synthesizeHadithVoice({
+      const el = await synthesizeRegistryElevenLabsVoice({
         text: cleaned,
         lang,
-        speaker: 'Shaykh Yusuf al-Azhari',
         voiceId: elVoiceId,
         modelId: 'eleven_v3',
         speed: speakRate,
@@ -523,18 +523,13 @@ export async function synthesizeBayanVoice(input: {
       if (input.signal?.aborted) {
         throw Object.assign(new Error('aborted'), { name: 'AbortError' });
       }
-      // Reject neural-stream offline tones — never cache as ElevenLabs when allowOffline is false.
-      if (
-        el.audioBase64
-        && el.audioBase64.length > 32
-        && isElevenLabsSpeechEngine(el.engine)
-      ) {
+      if (el?.audioBase64 && el.audioBase64.length > 32) {
         const clip: BayanVoiceClip = {
           audioBase64: el.audioBase64,
           mimeType: el.mimeType || 'audio/mpeg',
           provider: 'elevenlabs',
           modelId: el.modelUsed || 'eleven_v3',
-          voiceId: elVoiceId,
+          voiceId: el.voiceId || elVoiceId,
           role,
           lang,
           speakRate,
@@ -542,11 +537,6 @@ export async function synthesizeBayanVoice(input: {
         };
         writeCache(hash, clip);
         return clip;
-      }
-      if (el.engine === 'neural-stream') {
-        console.warn(
-          `[bayan-tts] rejecting neural-stream tone as ElevenLabs role=${role}; falling back to Google`,
-        );
       }
     } catch (err) {
       if (input.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {

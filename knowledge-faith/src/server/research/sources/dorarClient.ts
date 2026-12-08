@@ -95,17 +95,21 @@ function decodeBasicEntities(text: string): string {
 export function classifyDorarGrade(grade: string | null | undefined): DorarGradeFlag {
   const g = String(grade || '').trim();
   if (!g) return 'unknown';
-  // Negated authenticity first — "ليس بصحيح" / "غير صحيح" must never match as authentic.
+  // Negated authenticity first — "ليس بصحيح" / "غير صحيح" / "غير ثابت" must never match as authentic.
   if (
-    /ليس\s*ب?صحيح|غير\s*صحيح|لا\s*يصح|ليس\s*ب?ثابت|غير\s*ثابت|not\s+authentic|not\s+sahih|unauthentic/i.test(g)
+    /ليس\s*ب?صحيح|غير\s*صحيح|لا\s*يصح|ليس\s*ب?ثابت|غير\s*ثابت|لا\s*يثبت|not\s+authentic|not\s+sahih|unauthentic/i.test(g)
   ) {
     return 'weak';
   }
   if (/موضوع|مكذوب|fabricat|forged|false/i.test(g)) return 'fabricated';
+  const hasWeak = /ضعيف|واهي|منكر|مطروح|weak|da['’]?if/i.test(g);
+  const hasAuthentic = /صحيح|sahih|authentic|ثابت/i.test(g);
+  // Compound / conflicting judgments (e.g. ضعيف with صحيح in the explanation) → unknown.
+  if (hasWeak && hasAuthentic) return 'unknown';
   if (/ضعيف\s*جدا|واهي|منكر|مطروح|weak|da['’]?if/i.test(g)) return 'weak';
-  if (/حسن|hasan/i.test(g) && !/صحيح/i.test(g)) return 'hasan';
-  if (/صحيح|sahih|authentic|ثابت/i.test(g)) return 'authentic';
-  if (/ضعيف|da['’]?if/i.test(g)) return 'weak';
+  if (hasWeak) return 'weak';
+  if (/حسن|hasan/i.test(g) && !hasAuthentic) return 'hasan';
+  if (hasAuthentic) return 'authentic';
   return 'unknown';
 }
 
@@ -137,11 +141,13 @@ function fieldFromBlock(block: string, labels: string[]): string | null {
 export function parseDorarHtmlResult(html: string, sourceUrl: string): DorarHadithHit[] {
   const raw = String(html || '');
   if (!raw.trim()) return [];
+  // Split on hadith containers; filtering already drops the empty prefix before the first
+  // adjacent <div class="hadith"> — do not also slice(1) or the first report is lost.
   const chunks = raw
     .split(/<(?:div|li)[^>]*(?:class|id)=["'][^"']*(?:hadith|hadeeth|result)[^"']*["'][^>]*>/i)
     .map(part => part.trim())
     .filter(part => part.length > 40);
-  const blocks = chunks.length > 1 ? chunks.slice(1) : [raw];
+  const blocks = chunks.length > 0 ? chunks : [raw];
   const hits: DorarHadithHit[] = [];
   for (const block of blocks) {
     const plain = stripTags(block);

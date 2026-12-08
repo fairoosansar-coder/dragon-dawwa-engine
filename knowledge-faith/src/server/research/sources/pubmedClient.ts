@@ -108,7 +108,7 @@ export async function searchPubMed(
   signal?: AbortSignal,
   ports: PubMedClientPorts = {},
 ): Promise<PubMedSearchResult> {
-  const phrase = String(query || '').trim().slice(0, 220);
+  const phrase = String(query || '').trim().slice(0, 300);
   if (!phrase) {
     return {
       ok: false,
@@ -241,18 +241,15 @@ export async function searchPubMed(
     };
   }
   const summaryBody = await summaryResponse.json();
-  const articles = parsePubMedEsummary(summaryBody, idList).map(article => ({
-    ...article,
-    // Prefer title as mechanism anchor when abstract is absent from esummary.
-    mechanism: article.mechanism || `Empirical anchor (PMID ${article.pmid}): ${article.title}`,
-  }));
+  // Keep mechanism null for bibliographic esummary records (no abstract fetched).
+  const articles = parsePubMedEsummary(summaryBody, idList);
 
   return {
     ok: true,
     query: phrase,
     articles,
     detail: articles.length
-      ? `PubMed opened ${articles.length} article(s).`
+      ? `PubMed opened ${articles.length} bibliographic record(s).`
       : 'PubMed esummary returned no articles.',
     liveCallMade: true,
   };
@@ -261,8 +258,11 @@ export async function searchPubMed(
 export function formatPubMedEvidenceLines(result: PubMedSearchResult): string[] {
   const lines: string[] = [];
   for (const a of result.articles.slice(0, 5)) {
+    const mechanismPart = a.mechanism
+      ? ` · mechanism=${a.mechanism.slice(0, 220)}`
+      : ' · bibliographic record (no abstract/mechanism from esummary)';
     lines.push(
-      `PubMed (Agent 06): PMID ${a.pmid} · ${a.journal || 'journal —'} · ${a.year ?? 'year —'} · ${a.title}${a.doi ? ` · doi:${a.doi}` : ''} · mechanism=${(a.mechanism || a.title).slice(0, 220)} (${a.url})`,
+      `PubMed (Agent 06): PMID ${a.pmid} · ${a.journal || 'journal —'} · ${a.year ?? 'year —'} · ${a.title}${a.doi ? ` · doi:${a.doi}` : ''}${mechanismPart} (${a.url})`,
     );
   }
   if (!result.ok && result.detail) lines.push(`PubMed status: ${result.detail}`);

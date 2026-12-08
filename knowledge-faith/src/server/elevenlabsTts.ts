@@ -305,6 +305,52 @@ export function isElevenLabsSpeechEngine(engine: string | null | undefined): boo
 }
 
 /**
+ * Strict Download-path helper: only the requested registry voice_id via ElevenLabs.
+ * Returns null on failure — never Gemini, neural-stream tones, or alternate Hadith profile voices.
+ */
+export async function synthesizeRegistryElevenLabsVoice(input: {
+  text: string;
+  lang?: unknown;
+  voiceId: string;
+  modelId?: string;
+  speed?: unknown;
+  signal?: AbortSignal;
+}): Promise<{
+  audioBase64: string;
+  mimeType: string;
+  modelUsed: string;
+  engine: 'elevenlabs' | 'elevenlabs-v4';
+  voiceId: string;
+} | null> {
+  const voiceId = String(input.voiceId || '').trim();
+  if (!voiceId) return null;
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+  const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
+  const preserveDeliveryTags = /eleven_v3/i.test(modelId || 'eleven_v3');
+  const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
+  if (!cleaned) return null;
+  const lang = normalizeHadithSpeechLang(input.lang);
+  const speed = normalizeSpeed(input.speed);
+  const result = await synthesizeWithElevenLabs(
+    cleaned,
+    'yusuf',
+    lang,
+    speed,
+    modelId || 'eleven_v3',
+    undefined,
+    voiceId,
+    input.signal,
+  );
+  if (!result || !isElevenLabsSpeechEngine(result.engine)) return null;
+  if (input.signal?.aborted) {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+  return { ...result, voiceId };
+}
+
+/**
  * Secondary Tier: Gemini Multilingual Neural Speech Engine (supports Classical Arabic, English, Tamil, Sinhala).
  */
 async function synthesizeWithGeminiFallback(

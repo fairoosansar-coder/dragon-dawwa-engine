@@ -35,8 +35,7 @@ import { normalizeTextForTts } from './ttsNormalizer.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
 import {
   elevenlabsConfigured,
-  isElevenLabsSpeechEngine,
-  synthesizeHadithVoice,
+  synthesizeRegistryElevenLabsVoice,
 } from '../elevenlabsTts.ts';
 import { stitchMonoWavBase64 } from '../wav.ts';
 import { stitchMp3Parts } from './ffmpegTools.ts';
@@ -480,38 +479,28 @@ export async function synthesizeRoundtableStudioVoice(input: {
   if (elevenlabsConfigured()) {
     try {
       throwIfAborted(input.signal);
-      const el = await synthesizeHadithVoice({
+      // Strict registry voice_id only — null on failure (never alternate EL / neural tone).
+      const el = await synthesizeRegistryElevenLabsVoice({
         text: cleaned,
         lang,
-        speaker: cast.label,
         voiceId: cast.elevenLabsVoiceId,
         modelId: 'eleven_v3',
         speed: cast.google[lang]?.rate ?? 1,
         signal: input.signal,
       });
       throwIfAborted(input.signal);
-      // Reject neural-stream offline tones — fall through to Google / allowOffline guard.
-      if (
-        el.audioBase64
-        && el.audioBase64.length > 32
-        && isElevenLabsSpeechEngine(el.engine)
-      ) {
+      if (el?.audioBase64 && el.audioBase64.length > 32) {
         return {
           audioBase64: el.audioBase64,
           mimeType: el.mimeType || 'audio/mpeg',
           provider: 'elevenlabs',
           modelId: el.modelUsed || 'eleven_v3',
-          voiceId: cast.elevenLabsVoiceId,
+          voiceId: el.voiceId || cast.elevenLabsVoiceId,
           role: cast.seat === 'host' ? 'presenter' : 'narrator',
           lang,
           speakRate: cast.google[lang]?.rate ?? 1,
-          cached: Boolean(el.cached),
+          cached: false,
         };
-      }
-      if (el.engine === 'neural-stream') {
-        console.warn(
-          `[roundtable-tts] rejecting neural-stream tone as ElevenLabs seat=${cast.seat}; falling back to Google`,
-        );
       }
     } catch (err) {
       if (err instanceof RoundtableMixCancelledError || (err instanceof Error && err.name === 'AbortError')) {

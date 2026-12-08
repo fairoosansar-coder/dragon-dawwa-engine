@@ -60,7 +60,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v9-elevenlabs-match-live-play';
+const PREMIX_CACHE_VERSION = 'rt-premix-v10-provider-fingerprint';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -119,11 +119,14 @@ export function roundtableScriptDigest(
     )
     .join('\n');
   const voices = voiceSettingsFingerprint(lang);
+  // Include selected provider so enabling/disabling ElevenLabs invalidates Google-cached mixes.
+  const selectedProvider = elevenlabsConfigured() ? 'elevenlabs' : 'google';
   return createHash('sha256')
     .update(
       [
         PREMIX_CACHE_VERSION,
         lang,
+        `provider=${selectedProvider}`,
         'bed=-20.5',
         'chime=-15',
         'gap=280',
