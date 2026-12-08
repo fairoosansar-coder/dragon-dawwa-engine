@@ -425,7 +425,7 @@ function buildGoldAndRingsEnglishDossier(question: string): SevenAgentResearchDo
       speaker: 'Dr. Layla al-Kasimi',
       role: 'Agent 01 · Qur’an & Tafsir',
       voiceProfile: 'noor',
-      text: 'وَمَآ ءَاتَىٰكُمُ ٱلرَّسُولُ فَخُذُوهُ — Al-Hashr 59:7. Paradise may glitter with gold later… but this world answers the Messenger’s specific dress law first.',
+      text: 'وَمَآ ءَاتَىٰكُمُ ٱلرَّسُولُ فَخُذُوهُ — “Whatever the Messenger gives you, take it” — Al-Hashr 59:7. Paradise may glitter with gold later… this world answers his dress law first.',
     },
     {
       speaker: 'Brother Feroz (Host)',
@@ -437,7 +437,7 @@ function buildGoldAndRingsEnglishDossier(question: string): SevenAgentResearchDo
       speaker: 'Dr. Tariq al-Mansoor',
       role: 'Agent 02 · Hadith & Takhrij Specialist',
       voiceProfile: 'tariq',
-      text: 'إِنَّ هَذَيْنِ حَرَامٌ عَلَى ذُكُورِ أُمَّتِي — Nasa’i 5148 / Tirmidhi 1720. Muslim 2089: he pulls a gold ring off a man’s hand like a live coal.',
+      text: 'إِنَّ هَذَيْنِ حَرَامٌ عَلَى ذُكُورِ أُمَّتِي — silk and gold: unlawful for males, lawful for females — Nasa’i 5148 / Tirmidhi 1720. Muslim 2089: he pulls a gold ring off a man’s hand like a live coal.',
     },
     {
       speaker: 'Shaykh Imran al-Hasani',
@@ -499,7 +499,7 @@ function buildGoldAndRingsEnglishDossier(question: string): SevenAgentResearchDo
       openingInvocation:
         'My dear brothers and sisters… picture a young man at the jewelry counter, turning a thin white-gold band between his fingers. One question burns hotter than the metal: is this beauty — or a coal placed on the hand?',
       quranicPropheticAnchor:
-        'وَمَآ ءَاتَىٰكُمُ ٱلرَّسُولُ فَخُذُوهُ وَمَا نَهَىٰكُمْ عَنْهُ فَٱنتَهُوا۟ — Al-Hashr 59:7. Then the Prophet ﷺ took silk in one hand and gold in the other: unlawful for the males of my Ummah, lawful for its females (Nasa’i 5148). Muslim 2089 shows him removing a gold ring as if it were fire.',
+        'وَمَآ ءَاتَىٰكُمُ ٱلرَّسُولُ فَخُذُوهُ وَمَا نَهَىٰكُمْ عَنْهُ فَٱنتَهُوا۟ — “Whatever the Messenger gives you, take it; and whatever he forbids you, abstain from it” — Al-Hashr 59:7. Then the Prophet ﷺ took silk in one hand and gold in the other: unlawful for the males of my Ummah, lawful for its females (Nasa’i 5148). Muslim 2089 shows him removing a gold ring as if it were fire.',
       fiqhHikmah:
         'All four schools seal the same door: any gold ring for men is haram — yellow, white alloy, plated. Why? Humility over display, wealth kept circulating, masculine dignity aimed at character. The Sunnah alternative is silver; medical gold only when the body truly needs it.',
       modernForesightNaseehah:
@@ -1434,28 +1434,31 @@ export function citedRoundtableFromAgents(
     en: 'Welcome to Dragon Dawwa Live. I am Brother Feroz — tonight we chase one living tension down to its proof, then up into wisdom.',
     si: 'ඩ්‍රැගන් දඃවා සජීවී වෙත සාදරයෙන් පිළිගනිමු. මම ෆෙරෝස් සහෝදරයා — අද එක ජීවමාන ආතතියක් සාක්ෂිය දක්වා හඹා ගොස්, ඥානය දක්වා ඔසවමු.',
   }[language];
-  // Pushback fires after Layla opens the investigation — before the Turning Point.
-  // Prefer an evidence-ready claim: never challenge a Qur'an limitation stub when Hadith
-  // (or the seeker question) has real content for Feroz to stress-test.
-  const investigationClaim = evidenceReady(quranBridge)
-    ? quranBridge
-    : evidenceReady(hadithBridge)
-      ? hadithBridge
-      : cleanQ;
-  const investigationProbe = listenerProbe(language, investigationClaim, 'source');
-  return stampRoundtableChapters([
+  // Pushback sits after the speaker whose evidence-ready claim is challenged.
+  // Prefer Qur'an; else Hadith; omit the probe when neither card has opened evidence.
+  const quranReady = evidenceReady(quranBridge);
+  const hadithReady = evidenceReady(hadithBridge);
+  const investigationClaim = quranReady ? quranBridge : hadithReady ? hadithBridge : '';
+  const investigationProbe = investigationClaim
+    ? host(listenerProbe(language, investigationClaim, 'source'))
+    : null;
+  const beats: RoundtableTurn[] = [
     host(hostOpen),
     host(welcome),
     specialist('01', 'noor', quranBridge),
-    host(investigationProbe),
-    specialist('02', 'tariq', hadithBridge),
+  ];
+  if (quranReady && investigationProbe) beats.push(investigationProbe);
+  beats.push(specialist('02', 'tariq', hadithBridge));
+  if (!quranReady && hadithReady && investigationProbe) beats.push(investigationProbe);
+  beats.push(
     specialist('03', 'yusuf', isnadHandoff),
     specialist('04', 'yusuf', guestHandoff),
     specialist('05', 'noor', maqasidHandoff),
     specialist('06', 'noor', scienceHandoff),
     specialist('07', 'yusuf', bayanBridge),
     host(hostClose),
-  ]);
+  );
+  return stampRoundtableChapters(beats);
 }
 
 /**

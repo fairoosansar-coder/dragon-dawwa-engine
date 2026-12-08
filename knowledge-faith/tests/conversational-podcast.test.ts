@@ -5,7 +5,15 @@ import {speakableTurn,spokenFinding,spokenHostOpen,listenerProbe,studioDirection
 import {writeBroadcastScript,generatedHostLine} from '../src/server/research/broadcastScript.ts';
 
 type Payload=Parameters<typeof citedRoundtableFromAgents>[1];
-const fixture={hadithSummary:'The wording describes a gift, not an exchange.',fiqhSummary:'A gift does not require repayment.',scienceSummary:'No experiment was included in the evidence.',executiveSummary:'Look at whether repayment was agreed.'} as Payload;
+const fixture={
+  quransummary:'The opened ayah frames gifts as trust, not debt.',
+  hadithSummary:'The wording describes a gift, not an exchange.',
+  isnadSummary:'The opened chain names continuous thiqah narrators.',
+  fiqhSummary:'A gift does not require repayment.',
+  maqasidSummary:'The root preserves Hifz al-Mal without wasting wealth.',
+  scienceSummary:'No experiment was included in the evidence.',
+  executiveSummary:'Look at whether repayment was agreed.',
+} as Payload;
 test('Tamil Ajwa: seven alternating beats, four named speakers, no stage directions spoken',()=>{
   const turns=citedRoundtableFromAgents('அஜ்வா பேரீச்சம்பழம் சாப்பிட்டால் விஷம் பாதிக்காதா?',fixture,[],'ta');
   assert.equal(turns.length,7);
@@ -21,9 +29,10 @@ test('Tamil Ajwa: seven alternating beats, four named speakers, no stage directi
 });
 test('retain evidence verbatim and reject wrong-role, wrong-language, role cue and lecture takes',()=>{
   const turns=citedRoundtableFromAgents('Is a gift really a loan?',fixture,[],'en');
-  // Logical Discovery Arc: Host paradox → Welcome → Layla → Host pushback → Tariq → Imran → Farhan → Amina → Zainab → Yusuf → Host
+  // Logical Discovery Arc with Qur’an ready: Host paradox → Welcome → Layla → Host pushback → Tariq → Imran → Farhan → Amina → Zainab → Yusuf → Host
   assert.equal(turns.length,11);
   assert.equal(new Set(turns.map(t=>t.speaker)).size,8);
+  assert.equal(turns[2].text,fixture.quransummary);
   assert.equal(turns[4].text,fixture.hadithSummary);
   assert.match(turns[6].text,new RegExp(fixture.fiqhSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   assert.match(turns[8].text,new RegExp(fixture.scienceSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));

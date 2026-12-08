@@ -79,13 +79,29 @@ describe('broadcast narrative storytelling (Stage-2)', () => {
       [],
       'en',
     );
-    const probe = turns[3]!;
+    // Probe sits after Tariq when only Hadith is evidence-ready.
+    assert.equal(turns[3]!.speaker, 'Dr. Tariq al-Mansoor');
+    assert.match(turns[3]!.text, /gift|Bukhari|exchange/i);
+    const probe = turns[4]!;
     assert.equal(probe.speaker, 'Brother Feroz (Host)');
-    // Must not challenge the generic “speech unavailable” Qur’an stub wording.
     assert.doesNotMatch(probe.text, /short spoken version|not available from the opened/i);
-    // listenerProbe('source') against a real claim yields a source-vs-interpretation challenge.
     assert.match(probe.text, /Wait\.|passage itself|how you read it|which words/i);
-    assert.equal(turns[4]!.speaker, 'Dr. Tariq al-Mansoor');
-    assert.match(turns[4]!.text, /gift|Bukhari|exchange/i);
+  });
+
+  it('omits Investigation & Pushback when neither Qur’an nor Hadith evidence is ready', () => {
+    const turns = citedRoundtableFromAgents(
+      'Is a gift really a loan?',
+      {
+        ...fixture,
+        quransummary: '',
+        hadithSummary: '',
+      } as Payload,
+      [],
+      'en',
+    );
+    assert.equal(turns.length, 10);
+    assert.equal(turns[2]!.speaker, 'Dr. Layla al-Kasimi');
+    assert.equal(turns[3]!.speaker, 'Dr. Tariq al-Mansoor');
+    assert.equal(turns[4]!.speaker, 'Shaykh Imran al-Hasani');
   });
 });
