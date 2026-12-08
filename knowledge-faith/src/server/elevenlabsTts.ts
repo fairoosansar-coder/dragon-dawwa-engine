@@ -86,12 +86,34 @@ function normalizeSpeed(raw: unknown): HadithPlaybackSpeed {
   return 1;
 }
 
-function cleanHadithTextForSpeech(text: string): string {
-  return text
+/** ElevenLabs eleven_v3 delivery tags — keep these so Bayan expressive cues reach the model. */
+const ELEVEN_V3_DELIVERY_TAG_RE = /\[(warmly|thoughtful|reverent|earnestly)\]/gi;
+
+/**
+ * Strip non-speech bracket metadata. When `preserveDeliveryTags` is true (eleven_v3),
+ * keep supported emotional delivery cues that prepBayanElevenV3Speech injects.
+ */
+export function cleanHadithTextForSpeech(
+  text: string,
+  opts?: { preserveDeliveryTags?: boolean },
+): string {
+  let t = String(text || '');
+  const preserved: string[] = [];
+  if (opts?.preserveDeliveryTags) {
+    t = t.replace(ELEVEN_V3_DELIVERY_TAG_RE, match => {
+      const token = `__ELV3TAG${preserved.length}__`;
+      preserved.push(match);
+      return token;
+    });
+  }
+  t = t
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 2800);
+    .trim();
+  if (preserved.length) {
+    t = t.replace(/__ELV3TAG(\d+)__/g, (_, idx) => preserved[Number(idx)] ?? '');
+  }
+  return t.slice(0, 2800);
 }
 
 function computeCacheHash(
@@ -394,7 +416,9 @@ export async function synthesizeHadithVoice(input: {
   /** Canonical ElevenLabs voice_id (7-agent registry / Card B studio cast). */
   voiceId?: string;
 }): Promise<HadithTtsResponse> {
-  const cleaned = cleanHadithTextForSpeech(input.text);
+  const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
+  const preserveDeliveryTags = /eleven_v3/i.test(modelId);
+  const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
   if (!cleaned) {
     throw new Error('Hadith text is required for voice synthesis.');
   }

@@ -15,28 +15,40 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
   const audio = read('src/lib/audio.ts');
   const bayanAudio = read('src/shared/research/bayanAudio.ts');
 
-  it('plays Card A Bayan as one continuous zero-stall MP3', () => {
-    assert.match(pack, /fetchBayanMix/);
-    assert.match(pack, /softPrefetchBayanMix/);
+  it('plays Card A Bayan via shared ElevenLabs line-by-line (same as 7-agent Listen)', () => {
+    assert.match(pack, /startBayanLineByLine/);
+    assert.match(pack, /prepBayanElevenV3Speech/);
     assert.match(pack, /Shaykh Yusuf al-Azhari/);
     assert.match(pack, /studio-pack:\$\{dossier\.id/);
-    assert.match(pack, /Preparing continuous audio|தொடர்ச்சியான ஒலி/);
+    assert.match(pack, /claimLblOwnership/);
+    assert.match(pack, /softPrefetchBayanMix/); // Download master only
+    assert.match(pack, /fetchBayanMix/);
     assert.match(pack, /cancelPendingMixPlayback/);
+    assert.match(pack, /stopOwnedLblIfNeeded/);
     assert.match(pack, /Cold Open|Welcome|Climax|Takeaway/);
-    assert.equal(/startBayanLineByLine/.test(pack), false);
+    // Synth fixed at 1.0 — visible rate is playbackRate only (no compound).
+    assert.match(pack, /speed:\s*1/);
     assert.equal(pack.includes('Brother Feroz (Host)'), true); // podcast host badge only
     assert.match(bayanAudio, /parseBayanSingleVoiceScript/);
     assert.match(bayanAudio, /role: 'narrator'/);
+    assert.match(bayanAudio, /prepBayanElevenV3Speech/);
   });
 
-  it('plays Card B podcast as continuous premix without line-by-line stall', () => {
-    assert.match(pack, /fetchRoundtableMix/);
+  it('plays Card B podcast via shared multi-speaker ElevenLabs line-by-line', () => {
+    assert.match(pack, /startRoundtableLineByLine/);
+    assert.match(pack, /fetchRoundtableMix/); // Download / soft-prefetch master
     assert.match(pack, /softRequestRoundtableMix/);
     assert.match(pack, /roundtable-studio-play-btn/);
     assert.match(pack, /play-path-podcast-btn/);
     assert.match(pack, /audioOwnerRef/);
     assert.match(pack, /intent === 'play'/);
-    assert.equal(/startRoundtableLineByLine/.test(pack), false);
+    assert.match(pack, /jumpToSource/);
+    assert.match(pack, /stopOwnedLblIfNeeded/);
+    // Paused LBL resumes for play-intent (not only toggle).
+    assert.match(
+      pack,
+      /!opts\?\.chapterSeek[\s\S]{0,120}status === 'paused'/,
+    );
   });
 
   it('exposes exclusive mode tabs: Bayan | Podcast | 7 agent voice-over', () => {
@@ -96,7 +108,9 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(lineTts, /setSpeed\(speed: HadithPlaybackSpeed\)/);
     assert.match(lineTts, /setAudioPlaybackRate/);
     assert.match(lineTts, /resolvedUrls\.delete|prefetchPromises\.delete/);
-    assert.match(pack, /lineTts\.setSpeed/);
+    // Card A/B stretch via playbackRate only (synth stays speed: 1) — no compound setSpeed.
+    assert.match(pack, /setAudioPlaybackRate\(toLblSpeed/);
+    assert.equal(/lineTts\.setSpeed/.test(pack), false);
     assert.match(pack, /sharedLineTts\.getSnapshot\(\)/);
     assert.match(pack, /packSessionPrefixRef/);
     assert.match(pack, /ownedLblSessionRef/);

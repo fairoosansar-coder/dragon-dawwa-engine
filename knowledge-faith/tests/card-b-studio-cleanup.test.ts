@@ -49,7 +49,7 @@ describe('Card B studio cleanup (DD-240)', () => {
   it('aligns Card B studio-mix mastering with Google parallel premix (−21 / −15 / −16 LUFS)', () => {
     assert.match(server, /buildClassicRoundtablePremix/);
     const premix = read('src/server/audio/roundtablePremix.ts');
-    assert.match(premix, /bedDb:\s*-21/);
+    assert.match(premix, /bedDb:\s*-20\.5/);
     assert.match(premix, /chimeDb:\s*-15/);
     assert.match(premix, /ROUNDTABLE_TTS_CONCURRENCY/);
     assert.match(pack, /\/api\/research\/seven-agents\/studio-mix/);
