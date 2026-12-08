@@ -1435,7 +1435,14 @@ export function citedRoundtableFromAgents(
     si: 'ඩ්‍රැගන් දඃවා සජීවී වෙත සාදරයෙන් පිළිගනිමු. මම ෆෙරෝස් සහෝදරයා — අද එක ජීවමාන ආතතියක් සාක්ෂිය දක්වා හඹා ගොස්, ඥානය දක්වා ඔසවමු.',
   }[language];
   // Pushback fires after Layla opens the investigation — before the Turning Point.
-  const investigationProbe = listenerProbe(language, quranBridge || hadithBridge, 'source');
+  // Prefer an evidence-ready claim: never challenge a Qur'an limitation stub when Hadith
+  // (or the seeker question) has real content for Feroz to stress-test.
+  const investigationClaim = evidenceReady(quranBridge)
+    ? quranBridge
+    : evidenceReady(hadithBridge)
+      ? hadithBridge
+      : cleanQ;
+  const investigationProbe = listenerProbe(language, investigationClaim, 'source');
   return stampRoundtableChapters([
     host(hostOpen),
     host(welcome),

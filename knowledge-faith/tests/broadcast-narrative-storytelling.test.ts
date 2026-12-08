@@ -67,4 +67,25 @@ describe('broadcast narrative storytelling (Stage-2)', () => {
     assert.equal(turns[9]!.speaker, 'Shaykh Yusuf al-Azhari');
     assert.equal(turns[10]!.speaker, 'Brother Feroz (Host)');
   });
+
+  it('aims Investigation & Pushback at evidence-ready Hadith when Qur’an is a limitation stub', () => {
+    const turns = citedRoundtableFromAgents(
+      'Is a gift really a loan?',
+      {
+        ...fixture,
+        quransummary: '',
+        // Hadith carries the only opened claim Feroz should stress-test.
+      } as Payload,
+      [],
+      'en',
+    );
+    const probe = turns[3]!;
+    assert.equal(probe.speaker, 'Brother Feroz (Host)');
+    // Must not challenge the generic “speech unavailable” Qur’an stub wording.
+    assert.doesNotMatch(probe.text, /short spoken version|not available from the opened/i);
+    // listenerProbe('source') against a real claim yields a source-vs-interpretation challenge.
+    assert.match(probe.text, /Wait\.|passage itself|how you read it|which words/i);
+    assert.equal(turns[4]!.speaker, 'Dr. Tariq al-Mansoor');
+    assert.match(turns[4]!.text, /gift|Bukhari|exchange/i);
+  });
 });
