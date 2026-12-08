@@ -60,7 +60,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v11-actual-provider';
+const PREMIX_CACHE_VERSION = 'rt-premix-v12-all-studio-el';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -378,8 +378,18 @@ async function buildClassicRoundtablePremixUncached(input: {
     `[roundtable-premix] mastered ok=${mix.ok} totalMs=${timingMs} synthMs=${synthMs} detail=${mix.detail.slice(0, 120)}`,
   );
 
-  const usedElevenLabs = clips.some(c => c.provider === 'elevenlabs');
-  const actualProvider: 'elevenlabs' | 'google' = usedElevenLabs ? 'elevenlabs' : 'google';
+  // Only label/cache as ElevenLabs when every studio seat used EL.
+  // Arabic ar-XA clips may still be Google without demoting a full EL cast;
+  // partial seat fallback must never be stored as a full ElevenLabs mix.
+  const studioProviders = clips
+    .filter((_, i) => jobs[i]?.kind !== 'arabic')
+    .map(c => c.provider);
+  const allStudioElevenLabs =
+    studioProviders.length > 0
+    && studioProviders.every(p => p === 'elevenlabs');
+  const actualProvider: 'elevenlabs' | 'google' = allStudioElevenLabs
+    ? 'elevenlabs'
+    : 'google';
   const result: RoundtablePremixResult = {
     ok: mix.ok,
     dossierId,
@@ -390,8 +400,7 @@ async function buildClassicRoundtablePremixUncached(input: {
     timingMs,
     cached: false,
     ttsConcurrency: ROUNDTABLE_TTS_CONCURRENCY,
-    // Route reflects actual speech, not merely whether EL is configured.
-    route: usedElevenLabs ? 'elevenlabs-parallel-premix' : 'google-parallel-premix',
+    route: allStudioElevenLabs ? 'elevenlabs-parallel-premix' : 'google-parallel-premix',
   };
 
   const usedOffline = clips.some(c => c.provider === 'offline-synth');
@@ -400,13 +409,17 @@ async function buildClassicRoundtablePremixUncached(input: {
     mix.ok
     && mix.speechTimings.length === jobs.length
     && !/soft-skipped|silence pad/i.test(mix.detail || '');
-  if (!input.bypassCache && !usedOffline && speechComplete) {
-    // Fingerprint by actual provider so Google fallback never lands under an EL digest.
+  const mixedStudioFallback =
+    elevenlabsConfigured()
+    && studioProviders.some(p => p === 'elevenlabs')
+    && studioProviders.some(p => p !== 'elevenlabs');
+  if (!input.bypassCache && !usedOffline && speechComplete && !mixedStudioFallback) {
+    // Fingerprint by actual provider so Google/mixed never lands under an EL digest.
     const writeDigest = roundtableScriptDigest(input.turns, lang, actualProvider);
     writePremixCache(dossierId, lang, writeDigest, result);
-  } else if (usedOffline || !speechComplete) {
+  } else if (usedOffline || !speechComplete || mixedStudioFallback) {
     console.warn(
-      `[roundtable-premix] skipping durable cache — offline=${usedOffline} complete=${speechComplete} timings=${mix.speechTimings.length}/${jobs.length}`,
+      `[roundtable-premix] skipping durable cache — offline=${usedOffline} complete=${speechComplete} mixedStudio=${mixedStudioFallback} timings=${mix.speechTimings.length}/${jobs.length}`,
     );
   }
 

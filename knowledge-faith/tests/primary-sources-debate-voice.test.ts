@@ -266,8 +266,9 @@ describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => 
     assert.match(elSrc, /signal\?: AbortSignal/);
     assert.match(elSrc, /Only rethrow on caller cancel/);
     assert.match(premix, /elevenlabs-parallel-premix/);
-    assert.match(premix, /rt-premix-v11-actual-provider/);
-    assert.match(premix, /actualProvider/);
+    assert.match(premix, /rt-premix-v12-all-studio-el/);
+    assert.match(premix, /allStudioElevenLabs/);
+    assert.match(premix, /mixedStudioFallback/);
     assert.match(pack, /same ElevenLabs voice identity/);
     assert.match(read('supabase/migrations/20261208_turath_lookup_cache.sql'), /turath_lookup_cache/);
     assert.match(read('src/server/research/engine.ts'), /PUBMED_RIGHTS/);
