@@ -190,7 +190,7 @@ describe('Tamil research language failure — translate-on-miss + async hang', (
     assert.match(portsSource, /translateTextToLanguage/);
     assert.match(serviceSource, /SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS/);
     assert.match(serviceSource, /remainingMs/);
-    assert.match(serviceSource, /ta-bayan-pechu-v3/);
+    assert.match(serviceSource, /ta-bayan-pechu-v4/);
     assert.equal(SEVEN_AGENT_SYNTHESIS_BUDGET_MS, 150_000);
     assert.equal(SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS, 75_000);
     assert.ok(SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS < SEVEN_AGENT_SYNTHESIS_BUDGET_MS);

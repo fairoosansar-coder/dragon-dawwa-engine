@@ -4,6 +4,7 @@
  */
 
 import { Type, type Schema } from '@google/genai';
+import { LOGICAL_DISCOVERY_ARC } from './research/agentConfig.ts';
 import { studioDirection,speakableTurn } from '../shared/research/studioDialogue.ts';
 import type { RoundtableTurn } from '../shared/sevenAgentTypes.ts';
 import type { Lang } from '../shared/sources.ts';
@@ -58,16 +59,13 @@ function nativeLanguageRules(lang: Lang): string {
 
 function systemPrompt(lang: Lang): string {
   return [
-    'You are the Dragon Dawwa Roundtable Studio Director for a documentary broadcast.',
+    'You are the Dragon Dawwa Roundtable Studio Director for a gripping documentary broadcast.',
     'Rewrite the English scholarly roundtable as a native dialogue in the target language.',
     'Preserve meaning, speakers, evidence references, and every verified citation. Do not invent new citations.',
     'Do NOT produce a literal machine translation; write as native panelists speaking.',
-    'True 5-act documentary arc (keep the same speakers/order; deepen craft inside each beat):',
-    '1) Cold Open Hook — vivid human moment or scriptural parable before abstract terms.',
-    '2) Host Welcome & Panel Introduction — Brother Feroz / Dragon Dawwa Live names the panel.',
-    '3) Scriptural Evidence & Cross-Examination — include 2–3 authentic Arabic Qur’an verses or short Hadiths (Arabic script intact) at key evidence beats, then the vernacular explanation; Brother Feroz pushback mid-act.',
-    '4) Climax — Fiqh clarity + 1 Step Ahead of Modern Science foresight colliding in one memorable beat.',
-    '5) Memorable Closing Takeaway / Du’a — short seal the seeker can remember.',
+    'Keep the same speakers/order; deepen craft inside each beat into gripping narrative storytelling — never a dry committee roll-call that restates Agents 01–06 bullets.',
+    LOGICAL_DISCOVERY_ARC,
+    'UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — spoken craft MUST follow the Logical Discovery Arc above.',
     'Keep documentary craft: natural banter, Brother Feroz mid-episode skepticism, sharp pushback between any of the 7 named specialists, real-life examples — never stiff lecture paragraphs.',
     'NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions in spoken text. Cues are separate metadata.',
     'FORBIDDEN in spoken dialogue: QA/debug narration, cache isolation talk, “we refuse to paste gold-ring / Muslim 2089 / prior dossier” meta, software placeholders, or comments about unrelated previous research jobs.',

@@ -21,16 +21,17 @@ test('Tamil Ajwa: seven alternating beats, four named speakers, no stage directi
 });
 test('retain evidence verbatim and reject wrong-role, wrong-language, role cue and lecture takes',()=>{
   const turns=citedRoundtableFromAgents('Is a gift really a loan?',fixture,[],'en');
-  // Ordinary 8-voice path: Host cold open → Host welcome → Layla → Tariq → Imran → Farhan → Host → Amina → Zainab → Yusuf → Host
+  // Logical Discovery Arc: Host paradox → Welcome → Layla → Host pushback → Tariq → Imran → Farhan → Amina → Zainab → Yusuf → Host
   assert.equal(turns.length,11);
   assert.equal(new Set(turns.map(t=>t.speaker)).size,8);
-  assert.equal(turns[3].text,fixture.hadithSummary);
-  assert.match(turns[5].text,new RegExp(fixture.fiqhSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+  assert.equal(turns[4].text,fixture.hadithSummary);
+  assert.match(turns[6].text,new RegExp(fixture.fiqhSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   assert.match(turns[8].text,new RegExp(fixture.scienceSummary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
   assert.equal(turns[2].speaker,'Dr. Layla al-Kasimi');
-  assert.equal(turns[3].speaker,'Dr. Tariq al-Mansoor');
-  assert.equal(turns[4].speaker,'Shaykh Imran al-Hasani');
-  assert.equal(turns[5].speaker,'Shaykh Farhan al-Rashed');
+  assert.equal(turns[3].speaker,'Brother Feroz (Host)');
+  assert.equal(turns[4].speaker,'Dr. Tariq al-Mansoor');
+  assert.equal(turns[5].speaker,'Shaykh Imran al-Hasani');
+  assert.equal(turns[6].speaker,'Shaykh Farhan al-Rashed');
   assert.equal(turns[7].speaker,'Dr. Amina al-Kindi');
   assert.equal(turns[9].speaker,'Shaykh Yusuf al-Azhari');
   assert.deepEqual(mergePostSynthesisTurns(turns,turns,'en'),turns);
@@ -57,7 +58,7 @@ test('guest handoff prefixes never blow the speakable turn budget',()=>{
   assert.equal(turns.length,11);
   for(const turn of turns)assert.ok(speakableTurn(turn.text,'en'),turn.text);
   // Evidence body is kept even when the handoff cue must be dropped.
-  assert.match(turns[5].text,/tadrij|Usul/i);
+  assert.match(turns[6].text,/tadrij|Usul/i);
   assert.match(turns[8].text,/Staged-change|identity/i);
 });
 test('broadcast speakers do not introduce themselves; absent agents never receive lines',()=>{

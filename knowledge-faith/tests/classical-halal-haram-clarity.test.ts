@@ -105,7 +105,7 @@ describe('classical Halal/Haram clarity — Stage-1/Stage-2 prompt contract', ()
     assert.match(sevenAgentSource, /Bukhari 5885 \/ Abu Dawud 4462/);
     assert.match(sevenAgentSource, /Stage-2 Roundtable: Agents 01, 02, 04, and 07/);
     assert.match(sevenAgentSource, /never invent a new collection number to satisfy clarity/);
-    assert.match(sevenAgentSource, /seven-agent-v10/);
+    assert.match(sevenAgentSource, /seven-agent-v11/);
     assert.match(agentConfigSource, /export const DIRECT_MORAL_AND_LEGAL_CLARITY/);
     assert.match(agentConfigSource, /export const AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS/);
     assert.match(agentConfigSource, /Moral-clarity \+ Agent 02 anchors stay here/);

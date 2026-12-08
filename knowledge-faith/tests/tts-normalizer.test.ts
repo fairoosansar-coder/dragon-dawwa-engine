@@ -109,7 +109,7 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     assert.match(pack, /fetchBayanMix|fetchRoundtableMix/);
     assert.match(pack, /Preparing continuous audio|தொடர்ச்சியான ஒலி/);
     assert.equal(/startBayanLineByLine|startRoundtableLineByLine/.test(pack), false);
-    assert.match(native, /True 5-act documentary arc|Cold Open Hook/);
+    assert.match(native, /LOGICAL DISCOVERY ARC|Logical Discovery Arc|Cold Open Hook/);
   });
 
   it('stamps the true 5-act documentary chapters', () => {
