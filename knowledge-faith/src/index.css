@@ -1151,77 +1151,114 @@ body {
     min-height: var(--kf-touch-min);
   }
 }
-/* Roundtable orb — motion + state styles.
-   Ported 1:1 from the design (Main.dc.html / OrbStates.dc.html), class names prefixed rt-.
-   Add to src/index.css (or import from the component). */
+/* Roundtable Studio — orb / seats / beam (handoff v2 §3–§5). Prefer theme tokens. */
 
-@keyframes rt-breathe { 0%,100% { transform: scale(1) } 50% { transform: scale(1.035) } }
-@keyframes rt-spin    { to { transform: rotate(360deg) } }
-@keyframes rt-ripple  { 0% { transform: scale(1); opacity: .5 } 100% { transform: scale(1.75); opacity: 0 } }
-@keyframes rt-tick    { 0%,100% { transform: scaleY(.3) } 50% { transform: scaleY(1) } }
-@keyframes rt-flow    { to { stroke-dashoffset: -24 } }
-@keyframes rt-onair   { 50% { opacity: .35 } }
+@keyframes orb-breathe { 0%,100% { transform: scale(1) } 50% { transform: scale(1.035) } }
+@keyframes orb-spin    { to { transform: rotate(360deg) } }
+@keyframes orb-ripple  { 0% { transform: scale(1); opacity: .5 } 100% { transform: scale(1.75); opacity: 0 } }
+@keyframes orb-tick    { 0%,100% { transform: scaleY(.3) } 50% { transform: scaleY(1) } }
+@keyframes beam-flow   { to { stroke-dashoffset: -24 } }
+@keyframes onair       { 50% { opacity: .35 } }
 
-.rt-orb { position: relative; flex-shrink: 0; }
-.rt-orb .rt-rip,
-.rt-orb .rt-sweep { position: absolute; opacity: 0; pointer-events: none; }
-.rt-orb .rt-rip   { inset: 22%; border-radius: 50%; border: 1px solid #c39a34; box-sizing: border-box; }
-.rt-orb .rt-rip:nth-of-type(2) { animation-delay: -1.2s; }
-.rt-orb .rt-rip:nth-of-type(3) { animation-delay: -2.4s; }
-.rt-orb .rt-sweep { inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
-.rt-orb .rt-tk    { position: absolute; inset: 0; pointer-events: none; }
-/* display:block + font-style:normal defeat Tailwind preflight on <i> so ticks stay as bars */
-.rt-orb .rt-tk i  { position: absolute; display: block; font-style: normal; margin: 0; padding: 0;
-                    width: 2px; border-radius: 2px; background: #d4ae4a;
-                    transform: scaleY(.3); transform-origin: 50% 100%; transition: transform .8s; }
-.rt-orb .rt-sph   { position: absolute; inset: 22%; border-radius: 50%; overflow: hidden;
-                    border: 1.5px solid #c39a34; box-sizing: border-box;
-                    background: radial-gradient(circle at 38% 32%, #1f8a69 0%, #0e5a45 42%, #062219 100%);
-                    animation: rt-breathe 6s ease-in-out infinite; transition: box-shadow 1.2s;
-                    display: flex; align-items: center; justify-content: center; }
-.rt-orb .rt-star  { position: absolute; inset: 12%; width: 76%; height: 76%; display: block;
-                    animation: rt-spin 120s linear infinite; }
+.rt-studio {
+  background: var(--surface-body, #07110e);
+  color: var(--text-body, #e4ded0);
+  font-family: var(--font-sans);
+}
 
-/* 01 idle — defaults above: sphere breathes 6s, star 120s/turn, ticks rest at 30% */
+.orb { position: relative; flex-shrink: 0; }
+.orb .orb-rip,
+.orb .orb-sweep { position: absolute; opacity: 0; pointer-events: none; }
+.orb .orb-rip {
+  inset: 22%; border-radius: 50%; box-sizing: border-box;
+  border: 1px solid var(--color-amber-500, var(--gold-leaf));
+}
+.orb .orb-rip:nth-of-type(2) { animation-delay: -1.2s; }
+.orb .orb-rip:nth-of-type(3) { animation-delay: -2.4s; }
+.orb .orb-sweep { inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.orb .orb-spoke { position: absolute; inset: 0; pointer-events: none; }
+.orb .orb-tick {
+  position: absolute; display: block; font-style: normal; margin: 0; padding: 0;
+  width: 2px; border-radius: 2px;
+  background: var(--color-amber-400, var(--gold-leaf));
+  transform: scaleY(.3); transform-origin: 50% 100%; transition: transform .8s;
+}
+.orb .orb-sph {
+  position: absolute; inset: 22%; border-radius: 50%; overflow: hidden; box-sizing: border-box;
+  border: 1.5px solid var(--color-amber-500, var(--gold-leaf));
+  background: radial-gradient(
+    circle at 38% 32%,
+    color-mix(in oklab, var(--brand-green) 70%, white 18%) 0%,
+    var(--brand-green) 42%,
+    color-mix(in oklab, var(--brand-green) 40%, black) 100%
+  );
+  animation: orb-breathe 6s ease-in-out infinite;
+  transition: box-shadow 1.2s;
+  display: flex; align-items: center; justify-content: center;
+}
+.orb .orb-star {
+  position: absolute; inset: 12%; width: 76%; height: 76%; display: block;
+  animation: orb-spin 120s linear infinite;
+}
+.orb .orb-center-icon { color: var(--color-amber-300, var(--gold-leaf)); }
 
-/* 02 preparing — next voice is loading */
-.rt-orb.is-preparing .rt-sweep { opacity: 1; animation: rt-spin 2.8s linear infinite; transform-origin: 50% 50%; }
-.rt-orb.is-preparing .rt-tk i  { opacity: .25 !important; }
+.orb--preparing .orb-sweep { opacity: 1; animation: orb-spin 2.8s linear infinite; transform-origin: 50% 50%; }
+.orb--preparing .orb-tick { opacity: .25 !important; }
 
-/* 03 speaking — halo uses --rt-halo from the component so blur scales with size */
-.rt-orb.is-speaking .rt-sph  { animation-duration: 2.4s;
-                               box-shadow: var(--rt-halo, 0 0 70px rgba(195,154,52,.32), inset 0 0 40px rgba(227,198,110,.22)); }
-.rt-orb.is-speaking .rt-star { animation-duration: 40s; }
-.rt-orb.is-speaking .rt-rip  { animation: rt-ripple 3.6s cubic-bezier(.2,.6,.3,1) infinite; }
-.rt-orb.is-speaking .rt-tk i { animation-name: rt-tick; animation-timing-function: ease-in-out;
-                               animation-iteration-count: infinite; }
+.orb--speaking .orb-sph {
+  animation-duration: 2.4s;
+  box-shadow:
+    0 0 var(--orb-halo-out, 70px) var(--gold-glow-strong, rgba(195,154,52,.32)),
+    inset 0 0 var(--orb-halo-in, 40px) color-mix(in oklab, var(--color-amber-300, #e3c66e) 55%, transparent);
+}
+.orb--speaking .orb-star { animation-duration: 40s; }
+.orb--speaking .orb-rip { animation: orb-ripple 3.6s cubic-bezier(.2,.6,.3,1) infinite; }
+.orb--speaking .orb-tick {
+  animation: orb-tick var(--d, 1.1s) ease-in-out var(--dl, 0s) infinite;
+}
+.orb--speaking.orb--live .orb-tick {
+  animation: none;
+  transform: scaleY(var(--lvl, .3));
+  transition: transform 80ms linear;
+}
 
-/* 04 paused — motion holds, gold dims */
-.rt-orb.is-paused { filter: saturate(.55) brightness(.8); }
-.rt-orb.is-paused .rt-sph,
-.rt-orb.is-paused .rt-star,
-.rt-orb.is-paused .rt-rip,
-.rt-orb.is-paused .rt-sweep,
-.rt-orb.is-paused .rt-tk i { animation-play-state: paused; }
+.orb--paused { filter: saturate(.55) brightness(.8); }
+.orb--paused .orb-sph,
+.orb--paused .orb-star,
+.orb--paused .orb-rip,
+.orb--paused .orb-sweep,
+.orb--paused .orb-tick { animation-play-state: paused; }
 
-/* Seats around the table */
 .rt-seat .rt-disc { transition: border-color .6s, box-shadow .6s, transform .6s; }
-.rt-seat.is-on .rt-disc { border-color: #e3c66e; transform: scale(1.08);
-                          box-shadow: 0 0 0 5px rgba(195,154,52,.16), 0 0 36px rgba(195,154,52,.32); }
-.rt-seat.is-on .rt-name { color: #fbf8f0; }
+.rt-seat.is-on .rt-disc {
+  border-color: var(--color-amber-300, var(--gold-leaf));
+  transform: scale(1.08);
+  box-shadow:
+    0 0 0 5px color-mix(in oklab, var(--gold-leaf) 16%, transparent),
+    0 0 36px var(--gold-glow-strong, rgba(195,154,52,.32));
+}
+.rt-seat.is-on .rt-name { color: var(--color-white, #fbf8f0); }
 
-/* Gold beam from orb to the speaking seat (SVG line, stroke-dasharray 3 9) */
-.rt-beam { animation: rt-flow 1.4s linear infinite; }
+.rt-beam { animation: beam-flow 1.4s linear infinite; }
+.rt-dot  { animation: onair 2s ease-in-out infinite; }
+.rt-eq i {
+  display: block; width: 3px; height: 16px; border-radius: 1px;
+  background: var(--color-amber-300, var(--gold-leaf));
+  transform-origin: 50% 100%;
+  animation: orb-tick 1.1s ease-in-out infinite;
+}
+.rt-eq i:nth-child(2) { animation-duration: 1.3s; animation-delay: -.4s; }
+.rt-eq i:nth-child(3) { animation-duration: .9s; animation-delay: -.7s; }
 
-/* ON AIR dot, and the 3-bar equaliser on the playing summary row */
-.rt-dot  { animation: rt-onair 2s ease-in-out infinite; }
-.rt-eq i { transform-origin: 50% 100%; animation: rt-tick 1.1s ease-in-out infinite; }
-
-.rt-orb ~ * button:focus-visible, .rt-seat:focus-visible { outline: 2px solid #e3c66e; outline-offset: 3px; }
+.rt-studio button:focus-visible,
+.rt-seat:focus-visible {
+  outline: 2px solid var(--color-amber-300, var(--gold-leaf));
+  outline-offset: 3px;
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .rt-orb,
-  .rt-orb *,
+  .orb,
+  .orb *,
   .rt-seat,
   .rt-seat *,
   .rt-beam,
@@ -1230,8 +1267,8 @@ body {
     animation: none !important;
     transition: none !important;
   }
-  .rt-orb .rt-tk i { transform: scaleY(.3) !important; }
-  .rt-orb .rt-sph { transform: none !important; }
-  .rt-orb .rt-star { transform: none !important; }
+  .orb .orb-tick { transform: scaleY(.3) !important; }
+  .orb .orb-sph,
+  .orb .orb-star { transform: none !important; }
 }
 
