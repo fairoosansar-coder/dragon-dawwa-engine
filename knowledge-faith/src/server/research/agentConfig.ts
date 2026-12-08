@@ -50,6 +50,32 @@ AGENT 02 TOPIC-SPECIFIC HADITH ANCHORS (Dr. Tariq al-Mansoor — mandatory):
 - Cite those exact collection numbers ONLY when they appear in the OPENED EVIDENCE PACKET (or a completed Agent 02 card already printed them). If they were not opened, still cover BOTH topical sides of a combined Zakat+LGBTQ ask using opened related reports and clear ruling prose — never invent a collection number and never drop the prohibition side to keep only financial-category Hadiths.
 `.trim();
 
+/**
+ * Stage-2 Card B narrative spine — gripping documentary storytelling, never a
+ * committee roll-call that restates Agents 01–06 bullets in sequence.
+ */
+export const LOGICAL_DISCOVERY_ARC = `
+LOGICAL DISCOVERY ARC (mandatory Stage-2 Card B Roundtable — gripping narrative storytelling, NEVER a dry committee summary):
+FORBIDDEN: speakers simply repeating Agents 01–06 bullet points in sequence; roll-call monologues; “Agent 01 found… Agent 02 found…” inventory; stiff lecture paragraphs.
+REQUIRED beat sequence (keep the 8 named voices; deepen craft inside each beat):
+1) Paradox / Tension — open on a concrete human story, modern dilemma, or living contradiction that creates curiosity (not a greeting, title, or verdict dump).
+2) Investigation & Pushback — Brother Feroz voices the smart-listener skeptical question that tests the weakest link (source vs interpretation, scope, or when the advice would not apply).
+3) Turning Point — exact Qur’an/Hadith with Arabic script intact for ar-XA recitation, then Shaykh Imran al-Hasani verifies the specific Isnad/Rijal; vernacular meaning follows Arabic immediately.
+4) Deeper Logic (Hikmah & Maqasid) — Shaykh Farhan al-Rashed + Dr. Amina al-Kindi explain why the ruling makes rational, economic, and psychological sense (Usul + Maqasid), answering Feroz’s pushback with opened evidence.
+5) Mind-Opening Climax (1 Step Ahead of Modern Science) — Dr. Zainab al-Mubarak lands the foresight beat; Shaykh Yusuf al-Azhari seals the heart; Brother Feroz closes with one memorable takeaway / Du’a the seeker can carry.
+UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — the spoken craft MUST follow this Logical Discovery Arc.
+`.trim();
+
+/**
+ * Stage-2 Card A — Shaykh Yusuf as master orator (heart-stirring narrative Bayan).
+ */
+export const AGENT07_ORATOR_BAYAN_CRAFT = `
+AGENT 07 ORATOR CRAFT (Card A Spoken Bayan — Shaykh Yusuf al-Azhari as master orator):
+Write like a living Bayan that grips the heart — vivid metaphors, rhetorical questions, real-life scenarios, emotional warmth, natural spoken cadence — NOT stiff academic paragraphs or a restatement of Agents 01–06 bullet lists.
+Follow a spoken discovery arc inside the four TTS movements: (1) bayanOpening = Paradox / human hook that stirs curiosity; (2) bayanAnchor = Turning Point with 2–3 authentic Arabic Qur’an verses or short Hadiths (Arabic script) then vernacular meaning; (3) bayanHikmah = Deeper Logic — fiqh clarity + Maqasid wisdom that answers the skeptic; (4) bayanNaseehah = Mind-opening climax + heartfelt call to action (1 Step Ahead foresight woven in, never replacing revelation).
+Prefer breath pauses (...) and em dashes (—). Speak to “you” the listener. ONE narrator voice only (never dual Host+Yusuf).
+`.trim();
+
 /** Gold-Ring showcase depth: required live dossier sections for EVERY user query. */
 export const LIVE_DOSSIER_OUTPUT_SCHEMA = `
 LIVE DOSSIER OUTPUT SCHEMA — TWO-STAGE DEEP SYNTHESIS (mandatory for every query — Gold Ring showcase depth):
@@ -67,9 +93,9 @@ STAGE 1 — Agents 01–06 deep primary-text dossiers (raise scholarly depth; ne
    05 Linguistic Roots & Maqasid Wisdom (Dr. Amina al-Kindi) — Arabic triliteral/quadriliteral roots + morphology + Maqasid al-Shariah covering Hifz al-Din, Hifz al-Nafs, Hifz al-Nasl, Hifz al-Aql, Hifz al-Mal as relevant; include maqasidArabic + maqasidRef; multi-paragraph detailedAnalysis (≥2 paragraphs).
    06 Modern Science & Prophetic Foresight (Dr. Zainab al-Mubarak · 1 Step Ahead) — name empirical fields, mechanisms, and discovery milestones showing how revelation preceded modern finding; optional scienceArabic/scienceRef when a verse frames foresight; never replace revelation with science; multi-paragraph detailedAnalysis (≥2 paragraphs).
 
-STAGE 2 — Agent 07 Spoken Bayan + 8-voice Roundtable:
-   07 Islamic Bayan Master Synthesis (Shaykh Yusuf al-Azhari) — ONE expressive narrator voice only (never dual Host+Yusuf). Spoken Bayan discourse (Pechu Tamizh / Kathā Sinhala / warm English — not book prose) in four flowing TTS movements: (1) bayanOpening = Opening Hook; (2) bayanAnchor = Qur'an & Sunnah Anchor; (3) bayanHikmah = Practical Fiqh/Aqeedah Balance; (4) bayanNaseehah = Heartfelt Naseehah. REQUIRE 2–3 authentic Arabic Qur’an verses or short Hadiths (Arabic script) at key evidence/climax moments inside bayanAnchor / bayanHikmah, each followed immediately by the vernacular translation — TTS will speak Arabic via ar-XA then the translation. Weave emotion and reverence in tone. When DIRECT MORAL & LEGAL CLARITY applies, bayanOpening/bayanAnchor MUST state the classical Halal/Haram ruling and the not-cooperating-in-sin principle (cite Al-Ma'idah 5:2 when opened by Agents 01–06) before financial or humanitarian exceptions. Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
-5. 8-VOICE SCHOLARLY ROUNDTABLE — Brother Feroz (Host) + all 7 named agents from agentRegistry (Dr. Layla al-Kasimi through Shaykh Yusuf al-Azhari). True 5-act documentary arc: (1) Cold Open Hook, (2) Host Welcome & Panel Introduction (Brother Feroz / Dragon Dawwa Live), (3) Scriptural Evidence & Cross-Examination with 2–3 Arabic verses/Hadiths + Host pushback, (4) Climax — Fiqh + 1 Step Ahead of Modern Science, (5) Memorable Closing Takeaway / Du’a. Dynamic turns (guest↔guest handoffs + Host interruptions). Agents 01/02/04/07 must not soften or omit the classical ruling in spoken turns when DIRECT MORAL & LEGAL CLARITY applies; cite only locators already on the completed cards. Never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah cast names. Ground dialogue only in opened sources.
+STAGE 2 — Agent 07 Spoken Bayan + 8-voice Roundtable (gripping narrative storytelling — ban committee roll-call summaries):
+   07 Islamic Bayan Master Synthesis (Shaykh Yusuf al-Azhari) — ONE expressive narrator voice only (never dual Host+Yusuf). Apply AGENT 07 ORATOR CRAFT: heart-stirring spoken Bayan (Pechu Tamizh / Kathā Sinhala / warm English — not book prose) in four flowing TTS movements: (1) bayanOpening = Opening Hook / Paradox; (2) bayanAnchor = Qur'an & Sunnah Turning Point; (3) bayanHikmah = Practical Fiqh/Aqeedah Deeper Logic; (4) bayanNaseehah = Heartfelt Naseehah / Mind-Opening Climax. REQUIRE 2–3 authentic Arabic Qur’an verses or short Hadiths (Arabic script) at key evidence/climax moments inside bayanAnchor / bayanHikmah, each followed immediately by the vernacular translation — TTS will speak Arabic via ar-XA then the translation. Weave emotion, vivid metaphors, rhetorical questions, and reverence — never a dry restatement of Agents 01–06 bullets. When DIRECT MORAL & LEGAL CLARITY applies, bayanOpening/bayanAnchor MUST state the classical Halal/Haram ruling and the not-cooperating-in-sin principle (cite Al-Ma'idah 5:2 when opened by Agents 01–06) before financial or humanitarian exceptions. Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. Target ~800–1200 words across the four Bayan fields + executiveSummary combined.
+5. 8-VOICE SCHOLARLY ROUNDTABLE — Brother Feroz (Host) + all 7 named agents from agentRegistry (Dr. Layla al-Kasimi through Shaykh Yusuf al-Azhari). Follow the LOGICAL DISCOVERY ARC (Paradox → Investigation & Pushback → Turning Point with Arabic + Isnad → Deeper Logic Hikmah/Maqasid → Mind-Opening Science Climax + Yusuf seal + Feroz close). Dynamic turns (guest↔guest handoffs + Host interruptions). Agents 01/02/04/07 must not soften or omit the classical ruling in spoken turns when DIRECT MORAL & LEGAL CLARITY applies; cite only locators already on the completed cards. Never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah cast names. Ground dialogue only in opened sources.
 Primary model: Claude Sonnet (claude-sonnet-5-5). Fallback: Gemini gemini-3.5-flash (then 3.5-flash-lite / 3.6 / 3.8). Non-hadith retrieval: Parallel.ai. Hadith lookup: HadeethEnc. NEVER use xAI/Grok.
 When live synthesis is offline, status MUST be sources_only or unavailable with confidenceScore null — never invent a percentage.
 `.trim();
@@ -79,13 +105,14 @@ When live synthesis is offline, status MUST be sources_only or unavailable with 
  * Pechu Tamizh / பேச்சுத் தமிழ் — heart-awakening spoken Bayan, not textbook prose.
  */
 export const AGENT07_TAMIL_SPOKEN_BAYAN_STYLE = [
-  'AGENT 07 BAYAN STYLE (Pechu Tamizh / பேச்சுத் தமிழ் பயான் நடை — Shaykh Yusuf al-Azhari):',
-  'Write in natural, heart-awakening spoken Tamil Bayan style — NOT stiff textbook/newspaper Tamil.',
+  'AGENT 07 BAYAN STYLE (Pechu Tamizh / பேச்சுத் தமிழ் பயான் நடை — Shaykh Yusuf al-Azhari as master orator):',
+  'Write in natural, heart-awakening spoken Tamil Bayan — vivid metaphors, rhetorical questions, real-life scenarios, emotional warmth — NOT stiff textbook/newspaper Tamil and NOT a committee summary of Agents 01–06.',
   'Use direct, warm conversational address (e.g. "என் அன்பான சகோதர சகோதரிகளே...", "கொஞ்சம் யோசிச்சுப் பாருங்க...", "இங்கேதான் நாம் ஒரு விஷயத்தைப் புரியணும்...").',
   'Keep Qur’anic Arabic terms reverent and clear (அல்லாஹ், தவக்குல், ஈமான், சுஜூத், அல்ஹம்துலில்லாஹ்; also ஸப்ர், ரஹ்மத், இக்லாஸ் when relevant).',
   'Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06 — never invent a citation.',
-  'Structure into 4 flowing spoken movements ready for expressive TTS: (1) bayanOpening = Opening Hook; (2) bayanAnchor = Qur’an & Sunnah Anchor; (3) bayanHikmah = Practical Fiqh/Aqeedah Balance; (4) bayanNaseehah = Heartfelt Naseehah.',
-  'Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
+  'Structure into 4 flowing spoken movements ready for expressive TTS: (1) bayanOpening = Paradox / Opening Hook; (2) bayanAnchor = Qur’an & Sunnah Turning Point; (3) bayanHikmah = Deeper Logic / Practical Fiqh-Aqeedah; (4) bayanNaseehah = Mind-Opening Climax / Heartfelt Naseehah.',
+  'Weave Agents 01–06 findings into one continuous narrative Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary) — discovery arc, never bullet restatement.',
+  AGENT07_ORATOR_BAYAN_CRAFT,
 ].join(' ');
 
 /** Instruct Claude/Gemini to write natively in the active UI language. */
@@ -98,7 +125,8 @@ export function dossierLanguageInstruction(language: string): string {
       'Do NOT transliterate English into Tamil script (no phonetic English-in-Tamil artifacts).',
       'Keep original Arabic for Qur’an and Hadith quotes; add brief Tamil meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
       AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
-      'STAGE 2 Classic High-Energy 8-Voice Roundtable (Pechu Tamizh): 2–4 short spoken Tamil sentences each with breath pauses (...) and em dashes (—). Brother Feroz cross-examines; ALL 7 named specialists speak when evidence warrants (Layla, Tariq, Imran, Farhan, Amina, Zainab, Yusuf) — documentary debate, historical stories, critics’ objections answered; never roll-call monologues, never English stubs, never HOST/HADITH/FIQH/SCIENCE seat labels.',
+      'STAGE 2 8-Voice Roundtable (Pechu Tamizh · Logical Discovery Arc): 2–4 short spoken Tamil sentences each with breath pauses (...) and em dashes (—). Brother Feroz voices the smart-listener pushback; Turning Point carries Arabic + Imran Isnad; Farhan+Amina deepen Hikmah/Maqasid; Zainab then Yusuf climax — gripping narrative, never roll-call monologues, never English stubs, never HOST/HADITH/FIQH/SCIENCE seat labels.',
+      LOGICAL_DISCOVERY_ARC,
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     ].join(' ');
   }
@@ -108,15 +136,19 @@ export function dossierLanguageInstruction(language: string): string {
       'Do NOT draft English then translate. Do NOT leave English sentences, English fallback paragraphs, or English parenthetical titles.',
       'Do NOT transliterate English into Sinhala letters (no phonetic English-in-Sinhala artifacts).',
       'Keep original Arabic for Qur’an and Hadith quotes; add brief Sinhala meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
-      'AGENT 07 BAYAN STYLE (Kathā Sinhala / ස්වාභාවික කථන සිංහල බයාන් ශෛලිය): Write as a warm, natural spoken Islamic Bayan — engaging conversational Sinhala that moves the heart, NOT stiff academic Likhita grammar. Weave Agents 01–06 findings into one continuous Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary). Use breath pauses (...) and em dashes (—) for spoken realism.',
-      'STAGE 2 Classic High-Energy 8-Voice Roundtable (Kathā Sinhala): 2–4 short spoken Sinhala sentences each with breath pauses (...) and em dashes (—). Brother Feroz cross-examines; ALL 7 named specialists speak when evidence warrants (Layla, Tariq, Imran, Farhan, Amina, Zainab, Yusuf) — documentary debate, historical stories, critics’ objections answered; never roll-call monologues, never English stubs, never HOST/HADITH/FIQH/SCIENCE seat labels.',
+      'AGENT 07 BAYAN STYLE (Kathā Sinhala / ස්වාභාවික කථන සිංහල බයාන් ශෛලිය — master orator): Write as a warm, heart-stirring spoken Islamic Bayan with vivid metaphors, rhetorical questions, and real-life scenarios — NOT stiff academic Likhita grammar and NOT a committee restatement of Agents 01–06. Weave findings into one continuous narrative Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary). Use breath pauses (...) and em dashes (—) for spoken realism.',
+      AGENT07_ORATOR_BAYAN_CRAFT,
+      'STAGE 2 8-Voice Roundtable (Kathā Sinhala · Logical Discovery Arc): 2–4 short spoken Sinhala sentences each with breath pauses (...) and em dashes (—). Brother Feroz pushback; Arabic Turning Point + Imran Isnad; Farhan+Amina Hikmah; Zainab+Yusuf climax — gripping narrative, never roll-call monologues, never English stubs, never HOST/HADITH/FIQH/SCIENCE seat labels.',
+      LOGICAL_DISCOVERY_ARC,
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     ].join(' ');
   }
   return [
     'OUTPUT LANGUAGE: Write all dossier sections, agent findings, Modern Science cards, the Hikmah Synthesis (executive verdict), Bayan sections, and Roundtable scripts in clear, warm spoken English Bayan cadence — dignified and persuasive, not stiff academic prose. Prefer breath pauses (...) and em dashes (—) for conversational spoken phrasing.',
-    'AGENT 07 BAYAN: Weave Agents 01–06 findings into a continuous spoken Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary).',
-    'STAGE 2 Classic High-Energy 8-Voice Roundtable (crisp EN): 2–4 short sentences each with warm broadcast punctuation (… / —); Brother Feroz hosts with skeptical cross-exam interruptions; ALL 7 named specialists contribute (Dr. Layla al-Kasimi, Dr. Tariq al-Mansoor, Shaykh Imran al-Hasani, Shaykh Farhan al-Rashed, Dr. Amina al-Kindi, Dr. Zainab al-Mubarak, Shaykh Yusuf al-Azhari) — documentary debate with historical stories and critics’ objections; never 6-sentence roll-call monologues; never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah. Let specialists answer each other when evidence warrants it.',
+    'AGENT 07 BAYAN: Shaykh Yusuf writes as a master orator — vivid metaphors, rhetorical questions, real-life scenarios, emotional warmth. Weave Agents 01–06 findings into a continuous narrative spoken Bayan (~800–1200 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah + executiveSummary) — never a dry bullet restatement.',
+    AGENT07_ORATOR_BAYAN_CRAFT,
+    'STAGE 2 8-Voice Roundtable (crisp EN · Logical Discovery Arc): 2–4 short sentences each with warm broadcast punctuation (… / —); Brother Feroz hosts with skeptical Investigation & Pushback; Turning Point carries exact Arabic + Imran Isnad; Farhan+Amina Deeper Logic; Zainab Mind-Opening Climax then Yusuf seal + Feroz close — gripping documentary storytelling; never 6-sentence roll-call monologues; never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah. Let specialists answer each other when evidence warrants it.',
+    LOGICAL_DISCOVERY_ARC,
     'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
     'Keep original Arabic for Qur’an and Hadith quotes.',
   ].join(' ');

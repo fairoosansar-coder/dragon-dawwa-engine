@@ -5,6 +5,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   LIVE_DOSSIER_OUTPUT_SCHEMA,
+  LOGICAL_DISCOVERY_ARC,
+  AGENT07_ORATOR_BAYAN_CRAFT,
   dossierLanguageInstruction,
 } from '../src/server/research/agentConfig.ts';
 import { citedRoundtableFromAgents } from '../src/server/sevenAgentService.ts';
@@ -50,7 +52,16 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /STAGE 2/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /800–1200 words/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /8-VOICE SCHOLARLY ROUNDTABLE/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /LOGICAL DISCOVERY ARC|Logical Discovery Arc/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /committee roll-call/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Chris\/Daniel\/Bill\/Sarah/);
+    assert.match(LOGICAL_DISCOVERY_ARC, /Paradox \/ Tension/);
+    assert.match(LOGICAL_DISCOVERY_ARC, /Investigation & Pushback/);
+    assert.match(LOGICAL_DISCOVERY_ARC, /Turning Point/);
+    assert.match(LOGICAL_DISCOVERY_ARC, /Deeper Logic/);
+    assert.match(LOGICAL_DISCOVERY_ARC, /Mind-Opening Climax/);
+    assert.match(AGENT07_ORATOR_BAYAN_CRAFT, /vivid metaphors/);
+    assert.match(AGENT07_ORATOR_BAYAN_CRAFT, /rhetorical questions/);
   });
 
   it('outlines seeker sub-questions for Stage-1 enforcement', () => {
@@ -103,7 +114,7 @@ describe('two-stage deep synthesis + podcast realism', () => {
 
   it('builds an ordinary 8-voice documentary roundtable from the registry cast', () => {
     const turns = citedRoundtableFromAgents('Is a gift really a loan?', fixture, [], 'en');
-    // Cold open + Host welcome + 7 specialists + Host probe + Host close = 11 beats.
+    // Paradox + Welcome + Layla + Host pushback + 6 specialists + Yusuf + Host close = 11 beats.
     assert.equal(turns.length, 11);
     const speakers = new Set(turns.map(t => t.speaker));
     assert.equal(speakers.size, 8);
@@ -114,9 +125,13 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.equal(turns.some(t => /Chris|Daniel|Bill|Sarah/i.test(t.speaker)), false);
     assert.match(turns[0]!.chapter || '', /Cold Open/);
     assert.match(turns[1]!.text, /Dragon Dawwa Live|Welcome/i);
+    // Logical Discovery Arc: Host pushback after Layla; Turning Point Imran after Tariq.
+    assert.equal(turns[3]!.speaker, 'Brother Feroz (Host)');
+    assert.equal(turns[5]!.speaker, 'Shaykh Imran al-Hasani');
+    assert.match(turns[5]!.text, /Imran|Tariq|chain|இம்ரான்|ඉම්රාන්|continuous|thiqah/i);
     // Sequence-correct handoffs: Farhan after Imran; Zainab after Amina — never stale Tariq/Farhan labels.
-    assert.match(turns[5]!.text, /Imran|இம்ரான்|ඉම්රාන්/i);
-    assert.doesNotMatch(turns[5]!.text, /Dr\. Tariq just opened|டாக்டர் தாரிக் குறிப்பிட்ட/i);
+    assert.match(turns[6]!.text, /Imran|இம்ரான்|ඉම්රාන්/i);
+    assert.doesNotMatch(turns[6]!.text, /Dr\. Tariq just opened|டாக்டர் தாரிக் குறிப்பிட்ட/i);
     assert.match(turns[8]!.text, /Amina|அமீனா|අමීනා/i);
     assert.doesNotMatch(turns[8]!.text, /Shaykh Farhan’s limit seriously|ஷேக் ஃபர்ஹான் சொன்ன வரம்புடன்:/i);
   });
@@ -281,6 +296,10 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(premix, /mapWithConcurrency|ROUNDTABLE_TTS_CONCURRENCY/);
     assert.match(service, /maxTokens:\s*16384/);
     assert.match(service, /maxTokens:\s*8192/);
-    assert.match(service, /seven-agent-v10/);
+    assert.match(service, /seven-agent-v11/);
+    assert.match(service, /LOGICAL_DISCOVERY_ARC/);
+    assert.match(dossierLanguageInstruction('en'), /Logical Discovery Arc|LOGICAL DISCOVERY ARC/);
+    assert.match(dossierLanguageInstruction('ta'), /Logical Discovery Arc|LOGICAL DISCOVERY ARC/);
+    assert.match(dossierLanguageInstruction('si'), /Logical Discovery Arc|LOGICAL DISCOVERY ARC/);
   });
 });
