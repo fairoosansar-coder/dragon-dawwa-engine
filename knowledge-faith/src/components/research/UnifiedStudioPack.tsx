@@ -708,14 +708,17 @@ export function UnifiedStudioPack({
   /** Card A Play — same EL eleven_v3 + registry path as 7-agent Listen (Yusuf/Brian). */
   const startBayanLineByLine = (startSegIndex = 0) => {
     if (!bayanSegments.length) return;
-    // startSession re-expands; pass segment-level rows so source indices = movements.
+    // Prefer seg.text (keeps authored cues); displayText is display-only (cues stripped).
     const segmentRows = bayanSegments.map(seg => ({
-      text: prepBayanElevenV3Speech(seg.displayText || seg.text, seg.role),
+      text: prepBayanElevenV3Speech(seg.text || seg.displayText, seg.role),
       speaker: bayanNarratorSpeaker(seg.role),
     }));
     if (!segmentRows.some(r => r.text.trim())) return;
 
     cancelPendingMixPlayback();
+    // Stop any prior pack/agent LBL (incl. SpeechSynthesis fallback) before reclaiming.
+    sharedLineTts.stop();
+    ownedLblSessionRef.current = null;
     stopPlayback();
     setBusyCard(null);
     setDetail(null);
@@ -745,6 +748,9 @@ export function UnifiedStudioPack({
     if (!lines.some(t => t.trim())) return;
 
     cancelPendingMixPlayback();
+    // Stop any prior pack/agent LBL (incl. SpeechSynthesis fallback) before reclaiming.
+    sharedLineTts.stop();
+    ownedLblSessionRef.current = null;
     stopPlayback();
     setBusyCard(null);
     setDetail(null);
