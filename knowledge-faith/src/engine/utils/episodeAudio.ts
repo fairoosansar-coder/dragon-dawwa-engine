@@ -29,11 +29,22 @@ const FEMALE_BAYAN_SUFFIX_RE = /-(?:A|C|E|F)$/i;
 /** Known female Gemini / Chirp prebuilts that must never land on Card A. */
 const FEMALE_BAYAN_PREBUILT_RE = /^(?:Kore|Aoede|Zephyr|Callirrhoe|Autonoe|Despina|Erinome|Gacrux|Laomedeia|Pulcherrima|Sulafat|Vindemiatrix|Leda)$/i;
 
+/** Bare prebuilt leaf from `en-US-Chirp3-HD-Kore` → `Kore`, or bare `Kore`. */
+export function bayanVoicePrebuiltLeaf(voiceName: string): string {
+  const v = String(voiceName || '').trim();
+  const chirp = v.match(/Chirp3-HD-([A-Za-z]+)$/i);
+  if (chirp?.[1]) return chirp[1];
+  // Trailing Classic letter suffix is not a Gemini prebuilt leaf.
+  if (/^(?:en-US|ta-IN|si-LK|ar-XA)-/i.test(v)) return '';
+  return v;
+}
+
 export function isFemaleBannedBayanVoice(voiceName: string | null | undefined): boolean {
   const v = String(voiceName || '').trim();
   if (!v) return false;
   if (FEMALE_BAYAN_NAME_RE.test(v)) return true;
-  if (FEMALE_BAYAN_PREBUILT_RE.test(v)) return true;
+  const leaf = bayanVoicePrebuiltLeaf(v);
+  if (leaf && FEMALE_BAYAN_PREBUILT_RE.test(leaf)) return true;
   // Classic Google names like ta-IN-Wavenet-A / en-US-Neural2-F
   if (FEMALE_BAYAN_SUFFIX_RE.test(v)) return true;
   return false;

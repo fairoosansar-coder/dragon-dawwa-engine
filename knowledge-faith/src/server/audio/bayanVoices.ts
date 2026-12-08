@@ -308,8 +308,12 @@ function offlineSynthWav(durationSec = 1.1, hz = 196): BayanVoiceClip {
   };
 }
 
+/**
+ * Offline beep fixtures require DD_BAYAN_OFFLINE_TTS.
+ * An explicit allowOffline flag alone must NEVER bypass the env gate (production safety).
+ */
 export function bayanOfflineTtsAllowed(explicit?: boolean): boolean {
-  if (explicit === true) return true;
+  void explicit;
   const flag = String(process.env.DD_BAYAN_OFFLINE_TTS || '').trim().toLowerCase();
   return flag === '1' || flag === 'true' || flag === 'yes';
 }
@@ -333,6 +337,7 @@ async function synthesizeBayanGoogleCloud(input: {
   text: string;
   role: BayanVoiceRole;
   lang: Lang;
+  speakRate: number;
   signal?: AbortSignal;
 }): Promise<BayanVoiceClip | null> {
   const apiKey = resolveGoogleTtsApiKey();
@@ -348,6 +353,7 @@ async function synthesizeBayanGoogleCloud(input: {
   const profile = bayanGoogleProfile(input.role, input.lang);
   assertMaleOnlyBayanVoice(profile.primary);
   if (profile.fallback) assertMaleOnlyBayanVoice(profile.fallback);
+  const speakRate = input.speakRate;
 
   const budget =
     input.lang === 'si' && /Standard|Wavenet|Neural/i.test(profile.primary)
@@ -376,7 +382,7 @@ async function synthesizeBayanGoogleCloud(input: {
         };
         // Chirp3-HD rejects speakingRate/pitch — omit both.
         if (!chirp) {
-          audioConfig.speakingRate = profile.rate;
+          audioConfig.speakingRate = speakRate;
           audioConfig.pitch = profile.pitch;
         }
         const res = await fetch(
@@ -414,7 +420,7 @@ async function synthesizeBayanGoogleCloud(input: {
       if (!stitched || stitched.length < 64) continue;
       const audioBase64 = stitched.toString('base64');
       console.info(
-        `[bayan-tts] provider=google role=${input.role} lang=${input.lang} voice=${voiceName} rate=${chirp ? 'default' : profile.rate} pitch=${chirp ? 'default' : profile.pitch} pieces=${mp3Parts.length}`,
+        `[bayan-tts] provider=google role=${input.role} lang=${input.lang} voice=${voiceName} rate=${chirp ? 'default' : speakRate} pitch=${chirp ? 'default' : profile.pitch} pieces=${mp3Parts.length}`,
       );
       return {
         audioBase64,
@@ -424,7 +430,7 @@ async function synthesizeBayanGoogleCloud(input: {
         voiceId: voiceName,
         role: input.role,
         lang: input.lang,
-        speakRate: profile.rate,
+        speakRate,
         cached: false,
       };
     } catch (err) {
@@ -448,6 +454,7 @@ async function synthesizeBayanGeminiAiRescue(input: {
   text: string;
   role: BayanVoiceRole;
   lang: Lang;
+  speakRate: number;
   signal?: AbortSignal;
 }): Promise<BayanVoiceClip | null> {
   if (!geminiConfigured()) return null;
@@ -458,6 +465,7 @@ async function synthesizeBayanGeminiAiRescue(input: {
   const voiceName = input.role === 'presenter' ? 'Orus' : 'Charon';
   assertMaleOnlyBayanVoice(voiceName);
   const profile = bayanGoogleProfile(input.role, input.lang);
+  const speakRate = input.speakRate;
   const pieces = chunkSpeechForGoogleTts(
     prepSpokenBroadcastProsody(normalizeTextForTts(input.text, input.lang) || input.text)
       .slice(0, STUDIO_TTS_MAX_CHARS),
@@ -466,10 +474,10 @@ async function synthesizeBayanGeminiAiRescue(input: {
   if (!pieces.length) return null;
   const style =
     input.lang === 'si'
-      ? `Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent male scholarly cadence. Relative pace ${profile.rate}, pitch bias ${profile.pitch}.`
+      ? `Speak a warm meditative Sinhala Bayan (Kathā Sinhala). Reverent male scholarly cadence. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
       : input.lang === 'ta'
-        ? `Speak a warm meditative Tamil Bayan (Pechu Tamizh). Reverent male scholarly cadence. Relative pace ${profile.rate}, pitch bias ${profile.pitch}.`
-        : `Speak a warm meditative Islamic Bayan. Reverent male scholarly cadence. Relative pace ${profile.rate}, pitch bias ${profile.pitch}.`;
+        ? `Speak a warm meditative Tamil Bayan (Pechu Tamizh). Reverent male scholarly cadence. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
+        : `Speak a warm meditative Islamic Bayan. Reverent male scholarly cadence. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`;
   try {
     const wavParts: string[] = [];
     let modelUsed = 'gemini-ai-tts';
@@ -485,7 +493,7 @@ async function synthesizeBayanGeminiAiRescue(input: {
     const audioBase64 =
       wavParts.length === 1 ? wavParts[0]! : stitchMonoWavBase64(wavParts);
     console.info(
-      `[bayan-tts] provider=google model=${modelUsed} role=${input.role} lang=${input.lang} voice=${voiceName} pieces=${wavParts.length} (Classic catalog rescue)`,
+      `[bayan-tts] provider=google model=${modelUsed} role=${input.role} lang=${input.lang} voice=${voiceName} rate=${speakRate} pieces=${wavParts.length} (Classic catalog rescue)`,
     );
     return {
       audioBase64,
@@ -495,7 +503,7 @@ async function synthesizeBayanGeminiAiRescue(input: {
       voiceId: voiceName,
       role: input.role,
       lang: input.lang,
-      speakRate: profile.rate,
+      speakRate,
       cached: false,
     };
   } catch (err) {
@@ -552,6 +560,7 @@ export async function synthesizeBayanVoice(input: {
     text: cleaned,
     role,
     lang,
+    speakRate,
     signal: input.signal,
   });
   if (google) {
@@ -568,6 +577,7 @@ export async function synthesizeBayanVoice(input: {
     text: cleaned,
     role,
     lang,
+    speakRate,
     signal: input.signal,
   });
   if (rescue) {

@@ -16,9 +16,14 @@ import {
 import {
   bayanModelId,
   bayanNarratorVoiceId,
+  bayanOfflineTtsAllowed,
   bayanPresenterVoiceId,
   bayanTtsRouteSummary,
 } from '../src/server/audio/bayanVoices.ts';
+import {
+  assertMaleOnlyBayanVoice,
+  isFemaleBannedBayanVoice,
+} from '../src/engine/utils/episodeAudio.ts';
 import { buildGuaranteedSevenAgentStudioCues } from '../src/shared/research/sevenAgentStudioCues.ts';
 import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
 import { readFileSync } from 'node:fs';
@@ -140,6 +145,21 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(roundtableTtsRouteSummary('ta').primary, 'google');
     assert.equal(ROUNDTABLE_STUDIO_CAST['04'].google.en.pitch, -3.0);
     assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-D');
+  });
+
+  it('rejects Chirp3-HD female prebuilts and keeps offline gated by env only', () => {
+    assert.equal(isFemaleBannedBayanVoice('en-US-Chirp3-HD-Kore'), true);
+    assert.equal(isFemaleBannedBayanVoice('en-US-Chirp3-HD-Aoede'), true);
+    assert.equal(isFemaleBannedBayanVoice('en-US-Chirp3-HD-Orus'), false);
+    assert.equal(isFemaleBannedBayanVoice('ta-IN-Wavenet-B'), false);
+    assert.throws(() => assertMaleOnlyBayanVoice('en-US-Chirp3-HD-Kore'), /forbids female voice/);
+    const prev = process.env.DD_BAYAN_OFFLINE_TTS;
+    delete process.env.DD_BAYAN_OFFLINE_TTS;
+    assert.equal(bayanOfflineTtsAllowed(true), false);
+    process.env.DD_BAYAN_OFFLINE_TTS = '1';
+    assert.equal(bayanOfflineTtsAllowed(false), true);
+    if (prev === undefined) delete process.env.DD_BAYAN_OFFLINE_TTS;
+    else process.env.DD_BAYAN_OFFLINE_TTS = prev;
   });
 
   it('does not treat offline synth as a durable cache provider in source', () => {
