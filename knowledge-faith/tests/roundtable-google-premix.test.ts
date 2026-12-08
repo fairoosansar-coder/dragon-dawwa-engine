@@ -115,6 +115,21 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     }
   });
 
+  it('chunks breath-marked Tamil so final SSML stays under the Cloud byte budget', async () => {
+    const { toGoogleCloudSsml } = await import('../src/shared/research/bayanAudio.ts');
+    const unit = 'இது ஒரு சோதனை... ';
+    const long = unit.repeat(100);
+    const plainChunks = chunkSpeechForGoogleTts(long);
+    assert.equal(plainChunks.length, 1, 'plain text fits in one Classic chunk');
+    const enc = new TextEncoder();
+    assert.ok(enc.encode(toGoogleCloudSsml(long)).byteLength > GOOGLE_TTS_MAX_INPUT_BYTES);
+    const ssmlChunks = chunkSpeechForGoogleTts(long, GOOGLE_TTS_MAX_INPUT_BYTES, toGoogleCloudSsml);
+    assert.ok(ssmlChunks.length > 1);
+    for (const chunk of ssmlChunks) {
+      assert.ok(enc.encode(toGoogleCloudSsml(chunk)).byteLength <= GOOGLE_TTS_MAX_INPUT_BYTES);
+    }
+  });
+
   it('chunks Sinhala under the tighter Gemini-TTS UTF-8 byte budget', async () => {
     const { GEMINI_CLOUD_TTS_MAX_INPUT_BYTES, truncateUtf8Bytes } = await import(
       '../src/server/audio/ttsUtf8.ts'

@@ -9,12 +9,9 @@ import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { toLang, type Lang } from '../../shared/sources.ts';
 import {
@@ -29,10 +26,7 @@ import {
 } from '../../engine/utils/episodeAudio.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
 import { persistRoot } from '../persist.ts';
-import {
-  ffmpegAvailable,
-  runFfmpeg,
-} from './ffmpegTools.ts';
+import { stitchMp3Parts } from './ffmpegTools.ts';
 import {
   GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -202,80 +196,6 @@ function signalWithTimeout(signal: AbortSignal | undefined, ms: number): AbortSi
     : timeout;
 }
 
-/**
- * Join Google Cloud TTS MP3 frames safely. Raw Buffer.concat drops later frames
- * in toPcmWav / ffmpeg demux — use concat demuxer (copy, then re-encode fallback).
- */
-async function stitchMp3Parts(
-  parts: Buffer[],
-  signal?: AbortSignal,
-): Promise<Buffer | null> {
-  if (!parts.length) return null;
-  if (parts.length === 1) return parts[0]!;
-  if (!ffmpegAvailable()) {
-    console.warn(
-      '[bayan-tts] ffmpeg unavailable — cannot stitch multi-chunk Google MP3',
-    );
-    return null;
-  }
-  const work = mkdtempSync(path.join(tmpdir(), 'bayan-mp3-'));
-  try {
-    const listLines: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      const file = path.join(work, `p${i}.mp3`);
-      writeFileSync(file, parts[i]!);
-      listLines.push(`file '${file.replace(/'/g, "'\\''")}'`);
-    }
-    const listFile = path.join(work, 'concat.txt');
-    writeFileSync(listFile, listLines.join('\n'), 'utf8');
-    const out = path.join(work, 'out.mp3');
-    let result = await runFfmpeg(
-      ['-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', out],
-      signal,
-    );
-    if (result.code !== 0 || !existsSync(out)) {
-      try {
-        rmSync(out, { force: true });
-      } catch {
-        /* ignore */
-      }
-      result = await runFfmpeg(
-        [
-          '-f',
-          'concat',
-          '-safe',
-          '0',
-          '-i',
-          listFile,
-          '-c:a',
-          'libmp3lame',
-          '-b:a',
-          '128k',
-          '-ar',
-          '44100',
-          '-ac',
-          '1',
-          out,
-        ],
-        signal,
-      );
-    }
-    if (result.code !== 0 || !existsSync(out)) {
-      console.warn(
-        `[bayan-tts] MP3 stitch failed (${result.stderr.slice(0, 160)})`,
-      );
-      return null;
-    }
-    return readFileSync(out);
-  } finally {
-    try {
-      rmSync(work, { recursive: true, force: true });
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
 function offlineSynthWav(durationSec = 1.1, hz = 196): BayanVoiceClip {
   const sampleRate = 44100;
   const samples = Math.floor(sampleRate * durationSec);
@@ -371,7 +291,8 @@ async function synthesizeBayanGoogleCloud(input: {
       : input.lang === 'si'
         ? GEMINI_CLOUD_TTS_MAX_INPUT_BYTES
         : GOOGLE_TTS_MAX_INPUT_BYTES;
-  const pieces = chunkSpeechForGoogleTts(spoken, budget);
+  // Measure final SSML payload so breath-break expansion stays under the Cloud byte ceiling.
+  const pieces = chunkSpeechForGoogleTts(spoken, budget, toGoogleCloudSsml);
   if (!pieces.length) return null;
 
   for (const voiceName of voiceAttemptList(profile)) {
@@ -432,7 +353,7 @@ async function synthesizeBayanGoogleCloud(input: {
         mp3Parts.push(Buffer.from(json.audioContent, 'base64'));
       }
       if (!mp3Parts.length) continue;
-      const stitched = await stitchMp3Parts(mp3Parts, input.signal);
+      const stitched = await stitchMp3Parts(mp3Parts, input.signal, '[bayan-tts]');
       if (!stitched || stitched.length < 64) continue;
       const audioBase64 = stitched.toString('base64');
       console.info(

@@ -252,7 +252,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: 'pqHfZKP75CvOlQylNhV4',
     elevenLabsName: 'Shaykh Farhan al-Rashed',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Orus', fallbackVoiceName: 'en-US-Neural2-D', rate: 0.95, pitch: -1.8 },
+      en: { voiceName: 'en-US-Chirp3-HD-Algenib', fallbackVoiceName: 'en-US-Neural2-D', rate: 0.95, pitch: -1.8 },
       ta: { voiceName: 'ta-IN-Wavenet-B', fallbackVoiceName: 'ta-IN-Standard-B', rate: 0.95, pitch: -1.8 },
       si: { voiceName: 'si-LK-Standard-B', fallbackVoiceName: 'Charon', rate: 0.95, pitch: -1.8 },
     },
@@ -369,7 +369,7 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
     elevenLabsVoiceId: 'nPczCjzI2devNBz1zQrb',
     elevenLabsName: 'Shaykh Yusuf al-Azhari',
     googleCloud: {
-      en: { voiceName: 'en-US-Chirp3-HD-Charon', fallbackVoiceName: 'en-US-Neural2-J', rate: 0.95, pitch: -1.4 },
+      en: { voiceName: 'en-US-Chirp3-HD-Umbriel', fallbackVoiceName: 'en-US-Neural2-J', rate: 0.95, pitch: -1.4 },
       ta: { voiceName: 'ta-IN-Wavenet-D', fallbackVoiceName: 'ta-IN-Wavenet-B', rate: 0.95, pitch: -1.4 },
       si: { voiceName: 'si-LK-Standard-B', fallbackVoiceName: 'Charon', rate: 0.95, pitch: -1.4 },
     },

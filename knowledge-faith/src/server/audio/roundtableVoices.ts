@@ -35,6 +35,7 @@ import {
 import { normalizeTextForTts } from './ttsNormalizer.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
 import { stitchMonoWavBase64 } from '../wav.ts';
+import { stitchMp3Parts } from './ffmpegTools.ts';
 
 /** @deprecated Prefer StudioCastId — kept for older 4-seat call sites. */
 export type RoundtableSeat = StudioCastId;
@@ -379,47 +380,59 @@ async function synthesizeGoogleCloudSeat(input: {
       audioConfig.effectsProfileId = ['headphone-class-device'];
     }
     try {
-      // Cap Classic SI input to the shared Google byte budget.
-      const spoken =
-        input.lang === 'si'
-          ? truncateUtf8Bytes(input.text, GOOGLE_TTS_MAX_INPUT_BYTES)
-          : input.text;
-      if (!spoken) continue;
-      const requestInput = chirp
-        ? { text: spoken }
-        : (() => {
-            const ssml = toGoogleCloudSsml(spoken);
-            return ssml ? { ssml } : { text: spoken };
-          })();
-      const res = await fetch(
-        `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: signalWithTimeout(input.signal, 35_000),
-          body: JSON.stringify({
-            input: requestInput,
-            voice: {
-              languageCode,
-              name: attempt.voiceName,
-            },
-            audioConfig,
-          }),
-        },
-      );
-      if (!res.ok) {
-        console.warn(
-          `[roundtable-tts] Google Cloud TTS HTTP ${res.status} seat=${input.seat} lang=${input.lang} voice=${attempt.voiceName}`,
+      const budget = GOOGLE_TTS_MAX_INPUT_BYTES;
+      // Chunk by final SSML (or plain Chirp) byte size so breath expansion never overshoots.
+      const pieces = chirp
+        ? chunkSpeechForGoogleTts(input.text, budget)
+        : chunkSpeechForGoogleTts(input.text, budget, toGoogleCloudSsml);
+      if (!pieces.length) continue;
+      const mp3Parts: Buffer[] = [];
+      for (const piece of pieces) {
+        throwIfAborted(input.signal);
+        const requestInput = chirp
+          ? { text: piece }
+          : (() => {
+              const ssml = toGoogleCloudSsml(piece);
+              return ssml ? { ssml } : { text: piece };
+            })();
+        const res = await fetch(
+          `https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: signalWithTimeout(input.signal, 35_000),
+            body: JSON.stringify({
+              input: requestInput,
+              voice: {
+                languageCode,
+                name: attempt.voiceName,
+              },
+              audioConfig,
+            }),
+          },
         );
-        continue;
+        if (!res.ok) {
+          console.warn(
+            `[roundtable-tts] Google Cloud TTS HTTP ${res.status} seat=${input.seat} lang=${input.lang} voice=${attempt.voiceName}`,
+          );
+          mp3Parts.length = 0;
+          break;
+        }
+        const json = (await res.json()) as { audioContent?: string };
+        if (!json.audioContent || json.audioContent.length < 32) {
+          mp3Parts.length = 0;
+          break;
+        }
+        mp3Parts.push(Buffer.from(json.audioContent, 'base64'));
       }
-      const json = (await res.json()) as { audioContent?: string };
-      if (!json.audioContent || json.audioContent.length < 32) continue;
+      if (!mp3Parts.length) continue;
+      const stitched = await stitchMp3Parts(mp3Parts, input.signal, '[roundtable-tts]');
+      if (!stitched || stitched.length < 64) continue;
       console.info(
-        `[roundtable-tts] provider=google lang=${languageCode} voice=${attempt.voiceName} seat=${input.seat} rate=${attempt.speakingRate ?? 'default'} pitch=${attempt.pitch ?? 'default'}`,
+        `[roundtable-tts] provider=google lang=${languageCode} voice=${attempt.voiceName} seat=${input.seat} rate=${attempt.speakingRate ?? 'default'} pitch=${attempt.pitch ?? 'default'} pieces=${mp3Parts.length}`,
       );
       return {
-        audioBase64: json.audioContent,
+        audioBase64: stitched.toString('base64'),
         mimeType: 'audio/mpeg',
         provider: 'google',
         modelId: attempt.voiceName,

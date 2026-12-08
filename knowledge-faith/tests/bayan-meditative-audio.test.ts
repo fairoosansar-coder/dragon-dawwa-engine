@@ -14,6 +14,7 @@ import {
   roundtableSeatForSpeaker,
   roundtableTtsRouteSummary,
 } from '../src/server/audio/roundtableVoices.ts';
+import { STUDIO_CAST_ORDER } from '../src/shared/agentRegistry.ts';
 import {
   bayanModelId,
   bayanNarratorVoiceId,
@@ -149,6 +150,10 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST['01'].google.si.voiceName, 'si-LK-Standard-A');
     assert.match(ROUNDTABLE_STUDIO_CAST.host.google.en.voiceName, /Chirp3-HD-Orus/);
     assert.match(ROUNDTABLE_STUDIO_CAST['01'].google.en.voiceName, /Chirp3-HD-Aoede/);
+    assert.match(ROUNDTABLE_STUDIO_CAST['04'].google.en.voiceName, /Chirp3-HD-Algenib/);
+    assert.match(ROUNDTABLE_STUDIO_CAST['07'].google.en.voiceName, /Chirp3-HD-Umbriel/);
+    const enChirp = STUDIO_CAST_ORDER.map(id => ROUNDTABLE_STUDIO_CAST[id].google.en.voiceName);
+    assert.equal(new Set(enChirp).size, enChirp.length, 'EN Chirp primaries must be distinct per seat');
     assert.equal(roundtableTtsRouteSummary('ta').primary, 'google');
     assert.equal(ROUNDTABLE_STUDIO_CAST['04'].google.en.pitch, -1.8);
     assert.equal(ROUNDTABLE_STUDIO_CAST['07'].google.ta.voiceName, 'ta-IN-Wavenet-D');
