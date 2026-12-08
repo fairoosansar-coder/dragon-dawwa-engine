@@ -48,6 +48,7 @@ export default function Roundtable() {
         key={`${d.displayed.query_hadith}-${d.displayed.content_language ?? d.lang}`}
         script={s.podcast_script}
         executiveReport={s.executive_report_markdown}
+        analysis={d.displayed}
         onShare={() => void d.share()}
         neuralVoice={config == null || config.ai === true}
         language={d.displayed.content_language ?? d.lang}

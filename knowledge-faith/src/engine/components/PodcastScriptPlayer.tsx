@@ -30,6 +30,14 @@ import { cancelBrowserSpeech } from '../utils/browserVoice';
 import { concatWavBase64, decodeBase64, downloadBytes, readResponseBytes } from '../../lib/episodeWav.ts';
 import { publishFaithWallPost } from '../../lib/verseShare.ts';
 import type { Lang } from '../../shared/sources.ts';
+import type { DragonDawwaAnalysis } from '../types/hadith.ts';
+import { RoundtableStage } from '../../components/roundtable/RoundtableStage.tsx';
+import { StudioTabs, type StudioTab } from '../../components/roundtable/StudioTabs.tsx';
+import { ResearchSummaries } from '../../components/roundtable/ResearchSummaries.tsx';
+import { toStudioSections } from '../../components/roundtable/analysisAdapter.ts';
+import { parsePodcastScript } from '../../components/roundtable/parsePodcastScript.ts';
+import { audioBus } from '../../components/roundtable/audioBus.ts';
+import type { CastKey, OrbState } from '../../components/roundtable/types.ts';
 
 interface PodcastScriptPlayerProps {
   script: string;
@@ -41,6 +49,8 @@ interface PodcastScriptPlayerProps {
   audioReady?: boolean;
   savedClips?: Record<string, string>;
   onClip?: (index: number, audio: string) => void;
+  /** Optional full analysis for Research Summaries (§8). */
+  analysis?: Partial<DragonDawwaAnalysis> | null;
 }
 
 export type PersonaId = 
@@ -75,8 +85,25 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
   audioReady = false,
   savedClips,
   onClip,
+  analysis = null,
 }) => {
-  const [activeTab, setActiveTab] = useState<'podcast' | 'report'>('podcast');
+  const [activeTab, setActiveTab] = useState<StudioTab>('podcast');
+  const studioSections = React.useMemo(
+    () =>
+      toStudioSections(
+        analysis ?? {
+          agent_6_synthesis: {
+            final_status: '',
+            purity_confidence_score: 0,
+            consensus_and_disagreements: '',
+            executive_report_markdown: executiveReport,
+            podcast_script: script,
+          },
+        },
+      ),
+    [analysis, executiveReport, script],
+  );
+  const stageLines = React.useMemo(() => parsePodcastScript(script), [script]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentItemIndex, setCurrentItemIndex] = useState<number>(-1);
   const [copied, setCopied] = useState(false);
@@ -176,7 +203,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       border: 'border-amber-500/50',
       pitch: 1.0,
       rate: 1.02,
-      avatar: '🎙️',
+      avatar: 'H',
       isAnchor: true
     },
     'Dr. Tariq al-Mansoor': {
@@ -283,7 +310,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       border: 'border-slate-700',
       pitch: 1.0,
       rate: 1.0,
-      avatar: '📻'
+      avatar: 'N'
     }
   };
 
@@ -1001,6 +1028,33 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
     audioStudio.playFx(fx);
   };
 
+  const orbState: OrbState = isSynthesizing
+    ? 'preparing'
+    : isPlaying
+      ? 'speaking'
+      : currentItemIndex >= 0
+        ? 'paused'
+        : 'idle';
+
+  const setStudioTab = (tab: StudioTab) => {
+    if (tab !== activeTab) {
+      audioBus.pauseAll();
+      if (isPlaying) {
+        isPlayingRef.current = false;
+        setIsPlaying(false);
+        currentAudioRef.current?.pause();
+      }
+    }
+    setActiveTab(tab);
+  };
+
+  const jumpToSpeaker = (speaker: CastKey) => {
+    const idx = dialogueItems.findIndex(
+      d => d.type === 'speech' && d.speaker === (speaker as PersonaId) && d.text.trim(),
+    );
+    if (idx >= 0) handlePlayFromLine(idx);
+  };
+
   return (
     <div className="space-y-6">
       
@@ -1053,420 +1107,103 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
             </p>
           </div>
 
-          {/* Toggle between Studio Broadcast & Dossier Text */}
-          <div className="flex items-center gap-1.5 bg-slate-900/90 p-1.5 rounded-2xl border border-slate-800 self-start lg:self-center shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('podcast')}
-              style={
-                activeTab === 'podcast'
-                  ? { backgroundColor: '#073C30', color: '#FFFFFF' }
-                  : undefined
-              }
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
-                activeTab === 'podcast'
-                  ? 'bg-[#073C30] text-[#FFFFFF] border border-[#073C30] shadow-md'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <Disc3 className={`w-4 h-4 ${isPlaying ? 'animate-spin text-amber-300' : ''}`} />
-              <span style={activeTab === 'podcast' ? { color: '#FFFFFF' } : undefined}>Radio Studio Broadcast</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('report')}
-              style={
-                activeTab === 'report'
-                  ? { backgroundColor: '#073C30', color: '#FFFFFF' }
-                  : undefined
-              }
-              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
-                activeTab === 'report'
-                  ? 'bg-[#073C30] text-[#FFFFFF] border border-[#073C30] shadow-md'
-                  : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <FileText className="w-4 h-4" />
-              <span style={activeTab === 'report' ? { color: '#FFFFFF' } : undefined}>Technical Dossier</span>
-            </button>
+          <div className="w-full max-w-xl self-start lg:self-center shrink-0">
+            <StudioTabs active={activeTab} onChange={setStudioTab} />
           </div>
         </div>
 
-        {/* Studio Panelists Showcase */}
         {activeTab === 'podcast' && (
-          <div className="pt-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-300">
-              <span className="font-bold uppercase tracking-wider text-white flex items-center gap-1.5">
-                <Mic className="w-3.5 h-3.5 text-amber-400" />
-                Gemini Voice Cast (Puck, Fenrir, Kore, Orus, Zephyr)
-              </span>
-
-              {/* Realtime Waveform Visualizer */}
-              <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-700">
-                <Activity className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-[11px] font-mono font-semibold text-slate-200">Audio Stream:</span>
-                <canvas 
-                  ref={canvasRef} 
-                  width={140} 
-                  height={20} 
-                  className="rounded"
-                />
-              </div>
-            </div>
-
-            {/* Panelists Microphone Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-              {([
-                'Host', 
-                'Dr. Tariq al-Mansoor', 
-                'Dr. Layla al-Kasimi', 
-                'Shaykh Imran al-Hasani', 
-                'Dr. Zainab al-Mubarak', 
-                'Shaykh Yusuf al-Azhari',
-                'Dr. Amina al-Kindi',
-                'Shaykh Farhan al-Rashed',
-              ] as PersonaId[]).map((pId) => {
-                const p = personasConfig[pId];
-                const isCurrentSpeaker = currentItemIndex >= 0 && dialogueItems[currentItemIndex]?.speaker === pId;
-                const isTestingThisVoice = testingPersonaVoice === pId;
-
-                return (
-                  <div
-                    key={pId}
-                    className={`p-3 rounded-2xl border text-center transition-all flex flex-col justify-between ${
-                      p.isAnchor
-                        ? isCurrentSpeaker
-                          ? `${p.bg} border-amber-500 ring-2 ring-amber-500/80 scale-105 shadow-2xl`
-                          : 'bg-slate-900 border-amber-500/60 hover:border-amber-500 shadow-sm'
-                        : isCurrentSpeaker
-                        ? `${p.bg} ${p.border} ring-2 ring-amber-500/60 scale-105 shadow-xl`
-                        : 'bg-slate-900 border-slate-700 hover:border-slate-600 shadow-2xs'
-                    }`}
+          <div className="relative z-10 pt-6">
+            <RoundtableStage
+              lines={stageLines}
+              currentIndex={currentItemIndex}
+              orbState={orbState}
+              isPlaying={isPlaying}
+              imranVoiceLabel={imranVoice}
+              onPlayPause={handleTogglePlay}
+              onPrev={handlePrevLine}
+              onNext={handleNextLine}
+              onRestart={handleReset}
+              onJumpToSpeaker={jumpToSpeaker}
+              secondaryControls={
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-800 bg-slate-950 px-3 py-2">
+                  <label className="flex items-center gap-2 text-[12px] text-slate-300">
+                    Rate
+                    <input
+                      type="range"
+                      min={0.75}
+                      max={1.25}
+                      step={0.05}
+                      value={speechRate}
+                      onChange={e => setSpeechRate(Number(e.target.value))}
+                      className="accent-amber-500"
+                      aria-label="Speech rate"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2 text-[12px] text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={soundFxEnabled}
+                      onChange={e => setSoundFxEnabled(e.target.checked)}
+                      className="accent-amber-500"
+                    />
+                    Sound FX
+                  </label>
+                  <label className="flex items-center gap-2 text-[12px] text-slate-300">
+                    Imran voice
+                    <select
+                      value={imranVoice}
+                      onChange={e => handleImranVoiceChange(e.target.value)}
+                      className="rounded-lg border border-slate-700 bg-[var(--surface-raised)] px-2 py-1 text-[12px] text-slate-200"
+                      aria-label="Shaykh Imran voice"
+                    >
+                      <option value="Orus">Orus</option>
+                      <option value="Fenrir">Fenrir</option>
+                      <option value="Puck">Puck</option>
+                      <option value="Aoede">Aoede</option>
+                      <option value="Charon">Charon</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleCopyScript}
+                    className="rounded-lg border border-slate-700 bg-[var(--surface-raised)] px-3 py-1.5 text-[12px] text-slate-200"
                   >
-                    <div>
-                      {p.isAnchor && (
-                        <div className="mb-1">
-                          <span
-                            style={{ backgroundColor: '#FEF3C7', color: '#78350F' }}
-                            className="text-[9px] font-mono font-black uppercase px-2 py-0.5 rounded-full bg-amber-100 text-[#78350F] border border-amber-400 tracking-wider shadow-2xs"
-                          >
-                            🎙️ Anchor
-                          </span>
-                        </div>
-                      )}
-                      <div className="w-9 h-9 rounded-full mx-auto flex items-center justify-center font-bold text-xs mb-1.5 bg-slate-950 border border-slate-700 shadow-sm">
-                        <span className={p.color}>{p.avatar}</span>
-                      </div>
-                      <div className="text-xs font-bold text-white truncate">{p.name.split('(')[0].trim()}</div>
-                      <div className="text-[10px] font-semibold text-slate-200 truncate mt-0.5">{p.role.split('(')[0].trim()}</div>
-                      
-                      {pId === 'Shaykh Imran al-Hasani' ? (
-                        <div className="mt-1.5 space-y-0.5">
-                          <label
-                            style={{ color: '#073C30' }}
-                            className="text-[10px] font-mono font-bold text-[#073C30] block text-left px-0.5"
-                          >
-                            Voice:
-                          </label>
-                          <select
-                            value={imranVoice}
-                            onChange={(e) => handleImranVoiceChange(e.target.value)}
-                            style={{ backgroundColor: '#E8F2EC', color: '#073C30' }}
-                            className="w-full text-[10px] font-mono font-bold bg-[#E8F2EC] text-[#073C30] py-1 px-1.5 rounded-lg border border-[#073C30]/35 hover:border-[#073C30] focus:outline-none focus:ring-1 focus:ring-[#073C30] cursor-pointer shadow-2xs"
-                            title="Switch Shaykh Imran al-Hasani's voice profile"
-                          >
-                            <option value="Orus">✨ Orus (Orator)</option>
-                            <option value="Fenrir">✨ Fenrir (Jurist)</option>
-                            <option value="Puck">✨ Puck (Baritone)</option>
-                            <option value="Aoede">✨ Aoede (Academic)</option>
-                            <option value="Charon">✨ Charon (Critic)</option>
-                          </select>
-                        </div>
-                      ) : (
-                        <div
-                          style={{ backgroundColor: '#F4EFE4', color: '#073C30' }}
-                          className="text-[10px] text-[#073C30] font-mono font-bold truncate mt-1.5 bg-[#F4EFE4] py-0.5 px-1.5 rounded-lg border border-[#D4AF37]/70"
-                        >
-                          ✨ {p.geminiVoice}
-                        </div>
-                      )}
-                    </div>
-
+                    {copied ? 'Copied' : 'Copy script'}
+                  </button>
+                  {onShare && (
                     <button
                       type="button"
-                      onClick={() => handleTestPersonaVoice(pId)}
-                      disabled={isTestingThisVoice}
-                      style={{ backgroundColor: '#073C30', color: '#FFFFFF' }}
-                      className="mt-2.5 py-1.5 px-2 rounded-lg bg-[#073C30] hover:bg-[#0A2E23] text-[10px] font-mono font-semibold text-[#FFFFFF] border border-[#073C30] flex items-center justify-center gap-1 transition-all cursor-pointer shadow-2xs"
-                      title={`Preview voice of ${p.name}`}
+                      onClick={onShare}
+                      className="rounded-lg border border-slate-700 bg-[var(--surface-raised)] px-3 py-1.5 text-[12px] text-slate-200"
                     >
-                      {isTestingThisVoice ? (
-                        <>
-                          <Loader2 className="w-3 h-3 animate-spin text-[#E5C158]" />
-                          <span style={{ color: '#FFFFFF' }}>Speaking...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="w-3 h-3 text-[#E5C158]" />
-                          <span style={{ color: '#FFFFFF' }}>Hear Voice</span>
-                        </>
-                      )}
+                      Share
                     </button>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Master Playback & Mixing Controls Bar */}
-            <div className="mt-4 p-4 rounded-2xl bg-[var(--surface-raised)] border border-slate-700 flex flex-wrap items-center justify-between gap-4 shadow-md">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  data-testid="podcast-primary-action"
-                  onClick={handleTogglePlay}
-                  style={{ backgroundColor: '#073C30', color: '#FFFFFF' }}
-                  className="px-5 py-2.5 rounded-xl bg-[#073C30] hover:bg-[#0A2E23] text-[#FFFFFF] font-extrabold text-xs flex items-center gap-2 shadow-md border border-[#D4AF37]/40 transition-all cursor-pointer"
-                >
-                  {isPlaying ? (
-                    <>
-                      <Pause className="w-4 h-4 fill-current text-[#E5C158]" />
-                      <span style={{ color: '#FFFFFF' }}>Pause</span>
-                    </>
-                  ) : currentItemIndex >= 0 ? (
-                    <>
-                      <Play className="w-4 h-4 fill-current text-[#E5C158]" />
-                      <span style={{ color: '#FFFFFF' }}>Resume</span>
-                    </>
-                  ) : audioReady || Object.keys(savedClips ?? {}).length > 0 ? (
-                    <>
-                      <Play className="w-4 h-4 fill-current text-[#E5C158]" />
-                      <span style={{ color: '#FFFFFF' }}>Play</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-4 h-4 fill-current text-[#E5C158]" />
-                      <span style={{ color: '#FFFFFF' }}>Generate Podcast</span>
-                    </>
                   )}
-                </button>
-
-                {/* Skip to First Dialogue / Next Line */}
-                <button
-                  type="button"
-                  onClick={handlePrevLine}
-                  disabled={currentItemIndex <= 0}
-                  className="p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed text-slate-100 transition-colors border border-slate-700 cursor-pointer"
-                  title="Previous Line (⏮)"
-                >
-                  <SkipBack className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleNextLine}
-                  disabled={currentItemIndex >= dialogueItems.length - 1}
-                  className="p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed text-slate-100 transition-colors border border-slate-700 cursor-pointer"
-                  title="Skip to Next Line / Scholar (⏭)"
-                >
-                  <SkipForward className="w-4 h-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  className="p-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-100 transition-colors border border-slate-700 cursor-pointer"
-                  title="Restart Broadcast from Beginning"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-
-                {/* Gemini Neural Voice Toggle */}
-                <button
-                  type="button"
-                  disabled
-                  style={{ backgroundColor: '#E8F2EC', color: '#073C30' }}
-                  className="px-3 py-1.5 rounded-xl text-xs font-mono font-bold border border-[#073C30]/35 bg-[#E8F2EC] text-[#073C30] flex items-center gap-1.5 shadow-2xs"
-                  title="Gemini voice only"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#073C30]" />
-                  <span style={{ color: '#073C30' }}>Voice: Gemini</span>
-                </button>
-
-                {/* Sound FX Toggle */}
-                <button
-                  type="button"
-                  onClick={() => setSoundFxEnabled(!soundFxEnabled)}
-                  style={{
-                    backgroundColor: soundFxEnabled ? '#FEF3C7' : '#F4EFE4',
-                    color: soundFxEnabled ? '#78350F' : '#3F524A',
-                  }}
-                  className="px-3 py-1.5 rounded-xl text-xs font-mono font-bold border border-amber-500/50 flex items-center gap-1.5 transition-colors cursor-pointer"
-                  title="Toggle Procedural Audio Cues"
-                >
-                  <Music className="w-3.5 h-3.5" />
-                  <span>Audio Cues: {soundFxEnabled ? 'ON' : 'OFF'}</span>
-                </button>
-
-                {/* Speed Toggle */}
-                <div className="flex items-center gap-1.5 bg-slate-950 px-3 py-1.5 rounded-xl border border-slate-700 text-xs font-mono font-semibold text-slate-200">
-                  <span>Speed:</span>
-                  <button
-                    type="button"
-                    onClick={() => setSpeechRate(speechRate === 1.0 ? 1.25 : speechRate === 1.25 ? 0.9 : 1.0)}
-                    className="text-amber-300 font-bold hover:underline"
-                  >
-                    {speechRate}x
-                  </button>
+                  {isSynthesizing && (
+                    <span className="inline-flex items-center gap-1 text-[12px] text-amber-300">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> Preparing voice…
+                    </span>
+                  )}
                 </div>
-              </div>
-
-              {/* Status and Action Buttons */}
-              <div className="flex flex-wrap items-center gap-2.5">
-                {isSynthesizing && (
-                  <div className="flex items-center gap-1.5 text-xs text-emerald-300 font-mono font-bold animate-pulse">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>{useGeminiVoice ? 'Gemini audio streaming…' : 'Speaking…'}</span>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleCopyScript}
-                  className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-100 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-300">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy Script</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadTranscript}
-                  className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-slate-100 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                  title="Download Raw Dialogue Text"
-                >
-                  <Download className="w-3.5 h-3.5 text-cyan-300" />
-                  <span>Download .TXT</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="download-episode-wav"
-                  onClick={() => void handleDownloadEpisode()}
-                  disabled={downloadProgress !== null}
-                  className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 disabled:opacity-60 text-slate-100 text-xs font-semibold border border-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                  title="Download the full episode as one WAV file"
-                >
-                  {downloadProgress !== null ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5 text-amber-300" />
-                  )}
-                  <span>Download .WAV</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="share-podcast-to-wall-btn"
-                  onClick={() => void handlePublishPodcastToWall()}
-                  style={{ backgroundColor: '#073C30', color: '#FFFFFF' }}
-                  className="px-3.5 py-2 rounded-xl bg-[#073C30] hover:bg-[#0A2E23] text-[#FFFFFF] text-xs font-semibold border border-[#D4AF37]/50 flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-                  title="Publish this Roundtable Podcast directly to the Community Faith Wall"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#E5C158]" />
-                  <span style={{ color: '#FFFFFF' }}>
-                    {wallPosted ? 'Published to Faith Wall ✓' : 'Share Podcast to Faith Wall'}
-                  </span>
-                </button>
-
-                {onShare && (
-                  <button
-                    type="button"
-                    onClick={onShare}
-                    style={{ backgroundColor: '#073C30', color: '#FFFFFF' }}
-                    className="px-3.5 py-2 rounded-xl bg-[#073C30] hover:bg-[#0A2E23] text-[#FFFFFF] text-xs font-semibold border border-[#D4AF37]/50 flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-                    title="Share episode and script via Web Share API"
-                  >
-                    <Share2 className="w-3.5 h-3.5 text-[#E5C158]" />
-                    <span style={{ color: '#FFFFFF' }}>Share Episode</span>
-                  </button>
-                )}
-              </div>
-              {downloadProgress !== null && (
-                <div className="basis-full" data-testid="episode-wav-progress">
-                  <div className="mb-1 flex items-center justify-between text-[11px] font-mono font-bold text-amber-300">
-                    <span>Preparing .WAV</span>
-                    <span>{downloadProgress}%</span>
-                  </div>
-                  <div
-                    className="h-2 overflow-hidden rounded-full bg-slate-800"
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={downloadProgress}
-                    aria-label="Episode download"
-                  >
-                    <div className="h-full bg-amber-400" style={{ width: `${downloadProgress}%` }} />
-                  </div>
-                </div>
-              )}
+              }
+            />
+            <div className="sr-only" aria-live="polite">
+              {currentItemIndex >= 0 && dialogueItems[currentItemIndex]?.type === 'speech'
+                ? `${dialogueItems[currentItemIndex].speakerName}: line ${currentItemIndex + 1}`
+                : ''}
             </div>
+          </div>
+        )}
 
-            {/* Procedural Sound FX Soundboard Preview */}
-            <div className="pt-2 flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-[11px] font-mono font-bold text-slate-200 uppercase tracking-wider flex items-center gap-1">
-                <Sliders className="w-3 h-3 text-amber-400" />
-                Studio Soundboard FX Test:
-              </span>
-              <button
-                type="button"
-                onClick={() => handleTestFx('intro_music')}
-                className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-semibold text-slate-100 flex items-center gap-1 cursor-pointer shadow-2xs"
-              >
-                <Music className="w-3.5 h-3.5 text-amber-400" /> Intro Theme
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTestFx('soft_chime')}
-                className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-semibold text-slate-100 flex items-center gap-1 cursor-pointer shadow-2xs"
-              >
-                <Bell className="w-3.5 h-3.5 text-emerald-400" /> Bell Chime
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTestFx('dramatic_drum')}
-                className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-semibold text-slate-100 flex items-center gap-1 cursor-pointer shadow-2xs"
-              >
-                <Disc3 className="w-3.5 h-3.5 text-rose-400" /> Sub Drum Thud
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTestFx('paper_rustle')}
-                className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-semibold text-slate-100 flex items-center gap-1 cursor-pointer shadow-2xs"
-              >
-                <Layers className="w-3.5 h-3.5 text-cyan-400" /> Paper Rustle
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTestFx('outro_music')}
-                className="px-2.5 py-1 rounded-lg bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[11px] font-mono font-semibold text-slate-100 flex items-center gap-1 cursor-pointer shadow-2xs"
-              >
-                <Music className="w-3.5 h-3.5 text-purple-400" /> Outro Theme
-              </button>
-            </div>
+        {activeTab === 'summaries' && (
+          <div className="relative z-10 pt-6">
+            <ResearchSummaries sections={studioSections} />
           </div>
         )}
       </div>
 
-      {/* Main Broadcast Dialogue Stream */}
+      {/* Main Broadcast Dialogue Stream (kept under stage for jump-to-line / chapters) */}
       {activeTab === 'podcast' ? (
         <div ref={containerRef} className="space-y-4">
           {dialogueChapters.length > 0 && (
@@ -1524,7 +1261,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
                         onClick={() => handlePlayFromLine(idx + 1)}
                         className="ml-2.5 px-2.5 py-0.5 rounded-lg bg-amber-400 text-[var(--on-gold)] font-bold text-[10px] hover:bg-amber-300 transition-all cursor-pointer shadow-md shadow-amber-400/20"
                       >
-                        Skip to Speech ⏭
+                        Skip to Speech
                       </button>
                     )}
                   </div>
@@ -1592,7 +1329,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
                           style={{ backgroundColor: '#F4EFE4', color: '#073C30' }}
                           className="text-[10px] text-[#073C30] font-mono font-bold bg-[#F4EFE4] px-2 py-0.5 rounded-md border border-[#D4AF37]/70"
                         >
-                          ✨ {pMeta.geminiVoice}
+                          {pMeta.geminiVoice}
                         </span>
                       </div>
 

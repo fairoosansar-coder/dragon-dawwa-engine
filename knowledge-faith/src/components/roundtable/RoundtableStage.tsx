@@ -1,0 +1,485 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
+import { CAST, SEATED_CAST, seatPosition } from './cast.ts';
+import { RoundtableOrb } from './RoundtableOrb.tsx';
+import { SeatMoreButton } from './SeatPopover.tsx';
+import { StudioIcon } from './icons.tsx';
+import type { CastKey, OrbState, ScriptLine } from './types.ts';
+
+export interface RoundtableStageProps {
+  lines: ScriptLine[];
+  currentIndex: number;
+  orbState: OrbState;
+  liveLevels?: boolean;
+  isPlaying: boolean;
+  imranVoiceLabel?: string;
+  onPlayPause: () => void;
+  onPrev: () => void;
+  onNext: () => void;
+  onRestart: () => void;
+  onJumpToSpeaker: (speaker: CastKey) => void;
+  /** Optional secondary controls (rate, FX, etc.) rendered under the main row. */
+  secondaryControls?: React.ReactNode;
+}
+
+function stripCues(text: string): string {
+  return text.replace(/\[[^\]]*]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+export function RoundtableStage(props: RoundtableStageProps) {
+  const {
+    lines,
+    currentIndex,
+    orbState,
+    liveLevels,
+    isPlaying,
+    imranVoiceLabel,
+    onPlayPause,
+    onPrev,
+    onNext,
+    onRestart,
+    onJumpToSpeaker,
+    secondaryControls,
+  } = props;
+
+  const current = currentIndex >= 0 ? lines[currentIndex] : undefined;
+  const speechLines = useMemo(() => lines.filter(l => l.type === 'speech' && l.text.trim()), [lines]);
+  const speechIndex = current && current.type === 'speech' ? speechLines.findIndex(l => l.id === current.id) : -1;
+  const activeSpeaker: CastKey | null =
+    current && current.type === 'speech' && current.speaker !== 'Narrator' ? current.speaker : null;
+  const activeSeat = activeSpeaker ? SEATED_CAST.indexOf(activeSpeaker) : -1;
+  const cast = activeSpeaker ? CAST[activeSpeaker] : null;
+
+  const upNext = useMemo(() => {
+    if (currentIndex < 0) return speechLines.slice(0, 2);
+    const from = speechLines.findIndex(l => l.id === current?.id);
+    return speechLines.slice(Math.max(0, from + 1), Math.max(0, from + 1) + 2);
+  }, [current, currentIndex, speechLines]);
+
+  const box = useRef<HTMLDivElement>(null);
+  const [k, setK] = useState(1);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      setK(Math.min(1, entry.contentRect.width / 358));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const desktop = (
+    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+      <div className="relative mx-auto h-[640px] w-[600px] max-w-full shrink-0">
+        <StageCanvas
+          size={600}
+          center={300}
+          ringOuter={230}
+          ringOuterSoft={236}
+          ringDashed={190}
+          orbSize={320}
+          orbOffset={140}
+          seatRadius={230}
+          disc={72}
+          icon={30}
+          showArabic
+          beamR1={132}
+          beamR2={188}
+          activeSeat={activeSeat}
+          orbState={orbState}
+          liveLevels={liveLevels}
+          imranVoiceLabel={imranVoiceLabel}
+          onJumpToSpeaker={onJumpToSpeaker}
+          speakerLabel={cast ? `${cast.name} is speaking` : orbState === 'paused' ? 'Broadcast paused' : 'Roundtable idle'}
+        />
+      </div>
+      <NowSpeakingPanel
+        castKey={activeSpeaker}
+        lineText={current?.type === 'speech' ? stripCues(current.text) : ''}
+        speechIndex={speechIndex}
+        speechCount={speechLines.length}
+        upNext={upNext}
+        isPlaying={isPlaying}
+        imranVoiceLabel={imranVoiceLabel}
+        onPlayPause={onPlayPause}
+        onPrev={onPrev}
+        onNext={onNext}
+        onRestart={onRestart}
+        secondaryControls={secondaryControls}
+        dense={false}
+      />
+    </div>
+  );
+
+  const phone = (
+    <div className="space-y-3.5 md:hidden">
+      <div ref={box} className="w-full" style={{ height: 372 * k }}>
+        <div
+          style={{
+            width: 358,
+            height: 372,
+            transform: `scale(${k})`,
+            transformOrigin: 'top left',
+          }}
+        >
+          <StageCanvas
+            size={358}
+            center={179}
+            ringOuter={138}
+            ringOuterSoft={143}
+            ringDashed={110}
+            orbSize={180}
+            orbOffset={89}
+            seatRadius={138}
+            disc={48}
+            icon={22}
+            showArabic={false}
+            beamR1={82}
+            beamR2={108}
+            activeSeat={activeSeat}
+            orbState={orbState}
+            liveLevels={liveLevels}
+            imranVoiceLabel={imranVoiceLabel}
+            onJumpToSpeaker={onJumpToSpeaker}
+            speakerLabel={cast ? `${cast.name} is speaking` : orbState === 'paused' ? 'Broadcast paused' : 'Roundtable idle'}
+            compact
+          />
+        </div>
+      </div>
+      <NowSpeakingPanel
+        castKey={activeSpeaker}
+        lineText={current?.type === 'speech' ? stripCues(current.text) : ''}
+        speechIndex={speechIndex}
+        speechCount={speechLines.length}
+        upNext={upNext}
+        isPlaying={isPlaying}
+        imranVoiceLabel={imranVoiceLabel}
+        onPlayPause={onPlayPause}
+        onPrev={onPrev}
+        onNext={onNext}
+        onRestart={onRestart}
+        secondaryControls={secondaryControls}
+        dense
+      />
+    </div>
+  );
+
+  return (
+    <div className="rt-studio space-y-4">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-amber-400 md:text-[11px]">
+            Live Studio · Roundtable
+          </p>
+          <div className="mt-1 flex flex-wrap items-baseline gap-3">
+            <h2 className="font-display text-[26px] font-semibold leading-[30px] text-white md:text-[34px] md:leading-10">
+              <span className="md:hidden">The Roundtable</span>
+              <span className="hidden md:inline">The Roundtable of Scholars</span>
+            </h2>
+            <span className="font-kufi text-xl text-amber-300 md:text-2xl" dir="rtl" lang="ar">
+              مجلس العلم
+            </span>
+          </div>
+        </div>
+        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--gold-border)] bg-[var(--surface-raised)] px-3 py-1.5">
+          <span
+            className={`h-2 w-2 rounded-full bg-amber-300 ${orbState === 'speaking' ? 'rt-dot' : 'opacity-40'}`}
+            aria-hidden
+          />
+          <span className="font-mono text-[11px] uppercase tracking-wide text-amber-300">
+            {orbState === 'speaking' ? 'On Air' : 'Paused'}
+          </span>
+        </div>
+      </header>
+      <div className="hidden md:block">{desktop}</div>
+      {phone}
+    </div>
+  );
+}
+
+function StageCanvas(props: {
+  size: number;
+  center: number;
+  ringOuter: number;
+  ringOuterSoft: number;
+  ringDashed: number;
+  orbSize: 320 | 220 | 180 | 120;
+  orbOffset: number;
+  seatRadius: number;
+  disc: number;
+  icon: number;
+  showArabic: boolean;
+  beamR1: number;
+  beamR2: number;
+  activeSeat: number;
+  orbState: OrbState;
+  liveLevels?: boolean;
+  imranVoiceLabel?: string;
+  onJumpToSpeaker: (speaker: CastKey) => void;
+  speakerLabel: string;
+  compact?: boolean;
+}) {
+  const {
+    size,
+    center,
+    ringOuter,
+    ringOuterSoft,
+    ringDashed,
+    orbSize,
+    orbOffset,
+    seatRadius,
+    disc,
+    icon,
+    showArabic,
+    beamR1,
+    beamR2,
+    activeSeat,
+    orbState,
+    liveLevels,
+    imranVoiceLabel,
+    onJumpToSpeaker,
+    speakerLabel,
+    compact,
+  } = props;
+
+  const beam =
+    activeSeat >= 0
+      ? (() => {
+          const a = ((-90 + activeSeat * 60) * Math.PI) / 180;
+          return {
+            x1: center + beamR1 * Math.cos(a),
+            y1: center + beamR1 * Math.sin(a),
+            x2: center + beamR2 * Math.cos(a),
+            y2: center + beamR2 * Math.sin(a),
+          };
+        })()
+      : null;
+
+  return (
+    <div className="relative" style={{ width: size, height: compact ? size + 14 : size + 40 }}>
+      <svg className="absolute inset-0" width={size} height={size} aria-hidden>
+        <circle
+          cx={center}
+          cy={center}
+          r={ringOuter}
+          fill="none"
+          stroke="currentColor"
+          className="text-amber-500/30"
+          strokeWidth={1}
+        />
+        <circle
+          cx={center}
+          cy={center}
+          r={ringOuterSoft}
+          fill="none"
+          stroke="currentColor"
+          className="text-amber-500/15"
+          strokeWidth={1}
+        />
+        <circle
+          cx={center}
+          cy={center}
+          r={ringDashed}
+          fill="none"
+          stroke="currentColor"
+          className="text-amber-500/10"
+          strokeWidth={1}
+          strokeDasharray="2 6"
+        />
+        {beam && (
+          <line
+            x1={beam.x1}
+            y1={beam.y1}
+            x2={beam.x2}
+            y2={beam.y2}
+            stroke="currentColor"
+            className={`rt-beam text-amber-300 ${orbState === 'speaking' ? 'opacity-90' : 'opacity-30'}`}
+            strokeWidth={1.5}
+            strokeDasharray="3 9"
+            strokeLinecap="round"
+          />
+        )}
+      </svg>
+
+      <div className="absolute" style={{ left: orbOffset, top: orbOffset }}>
+        <RoundtableOrb size={orbSize} state={orbState} label={speakerLabel} liveLevels={liveLevels} />
+      </div>
+
+      {SEATED_CAST.map((key, i) => {
+        const pos = seatPosition(i, center, seatRadius);
+        const on = i === activeSeat;
+        const persona = CAST[key];
+        const btnW = compact ? 88 : 160;
+        return (
+          <div
+            key={key}
+            className={`rt-seat absolute flex flex-col items-center ${on ? 'is-on' : ''}`}
+            style={{
+              width: btnW,
+              left: pos.x - btnW / 2,
+              top: pos.y - disc / 2,
+            }}
+          >
+            <button
+              type="button"
+              aria-label={`${persona.name}, ${persona.role}`}
+              onClick={() => onJumpToSpeaker(key)}
+              className="group flex flex-col items-center"
+            >
+              <span
+                className={`rt-disc flex items-center justify-center rounded-full border-[1.5px] border-slate-700 bg-[var(--surface-panel)] ${
+                  on ? 'border-amber-300' : ''
+                }`}
+                style={{ width: disc, height: disc }}
+              >
+                <StudioIcon name={persona.icon} size={icon} />
+              </span>
+              <span className={`rt-name mt-1 text-center font-semibold text-slate-300 ${compact ? 'text-[11px]' : 'text-[13px]'}`}>
+                {persona.short}
+              </span>
+              {showArabic && persona.ar ? (
+                <span className="font-islamic text-[14px] text-slate-400" dir="rtl" lang="ar">
+                  {persona.ar}
+                </span>
+              ) : null}
+            </button>
+            <div className="-mt-1">
+              <SeatMoreButton speaker={key} imranVoiceLabel={imranVoiceLabel} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function NowSpeakingPanel(props: {
+  castKey: CastKey | null;
+  lineText: string;
+  speechIndex: number;
+  speechCount: number;
+  upNext: ScriptLine[];
+  isPlaying: boolean;
+  imranVoiceLabel?: string;
+  onPlayPause: () => void;
+  onPrev: () => void;
+  onNext: () => void;
+  onRestart: () => void;
+  secondaryControls?: React.ReactNode;
+  dense: boolean;
+}) {
+  const cast = props.castKey ? CAST[props.castKey] : null;
+  const voice =
+    props.castKey === 'Shaykh Imran al-Hasani' && props.imranVoiceLabel
+      ? props.imranVoiceLabel.toUpperCase()
+      : cast?.geminiVoice.toUpperCase() ?? '—';
+
+  return (
+    <div className={`flex min-w-0 flex-1 flex-col gap-4 ${props.dense ? 'rounded-[20px] border border-slate-800 bg-[var(--surface-panel)] p-[18px]' : ''}`}>
+      <div>
+        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-slate-500">
+          {props.dense ? `Now speaking · Voice ${voice}` : 'Now speaking'}
+        </p>
+        <div className="mt-2 flex items-center gap-3">
+          <div className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-[var(--gold-border)] bg-[var(--surface-raised)]">
+            <StudioIcon name={cast?.icon ?? 'mic'} size={props.dense ? 20 : 22} />
+          </div>
+          <div className="min-w-0">
+            <p className={`font-display font-semibold text-white ${props.dense ? 'text-[22px] leading-[26px]' : 'text-[32px] leading-[38px]'}`}>
+              {cast?.name ?? 'Studio'}
+            </p>
+            {!props.dense && (
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <span className="text-[13px] text-slate-400">{cast?.role ?? 'Waiting'}</span>
+                <span className="rounded-full border border-[var(--gold-border)] px-2 py-0.5 font-mono text-[10px] text-amber-300">
+                  Voice · {voice}
+                </span>
+              </div>
+            )}
+            {props.dense && <p className="text-xs text-slate-400">{cast?.role ?? 'Waiting'}</p>}
+          </div>
+        </div>
+      </div>
+
+      <div className="relative rounded-3xl border border-[var(--gold-border)] bg-[var(--surface-panel)] p-5 shadow-[0_0_40px_rgba(195,154,52,.08)] md:p-7">
+        <span className="absolute right-4 top-3 font-islamic text-xl text-amber-500/60" aria-hidden>
+          ۞
+        </span>
+        <p
+          className={`font-serif italic text-slate-100 ${props.dense ? 'min-h-[78px] text-[19px] leading-[26px]' : 'min-h-[108px] text-[26px] leading-9'}`}
+        >
+          {props.lineText ? `“${props.lineText}”` : '“Press Play Broadcast to begin.”'}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-1">
+          {Array.from({ length: Math.max(props.speechCount, 1) }).map((_, i) => (
+            <span
+              key={i}
+              className={`h-[3px] flex-1 rounded-sm ${
+                i < props.speechIndex ? 'bg-amber-600' : i === props.speechIndex ? 'bg-amber-300' : 'bg-slate-800'
+              }`}
+            />
+          ))}
+        </div>
+        <p className="mt-2 font-mono text-[11px] text-slate-500">
+          Line {Math.max(props.speechIndex + 1, 0)} of {props.speechCount || 0}
+        </p>
+      </div>
+
+      <div className={`flex items-center gap-2 ${props.dense ? '' : ''}`}>
+        <button
+          type="button"
+          aria-label="Previous line"
+          className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-slate-800 bg-[var(--surface-raised)] text-slate-300"
+          onClick={props.onPrev}
+        >
+          <SkipBack size={18} />
+        </button>
+        <button
+          type="button"
+          className={`inline-flex h-12 items-center justify-center gap-2 rounded-[14px] bg-amber-500 px-[22px] font-bold text-[var(--on-gold)] ${props.dense ? 'flex-1' : ''}`}
+          onClick={props.onPlayPause}
+        >
+          {props.isPlaying ? <Pause size={18} /> : <Play size={18} />}
+          {props.isPlaying ? 'Pause' : 'Play Broadcast'}
+        </button>
+        <button
+          type="button"
+          aria-label="Next line"
+          className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-slate-800 bg-[var(--surface-raised)] text-slate-300"
+          onClick={props.onNext}
+        >
+          <SkipForward size={18} />
+        </button>
+        <button
+          type="button"
+          aria-label="Restart"
+          className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-slate-800 bg-[var(--surface-raised)] text-slate-300"
+          onClick={props.onRestart}
+        >
+          <RotateCcw size={18} />
+        </button>
+      </div>
+
+      {props.secondaryControls}
+
+      <div>
+        <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500">Up next</p>
+        <div className="space-y-2">
+          {props.upNext.length === 0 && (
+            <p className="rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-[13px] text-slate-500">
+              No further lines.
+            </p>
+          )}
+          {props.upNext.map(line => (
+            <div key={line.id} className="flex gap-3 rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3">
+              <span className="w-[120px] shrink-0 text-[13px] font-semibold text-slate-300">
+                {CAST[line.speaker]?.short ?? line.speaker}
+              </span>
+              <span className="text-[13px] leading-5 text-slate-400">{stripCues(line.text)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

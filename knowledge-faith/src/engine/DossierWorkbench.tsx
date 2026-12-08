@@ -259,6 +259,7 @@ export default function DossierWorkbench() {
               key={`${data.query_hadith}-${data.content_language ?? d.lang}-${data.research_job_id ?? 'saved'}`}
               script={data.agent_6_synthesis.podcast_script}
               executiveReport={data.agent_6_synthesis.executive_report_markdown}
+              analysis={data}
               onShare={() => void d.share()}
               neuralVoice={config == null || config.ai === true}
               language={data.content_language ?? d.lang}
