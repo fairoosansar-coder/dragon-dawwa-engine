@@ -86,12 +86,12 @@ describe('Meditative Bayan dual-male Google script', () => {
 describe('Classic roundtable voice cast', () => {
   it('maps Host + Agents 01–07 to canonical ElevenLabs voice_ids', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.elevenLabsVoiceId, 'iP95p4xoKVk53GoZ742B');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].elevenLabsVoiceId, 'pFZP5JQG7iQjIQuC4Bku');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].elevenLabsVoiceId, '90ipbRoKi4CpHXvKVtl0');
     assert.equal(ROUNDTABLE_STUDIO_CAST['02'].elevenLabsVoiceId, 'onwK4e9ZLuTAKqWW03F9');
     assert.equal(ROUNDTABLE_STUDIO_CAST['03'].elevenLabsVoiceId, 'JBFqnCBsd6RMkjVDRZzb');
     assert.equal(ROUNDTABLE_STUDIO_CAST['04'].elevenLabsVoiceId, 'pqHfZKP75CvOlQylNhV4');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['05'].elevenLabsVoiceId, 'Xb7hH8MSUJpSbSDYk0k2');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['06'].elevenLabsVoiceId, 'EXAVITQu4vr4xnSDxMaL');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['05'].elevenLabsVoiceId, 'Z0ocGS7BSRxFSMhV00nB');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['06'].elevenLabsVoiceId, 'XcWoPxj7pwnIgM3dQnWv');
     assert.equal(ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId, 'nPczCjzI2devNBz1zQrb');
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.elevenLabsName, 'Brother Feroz');
     assert.equal(roundtableSeatForSpeaker('Brother Feroz (Host)'), 'host');
@@ -100,6 +100,10 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(roundtableSeatForSpeaker('Shaykh Farhan al-Rashed'), '04');
     assert.equal(roundtableSeatForSpeaker('Dr. Zainab al-Mubarak'), '06');
     assert.equal(assertDistinctRoundtableVoiceIds().length, 8);
+    // Female specialists use Indic-capable ElevenLabs voices (shared by Play + Download).
+    assert.equal(ROUNDTABLE_STUDIO_CAST['01'].elevenLabsVoiceId, '90ipbRoKi4CpHXvKVtl0'); // Anika
+    assert.equal(ROUNDTABLE_STUDIO_CAST['05'].elevenLabsVoiceId, 'Z0ocGS7BSRxFSMhV00nB'); // Madsri
+    assert.equal(ROUNDTABLE_STUDIO_CAST['06'].elevenLabsVoiceId, 'XcWoPxj7pwnIgM3dQnWv'); // Kanika
   });
 
   it('routes Card A Bayan Download through ElevenLabs (match live Play) with Google male-only fallback map', () => {
