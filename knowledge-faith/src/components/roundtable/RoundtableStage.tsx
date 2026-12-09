@@ -221,6 +221,9 @@ export function RoundtableStage(props: RoundtableStageProps) {
   return (
     <div
       className="rt-studio space-y-4"
+      // ResearchDesk themes (parchment/obsidian/sepia) omit --brand-green;
+      // night tokens keep RoundtableOrb gradients + surface vars opaque.
+      data-theme="night"
       data-testid={pack ? 'roundtable-orb-stage' : undefined}
       data-orb-design="roundtable-v2"
     >

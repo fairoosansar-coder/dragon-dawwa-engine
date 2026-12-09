@@ -55,7 +55,9 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
     const pack = read('src/components/research/UnifiedStudioPack.tsx');
     assert.match(stage, /PACK_SEATED_CAST/);
     assert.match(stage, /seatMetaMode=\{pack \? 'registry' : 'dossier'\}/);
+    assert.match(stage, /data-theme="night"/);
     assert.match(pack, /lang=\{lang\}/);
+    assert.match(pack, /bayan-solo-orb-stage[\s\S]{0,220}data-theme="night"/);
   });
 
   it('uses AGENT_REGISTRY disciplines + ElevenLabs labels for pack speaker panel', () => {

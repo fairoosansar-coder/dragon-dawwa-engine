@@ -1469,6 +1469,8 @@ export function UnifiedStudioPack({
               data-testid="bayan-solo-orb-stage"
               data-orb-design="roundtable-v2"
               data-solo-orb="true"
+              // ResearchDesk themes omit --brand-green; night supplies orb tokens.
+              data-theme="night"
             >
               <div
                 className="relative flex flex-col items-center justify-center overflow-hidden rounded-3xl border border-emerald-900/30 bg-gradient-to-br from-[#0B1C18] via-[#0F2A24] to-[#071411] px-4 py-8 text-[#F7F2E4] shadow-md sm:py-10"
