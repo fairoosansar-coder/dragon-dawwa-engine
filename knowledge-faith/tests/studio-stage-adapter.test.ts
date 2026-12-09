@@ -124,5 +124,11 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
     assert.equal(hostSi.includes('('), false);
     const stage = read('src/components/roundtable/RoundtableStage.tsx');
     assert.match(stage, /truncate/);
+    // Active seat halo must not be clipped by the seat button.
+    assert.match(stage, /overflow-visible/);
+    assert.equal(
+      /className="group flex w-full max-w-full flex-col items-center overflow-hidden"/.test(stage),
+      false,
+    );
   });
 });

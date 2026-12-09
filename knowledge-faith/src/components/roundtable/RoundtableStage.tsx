@@ -433,7 +433,8 @@ function StageCanvas(props: {
               type="button"
               aria-label={`${registry?.name ?? persona.name}, ${seatRole}`}
               onClick={() => onJumpToSpeaker(key)}
-              className="group flex w-full max-w-full flex-col items-center overflow-hidden"
+              // Keep overflow visible so .rt-disc active ring/glow/scale is not clipped.
+              className="group flex w-full max-w-full flex-col items-center overflow-visible"
             >
               <span
                 className={`rt-disc flex items-center justify-center rounded-full border-[1.5px] border-slate-700 bg-[var(--surface-panel)] ${
@@ -443,25 +444,27 @@ function StageCanvas(props: {
               >
                 <StudioIcon name={seatIcon} size={icon} />
               </span>
-              <span
-                className={`rt-name mt-1 max-w-full truncate text-center font-semibold text-slate-300 ${compact ? 'px-0.5 text-[9px] leading-none' : 'text-[13px]'}`}
-                title={registry?.name ?? persona.name}
-              >
-                {seatName}
-              </span>
-              {registry ? (
+              <span className="mt-1 w-full min-w-0 overflow-hidden px-0.5">
                 <span
-                  className={`mt-0.5 max-w-full truncate text-center text-slate-400 ${compact ? 'px-0.5 text-[7px] leading-none' : 'text-[11px]'}`}
-                  title={seatRole}
+                  className={`rt-name block max-w-full truncate text-center font-semibold text-slate-300 ${compact ? 'text-[9px] leading-none' : 'text-[13px]'}`}
+                  title={registry?.name ?? persona.name}
                 >
-                  {seatRole}
+                  {seatName}
                 </span>
-              ) : null}
-              {showArabic && persona.ar ? (
-                <span className="font-islamic text-[14px] text-slate-400" dir="rtl" lang="ar">
-                  {persona.ar}
-                </span>
-              ) : null}
+                {registry ? (
+                  <span
+                    className={`mt-0.5 block max-w-full truncate text-center text-slate-400 ${compact ? 'text-[7px] leading-none' : 'text-[11px]'}`}
+                    title={seatRole}
+                  >
+                    {seatRole}
+                  </span>
+                ) : null}
+                {showArabic && persona.ar ? (
+                  <span className="font-islamic block text-[14px] text-slate-400" dir="rtl" lang="ar">
+                    {persona.ar}
+                  </span>
+                ) : null}
+              </span>
             </button>
             {showHearVoice ? (
               <div className="-mt-1">
