@@ -1,11 +1,13 @@
 import { useEffect, useRef } from 'react';
-import { audioBus } from './audioBus.ts';
+import { getStudioLblAnalyser, peekStudioLblAnalyser } from './studioLblAnalyser.ts';
 
 /**
  * Frequency bars for Live Acoustic Studio teleprompters.
- * Prefers the Roundtable audioBus AnalyserNode when available; otherwise runs a
- * detached Web Audio AnalyserNode + soft oscillator (never attaches to the shared
- * LBL HTMLAudioElement — see lib/audio.ts).
+ * Analyses the dedicated studio LBL mirror AnalyserNode (never the shared
+ * recitation HTMLAudioElement — see lib/audio.ts + studioLblAnalyser).
+ * One persistent AudioContext is shared across Card A/B mounts; gold/active
+ * flips only retint the canvas — they do not recreate the Web Audio graph.
+ * When no mirror spectrum is available yet, draws a soft CSS-cadence idle pulse.
  */
 export function LiveFrequencyBars({
   active,
@@ -22,14 +24,10 @@ export function LiveFrequencyBars({
   testId?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const localRef = useRef<{
-    ctx: AudioContext;
-    analyser: AnalyserNode;
-    osc: OscillatorNode;
-    gain: GainNode;
-    lfo: OscillatorNode;
-    lfoGain: GainNode;
-  } | null>(null);
+  const goldRef = useRef(gold);
+  const activeRef = useRef(active);
+  goldRef.current = gold;
+  activeRef.current = active;
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -39,118 +37,76 @@ export function LiveFrequencyBars({
 
     let raf = 0;
     let phase = 0;
+    let acquired = false;
     const prefersReduce =
       typeof matchMedia === 'function'
       && matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    const ensureLocal = () => {
-      if (localRef.current || typeof window === 'undefined') return localRef.current;
-      const Ctx =
-        window.AudioContext
-        || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return null;
-      const ctx = new Ctx();
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.72;
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = 110;
-      const gain = ctx.createGain();
-      gain.gain.value = 0.0001;
-      const lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.value = 2.4;
-      const lfoGain = ctx.createGain();
-      lfoGain.gain.value = 0.012;
-      lfo.connect(lfoGain);
-      lfoGain.connect(gain.gain);
-      osc.connect(gain);
-      gain.connect(analyser);
-      // Analyser only — never route local oscillator to speakers.
-      osc.start();
-      lfo.start();
-      localRef.current = { ctx, analyser, osc, gain, lfo, lfoGain };
-      return localRef.current;
-    };
-
     const bins = new Uint8Array(128);
+
     const draw = () => {
       const w = canvas.width;
       const h = canvas.height;
       g.clearRect(0, 0, w, h);
-      const busAn = audioBus.analyser;
-      let levels: number[] = [];
+      const playing = activeRef.current && !prefersReduce;
+      if (playing && !acquired) {
+        getStudioLblAnalyser(true);
+        acquired = true;
+      } else if (!playing && acquired) {
+        getStudioLblAnalyser(false);
+        acquired = false;
+      }
 
-      if (active && busAn && !prefersReduce) {
-        busAn.getByteFrequencyData(bins);
+      const analyser = peekStudioLblAnalyser();
+      let levels: number[] = [];
+      let fromMirror = false;
+
+      if (analyser && playing) {
+        analyser.getByteFrequencyData(bins);
+        let energy = 0;
         for (let i = 0; i < barCount; i++) {
           const idx = 2 + Math.floor((i / barCount) * 40);
-          levels.push(bins[idx]! / 255);
+          const v = bins[idx]! / 255;
+          energy += v;
+          levels.push(v);
         }
-      } else if (active && !prefersReduce) {
-        const local = ensureLocal();
-        if (local) {
-          void local.ctx.resume();
-          local.gain.gain.setTargetAtTime(0.018, local.ctx.currentTime, 0.05);
-          local.analyser.getByteFrequencyData(bins);
-          for (let i = 0; i < barCount; i++) {
-            const idx = 2 + Math.floor((i / barCount) * 40);
-            const base = bins[idx]! / 255;
-            const wobble = 0.35 + 0.65 * Math.abs(Math.sin(phase + i * 0.37));
-            levels.push(Math.min(1, Math.max(base, wobble * 0.55)));
-          }
-        } else {
-          for (let i = 0; i < barCount; i++) {
-            levels.push(0.25 + 0.55 * Math.abs(Math.sin(phase + i * 0.4)));
-          }
-        }
-      } else {
-        if (localRef.current) {
-          localRef.current.gain.gain.setTargetAtTime(
-            0.0001,
-            localRef.current.ctx.currentTime,
-            0.08,
-          );
-        }
+        fromMirror = energy / Math.max(1, barCount) > 0.04;
+      }
+
+      if (!fromMirror) {
+        // Cadence pulse while preparing / before mirror sync — not an unrelated oscillator graph.
         for (let i = 0; i < barCount; i++) {
-          levels.push(0.12 + (i % 3) * 0.03);
+          const pulse = playing
+            ? 0.18 + 0.35 * Math.abs(Math.sin(phase + i * 0.33))
+            : 0.1 + (i % 3) * 0.025;
+          levels[i] = pulse;
         }
       }
 
       const gap = 2;
       const barW = Math.max(2, (w - gap * (barCount - 1)) / barCount);
+      const useGold = goldRef.current;
       for (let i = 0; i < barCount; i++) {
         const amp = levels[i] ?? 0.15;
         const barH = Math.max(3, amp * (h - 4));
         const x = i * (barW + gap);
         const y = h - barH;
-        g.fillStyle = gold
+        g.fillStyle = useGold
           ? `rgba(232, 197, 71, ${0.35 + amp * 0.55})`
           : `rgba(167, 243, 208, ${0.28 + amp * 0.5})`;
         g.fillRect(x, y, barW, barH);
       }
 
-      phase += active ? 0.12 : 0.02;
+      phase += playing ? 0.12 : 0.02;
       raf = requestAnimationFrame(draw);
     };
 
     draw();
     return () => {
       cancelAnimationFrame(raf);
-      const local = localRef.current;
-      if (local) {
-        try {
-          local.osc.stop();
-          local.lfo.stop();
-          void local.ctx.close();
-        } catch {
-          /* ignore teardown races */
-        }
-        localRef.current = null;
-      }
+      if (acquired) getStudioLblAnalyser(false);
     };
-  }, [active, barCount, gold]);
+    // gold/active read via refs — remounting would churn consumers on Arabic flips.
+  }, [barCount]);
 
   return (
     <canvas
@@ -160,6 +116,7 @@ export function LiveFrequencyBars({
       data-testid={testId}
       data-active={active ? 'true' : 'false'}
       data-gold={gold ? 'true' : 'false'}
+      data-analyser="studio-lbl-mirror"
       className={`h-12 w-full max-w-full ${className}`}
       aria-hidden
     />

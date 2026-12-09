@@ -42,6 +42,7 @@ import {
   bayanAmbientPillLabel,
   bayanMovementHeading,
   bayanSpeakerBadge,
+  cleanSpeakableBayanText,
   parseBayanDualVoiceScript,
   prepBayanElevenV3Speech,
   type BayanVoiceRole,
@@ -296,12 +297,27 @@ export function UnifiedStudioPack({
     (activeCard === 'bayan' || bayanLblActive) && activeTurn >= 0
       ? bayanSegments[activeTurn]
       : bayanSegments[0];
-  const bayanLineText = bayanActiveSeg?.displayText || '';
-  const bayanNextText =
-    (activeCard === 'bayan' || bayanLblActive) && activeTurn >= 0
-      ? bayanSegments[activeTurn + 1]?.displayText || ''
-      : bayanSegments[1]?.displayText || '';
-  const bayanArabicLive = containsArabicScript(bayanLineText);
+  // Teleprompter shows the active LBL speech chunk (not the whole movement body).
+  const bayanSpeechLines = bayanLblActive ? lineTts.lines : [];
+  const bayanSpeechIndex = bayanLblActive ? lineTts.currentIndex : -1;
+  const bayanChunkText = cleanSpeakableBayanText(
+    bayanLblActive && bayanSpeechIndex >= 0
+      ? (lineTts.currentLineText || bayanSpeechLines[bayanSpeechIndex] || '')
+      : '',
+  );
+  const bayanLineText =
+    bayanChunkText
+    || bayanActiveSeg?.displayText
+    || '';
+  const bayanNextText = cleanSpeakableBayanText(
+    bayanLblActive && bayanSpeechIndex >= 0
+      ? (bayanSpeechLines[bayanSpeechIndex + 1] || '')
+      : bayanActiveSeg
+        ? (bayanSegments[Math.max(0, activeTurn) + 1]?.displayText || '')
+        : (bayanSegments[1]?.displayText || ''),
+  );
+  // Gold resonance only while the current spoken chunk carries Arabic (ar-XA).
+  const bayanArabicLive = containsArabicScript(bayanChunkText);
   const bayanChapterPills = useMemo(
     () =>
       (['opening', 'anchor', 'hikmah', 'naseehah'] as const).map(id => ({
@@ -1579,17 +1595,23 @@ export function UnifiedStudioPack({
                     <LiveSyncedTeleprompter
                       mode="bayan"
                       badgeHeading={
-                        bayanIsPlaying || bayanLblActive
+                        bayanIsPlaying
                           ? label === 'ta'
                             ? 'இப்போது பேசுகிறார் · குரல் YUSUF'
                             : label === 'si'
                               ? 'දැන් කතා කරයි · හඬ YUSUF'
                               : 'Now speaking · Voice YUSUF'
-                          : label === 'ta'
-                            ? 'காத்திருப்பு · பயான் மேடை'
-                            : label === 'si'
-                              ? 'රැඳී සිටී · බයාන් වේදිකාව'
-                              : 'Waiting · Bayan stage'
+                          : bayanLblActive
+                            ? label === 'ta'
+                              ? 'இடைநிறுத்தம் · குரல் YUSUF'
+                              : label === 'si'
+                                ? 'විරාමය · හඬ YUSUF'
+                                : 'Paused · Voice YUSUF'
+                            : label === 'ta'
+                              ? 'காத்திருப்பு · பயான் மேடை'
+                              : label === 'si'
+                                ? 'රැඳී සිටී · බයාන් වේදිකාව'
+                                : 'Waiting · Bayan stage'
                       }
                       speakerName={
                         speakerLabel

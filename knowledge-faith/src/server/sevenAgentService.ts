@@ -652,6 +652,18 @@ type GeneratedDossierPayload = {
   bayanNaseehah: string;
 };
 
+/** Stage-2 Master Bayan Screenwriter JSON — creative models @ CREATIVE_WRITER_TEMPERATURE. */
+const bayanCreativeWriterSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    bayanOpening: { type: Type.STRING },
+    bayanAnchor: { type: Type.STRING },
+    bayanHikmah: { type: Type.STRING },
+    bayanNaseehah: { type: Type.STRING },
+  },
+  required: ['bayanOpening', 'bayanAnchor', 'bayanHikmah', 'bayanNaseehah'],
+};
+
 const roundtableAfterSynthesisSchema: Schema = {
   type: Type.OBJECT,
   properties: {
@@ -794,7 +806,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
         ].join('\n')
       : 'SEEKER SUB-QUESTIONS: Treat the seeker question as one primary ask; still cover every clarifying clause inside it.';
   return [
-    'Produce the Dragon Dawwa TWO-STAGE deep-synthesis dossier as JSON (Stage 1 = Agents 01–06 primary-text depth; Stage 2 = Agent 07 Spoken Bayan 800–1200 words).',
+    'Produce the Dragon Dawwa TWO-STAGE deep-synthesis dossier as JSON (Stage 1 = Agents 01–06 primary-text depth; Stage 2 = Agent 07 Spoken Bayan ~700–1000 words across four movements).',
     'Lead the Hikmah Synthesis with a direct Core Verdict / Core Insight sentence that answers the seeker first — no throat-clearing.',
     subQuestionBlock,
     'Agent 01: exact Surah:Ayah + Arabic + translation + Ibn Kathīr / al-Ṭabarī / al-Qurṭubī when opened + Asbab al-Nuzul / Historical Context; when DIRECT MORAL & LEGAL CLARITY applies, lead with the Qur’anic Halal/Haram ruling (cite Al-Ma’idah 5:2 when opened; otherwise state not-cooperating-in-sin substance without inventing an unopened quote).',
@@ -1286,6 +1298,128 @@ function islamicBayanFromGenerated(generated: GeneratedDossierPayload) {
     fiqhHikmah: hikmah,
     modernForesightNaseehah: naseehah,
   };
+}
+
+/**
+ * Stage-2 Master Bayan Screenwriter — rewrite the four Bayan movements with the
+ * creative writer chain (gemini-2.5-pro → …, Claude sonnet-4-6 fallback) at
+ * CREATIVE_WRITER_TEMPERATURE (0.72). Keeps Stage-1 dossier fields on the
+ * ordinary synthesis models; only Bayan prose is creatively recomposed.
+ */
+async function rewriteBayanWithCreativeWriter(
+  question: string,
+  generated: GeneratedDossierPayload,
+  language: Lang,
+): Promise<GeneratedDossierPayload> {
+  const evidenceBrief = [
+    `Verdict: ${generated.verdictHeadline}`,
+    `Executive: ${generated.executiveSummary}`,
+    `Qur’an: ${generated.quransummary}`,
+    generated.quranArabic ? `Arabic Qur’an: ${generated.quranArabic}` : '',
+    generated.quranRef ? `Qur’an ref: ${generated.quranRef}` : '',
+    `Hadith: ${generated.hadithSummary}`,
+    generated.hadithArabic ? `Arabic Hadith: ${generated.hadithArabic}` : '',
+    `Isnad: ${generated.isnadSummary}`,
+    `Fiqh: ${generated.fiqhSummary}`,
+    `Maqasid: ${generated.maqasidSummary}`,
+    `Science: ${generated.scienceSummary}`,
+    `Draft Bayan opening: ${generated.bayanOpening}`,
+    `Draft Bayan anchor: ${generated.bayanAnchor}`,
+    `Draft Bayan hikmah: ${generated.bayanHikmah}`,
+    `Draft Bayan naseehah: ${generated.bayanNaseehah}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const system = [
+    AGENT07_ORATOR_BAYAN_CRAFT,
+    dossierLanguageInstruction(language),
+    DIRECT_MORAL_AND_LEGAL_CLARITY,
+    'You are the Master Bayan Screenwriter for Shaykh Yusuf al-Azhari only (never Host dual-cast).',
+    'Rewrite the four Bayan movements as native spoken prose (~700–1000 words total). Keep every citation grounded in the completed synthesis — never invent Surah:Ayah, collection numbers, or Arabic matn that was not opened.',
+    'Return JSON with keys bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah only.',
+  ].join('\n');
+
+  const user = [
+    `Seeker question: ${userFacingResearchQuestion(question)}`,
+    `Active UI language: ${language}`,
+    'Completed synthesis (rewrite Bayan from this only):',
+    evidenceBrief,
+  ].join('\n');
+
+  const apply = (fields: {
+    bayanOpening?: string;
+    bayanAnchor?: string;
+    bayanHikmah?: string;
+    bayanNaseehah?: string;
+  } | null | undefined): GeneratedDossierPayload | null => {
+    const opening = String(fields?.bayanOpening ?? '').trim();
+    const anchor = String(fields?.bayanAnchor ?? '').trim();
+    const hikmah = String(fields?.bayanHikmah ?? '').trim();
+    const naseehah = String(fields?.bayanNaseehah ?? '').trim();
+    if (!opening || !anchor || !hikmah || !naseehah) return null;
+    return {
+      ...generated,
+      bayanOpening: opening,
+      bayanAnchor: anchor,
+      bayanHikmah: hikmah,
+      bayanNaseehah: naseehah,
+    };
+  };
+
+  // Stage-2 creative Bayan: Gemini CREATIVE_WRITER_MODEL @ 0.72, Claude fallback.
+  if (geminiConfigured()) {
+    try {
+      const { value } = await generateJsonWithModels<{
+        bayanOpening?: string;
+        bayanAnchor?: string;
+        bayanHikmah?: string;
+        bayanNaseehah?: string;
+      }>(
+        `${system}\n\n${user}`,
+        bayanCreativeWriterSchema,
+        resolveCreativeWriterModels(),
+        undefined,
+        { temperature: CREATIVE_WRITER_TEMPERATURE },
+      );
+      const rewritten = apply(value);
+      if (rewritten) {
+        console.info('Seven-agent Bayan: creative Gemini Master Screenwriter ok.');
+        return rewritten;
+      }
+    } catch (err) {
+      console.error('Creative Gemini Master Bayan Screenwriter failed:', (err as Error)?.message ?? err);
+    }
+  }
+
+  if (anthropicConfigured()) {
+    try {
+      const { value } = await completeAnthropicJson<{
+        bayanOpening?: string;
+        bayanAnchor?: string;
+        bayanHikmah?: string;
+        bayanNaseehah?: string;
+      }>({
+        system,
+        user,
+        maxTokens: 8192,
+        models: resolveCreativeWriterAnthropicFallback(),
+      });
+      const rewritten = apply(value);
+      if (rewritten) {
+        console.info('Seven-agent Bayan: creative Claude Master Screenwriter ok.');
+        return rewritten;
+      }
+      console.error('Claude Master Bayan Screenwriter fallback reason: returned unusable Bayan fields.');
+    } catch (err) {
+      console.error('Claude Master Bayan Screenwriter fallback reason:', (err as Error)?.message ?? err);
+    }
+  } else {
+    console.error('Claude Master Bayan Screenwriter fallback reason: ANTHROPIC_API_KEY not configured');
+  }
+
+  console.info('Seven-agent Bayan: keeping Stage-1 synthesis Bayan fields after creative rewrite miss.');
+  return generated;
 }
 
 /** Deterministic post-synthesis roundtable that weaves opened citations into speech. */
@@ -1905,7 +2039,13 @@ async function buildDynamicDossier(
     );
   }
 
-  const { payload: generated } = synthesized;
+  const { payload: synthesizedPayload } = synthesized;
+  // Stage-2 Master Bayan Screenwriter (creative models @ 0.72) before Roundtable.
+  const generated = await rewriteBayanWithCreativeWriter(
+    question,
+    synthesizedPayload,
+    language,
+  );
   const agents = agentsFromGeneratedPayload(generated, language);
   // Roundtable runs AFTER live synthesis so speakers can cite the completed cards.
   const turns = stampRoundtableChapters(

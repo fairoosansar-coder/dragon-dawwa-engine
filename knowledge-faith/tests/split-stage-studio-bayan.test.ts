@@ -69,9 +69,22 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(tele, /grid-cols-12/);
     assert.match(tele, /podcast-live-teleprompter|bayan-live-teleprompter/);
     assert.match(tele, /PhraseEmphasis/);
-    assert.match(bars, /AnalyserNode/);
-    assert.match(bars, /createAnalyser/);
-    assert.match(bars, /audioBus\.analyser/);
+    assert.match(bars, /getStudioLblAnalyser|peekStudioLblAnalyser/);
+    assert.match(bars, /studio-lbl-mirror/);
+    assert.equal(/\baudioBus\./.test(bars) || /from ['"].*audioBus/.test(bars), false);
+    const analyser = read('src/components/roundtable/studioLblAnalyser.ts');
+    assert.match(analyser, /getSharedAudioElement/);
+    assert.match(analyser, /createMediaElementSource/);
+    assert.match(analyser, /Never attaches MediaElementSource/i);
+    assert.match(analyser, /consumers/);
+    assert.match(tele, /Math\.ceil\(\(i \* safeCount\) \/ segments\)/);
+    assert.match(tele, /Math\.floor\(\(speechIndex \* segments\) \/ safeCount\)/);
+  });
+
+  it('Bayan teleprompter tracks active LBL speech chunk (not whole movement)', () => {
+    assert.match(pack, /currentLineText/);
+    assert.match(pack, /bayanSpeechIndex|bayanChunkText/);
+    assert.match(pack, /containsArabicScript\(bayanChunkText/);
   });
 
   it('Master Bayan Screenwriter craft is native 4-movement 700–1000 words @ 0.72', () => {
@@ -92,6 +105,12 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     }
     assert.match(service, /seven-agent-v14/);
     assert.match(service, /Master Bayan Screenwriter/);
+    assert.match(service, /700–1000 words/);
+    assert.equal(service.includes('Agent 07 Spoken Bayan 800–1200 words'), false);
+    assert.match(service, /rewriteBayanWithCreativeWriter/);
+    assert.match(service, /bayanCreativeWriterSchema/);
+    assert.match(service, /resolveCreativeWriterModels\(\)/);
+    assert.match(service, /temperature: CREATIVE_WRITER_TEMPERATURE/);
   });
 
   it('Arabic script helpers detect ar-XA spans for gold resonance', () => {

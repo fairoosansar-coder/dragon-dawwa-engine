@@ -60,9 +60,11 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
   const spans = mode === 'bayan' ? splitArabicSpans(lineText) : null;
   const segments = Math.max(12, 1);
   const safeCount = Math.max(speechCount, 1);
+  // Highlight + seek must be inverses: seek(highlight(s)) lands on a line that
+  // highlights back to the same segment (ceil left-inverse of floor division).
   const activeSeg =
     speechIndex >= 0
-      ? Math.min(segments - 1, Math.floor((speechIndex / safeCount) * segments))
+      ? Math.min(segments - 1, Math.floor((speechIndex * segments) / safeCount))
       : -1;
 
   return (
@@ -176,9 +178,10 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
         aria-label="Broadcast timeline"
       >
         {Array.from({ length: segments }).map((_, i) => {
+          // Left inverse of floor(s * segments / count): ceil(i * count / segments).
           const targetIndex = Math.min(
             safeCount - 1,
-            Math.floor((i / segments) * safeCount),
+            Math.ceil((i * safeCount) / segments),
           );
           const filled = speechIndex >= 0 && i <= activeSeg;
           const current = i === activeSeg;

@@ -156,10 +156,12 @@ export function RoundtableStage(props: RoundtableStageProps) {
   const voiceChip = panelMeta?.voiceLabel?.trim()
     ? panelMeta.voiceLabel.toUpperCase()
     : '';
-  const teleprompterBadge = voiceChip
-    ? `Now speaking · Voice ${voiceChip}`
-    : activeSpeaker
-      ? 'Now speaking'
+  const speakingNow = isPlaying || orbState === 'speaking';
+  const pausedNow = !speakingNow && (orbState === 'paused' || Boolean(voiceChip));
+  const teleprompterBadge = speakingNow
+    ? (voiceChip ? `Now speaking · Voice ${voiceChip}` : 'Now speaking')
+    : pausedNow
+      ? (voiceChip ? `Paused · Voice ${voiceChip}` : 'Paused')
       : 'Waiting · Studio';
 
   const packTeleprompter = (
@@ -655,17 +657,17 @@ function NowSpeakingPanel(props: {
     : props.castKey === 'Shaykh Imran al-Hasani' && props.imranVoiceLabel
       ? props.imranVoiceLabel.toUpperCase()
       : cast?.geminiVoice.toUpperCase() ?? '—';
-  const denseHeading = voice
-    ? `Now speaking · Voice ${voice}`
+  const denseHeading = props.isPlaying
+    ? (voice ? `Now speaking · Voice ${voice}` : props.castKey ? 'Now speaking' : 'Waiting')
     : props.castKey
-      ? 'Now speaking'
+      ? (voice ? `Paused · Voice ${voice}` : 'Paused')
       : 'Waiting';
 
   return (
     <div className={`flex min-w-0 flex-1 flex-col gap-4 ${props.dense ? 'rounded-[20px] border border-slate-800 bg-[var(--surface-panel)] p-[18px]' : ''}`}>
       <div>
         <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-slate-500">
-          {props.dense ? denseHeading : 'Now speaking'}
+          {props.dense ? denseHeading : (props.isPlaying ? 'Now speaking' : props.castKey ? 'Paused' : 'Waiting')}
         </p>
         <div className="mt-2 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-[var(--gold-border)] bg-[var(--surface-raised)]">
