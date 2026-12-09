@@ -874,7 +874,33 @@ export function UnifiedStudioPack({
         setPlaying(false);
         return;
       }
-      startBayanLineByLine(0);
+
+      // Timeline / chapter pills seek the LBL segment index (same Yusuf voice as Play).
+      if (opts?.chapterSeek) {
+        const seekIdx = Math.max(
+          0,
+          Math.min(seekTurnIndex, Math.max(0, bayanSegments.length - 1)),
+        );
+        if (
+          lineTts.sessionId === bayanSessionId
+          && lineTts.status !== 'idle'
+        ) {
+          claimLblOwnership(bayanSessionId, { resume: true });
+          void lineTts.jumpToSource(seekIdx);
+          setActiveTurn(seekIdx);
+          const seg = bayanSegments[seekIdx];
+          if (seg) {
+            setChapterLabel(bayanMovementHeading(seg.movementId, lang));
+            setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+          }
+          return;
+        }
+        startBayanLineByLine(seekIdx);
+        softPrefetchBayanMix();
+        return;
+      }
+
+      startBayanLineByLine(Math.max(0, seekTurnIndex));
       // Warm Google master in background for Download MP3 (not audible Play).
       softPrefetchBayanMix();
       return;

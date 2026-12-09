@@ -67,15 +67,16 @@ describe('Claude synthesis hybrid wiring', () => {
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /8-VOICE SCHOLARLY ROUNDTABLE/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Ibn Kath/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Hifz al-Din/);
-    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /spoken Bayan discourse/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /MASTER BAYAN SCREENWRITER|spoken Bayan|Master Bayan/i);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /NEVER use xAI\/Grok/);
     const en = finalSynthesisSystemPrompt('en');
     const ta = finalSynthesisSystemPrompt('ta');
     const si = finalSynthesisSystemPrompt('si');
     assert.equal(en.includes(RATIONAL_CIVILIZATIONAL_PROOF_DNA), true);
-    // Desk reconciliation omits Hadith isnad/rijal roster; seven-agent live path adds it separately.
+    // Desk reconciliation omits LIVE_DOSSIER Gold Ring roster (Agents 01–07 / Isnad role card);
+    // seven-agent live path adds it via sevenAgentLiveSynthesisSystemPrompt.
     assert.equal(en.includes(LIVE_DOSSIER_OUTPUT_SCHEMA), false);
-    assert.equal(en.includes('Isnad'), false);
+    assert.equal(en.includes('Individual Findings from All 7 Specialist Agents'), false);
     assert.match(dossierLanguageInstruction('ta'), /ZERO ENGLISH LEAKAGE/);
     assert.match(dossierLanguageInstruction('ta'), /Pechu Tamizh/);
     assert.match(dossierLanguageInstruction('ta'), /பேச்சுத் தமிழ் பயான் நடை/);
@@ -84,14 +85,14 @@ describe('Claude synthesis hybrid wiring', () => {
     assert.match(dossierLanguageInstruction('ta'), /ஈமான்/);
     assert.match(dossierLanguageInstruction('ta'), /சுஜூத்/);
     assert.match(dossierLanguageInstruction('ta'), /அல்ஹம்துலில்லாஹ்/);
-    assert.match(dossierLanguageInstruction('ta'), /Opening Hook/);
-    assert.match(dossierLanguageInstruction('ta'), /Qur’an & Sunnah Anchor|Qur'an & Sunnah Anchor/);
-    assert.match(dossierLanguageInstruction('ta'), /Practical Fiqh\/Aqeedah Balance/);
-    assert.match(dossierLanguageInstruction('ta'), /Heartfelt Naseehah/);
+    assert.match(dossierLanguageInstruction('ta'), /Human Hook & Spiritual Awakening/);
+    assert.match(dossierLanguageInstruction('ta'), /Primary Revelation Anchor/);
+    assert.match(dossierLanguageInstruction('ta'), /Deep Logical & Maqasid Unpacking/);
+    assert.match(dossierLanguageInstruction('ta'), /Practical Transformation & Closing Du/);
     assert.match(dossierLanguageInstruction('ta'), /Agents 01–06|Agents 01-06/);
     assert.equal(dossierLanguageInstruction('ta').includes(AGENT07_TAMIL_SPOKEN_BAYAN_STYLE), true);
-    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Opening Hook/);
-    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Heartfelt Naseehah/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Human Hook & Spiritual Awakening/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Practical Transformation & Closing Du/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Shaykh Yusuf al-Azhari/);
     assert.match(dossierLanguageInstruction('si'), /ZERO ENGLISH LEAKAGE/);
     assert.match(dossierLanguageInstruction('si'), /Kathā Sinhala/);
