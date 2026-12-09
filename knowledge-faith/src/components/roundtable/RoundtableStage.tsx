@@ -69,7 +69,9 @@ export function RoundtableStage(props: RoundtableStageProps) {
   const activeSeat = activeSpeaker ? seatedKeys.indexOf(activeSpeaker) : -1;
   const cast = activeSpeaker ? CAST[activeSpeaker] : null;
   const packMeta = pack ? packSpeakerMeta(activeSpeaker, lang) : null;
-  const speakerDisplayName = packMeta?.name ?? cast?.name ?? null;
+  const speakerDisplayName = activeSpeaker
+    ? (packMeta?.name ?? cast?.name ?? null)
+    : null;
 
   const upNext = useMemo(() => {
     if (pack) return [];
@@ -90,11 +92,13 @@ export function RoundtableStage(props: RoundtableStageProps) {
     return () => ro.disconnect();
   }, []);
 
-  const speakerLabel = speakerDisplayName
-    ? `${speakerDisplayName} is speaking`
-    : orbState === 'paused'
-      ? 'Broadcast paused'
-      : 'Roundtable idle';
+  // Only claim “is speaking” while audio is actually speaking with an active seat.
+  const speakerLabel =
+    orbState === 'speaking' && speakerDisplayName
+      ? `${speakerDisplayName} is speaking`
+      : orbState === 'paused'
+        ? 'Broadcast paused'
+        : 'Roundtable idle';
 
   const lineText = current?.type === 'speech' ? stripCues(current.text) : '';
   const transportHidden = hideTransport || pack;
@@ -102,7 +106,11 @@ export function RoundtableStage(props: RoundtableStageProps) {
     ? {
         name: packMeta!.name,
         role: packMeta!.role,
-        voiceLabel: packMeta!.voiceLabel,
+        // Omit voice chip while idle/waiting (empty voiceLabel from packSpeakerMeta).
+        voiceLabel:
+          activeSpeaker && (orbState === 'speaking' || orbState === 'paused')
+            ? packMeta!.voiceLabel
+            : '',
         icon: packMeta!.icon,
       }
     : null;
@@ -431,9 +439,16 @@ function StageCanvas(props: {
               >
                 <StudioIcon name={seatIcon} size={icon} />
               </span>
-              <span className={`rt-name mt-1 text-center font-semibold text-slate-300 ${compact ? 'text-[11px]' : 'text-[13px]'}`}>
+              <span className={`rt-name mt-1 text-center font-semibold text-slate-300 ${compact ? 'text-[10px] leading-tight' : 'text-[13px]'}`}>
                 {seatName}
               </span>
+              {registry ? (
+                <span
+                  className={`mt-0.5 text-center text-slate-400 ${compact ? 'max-w-[4.5rem] text-[8px] leading-tight' : 'text-[11px]'}`}
+                >
+                  {seatRole}
+                </span>
+              ) : null}
               {showArabic && persona.ar ? (
                 <span className="font-islamic text-[14px] text-slate-400" dir="rtl" lang="ar">
                   {persona.ar}
@@ -486,16 +501,21 @@ function NowSpeakingPanel(props: {
   const displayRole = meta?.role ?? cast?.role ?? 'Waiting';
   const displayIcon = meta?.icon ?? cast?.icon ?? 'mic';
   const voice = meta
-    ? meta.voiceLabel.toUpperCase()
+    ? (meta.voiceLabel.trim() ? meta.voiceLabel.toUpperCase() : '')
     : props.castKey === 'Shaykh Imran al-Hasani' && props.imranVoiceLabel
       ? props.imranVoiceLabel.toUpperCase()
       : cast?.geminiVoice.toUpperCase() ?? '—';
+  const denseHeading = voice
+    ? `Now speaking · Voice ${voice}`
+    : props.castKey
+      ? 'Now speaking'
+      : 'Waiting';
 
   return (
     <div className={`flex min-w-0 flex-1 flex-col gap-4 ${props.dense ? 'rounded-[20px] border border-slate-800 bg-[var(--surface-panel)] p-[18px]' : ''}`}>
       <div>
         <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-slate-500">
-          {props.dense ? `Now speaking · Voice ${voice}` : 'Now speaking'}
+          {props.dense ? denseHeading : 'Now speaking'}
         </p>
         <div className="mt-2 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-[var(--gold-border)] bg-[var(--surface-raised)]">
@@ -508,9 +528,11 @@ function NowSpeakingPanel(props: {
             {!props.dense && (
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="text-[13px] text-slate-400">{displayRole}</span>
-                <span className="rounded-full border border-[var(--gold-border)] px-2 py-0.5 font-mono text-[10px] text-amber-300">
-                  Voice · {voice}
-                </span>
+                {voice ? (
+                  <span className="rounded-full border border-[var(--gold-border)] px-2 py-0.5 font-mono text-[10px] text-amber-300">
+                    Voice · {voice}
+                  </span>
+                ) : null}
               </div>
             )}
             {props.dense && <p className="text-xs text-slate-400">{displayRole}</p>}

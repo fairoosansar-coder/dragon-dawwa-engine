@@ -66,13 +66,37 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
     assert.equal(layla.role.includes('Isnad'), false);
     assert.equal(layla.voiceLabel.includes('Kore'), false);
     assert.equal(layla.voiceLabel, 'Dr. Layla al-Kasimi');
+    // Seat caption is scholar name — never agent numbers 01–07.
+    assert.match(layla.short, /Layla/i);
+    assert.equal(/^\d{2}$/.test(layla.short), false);
+    assert.equal(layla.short.includes('01'), false);
 
     const zainab = packSpeakerMeta('Dr. Zainab al-Mubarak', 'en');
     assert.match(zainab.role, /Modern Science|Science/i);
     assert.equal(zainab.role.includes('Shawahid'), false);
+    assert.match(zainab.short, /Zainab/i);
 
     const farhan = packSpeakerMeta('Shaykh Farhan al-Rashed', 'en');
     assert.ok(farhan.role.length > 0);
     assert.equal(farhan.name.includes('Farhan'), true);
+    assert.match(farhan.short, /Farhan/i);
+
+    const laylaTa = packSpeakerMeta('Dr. Layla al-Kasimi', 'ta');
+    assert.match(laylaTa.role, /குர்ஆன்|தஃப்ஸீர்/);
+    assert.ok(laylaTa.short.length > 0);
+
+    const idle = packSpeakerMeta(null, 'en');
+    assert.equal(idle.voiceLabel, '');
+    assert.equal(idle.role, 'Waiting');
+  });
+
+  it('only claims speaking aria-label while orbState is speaking', () => {
+    const stage = read('src/components/roundtable/RoundtableStage.tsx');
+    assert.match(
+      stage,
+      /orbState === 'speaking' && speakerDisplayName[\s\S]{0,80}is speaking/,
+    );
+    assert.match(stage, /Roundtable idle/);
+    assert.match(stage, /Broadcast paused/);
   });
 });

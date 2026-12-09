@@ -54,14 +54,16 @@ export function packSeatsMatchStudioOrder(): boolean {
   );
 }
 
-/** Card B speaker panel labels from AGENT_REGISTRY (not dossier CAST disciplines). */
+/** Card B speaker panel / seat labels from AGENT_REGISTRY (not dossier CAST disciplines). */
 export function packSpeakerMeta(
   castKey: CastKey | null,
   lang: Lang = 'en',
 ): {
   name: string;
+  /** Visible seat caption — scholar short name, never agent numbers 01–07. */
   short: string;
   role: string;
+  /** Empty when idle/waiting so the panel does not advertise a voice. */
   voiceLabel: string;
   icon: IconKey;
 } {
@@ -70,16 +72,22 @@ export function packSpeakerMeta(
       name: 'Studio',
       short: 'Studio',
       role: 'Waiting',
-      voiceLabel: 'ElevenLabs',
+      voiceLabel: '',
       icon: 'mic',
     };
   }
   const studioId = studioIdForCastKey(castKey);
   const entry = studioId ? AGENT_REGISTRY[studioId] : null;
   const dossier = CAST[castKey];
+  const localizedName =
+    entry?.personaLocalized?.[lang]
+    || entry?.personaLocalized?.en
+    || entry?.name
+    || dossier.name;
   return {
-    name: entry?.name ?? dossier.name,
-    short: entry?.shortLabel ?? dossier.short,
+    name: localizedName,
+    // Seat caption = scholar name (localized), never agent numbers 01–07.
+    short: localizedName.replace(/\s*\(Host\)\s*$/i, '').trim() || dossier.short,
     role: entry?.titles[lang] ?? entry?.titles.en ?? dossier.role,
     // Card B Play is ElevenLabs LBL — never advertise Gemini dossier voices here.
     voiceLabel: entry?.elevenLabsName ?? 'ElevenLabs',
