@@ -62,7 +62,10 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /studioMode === 'agents'/);
     assert.match(pack, /studio-pack-card-agents/);
     assert.match(pack, /bayan-solo-orb-stage/);
-    assert.match(pack, /soloCastId="07"/);
+    assert.match(pack, /RoundtableOrb/);
+    assert.match(pack, /data-orb-design="roundtable-v2"/);
+    assert.equal(pack.includes('soloCastId="07"'), false);
+    assert.equal(pack.includes('SevenAgentLiveStudioStage'), false);
     assert.equal(pack.includes('Dual-voice Bayan'), false);
     assert.match(board, /listen-full-bayan-btn/);
     assert.match(board, /play-path-bayan-btn/);
@@ -119,18 +122,21 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /board-expand-detail-btn/);
   });
 
-  it('renders 8 cast orbs for podcast and one solo Bayan orb', () => {
+  it('renders PR #190 Roundtable orb stage on Card B and solo RoundtableOrb on Bayan', () => {
+    const rtStage = read('src/components/roundtable/RoundtableStage.tsx');
+    const rtOrb = read('src/components/roundtable/RoundtableOrb.tsx');
+    assert.match(pack, /RoundtableStage/);
+    assert.match(pack, /variant="pack"/);
+    assert.match(pack, /roundtableTurnsToScriptLines|studioOrbState/);
+    assert.match(pack, /bayan-solo-orb-stage/);
+    assert.match(pack, /<RoundtableOrb/);
+    assert.match(rtStage, /variant\?: 'full' \| 'pack'/);
+    assert.match(rtStage, /data-testid=\{pack \? 'roundtable-orb-stage'/);
+    assert.match(rtOrb, /orb--\$\{state\}/);
+    assert.match(rtOrb, /orb-star/);
+    // Legacy glass multi-orb stage remains for comparative / archival paths only.
     assert.match(stage, /STUDIO_CAST_ORDER/);
-    assert.match(stage, /grid-cols-4/);
-    assert.match(stage, /lg:grid-cols-8/);
     assert.match(stage, /seven-agent-orb-grid/);
-    assert.match(stage, /data-cast-count=\{seats\.length\}/);
     assert.match(stage, /soloCastId/);
-    assert.match(stage, /data-solo-orb/);
-    assert.match(stage, /1 main Bayan voice|1 முக்கிய பயான்/);
-    assert.match(stage, /castFocused/);
-    assert.match(stage, /data-orb-state/);
-    assert.match(stage, /backdrop-blur/);
-    assert.match(stage, /eight living voices|8 living voices|8 உயிருள்ள/i);
   });
 });

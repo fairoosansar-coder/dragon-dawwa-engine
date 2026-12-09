@@ -1,9 +1,9 @@
 /**
  * Studio Pack for Islamic Knowledge Hub — exclusive mode tabs:
  * Bayan | Podcast (7-Agent + Host) | 7 agent individual voice-over.
- * Only the selected mode’s stage/controls render. Bayan uses one main orb + a
- * single emotional narrator (native EN/TA/SI with Arabic reads). Podcast keeps
- * the 8-cast stage.
+ * Only the selected mode’s stage/controls render. Bayan uses one RoundtableOrb
+ * (PR #190 tick-ring / star). Podcast uses RoundtableStage pack embed (center
+ * orb + seat ring + gold beam handoff).
  *
  * Live Play for Card A/B uses the same line-by-line ElevenLabs `eleven_v3`
  * pipeline as 7-agent Listen (`/api/tts/hadith` + registry voice ids). Download
@@ -46,7 +46,6 @@ import {
   prepBayanElevenV3Speech,
   type BayanVoiceRole,
 } from '../../shared/research/bayanAudio.ts';
-import { buildGuaranteedSevenAgentStudioCues } from '../../shared/research/sevenAgentStudioCues.ts';
 import {
   actIdForRoundtableChapter,
   islamicBayanSectionsComplete,
@@ -54,8 +53,14 @@ import {
   type SevenAgentResearchDossier,
 } from '../../shared/sevenAgentTypes.ts';
 import type { Lang } from '../../shared/sources.ts';
-import { SevenAgentLiveStudioStage } from './SevenAgentLiveStudioStage.tsx';
+import { RoundtableOrb } from '../roundtable/RoundtableOrb.tsx';
+import { RoundtableStage } from '../roundtable/RoundtableStage.tsx';
+import type { CastKey } from '../roundtable/types.ts';
 import { AudioLoadingSpinner } from '../AudioLoadingSpinner.tsx';
+import {
+  roundtableTurnsToScriptLines,
+  studioOrbState,
+} from './studioStageAdapter.ts';
 
 type PackCard = 'bayan' | 'roundtable';
 type StudioMode = 'bayan' | 'podcast' | 'agents';
@@ -165,10 +170,6 @@ export function UnifiedStudioPack({
     () => stampRoundtableChapters(dossier.roundtableTurns ?? []),
     [dossier.roundtableTurns],
   );
-  const studioCues = useMemo(
-    () => buildGuaranteedSevenAgentStudioCues(roundtableTurns),
-    [roundtableTurns],
-  );
   const bayanSegments = useMemo(
     () =>
       parseBayanDualVoiceScript({
@@ -260,6 +261,27 @@ export function UnifiedStudioPack({
   const roundtableIsLoading = busyCard === 'roundtable' || rtLblLoading;
   /** Speaking pulse only while audio is actually playing; castFocused handles idle/listen glow. */
   const stagePlaying = roundtableIsPlaying;
+
+  const roundtableStageLines = useMemo(
+    () => roundtableTurnsToScriptLines(roundtableTurns),
+    [roundtableTurns],
+  );
+  const roundtableOrbState = studioOrbState({
+    playing: stagePlaying,
+    loading: roundtableIsLoading,
+    active:
+      podcastFocused
+      || roundtableIsPlaying
+      || rtLblActive
+      || activeCard === 'roundtable',
+  });
+  const bayanOrbState = studioOrbState({
+    playing: bayanIsPlaying,
+    loading: bayanIsLoading,
+    active: bayanIsPlaying || bayanIsLoading || studioMode === 'bayan',
+  });
+  const roundtableStageIndex =
+    activeCard === 'roundtable' || rtLblActive ? activeTurn : -1;
 
   const stopLocalElement = () => {
     if (audioRef.current) {
@@ -1208,15 +1230,48 @@ export function UnifiedStudioPack({
           <div id="studio-pack-roundtable-body" data-testid="studio-pack-roundtable-body">
             {roundtableTurns.length > 0 && (
               <div className="mt-2">
-                <SevenAgentLiveStudioStage
+                <RoundtableStage
+                  variant="pack"
+                  hideTransport
                   lang={lang}
-                  turns={roundtableTurns}
-                  studioCues={studioCues}
-                  activeTurnIndex={
-                    activeCard === 'roundtable' || rtLblActive ? activeTurn : -1
-                  }
-                  playing={stagePlaying}
-                  castFocused={podcastFocused || roundtableIsPlaying}
+                  lines={roundtableStageLines}
+                  currentIndex={roundtableStageIndex}
+                  orbState={roundtableOrbState}
+                  liveLevels={false}
+                  isPlaying={stagePlaying}
+                  onPlayPause={() => {
+                    setPodcastFocused(true);
+                    void requestMix('roundtable');
+                  }}
+                  onPrev={() => {
+                    const prev = Math.max(0, roundtableStageIndex - 1);
+                    void requestMix('roundtable', prev, { chapterSeek: true });
+                  }}
+                  onNext={() => {
+                    const next = Math.min(
+                      Math.max(0, roundtableStageLines.length - 1),
+                      Math.max(0, roundtableStageIndex) + 1,
+                    );
+                    void requestMix('roundtable', next, { chapterSeek: true });
+                  }}
+                  onRestart={() => {
+                    void requestMix('roundtable', 0, { chapterSeek: true });
+                  }}
+                  onJumpToSpeaker={(speaker: CastKey) => {
+                    const idx = roundtableStageLines.findIndex(
+                      line => line.type === 'speech' && line.speaker === speaker,
+                    );
+                    if (idx < 0) return;
+                    setPodcastFocused(true);
+                    void requestMix('roundtable', idx, { chapterSeek: true });
+                  }}
+                  onPauseBroadcast={() => {
+                    if (rtLblPlaying) lineTts.pause();
+                    else if (audioRef.current && audioOwnerRef.current === 'mix') {
+                      audioRef.current.pause();
+                      setPlaying(false);
+                    }
+                  }}
                 />
               </div>
             )}
@@ -1409,23 +1464,41 @@ export function UnifiedStudioPack({
             id="studio-pack-bayan-body"
             data-testid="studio-pack-bayan-body"
           >
-            <div className="mt-2" data-testid="bayan-solo-orb-stage">
-              <SevenAgentLiveStudioStage
-                lang={lang}
-                turns={[]}
-                studioCues={[]}
-                activeTurnIndex={-1}
-                playing={bayanIsPlaying}
-                castFocused={bayanIsPlaying || bayanIsLoading || studioMode === 'bayan'}
-                soloCastId="07"
-                atmosphereDetail={
-                  label === 'ta'
+            <div
+              className="mt-2"
+              data-testid="bayan-solo-orb-stage"
+              data-orb-design="roundtable-v2"
+              data-solo-orb="true"
+              // ResearchDesk themes omit --brand-green; night supplies orb tokens.
+              data-theme="night"
+            >
+              <div
+                className="relative flex flex-col items-center justify-center overflow-hidden rounded-3xl border border-emerald-900/30 bg-gradient-to-br from-[#0B1C18] via-[#0F2A24] to-[#071411] px-4 py-8 text-[#F7F2E4] shadow-md sm:py-10"
+              >
+                <p className="mb-4 font-mono text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300/90">
+                  Live Acoustic Studio · Bayan
+                </p>
+                <RoundtableOrb
+                  size={220}
+                  state={bayanOrbState}
+                  center="star"
+                  liveLevels={false}
+                  label={
+                    label === 'ta'
+                      ? 'பயான் குரல் ஆர்ப்'
+                      : label === 'si'
+                        ? 'බයාන් හඬ ඕර්බ්'
+                        : 'Bayan voice orb'
+                  }
+                />
+                <p className="mt-4 text-center text-[11px] font-semibold text-amber-100/90">
+                  {label === 'ta'
                     ? 'ஒரே குரல் · உணர்ச்சி · அரபு'
                     : label === 'si'
                       ? 'එකම හඬ · හැඟීම් · අරාබි'
-                      : 'Single voice · Emotion · Arabic'
-                }
-              />
+                      : 'Single voice · Emotion · Arabic'}
+                </p>
+              </div>
             </div>
             <div
               data-testid="bayan-studio-bar"

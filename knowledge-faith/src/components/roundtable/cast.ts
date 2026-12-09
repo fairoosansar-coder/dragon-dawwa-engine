@@ -140,7 +140,7 @@ export const CAST: Record<CastKey, CastPersona> = {
   },
 };
 
-/** Six seats clockwise from 12 o'clock (Host). */
+/** Six seats clockwise from 12 o'clock (Host) — dossier Roundtable handoff. */
 export const SEATED_CAST: CastKey[] = [
   'Host',
   'Dr. Tariq al-Mansoor',
@@ -150,7 +150,28 @@ export const SEATED_CAST: CastKey[] = [
   'Shaykh Yusuf al-Azhari',
 ];
 
-export function seatPosition(index: number, center: number, radius: number) {
-  const a = ((-90 + index * 60) * Math.PI) / 180;
+/**
+ * Card B Live Acoustic pack seats — Host + Agents 01–07 in `STUDIO_CAST_ORDER`
+ * (includes Farhan 04 and Amina 05 so beam/handoff works for all podcast speakers).
+ */
+export const PACK_SEATED_CAST: CastKey[] = [
+  'Host',
+  'Dr. Layla al-Kasimi',
+  'Dr. Tariq al-Mansoor',
+  'Shaykh Imran al-Hasani',
+  'Shaykh Farhan al-Rashed',
+  'Dr. Amina al-Kindi',
+  'Dr. Zainab al-Mubarak',
+  'Shaykh Yusuf al-Azhari',
+];
+
+export function seatPosition(
+  index: number,
+  center: number,
+  radius: number,
+  seatCount = 6,
+) {
+  const step = 360 / Math.max(1, seatCount);
+  const a = ((-90 + index * step) * Math.PI) / 180;
   return { x: center + radius * Math.cos(a), y: center + radius * Math.sin(a), angle: a };
 }
