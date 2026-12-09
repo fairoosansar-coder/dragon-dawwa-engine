@@ -93,6 +93,13 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(pack, /bayanLblActive && bayanSpeechIndex >= 0/);
     assert.match(pack, /bayanSpeechLines\.length/);
     assert.match(pack, /jumpToLine\(/);
+    // Scrub + resume restore use seg.role (same as chapter seek) — not a hard narrator stamp.
+    assert.match(pack, /bayanSpeakerBadge\(seg\.role, lang\)/);
+    assert.match(pack, /lineSourceIndices/);
+    assert.equal(
+      /setSpeakerLabel\(bayanSpeakerBadge\('narrator', lang\)\)/.test(pack),
+      false,
+    );
   });
 
   it('Master Bayan Screenwriter craft is native 4-movement 700–1000 words @ 0.72', () => {

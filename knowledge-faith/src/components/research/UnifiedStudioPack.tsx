@@ -390,7 +390,8 @@ export function UnifiedStudioPack({
         const seg = bayanSegments[preservedTurn];
         if (seg) {
           setChapterLabel(bayanMovementHeading(seg.movementId, lang));
-          setSpeakerLabel(bayanSpeakerBadge('narrator', lang));
+          // Keep presenter/narrator role from the active movement segment (never hardcode narrator).
+          setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
         }
       } else {
         const turn = roundtableTurns[preservedTurn];
@@ -1651,10 +1652,27 @@ export function UnifiedStudioPack({
                           && lineTts.sessionId === bayanSessionId
                           && bayanSpeechLines.length > 0
                         ) {
-                          claimLblOwnership(bayanSessionId, { resume: true });
-                          void lineTts.jumpToLine(
-                            Math.max(0, Math.min(index, bayanSpeechLines.length - 1)),
+                          const lineIdx = Math.max(
+                            0,
+                            Math.min(index, bayanSpeechLines.length - 1),
                           );
+                          claimLblOwnership(bayanSessionId, { resume: true });
+                          // Restore badge from the chunk's source segment (same as chapter seek).
+                          // claimLblOwnership(resume) alone used to stick "narrator" when
+                          // currentSourceIndex does not change within a movement.
+                          const sourceIdx =
+                            lineTts.lineSourceIndices?.[lineIdx]
+                            ?? lineTts.currentSourceIndex;
+                          const seg =
+                            sourceIdx >= 0 ? bayanSegments[sourceIdx] : undefined;
+                          if (seg) {
+                            setActiveTurn(sourceIdx);
+                            setChapterLabel(
+                              bayanMovementHeading(seg.movementId, lang),
+                            );
+                            setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+                          }
+                          void lineTts.jumpToLine(lineIdx);
                           return;
                         }
                         void requestMix('bayan', index, { chapterSeek: true });
