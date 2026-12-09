@@ -44,7 +44,7 @@ describe('DD-145 hub live cleanup', () => {
     assert.match(dossierLanguageInstruction('ta'), /Tamil|Pechu Tamizh/);
     assert.match(dossierLanguageInstruction('si'), /Sinhala|Kathā Sinhala/);
     assert.equal(finalSynthesisSystemPrompt('si').includes(dossierLanguageInstruction('si')), true);
-    assert.match(sevenAgentSource, /seven-agent-v13/);
+    assert.match(sevenAgentSource, /seven-agent-v14/);
     assert.match(sevenAgentSource, /buildDynamicDossier/);
   });
 

@@ -826,7 +826,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     '',
     'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadArabic, isnadRef, isnadPoints, isnadAnalysis, fiqhSummary, fiqhArabic, fiqhRef, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidArabic, maqasidRef, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceArabic, scienceRef, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
     'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
-    'Agent 07 Islamic Bayan — Shaykh Yusuf al-Azhari as master orator (spoken discourse for Listen-to-Full-Bayan TTS). Four flowing spoken movements as a gripping narrative discovery: bayanOpening = Paradox / Opening Hook (Bismillah/Alhamdulillah spirit + vivid human dilemma + rhetorical questions); bayanAnchor = Turning Point Qur’an & Sunnah (verified Arabic verses/Hadith + vernacular + isnad certainty in flowing spoken prose); bayanHikmah = Deeper Logic Practical Fiqh/Aqeedah Balance (fiqh ruling + maqasid wisdom that answers the skeptic); bayanNaseehah = Mind-Opening Climax / Heartfelt Naseehah (modern foresight + moving call to action). NEVER restate Agents 01–06 as a committee bullet list — weave them into one heart-stirring spoken story. When DIRECT MORAL & LEGAL CLARITY applies, Opening Hook / Qur’an & Sunnah Anchor MUST state the classical Halal/Haram ruling and not-cooperating-in-sin principle before financial or humanitarian exceptions (cite Al-Ma’idah 5:2 only when opened by Agents 01–06). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English). Prefer breath pauses (...) and em dashes (—) in spoken Bayan/Roundtable phrasing.',
+    'Agent 07 Islamic Bayan — Shaykh Yusuf al-Azhari as Master Bayan Screenwriter (spoken discourse for Listen-to-Full-Bayan TTS). Compose NATIVELY in spoken Tamil / spoken Sinhala / eloquent English — no translationese. Four movements (~700–1000 words): bayanOpening = Human Hook & Spiritual Awakening (Bismillah/Alhamdulillah spirit + vivid human dilemma + rhetorical questions); bayanAnchor = Primary Revelation Anchor (verified Arabic verses/Hadith + vernacular + isnad certainty); bayanHikmah = Deep Logical & Maqasid Unpacking + 1 Step Ahead of Modern Science (fiqh + maqasid answering the skeptic, then prophetic foresight); bayanNaseehah = Practical Transformation & Closing Du’a. NEVER restate Agents 01–06 as a committee bullet list — weave them into one heart-stirring spoken story. When DIRECT MORAL & LEGAL CLARITY applies, Opening / Revelation Anchor MUST state the classical Halal/Haram ruling and not-cooperating-in-sin principle before financial or humanitarian exceptions (cite Al-Ma’idah 5:2 only when opened by Agents 01–06). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse. Prefer breath pauses (...) and em dashes (—) in spoken Bayan/Roundtable phrasing.',
     AGENT07_ORATOR_BAYAN_CRAFT,
     language === 'ta' ? AGENT07_TAMIL_SPOKEN_BAYAN_STYLE : '',
     'All prose fields (summaries, analyses, points, science pillars, Bayan, executive text) MUST be in the active UI language with ZERO English leakage when lang is ta or si. Keep quranArabic/hadithArabic in original Arabic.',
@@ -1621,7 +1621,7 @@ async function generateRoundtableAfterSynthesis(
     return native ?? turns;
   }
 
-  // Stage-2 creative writer: Gemini CREATIVE_WRITER_MODEL @ 0.78, Claude fallback.
+  // Stage-2 creative writer: Gemini CREATIVE_WRITER_MODEL @ 0.72, Claude fallback.
   if (geminiConfigured()) {
     try {
       const { value } = await generateJsonWithModels<{ turns: Array<{ speaker: string; text: string }> }>(
@@ -2523,12 +2523,12 @@ export async function runSevenAgentResearch(
   const cacheIdentity = modernMatch
     ? `modern:${modernMatch.id}`
     : `q:${normalizeResearchQuestion(cleanQ)}`;
-  // v13: natural-voice Chirp3/SSML prosody + creative writer (temp 0.78).
+  // v14: Master Bayan Screenwriter (native EN/TA/SI, 700–1000w 4-movement arc) @ temp 0.72.
   // Tamil-only Bayan revision: invalidate disk-cached ta dossiers so Pechu Tamizh style regenerates
   // without busting en/si cache entries.
-  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v6' : '';
+  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v7' : '';
   const hash = createHash('sha256')
-    .update(`seven-agent-v13|${lang}|${cacheIdentity}${taBayanRevision}`)
+    .update(`seven-agent-v14|${lang}|${cacheIdentity}${taBayanRevision}`)
     .digest('hex')
     .slice(0, 32);
   const stableId = modernMatch

@@ -59,8 +59,8 @@ describe('Studio Pack radio layout (DD-245)', () => {
       mix,
       /cue\.type === 'music' && cue\.id\.includes\('seven:music:opening-hum'\)/,
     );
-    assert.match(premix, /bedDb:\s*-21/);
+    assert.match(premix, /bedDb:\s*-20\.5/);
     assert.match(premix, /chimeDb:\s*-15/);
-    assert.match(premix, /rt-premix-v5-si-gemini-ai-fallback/);
+    assert.match(premix, /rt-premix-v12-all-studio-el/);
   });
 });

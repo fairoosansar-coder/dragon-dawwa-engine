@@ -25,7 +25,7 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /fetchBayanMix/);
     assert.match(pack, /cancelPendingMixPlayback/);
     assert.match(pack, /stopOwnedLblIfNeeded/);
-    assert.match(pack, /Cold Open|Welcome|Climax|Takeaway/);
+    assert.match(pack, /Opening|Welcome|Climax|Close|திறப்பு|நூல் ஆதாரம்|உச்சம்|முடிவு/);
     // Synth fixed at 1.0 — visible rate is playbackRate only (no compound).
     assert.match(pack, /speed:\s*1/);
     assert.equal(pack.includes('Brother Feroz (Host)'), true); // podcast host badge only

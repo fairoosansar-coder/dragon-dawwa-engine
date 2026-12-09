@@ -59,7 +59,7 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
     assert.match(stage, /seatMetaMode=\{pack \? 'registry' : 'dossier'\}/);
     assert.match(stage, /data-theme="night"/);
     assert.match(pack, /lang=\{lang\}/);
-    assert.match(pack, /bayan-solo-orb-stage[\s\S]{0,220}data-theme="night"/);
+    assert.match(pack, /bayan-solo-orb-stage[\s\S]{0,480}data-theme="night"/);
   });
 
   it('uses AGENT_REGISTRY disciplines + ElevenLabs labels for pack speaker panel', () => {

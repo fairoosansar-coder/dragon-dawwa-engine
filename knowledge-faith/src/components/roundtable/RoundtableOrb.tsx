@@ -11,6 +11,8 @@ export interface RoundtableOrbProps {
   label: string;
   /** When true and speaking, ticks follow analyser via --lvl. */
   liveLevels?: boolean;
+  /** Gold scripture resonance (ar-XA / Arabic Bayan segments). */
+  goldResonance?: boolean;
 }
 
 const GEOM: Record<
@@ -29,6 +31,7 @@ export function RoundtableOrb({
   center = 'star',
   label,
   liveLevels = false,
+  goldResonance = false,
 }: RoundtableOrbProps) {
   const geom = GEOM[size];
   const tickRefs = useRef<(HTMLElement | null)[]>([]);
@@ -64,7 +67,10 @@ export function RoundtableOrb({
     <div
       role="img"
       aria-label={label}
-      className={`orb orb--${state}${live ? ' orb--live' : ''} relative`}
+      className={`orb orb--${state}${live ? ' orb--live' : ''}${
+        goldResonance ? ' orb--gold-resonance' : ''
+      } relative`}
+      data-gold-resonance={goldResonance ? 'true' : 'false'}
       style={style}
     >
       <span className="orb-rip" />

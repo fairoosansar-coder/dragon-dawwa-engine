@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  AGENT07_ORATOR_BAYAN_CRAFT,
+  dossierLanguageInstruction,
+} from '../src/server/research/agentConfig.ts';
+import { CREATIVE_WRITER_TEMPERATURE } from '../src/server/synthesisModels.ts';
+import {
+  containsArabicScript,
+  splitArabicSpans,
+} from '../src/components/roundtable/scriptDisplay.ts';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
+
+describe('Split-stage studio + Master Bayan Screenwriter', () => {
+  const pack = read('src/components/research/UnifiedStudioPack.tsx');
+  const stage = read('src/components/roundtable/RoundtableStage.tsx');
+  const tele = read('src/components/roundtable/LiveSyncedTeleprompter.tsx');
+  const bars = read('src/components/roundtable/LiveFrequencyBars.tsx');
+  const orb = read('src/components/roundtable/RoundtableOrb.tsx');
+  const css = read('src/index.css');
+  const models = read('src/server/synthesisModels.ts');
+  const service = read('src/server/sevenAgentService.ts');
+
+  it('Card B pack uses lg 5/7 side-by-side orbs + live teleprompter', () => {
+    assert.match(stage, /lg:grid-cols-12/);
+    assert.match(stage, /lg:col-span-5/);
+    assert.match(stage, /lg:col-span-7/);
+    assert.match(stage, /roundtable-pack-split/);
+    assert.match(stage, /roundtable-pack-orbs/);
+    assert.match(stage, /roundtable-pack-teleprompter/);
+    assert.match(stage, /LiveSyncedTeleprompter/);
+    assert.match(stage, /data-pack-split=\{pack \? 'side-by-side'/);
+    assert.match(pack, /chapterPills=\{chapterPills\}/);
+    assert.match(pack, /onSeekIndex/);
+    assert.match(pack, /திறப்பு/);
+    assert.match(pack, /நூல் ஆதாரம்/);
+    assert.match(pack, /உச்சம்/);
+    assert.match(pack, /முடிவு/);
+  });
+
+  it('Card A Bayan uses reactive emblem left + Bayan teleprompter right', () => {
+    assert.match(pack, /bayan-pack-split/);
+    assert.match(pack, /bayan-reactive-emblem/);
+    assert.match(pack, /bayan-pack-teleprompter/);
+    assert.match(pack, /mode="bayan"/);
+    assert.match(pack, /goldResonance=\{bayanArabicLive && bayanIsPlaying\}/);
+    assert.match(orb, /goldResonance/);
+    assert.match(orb, /orb--gold-resonance/);
+    assert.match(css, /orb--gold-resonance/);
+  });
+
+  it('teleprompter includes EQ bars, timeline, chapter pills, Arabic gold styling', () => {
+    assert.match(tele, /LiveFrequencyBars/);
+    assert.match(tele, /grid-cols-12/);
+    assert.match(tele, /podcast-live-teleprompter|bayan-live-teleprompter/);
+    assert.match(tele, /PhraseEmphasis/);
+    assert.match(bars, /AnalyserNode/);
+    assert.match(bars, /createAnalyser/);
+    assert.match(bars, /audioBus\.analyser/);
+  });
+
+  it('Master Bayan Screenwriter craft is native 4-movement 700–1000 words @ 0.72', () => {
+    assert.equal(CREATIVE_WRITER_TEMPERATURE, 0.72);
+    assert.match(models, /CREATIVE_WRITER_TEMPERATURE = 0\.72/);
+    assert.match(models, /gemini-2\.5-pro/);
+    assert.match(models, /claude-sonnet-4-6/);
+    assert.match(AGENT07_ORATOR_BAYAN_CRAFT, /MASTER BAYAN SCREENWRITER/);
+    assert.match(AGENT07_ORATOR_BAYAN_CRAFT, /700–1000|700-1000/);
+    assert.match(AGENT07_ORATOR_BAYAN_CRAFT, /Human Hook & Spiritual Awakening/);
+    assert.match(AGENT07_ORATOR_BAYAN_CRAFT, /Primary Revelation Anchor/);
+    assert.match(AGENT07_ORATOR_BAYAN_CRAFT, /1 Step Ahead of Modern Science/);
+    assert.match(AGENT07_ORATOR_BAYAN_CRAFT, /Practical Transformation & Closing Du/);
+    assert.match(AGENT07_ORATOR_BAYAN_CRAFT, /translationese|NATIVELY/i);
+    for (const lang of ['en', 'ta', 'si'] as const) {
+      const instr = dossierLanguageInstruction(lang);
+      assert.match(instr, /MASTER BAYAN SCREENWRITER|Human Hook|NATIVELY|natively/i);
+    }
+    assert.match(service, /seven-agent-v14/);
+    assert.match(service, /Master Bayan Screenwriter/);
+  });
+
+  it('Arabic script helpers detect ar-XA spans for gold resonance', () => {
+    assert.equal(containsArabicScript('Peace be upon you'), false);
+    assert.equal(containsArabicScript('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ'), true);
+    const spans = splitArabicSpans('Open with بِسْمِ اللَّهِ then continue in English.');
+    assert.ok(spans.some(s => s.arabic));
+    assert.ok(spans.some(s => !s.arabic));
+  });
+});
