@@ -1,10 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
-import { CAST, SEATED_CAST, seatPosition } from './cast.ts';
+import { packSpeakerMeta } from '../research/studioStageAdapter.ts';
+import type { Lang } from '../../shared/sources.ts';
+import { CAST, PACK_SEATED_CAST, SEATED_CAST, seatPosition } from './cast.ts';
 import { RoundtableOrb } from './RoundtableOrb.tsx';
 import { SeatMoreButton } from './SeatPopover.tsx';
 import { StudioIcon } from './icons.tsx';
-import type { CastKey, OrbState, ScriptLine } from './types.ts';
+import type { CastKey, IconKey, OrbState, ScriptLine } from './types.ts';
 
 export interface RoundtableStageProps {
   lines: ScriptLine[];
@@ -29,6 +31,8 @@ export interface RoundtableStageProps {
   variant?: 'full' | 'pack';
   /** Hide prev/play/next/restart when the parent already renders those controls. */
   hideTransport?: boolean;
+  /** UI language for pack AGENT_REGISTRY discipline titles (Card B). */
+  lang?: Lang;
 }
 
 function stripCues(text: string): string {
@@ -52,16 +56,20 @@ export function RoundtableStage(props: RoundtableStageProps) {
     secondaryControls,
     variant = 'full',
     hideTransport = false,
+    lang = 'en',
   } = props;
 
   const pack = variant === 'pack';
+  const seatedKeys = pack ? PACK_SEATED_CAST : SEATED_CAST;
   const current = currentIndex >= 0 ? lines[currentIndex] : undefined;
   const speechLines = useMemo(() => lines.filter(l => l.type === 'speech' && l.text.trim()), [lines]);
   const speechIndex = current && current.type === 'speech' ? speechLines.findIndex(l => l.id === current.id) : -1;
   const activeSpeaker: CastKey | null =
     current && current.type === 'speech' && current.speaker !== 'Narrator' ? current.speaker : null;
-  const activeSeat = activeSpeaker ? SEATED_CAST.indexOf(activeSpeaker) : -1;
+  const activeSeat = activeSpeaker ? seatedKeys.indexOf(activeSpeaker) : -1;
   const cast = activeSpeaker ? CAST[activeSpeaker] : null;
+  const packMeta = pack ? packSpeakerMeta(activeSpeaker, lang) : null;
+  const speakerDisplayName = packMeta?.name ?? cast?.name ?? null;
 
   const upNext = useMemo(() => {
     if (pack) return [];
@@ -82,14 +90,22 @@ export function RoundtableStage(props: RoundtableStageProps) {
     return () => ro.disconnect();
   }, []);
 
-  const speakerLabel = cast
-    ? `${cast.name} is speaking`
+  const speakerLabel = speakerDisplayName
+    ? `${speakerDisplayName} is speaking`
     : orbState === 'paused'
       ? 'Broadcast paused'
       : 'Roundtable idle';
 
   const lineText = current?.type === 'speech' ? stripCues(current.text) : '';
   const transportHidden = hideTransport || pack;
+  const panelMeta = pack
+    ? {
+        name: packMeta!.name,
+        role: packMeta!.role,
+        voiceLabel: packMeta!.voiceLabel,
+        icon: packMeta!.icon,
+      }
+    : null;
 
   const desktop = !pack ? (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
@@ -108,6 +124,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
           showArabic
           beamR1={132}
           beamR2={188}
+          seats={seatedKeys}
           activeSeat={activeSeat}
           orbState={orbState}
           liveLevels={liveLevels}
@@ -115,6 +132,8 @@ export function RoundtableStage(props: RoundtableStageProps) {
           onJumpToSpeaker={onJumpToSpeaker}
           onPauseBroadcast={onPauseBroadcast}
           speakerLabel={speakerLabel}
+          seatMetaMode="dossier"
+          lang={lang}
         />
       </div>
       <NowSpeakingPanel
@@ -133,6 +152,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
         dense={false}
         hideTransport={transportHidden}
         hideUpNext={false}
+        speakerMeta={null}
       />
     </div>
   ) : null;
@@ -162,6 +182,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
             showArabic={false}
             beamR1={82}
             beamR2={108}
+            seats={seatedKeys}
             activeSeat={activeSeat}
             orbState={orbState}
             liveLevels={liveLevels}
@@ -171,6 +192,8 @@ export function RoundtableStage(props: RoundtableStageProps) {
             speakerLabel={speakerLabel}
             compact
             showHearVoice={!pack}
+            seatMetaMode={pack ? 'registry' : 'dossier'}
+            lang={lang}
           />
         </div>
       </div>
@@ -190,6 +213,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
         dense
         hideTransport={transportHidden}
         hideUpNext={pack}
+        speakerMeta={panelMeta}
       />
     </div>
   );
@@ -257,6 +281,7 @@ function StageCanvas(props: {
   showArabic: boolean;
   beamR1: number;
   beamR2: number;
+  seats: readonly CastKey[];
   activeSeat: number;
   orbState: OrbState;
   liveLevels?: boolean;
@@ -267,6 +292,9 @@ function StageCanvas(props: {
   compact?: boolean;
   /** When false, Hear Voice popover is omitted (pack keeps chrome compact). */
   showHearVoice?: boolean;
+  /** Pack uses AGENT_REGISTRY disciplines; dossier keeps CAST roles. */
+  seatMetaMode?: 'dossier' | 'registry';
+  lang?: Lang;
 }) {
   const {
     size,
@@ -282,6 +310,7 @@ function StageCanvas(props: {
     showArabic,
     beamR1,
     beamR2,
+    seats,
     activeSeat,
     orbState,
     liveLevels,
@@ -291,12 +320,17 @@ function StageCanvas(props: {
     speakerLabel,
     compact,
     showHearVoice = true,
+    seatMetaMode = 'dossier',
+    lang = 'en',
   } = props;
+
+  const seatCount = seats.length;
+  const seatStep = 360 / Math.max(1, seatCount);
 
   const beam =
     activeSeat >= 0
       ? (() => {
-          const a = ((-90 + activeSeat * 60) * Math.PI) / 180;
+          const a = ((-90 + activeSeat * seatStep) * Math.PI) / 180;
           return {
             x1: center + beamR1 * Math.cos(a),
             y1: center + beamR1 * Math.sin(a),
@@ -307,7 +341,11 @@ function StageCanvas(props: {
       : null;
 
   return (
-    <div className="relative" style={{ width: size, height: compact ? size + 14 : size + 40 }}>
+    <div
+      className="relative"
+      style={{ width: size, height: compact ? size + 14 : size + 40 }}
+      data-seat-count={seatCount}
+    >
       <svg className="absolute inset-0" width={size} height={size} aria-hidden>
         <circle
           cx={center}
@@ -356,15 +394,20 @@ function StageCanvas(props: {
         <RoundtableOrb size={orbSize} state={orbState} label={speakerLabel} liveLevels={liveLevels} />
       </div>
 
-      {SEATED_CAST.map((key, i) => {
-        const pos = seatPosition(i, center, seatRadius);
+      {seats.map((key, i) => {
+        const pos = seatPosition(i, center, seatRadius, seatCount);
         const on = i === activeSeat;
         const persona = CAST[key];
-        const btnW = compact ? 88 : 160;
+        const registry = seatMetaMode === 'registry' ? packSpeakerMeta(key, lang) : null;
+        const seatName = registry?.short ?? persona.short;
+        const seatRole = registry?.role ?? persona.role;
+        const seatIcon = registry?.icon ?? persona.icon;
+        const btnW = compact ? (seatCount > 6 ? 72 : 88) : 160;
         return (
           <div
             key={key}
             className={`rt-seat absolute flex flex-col items-center ${on ? 'is-on' : ''}`}
+            data-seat-key={key}
             style={{
               width: btnW,
               left: pos.x - btnW / 2,
@@ -373,7 +416,7 @@ function StageCanvas(props: {
           >
             <button
               type="button"
-              aria-label={`${persona.name}, ${persona.role}`}
+              aria-label={`${registry?.name ?? persona.name}, ${seatRole}`}
               onClick={() => onJumpToSpeaker(key)}
               className="group flex flex-col items-center"
             >
@@ -383,10 +426,10 @@ function StageCanvas(props: {
                 }`}
                 style={{ width: disc, height: disc }}
               >
-                <StudioIcon name={persona.icon} size={icon} />
+                <StudioIcon name={seatIcon} size={icon} />
               </span>
               <span className={`rt-name mt-1 text-center font-semibold text-slate-300 ${compact ? 'text-[11px]' : 'text-[13px]'}`}>
-                {persona.short}
+                {seatName}
               </span>
               {showArabic && persona.ar ? (
                 <span className="font-islamic text-[14px] text-slate-400" dir="rtl" lang="ar">
@@ -426,10 +469,22 @@ function NowSpeakingPanel(props: {
   dense: boolean;
   hideTransport?: boolean;
   hideUpNext?: boolean;
+  /** When set (Card B pack), use AGENT_REGISTRY name/role/ElevenLabs voice — not dossier CAST. */
+  speakerMeta?: {
+    name: string;
+    role: string;
+    voiceLabel: string;
+    icon: IconKey;
+  } | null;
 }) {
   const cast = props.castKey ? CAST[props.castKey] : null;
-  const voice =
-    props.castKey === 'Shaykh Imran al-Hasani' && props.imranVoiceLabel
+  const meta = props.speakerMeta;
+  const displayName = meta?.name ?? cast?.name ?? 'Studio';
+  const displayRole = meta?.role ?? cast?.role ?? 'Waiting';
+  const displayIcon = meta?.icon ?? cast?.icon ?? 'mic';
+  const voice = meta
+    ? meta.voiceLabel.toUpperCase()
+    : props.castKey === 'Shaykh Imran al-Hasani' && props.imranVoiceLabel
       ? props.imranVoiceLabel.toUpperCase()
       : cast?.geminiVoice.toUpperCase() ?? '—';
 
@@ -441,21 +496,21 @@ function NowSpeakingPanel(props: {
         </p>
         <div className="mt-2 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-[var(--gold-border)] bg-[var(--surface-raised)]">
-            <StudioIcon name={cast?.icon ?? 'mic'} size={props.dense ? 20 : 22} />
+            <StudioIcon name={displayIcon} size={props.dense ? 20 : 22} />
           </div>
           <div className="min-w-0">
             <p className={`font-display font-semibold text-white ${props.dense ? 'text-[22px] leading-[26px]' : 'text-[32px] leading-[38px]'}`}>
-              {cast?.name ?? 'Studio'}
+              {displayName}
             </p>
             {!props.dense && (
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <span className="text-[13px] text-slate-400">{cast?.role ?? 'Waiting'}</span>
+                <span className="text-[13px] text-slate-400">{displayRole}</span>
                 <span className="rounded-full border border-[var(--gold-border)] px-2 py-0.5 font-mono text-[10px] text-amber-300">
                   Voice · {voice}
                 </span>
               </div>
             )}
-            {props.dense && <p className="text-xs text-slate-400">{cast?.role ?? 'Waiting'}</p>}
+            {props.dense && <p className="text-xs text-slate-400">{displayRole}</p>}
           </div>
         </div>
       </div>

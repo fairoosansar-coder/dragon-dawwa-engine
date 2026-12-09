@@ -1233,6 +1233,7 @@ export function UnifiedStudioPack({
                 <RoundtableStage
                   variant="pack"
                   hideTransport
+                  lang={lang}
                   lines={roundtableStageLines}
                   currentIndex={roundtableStageIndex}
                   orbState={roundtableOrbState}

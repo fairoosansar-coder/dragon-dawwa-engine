@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  packSeatsMatchStudioOrder,
+  packSpeakerMeta,
   resolveCastKey,
   roundtableTurnsToScriptLines,
   studioOrbState,
 } from '../src/components/research/studioStageAdapter.ts';
+import { PACK_SEATED_CAST } from '../src/components/roundtable/cast.ts';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 
 describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
   it('maps registry speaker labels onto CastKeys (incl. Host aliases)', () => {
@@ -13,6 +22,7 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
     assert.equal(resolveCastKey('Dr. Layla al-Qasimi'), 'Dr. Layla al-Kasimi');
     assert.equal(resolveCastKey('Shaykh Yusuf al-Azhari'), 'Shaykh Yusuf al-Azhari');
     assert.equal(resolveCastKey('Shaykh Farhan al-Rashed'), 'Shaykh Farhan al-Rashed');
+    assert.equal(resolveCastKey('Dr. Amina al-Kindi'), 'Dr. Amina al-Kindi');
   });
 
   it('keeps turn index === ScriptLine id for LBL seek', () => {
@@ -34,5 +44,33 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
     assert.equal(studioOrbState({ playing: true, loading: false, active: true }), 'speaking');
     assert.equal(studioOrbState({ playing: false, loading: false, active: true }), 'paused');
     assert.equal(studioOrbState({ playing: false, loading: false, active: false }), 'idle');
+  });
+
+  it('seats all 8 STUDIO_CAST_ORDER participants for pack (incl. Farhan + Amina)', () => {
+    assert.equal(PACK_SEATED_CAST.length, 8);
+    assert.ok(packSeatsMatchStudioOrder());
+    assert.ok(PACK_SEATED_CAST.includes('Shaykh Farhan al-Rashed'));
+    assert.ok(PACK_SEATED_CAST.includes('Dr. Amina al-Kindi'));
+    const stage = read('src/components/roundtable/RoundtableStage.tsx');
+    const pack = read('src/components/research/UnifiedStudioPack.tsx');
+    assert.match(stage, /PACK_SEATED_CAST/);
+    assert.match(stage, /seatMetaMode=\{pack \? 'registry' : 'dossier'\}/);
+    assert.match(pack, /lang=\{lang\}/);
+  });
+
+  it('uses AGENT_REGISTRY disciplines + ElevenLabs labels for pack speaker panel', () => {
+    const layla = packSpeakerMeta('Dr. Layla al-Kasimi', 'en');
+    assert.match(layla.role, /Qur'?an & Tafsir/i);
+    assert.equal(layla.role.includes('Isnad'), false);
+    assert.equal(layla.voiceLabel.includes('Kore'), false);
+    assert.equal(layla.voiceLabel, 'Dr. Layla al-Kasimi');
+
+    const zainab = packSpeakerMeta('Dr. Zainab al-Mubarak', 'en');
+    assert.match(zainab.role, /Modern Science|Science/i);
+    assert.equal(zainab.role.includes('Shawahid'), false);
+
+    const farhan = packSpeakerMeta('Shaykh Farhan al-Rashed', 'en');
+    assert.ok(farhan.role.length > 0);
+    assert.equal(farhan.name.includes('Farhan'), true);
   });
 });
