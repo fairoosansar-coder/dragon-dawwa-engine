@@ -22,6 +22,13 @@ export interface RoundtableStageProps {
   onPauseBroadcast?: () => void;
   /** Optional secondary controls (rate, FX, etc.) rendered under the main row. */
   secondaryControls?: React.ReactNode;
+  /**
+   * `pack` = Card B Live Acoustic Studio embed: compact chrome, no duplicate
+   * transport (parent owns play/pause/speed/MP3). Default `full` = dossier player.
+   */
+  variant?: 'full' | 'pack';
+  /** Hide prev/play/next/restart when the parent already renders those controls. */
+  hideTransport?: boolean;
 }
 
 function stripCues(text: string): string {
@@ -43,8 +50,11 @@ export function RoundtableStage(props: RoundtableStageProps) {
     onJumpToSpeaker,
     onPauseBroadcast,
     secondaryControls,
+    variant = 'full',
+    hideTransport = false,
   } = props;
 
+  const pack = variant === 'pack';
   const current = currentIndex >= 0 ? lines[currentIndex] : undefined;
   const speechLines = useMemo(() => lines.filter(l => l.type === 'speech' && l.text.trim()), [lines]);
   const speechIndex = current && current.type === 'speech' ? speechLines.findIndex(l => l.id === current.id) : -1;
@@ -54,10 +64,11 @@ export function RoundtableStage(props: RoundtableStageProps) {
   const cast = activeSpeaker ? CAST[activeSpeaker] : null;
 
   const upNext = useMemo(() => {
+    if (pack) return [];
     if (currentIndex < 0) return speechLines.slice(0, 2);
     const from = speechLines.findIndex(l => l.id === current?.id);
     return speechLines.slice(Math.max(0, from + 1), Math.max(0, from + 1) + 2);
-  }, [current, currentIndex, speechLines]);
+  }, [current, currentIndex, pack, speechLines]);
 
   const box = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(1);
@@ -71,7 +82,16 @@ export function RoundtableStage(props: RoundtableStageProps) {
     return () => ro.disconnect();
   }, []);
 
-  const desktop = (
+  const speakerLabel = cast
+    ? `${cast.name} is speaking`
+    : orbState === 'paused'
+      ? 'Broadcast paused'
+      : 'Roundtable idle';
+
+  const lineText = current?.type === 'speech' ? stripCues(current.text) : '';
+  const transportHidden = hideTransport || pack;
+
+  const desktop = !pack ? (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
       <div className="relative mx-auto h-[640px] w-[600px] max-w-full shrink-0">
         <StageCanvas
@@ -94,12 +114,12 @@ export function RoundtableStage(props: RoundtableStageProps) {
           imranVoiceLabel={imranVoiceLabel}
           onJumpToSpeaker={onJumpToSpeaker}
           onPauseBroadcast={onPauseBroadcast}
-          speakerLabel={cast ? `${cast.name} is speaking` : orbState === 'paused' ? 'Broadcast paused' : 'Roundtable idle'}
+          speakerLabel={speakerLabel}
         />
       </div>
       <NowSpeakingPanel
         castKey={activeSpeaker}
-        lineText={current?.type === 'speech' ? stripCues(current.text) : ''}
+        lineText={lineText}
         speechIndex={speechIndex}
         speechCount={speechLines.length}
         upNext={upNext}
@@ -111,12 +131,14 @@ export function RoundtableStage(props: RoundtableStageProps) {
         onRestart={onRestart}
         secondaryControls={secondaryControls}
         dense={false}
+        hideTransport={transportHidden}
+        hideUpNext={false}
       />
     </div>
-  );
+  ) : null;
 
   const phone = (
-    <div className="space-y-3.5 md:hidden">
+    <div className={`space-y-3.5 ${pack ? '' : 'md:hidden'}`}>
       <div ref={box} className="w-full" style={{ height: 372 * k }}>
         <div
           style={{
@@ -146,14 +168,15 @@ export function RoundtableStage(props: RoundtableStageProps) {
             imranVoiceLabel={imranVoiceLabel}
             onJumpToSpeaker={onJumpToSpeaker}
             onPauseBroadcast={onPauseBroadcast}
-            speakerLabel={cast ? `${cast.name} is speaking` : orbState === 'paused' ? 'Broadcast paused' : 'Roundtable idle'}
+            speakerLabel={speakerLabel}
             compact
+            showHearVoice={!pack}
           />
         </div>
       </div>
       <NowSpeakingPanel
         castKey={activeSpeaker}
-        lineText={current?.type === 'speech' ? stripCues(current.text) : ''}
+        lineText={lineText}
         speechIndex={speechIndex}
         speechCount={speechLines.length}
         upNext={upNext}
@@ -165,26 +188,39 @@ export function RoundtableStage(props: RoundtableStageProps) {
         onRestart={onRestart}
         secondaryControls={secondaryControls}
         dense
+        hideTransport={transportHidden}
+        hideUpNext={pack}
       />
     </div>
   );
 
   return (
-    <div className="rt-studio space-y-4">
+    <div
+      className="rt-studio space-y-4"
+      data-testid={pack ? 'roundtable-orb-stage' : undefined}
+      data-orb-design="roundtable-v2"
+    >
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-amber-400 md:text-[11px]">
-            Live Studio · Roundtable
+            {pack ? 'Live Acoustic Studio Stage' : 'Live Studio · Roundtable'}
           </p>
-          <div className="mt-1 flex flex-wrap items-baseline gap-3">
-            <h2 className="font-display text-[26px] font-semibold leading-[30px] text-white md:text-[34px] md:leading-10">
-              <span className="md:hidden">The Roundtable</span>
-              <span className="hidden md:inline">The Roundtable of Scholars</span>
-            </h2>
-            <span className="font-kufi text-xl text-amber-300 md:text-2xl" dir="rtl" lang="ar">
-              مجلس العلم
-            </span>
-          </div>
+          {!pack && (
+            <div className="mt-1 flex flex-wrap items-baseline gap-3">
+              <h2 className="font-display text-[26px] font-semibold leading-[30px] text-white md:text-[34px] md:leading-10">
+                <span className="md:hidden">The Roundtable</span>
+                <span className="hidden md:inline">The Roundtable of Scholars</span>
+              </h2>
+              <span className="font-kufi text-xl text-amber-300 md:text-2xl" dir="rtl" lang="ar">
+                مجلس العلم
+              </span>
+            </div>
+          )}
+          {pack && (
+            <p className="mt-1 text-sm font-semibold text-amber-50">
+              Orb handoff · seats · beam
+            </p>
+          )}
         </div>
         <div className="inline-flex items-center gap-2 rounded-full border border-[var(--gold-border)] bg-[var(--surface-raised)] px-3 py-1.5">
           <span
@@ -196,8 +232,13 @@ export function RoundtableStage(props: RoundtableStageProps) {
           </span>
         </div>
       </header>
-      <div className="hidden md:block">{desktop}</div>
-      {phone}
+      {/* Pack: one responsive canvas (phone scaler). Full: desktop + phone pair. */}
+      {pack ? phone : (
+        <>
+          <div className="hidden md:block">{desktop}</div>
+          {phone}
+        </>
+      )}
     </div>
   );
 }
@@ -224,6 +265,8 @@ function StageCanvas(props: {
   onPauseBroadcast?: () => void;
   speakerLabel: string;
   compact?: boolean;
+  /** When false, Hear Voice popover is omitted (pack keeps chrome compact). */
+  showHearVoice?: boolean;
 }) {
   const {
     size,
@@ -247,6 +290,7 @@ function StageCanvas(props: {
     onPauseBroadcast,
     speakerLabel,
     compact,
+    showHearVoice = true,
   } = props;
 
   const beam =
@@ -350,13 +394,15 @@ function StageCanvas(props: {
                 </span>
               ) : null}
             </button>
-            <div className="-mt-1">
-              <SeatMoreButton
-                speaker={key}
-                imranVoiceLabel={imranVoiceLabel}
-                onPauseBroadcast={onPauseBroadcast}
-              />
-            </div>
+            {showHearVoice ? (
+              <div className="-mt-1">
+                <SeatMoreButton
+                  speaker={key}
+                  imranVoiceLabel={imranVoiceLabel}
+                  onPauseBroadcast={onPauseBroadcast}
+                />
+              </div>
+            ) : null}
           </div>
         );
       })}
@@ -378,6 +424,8 @@ function NowSpeakingPanel(props: {
   onRestart: () => void;
   secondaryControls?: React.ReactNode;
   dense: boolean;
+  hideTransport?: boolean;
+  hideUpNext?: boolean;
 }) {
   const cast = props.castKey ? CAST[props.castKey] : null;
   const voice =
@@ -436,61 +484,65 @@ function NowSpeakingPanel(props: {
         </p>
       </div>
 
-      <div className={`flex items-center gap-2 ${props.dense ? '' : ''}`}>
-        <button
-          type="button"
-          aria-label="Previous line"
-          className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-slate-800 bg-[var(--surface-raised)] text-slate-300"
-          onClick={props.onPrev}
-        >
-          <SkipBack size={18} />
-        </button>
-        <button
-          type="button"
-          className={`inline-flex h-12 items-center justify-center gap-2 rounded-[14px] bg-amber-500 px-[22px] font-bold text-[var(--on-gold)] ${props.dense ? 'flex-1' : ''}`}
-          onClick={props.onPlayPause}
-        >
-          {props.isPlaying ? <Pause size={18} /> : <Play size={18} />}
-          {props.isPlaying ? 'Pause' : 'Play Broadcast'}
-        </button>
-        <button
-          type="button"
-          aria-label="Next line"
-          className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-slate-800 bg-[var(--surface-raised)] text-slate-300"
-          onClick={props.onNext}
-        >
-          <SkipForward size={18} />
-        </button>
-        <button
-          type="button"
-          aria-label="Restart"
-          className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-slate-800 bg-[var(--surface-raised)] text-slate-300"
-          onClick={props.onRestart}
-        >
-          <RotateCcw size={18} />
-        </button>
-      </div>
+      {!props.hideTransport && (
+        <div className={`flex items-center gap-2 ${props.dense ? '' : ''}`}>
+          <button
+            type="button"
+            aria-label="Previous line"
+            className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-slate-800 bg-[var(--surface-raised)] text-slate-300"
+            onClick={props.onPrev}
+          >
+            <SkipBack size={18} />
+          </button>
+          <button
+            type="button"
+            className={`inline-flex h-12 items-center justify-center gap-2 rounded-[14px] bg-amber-500 px-[22px] font-bold text-[var(--on-gold)] ${props.dense ? 'flex-1' : ''}`}
+            onClick={props.onPlayPause}
+          >
+            {props.isPlaying ? <Pause size={18} /> : <Play size={18} />}
+            {props.isPlaying ? 'Pause' : 'Play Broadcast'}
+          </button>
+          <button
+            type="button"
+            aria-label="Next line"
+            className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-slate-800 bg-[var(--surface-raised)] text-slate-300"
+            onClick={props.onNext}
+          >
+            <SkipForward size={18} />
+          </button>
+          <button
+            type="button"
+            aria-label="Restart"
+            className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-slate-800 bg-[var(--surface-raised)] text-slate-300"
+            onClick={props.onRestart}
+          >
+            <RotateCcw size={18} />
+          </button>
+        </div>
+      )}
 
       {props.secondaryControls}
 
-      <div>
-        <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500">Up next</p>
-        <div className="space-y-2">
-          {props.upNext.length === 0 && (
-            <p className="rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-[13px] text-slate-500">
-              No further lines.
-            </p>
-          )}
-          {props.upNext.map(line => (
-            <div key={line.id} className="flex gap-3 rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3">
-              <span className="w-[120px] shrink-0 text-[13px] font-semibold text-slate-300">
-                {CAST[line.speaker]?.short ?? line.speaker}
-              </span>
-              <span className="text-[13px] leading-5 text-slate-400">{stripCues(line.text)}</span>
-            </div>
-          ))}
+      {!props.hideUpNext && (
+        <div>
+          <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.14em] text-slate-500">Up next</p>
+          <div className="space-y-2">
+            {props.upNext.length === 0 && (
+              <p className="rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-[13px] text-slate-500">
+                No further lines.
+              </p>
+            )}
+            {props.upNext.map(line => (
+              <div key={line.id} className="flex gap-3 rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3">
+                <span className="w-[120px] shrink-0 text-[13px] font-semibold text-slate-300">
+                  {CAST[line.speaker]?.short ?? line.speaker}
+                </span>
+                <span className="text-[13px] leading-5 text-slate-400">{stripCues(line.text)}</span>
+              </div>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

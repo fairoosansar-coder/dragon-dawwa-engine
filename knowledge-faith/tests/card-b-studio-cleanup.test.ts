@@ -19,9 +19,12 @@ describe('Card B studio cleanup (DD-240)', () => {
 
   it('keeps a single Card B Live Acoustic Stage (no duplicate Roundtable player)', () => {
     assert.match(pack, /studio-pack-card-roundtable/);
-    assert.match(pack, /SevenAgentLiveStudioStage/);
+    assert.match(pack, /RoundtableStage/);
+    assert.match(pack, /variant="pack"/);
+    assert.equal(pack.includes('SevenAgentLiveStudioStage'), false);
     // Board transcript section must NOT remount the Live Stage or a second Play-all mix control.
     assert.equal(board.includes('SevenAgentLiveStudioStage'), false);
+    assert.equal(board.includes('RoundtableStage'), false);
     assert.equal(board.includes('roundtable-play-all-btn'), false);
     assert.match(board, /seven-agent-roundtable-studio/);
     assert.match(board, /Live studio playback is on Card B above/);

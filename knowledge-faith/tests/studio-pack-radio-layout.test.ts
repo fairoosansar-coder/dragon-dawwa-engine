@@ -18,9 +18,11 @@ describe('Studio Pack radio layout (DD-245)', () => {
     const bayan = pack.indexOf('data-testid="studio-pack-card-bayan"');
     assert.ok(rt >= 0 && bayan >= 0);
     assert.ok(rt < bayan, 'Roundtable Card B must render above Bayan Card A');
-    assert.match(pack, /SevenAgentLiveStudioStage/);
+    assert.match(pack, /RoundtableStage/);
+    assert.match(pack, /variant="pack"/);
+    assert.equal(pack.includes('SevenAgentLiveStudioStage'), false);
     // Stage lives inside Card B body (under header, with controls beneath orbs).
-    const stage = pack.indexOf('<SevenAgentLiveStudioStage');
+    const stage = pack.indexOf('<RoundtableStage');
     const rtBody = pack.indexOf('studio-pack-roundtable-body');
     const rtPlay = pack.indexOf('roundtable-studio-play-btn');
     assert.ok(stage > rtBody && stage < rtPlay);
