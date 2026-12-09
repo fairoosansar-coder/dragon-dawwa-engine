@@ -3,7 +3,10 @@
  *
  * Never attaches MediaElementSource / AnalyserNode to the shared recitation
  * HTMLAudioElement (see lib/audio.ts). Instead mirrors the shared element's
- * currentSrc onto a private muted <audio> that owns the Web Audio graph.
+ * currentSrc onto a private <audio> that owns the Web Audio graph.
+ *
+ * The mirror element stays unmuted so MediaElementSource feeds real samples
+ * into the AnalyserNode; speaker silence comes from a GainNode at 0.
  *
  * One AudioContext for the whole studio — Card A/B may mount multiple
  * LiveFrequencyBars (desktop + phone), so consumers are ref-counted.
@@ -33,8 +36,11 @@ function ensureGraph(): Graph | null {
   const el = new Audio();
   el.crossOrigin = 'anonymous';
   el.preload = 'auto';
-  el.muted = true;
-  el.volume = 0;
+  // Unmuted + full volume so createMediaElementSource receives real samples.
+  // Audible output is silenced only via the GainNode below (never el.muted /
+  // el.volume — those scale the analyser input to zero in Chromium).
+  el.muted = false;
+  el.volume = 1;
   const ctx = new Ctx();
   const source = ctx.createMediaElementSource(el);
   const analyser = ctx.createAnalyser();
@@ -51,6 +57,51 @@ function ensureGraph(): Graph | null {
 
 function pauseMirror(): void {
   if (graph && !graph.el.paused) graph.el.pause();
+}
+
+/** Keep mirror src / rate / time / play state aligned with shared LBL audio. */
+function syncMirrorFromShared(shared: HTMLAudioElement, g: Graph): void {
+  const src = shared.currentSrc || shared.src || '';
+  if (!src) {
+    pauseMirror();
+    return;
+  }
+
+  if (src !== lastSrc) {
+    lastSrc = src;
+    try {
+      g.el.src = src;
+    } catch {
+      return;
+    }
+  }
+
+  // Match studio speed — otherwise the mirror drifts past the 0.35s seek window.
+  try {
+    const rate = Number.isFinite(shared.playbackRate) && shared.playbackRate > 0
+      ? shared.playbackRate
+      : 1;
+    if (g.el.playbackRate !== rate) g.el.playbackRate = rate;
+  } catch {
+    /* ignore */
+  }
+
+  try {
+    const drift = Math.abs((g.el.currentTime || 0) - (shared.currentTime || 0));
+    if (drift > 0.35 && Number.isFinite(shared.currentTime)) {
+      g.el.currentTime = Math.max(0, shared.currentTime);
+    }
+  } catch {
+    /* seek races while loading */
+  }
+
+  if (!shared.paused && g.el.paused) {
+    void g.el.play().catch(() => {
+      /* autoplay / decode races — analyser falls back to idle bars */
+    });
+  } else if (shared.paused && !g.el.paused) {
+    g.el.pause();
+  }
 }
 
 /**
@@ -76,39 +127,7 @@ export function getStudioLblAnalyser(active: boolean): AnalyserNode | null {
   if (!g || !shared) return null;
 
   void g.ctx.resume();
-  const src = shared.currentSrc || shared.src || '';
-  if (!src) {
-    pauseMirror();
-    return g.analyser;
-  }
-
-  if (src !== lastSrc) {
-    lastSrc = src;
-    try {
-      g.el.src = src;
-    } catch {
-      return g.analyser;
-    }
-  }
-
-  // Keep the muted mirror roughly in sync with audible LBL playback.
-  try {
-    const drift = Math.abs((g.el.currentTime || 0) - (shared.currentTime || 0));
-    if (drift > 0.35 && Number.isFinite(shared.currentTime)) {
-      g.el.currentTime = Math.max(0, shared.currentTime);
-    }
-  } catch {
-    /* seek races while loading */
-  }
-
-  if (!shared.paused && g.el.paused) {
-    void g.el.play().catch(() => {
-      /* autoplay / decode races — analyser falls back to idle bars */
-    });
-  } else if (shared.paused && !g.el.paused) {
-    g.el.pause();
-  }
-
+  syncMirrorFromShared(shared, g);
   return g.analyser;
 }
 
@@ -118,28 +137,7 @@ export function peekStudioLblAnalyser(): AnalyserNode | null {
   const shared = getSharedAudioElement();
   if (!shared) return graph.analyser;
   void graph.ctx.resume();
-  const src = shared.currentSrc || shared.src || '';
-  if (src && src !== lastSrc) {
-    lastSrc = src;
-    try {
-      graph.el.src = src;
-    } catch {
-      return graph.analyser;
-    }
-  }
-  try {
-    const drift = Math.abs((graph.el.currentTime || 0) - (shared.currentTime || 0));
-    if (drift > 0.35 && Number.isFinite(shared.currentTime)) {
-      graph.el.currentTime = Math.max(0, shared.currentTime);
-    }
-  } catch {
-    /* ignore */
-  }
-  if (!shared.paused && graph.el.paused) {
-    void graph.el.play().catch(() => {});
-  } else if (shared.paused && !graph.el.paused) {
-    graph.el.pause();
-  }
+  syncMirrorFromShared(shared, graph);
   return graph.analyser;
 }
 

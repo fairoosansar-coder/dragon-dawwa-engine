@@ -77,6 +77,10 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(analyser, /createMediaElementSource/);
     assert.match(analyser, /Never attaches MediaElementSource/i);
     assert.match(analyser, /consumers/);
+    assert.match(analyser, /el\.muted = false/);
+    assert.match(analyser, /el\.volume = 1/);
+    assert.match(analyser, /mute\.gain\.value = 0/);
+    assert.match(analyser, /playbackRate/);
     assert.match(tele, /Math\.ceil\(\(i \* safeCount\) \/ segments\)/);
     assert.match(tele, /Math\.floor\(\(speechIndex \* segments\) \/ safeCount\)/);
   });
@@ -85,6 +89,10 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(pack, /currentLineText/);
     assert.match(pack, /bayanSpeechIndex|bayanChunkText/);
     assert.match(pack, /containsArabicScript\(bayanChunkText/);
+    // Line X of Y + scrubber use LBL chunk indices while the session is live.
+    assert.match(pack, /bayanLblActive && bayanSpeechIndex >= 0/);
+    assert.match(pack, /bayanSpeechLines\.length/);
+    assert.match(pack, /jumpToLine\(/);
   });
 
   it('Master Bayan Screenwriter craft is native 4-movement 700–1000 words @ 0.72', () => {

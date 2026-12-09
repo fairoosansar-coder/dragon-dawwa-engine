@@ -1632,13 +1632,31 @@ export function UnifiedStudioPack({
                       lineText={bayanLineText}
                       nextLineText={bayanNextText}
                       speechIndex={
-                        activeCard === 'bayan' || bayanLblActive
-                          ? Math.max(0, activeTurn)
-                          : -1
+                        bayanLblActive && bayanSpeechIndex >= 0
+                          ? bayanSpeechIndex
+                          : activeCard === 'bayan' || bayanLblActive
+                            ? Math.max(0, activeTurn)
+                            : -1
                       }
-                      speechCount={bayanSegments.length}
+                      speechCount={
+                        bayanLblActive && bayanSpeechLines.length > 0
+                          ? bayanSpeechLines.length
+                          : bayanSegments.length
+                      }
                       isPlaying={bayanIsPlaying}
                       onSeekIndex={index => {
+                        // Timeline scrubber follows LBL speech chunks while session is live.
+                        if (
+                          bayanLblActive
+                          && lineTts.sessionId === bayanSessionId
+                          && bayanSpeechLines.length > 0
+                        ) {
+                          claimLblOwnership(bayanSessionId, { resume: true });
+                          void lineTts.jumpToLine(
+                            Math.max(0, Math.min(index, bayanSpeechLines.length - 1)),
+                          );
+                          return;
+                        }
                         void requestMix('bayan', index, { chapterSeek: true });
                       }}
                       chapterPills={bayanChapterPills}
