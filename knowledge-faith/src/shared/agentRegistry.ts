@@ -132,7 +132,8 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
       gradient: 'from-amber-200 via-orange-400 to-amber-800',
       glow: 'rgba(245, 158, 11, 0.5)',
     },
-    elevenLabsVoiceId: 'pFZP5JQG7iQjIQuC4Bku',
+    // Anika — Indian English conversational; verified TA/HI/EN (Indic pronunciation).
+    elevenLabsVoiceId: '90ipbRoKi4CpHXvKVtl0',
     elevenLabsName: 'Dr. Layla al-Kasimi',
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Aoede', fallbackVoiceName: 'en-US-Neural2-C', rate: 1.02, pitch: 0.6 },
@@ -288,7 +289,8 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
       gradient: 'from-lime-200 via-lime-500 to-green-800',
       glow: 'rgba(132, 204, 22, 0.5)',
     },
-    elevenLabsVoiceId: 'Xb7hH8MSUJpSbSDYk0k2',
+    // Madsri — warm Tamil conversational; verified TA/EN/HI (Indic pronunciation).
+    elevenLabsVoiceId: 'Z0ocGS7BSRxFSMhV00nB',
     elevenLabsName: 'Dr. Amina al-Kindi',
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Kore', fallbackVoiceName: 'en-US-Neural2-F', rate: 1.01, pitch: 0.7 },
@@ -327,7 +329,8 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
       gradient: 'from-cyan-200 via-teal-400 to-slate-600',
       glow: 'rgba(45, 212, 191, 0.5)',
     },
-    elevenLabsVoiceId: 'EXAVITQu4vr4xnSDxMaL',
+    // Kanika — Indic narrative; verified HI/TA/EN (Indic pronunciation).
+    elevenLabsVoiceId: 'XcWoPxj7pwnIgM3dQnWv',
     elevenLabsName: 'Dr. Zainab al-Mubarak',
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Zephyr', fallbackVoiceName: 'en-US-Neural2-E', rate: 0.99, pitch: 0.1 },
