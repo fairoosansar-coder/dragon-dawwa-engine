@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  compactPackSeatCaption,
   packSeatsMatchStudioOrder,
   packSpeakerMeta,
   resolveCastKey,
   roundtableTurnsToScriptLines,
+  stripRoleParenthetical,
   studioOrbState,
 } from '../src/components/research/studioStageAdapter.ts';
 import { PACK_SEATED_CAST } from '../src/components/roundtable/cast.ts';
@@ -96,7 +98,31 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
       stage,
       /orbState === 'speaking' && speakerDisplayName[\s\S]{0,80}is speaking/,
     );
+    assert.match(stage, /orbState === 'preparing'/);
+    assert.match(stage, /Preparing broadcast|Preparing \$\{/);
     assert.match(stage, /Roundtable idle/);
     assert.match(stage, /Broadcast paused/);
+  });
+
+  it('compacts pack seat captions and strips Host parentheticals in EN/TA/SI', () => {
+    assert.equal(stripRoleParenthetical('Brother Feroz (Host)'), 'Brother Feroz');
+    assert.equal(
+      stripRoleParenthetical('சகோதரர் ஃபெரோஸ் (தொகுப்பாளர்)'),
+      'சகோதரர் ஃபெரோஸ்',
+    );
+    assert.equal(
+      stripRoleParenthetical('සහෝදර ෆෙරෝස් (සත්කාරක)'),
+      'සහෝදර ෆෙරෝස්',
+    );
+    assert.equal(compactPackSeatCaption('Host', 'en'), 'Br. Feroz');
+    assert.equal(compactPackSeatCaption('Dr. Layla al-Kasimi', 'en'), 'Dr. Layla');
+    const hostTa = compactPackSeatCaption('Host', 'ta');
+    assert.equal(hostTa.includes('தொகுப்பாளர்'), false);
+    assert.equal(hostTa.includes('('), false);
+    const hostSi = compactPackSeatCaption('Host', 'si');
+    assert.equal(hostSi.includes('සත්කාරක'), false);
+    assert.equal(hostSi.includes('('), false);
+    const stage = read('src/components/roundtable/RoundtableStage.tsx');
+    assert.match(stage, /truncate/);
   });
 });

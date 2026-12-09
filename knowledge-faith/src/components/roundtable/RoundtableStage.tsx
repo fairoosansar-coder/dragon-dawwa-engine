@@ -92,10 +92,14 @@ export function RoundtableStage(props: RoundtableStageProps) {
     return () => ro.disconnect();
   }, []);
 
-  // Only claim “is speaking” while audio is actually speaking with an active seat.
+  // Distinguish preparing from idle so loading audio is not announced as idle.
   const speakerLabel =
     orbState === 'speaking' && speakerDisplayName
       ? `${speakerDisplayName} is speaking`
+      : orbState === 'preparing'
+        ? speakerDisplayName
+          ? `Preparing ${speakerDisplayName}`
+          : 'Preparing broadcast'
       : orbState === 'paused'
         ? 'Broadcast paused'
         : 'Roundtable idle';
@@ -413,11 +417,11 @@ function StageCanvas(props: {
         const seatName = registry?.short ?? persona.short;
         const seatRole = registry?.role ?? persona.role;
         const seatIcon = registry?.icon ?? persona.icon;
-        const btnW = compact ? (seatCount > 6 ? 72 : 88) : 160;
+        const btnW = compact ? (seatCount > 6 ? 64 : 88) : 160;
         return (
           <div
             key={key}
-            className={`rt-seat absolute flex flex-col items-center ${on ? 'is-on' : ''}`}
+            className={`rt-seat absolute flex flex-col items-center overflow-visible ${on ? 'is-on' : ''}`}
             data-seat-key={key}
             style={{
               width: btnW,
@@ -429,7 +433,7 @@ function StageCanvas(props: {
               type="button"
               aria-label={`${registry?.name ?? persona.name}, ${seatRole}`}
               onClick={() => onJumpToSpeaker(key)}
-              className="group flex flex-col items-center"
+              className="group flex w-full max-w-full flex-col items-center overflow-hidden"
             >
               <span
                 className={`rt-disc flex items-center justify-center rounded-full border-[1.5px] border-slate-700 bg-[var(--surface-panel)] ${
@@ -439,12 +443,16 @@ function StageCanvas(props: {
               >
                 <StudioIcon name={seatIcon} size={icon} />
               </span>
-              <span className={`rt-name mt-1 text-center font-semibold text-slate-300 ${compact ? 'text-[10px] leading-tight' : 'text-[13px]'}`}>
+              <span
+                className={`rt-name mt-1 max-w-full truncate text-center font-semibold text-slate-300 ${compact ? 'px-0.5 text-[9px] leading-none' : 'text-[13px]'}`}
+                title={registry?.name ?? persona.name}
+              >
                 {seatName}
               </span>
               {registry ? (
                 <span
-                  className={`mt-0.5 text-center text-slate-400 ${compact ? 'max-w-[4.5rem] text-[8px] leading-tight' : 'text-[11px]'}`}
+                  className={`mt-0.5 max-w-full truncate text-center text-slate-400 ${compact ? 'px-0.5 text-[7px] leading-none' : 'text-[11px]'}`}
+                  title={seatRole}
                 >
                   {seatRole}
                 </span>

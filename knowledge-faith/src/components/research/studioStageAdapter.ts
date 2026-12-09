@@ -54,13 +54,41 @@ export function packSeatsMatchStudioOrder(): boolean {
   );
 }
 
+/** Strip trailing role parentheticals — EN `(Host)`, TA `(தொகுப்பாளர்)`, SI `(සත්කාරක)`, etc. */
+export function stripRoleParenthetical(name: string): string {
+  return String(name ?? '')
+    .replace(/\s*[\(（][^\)）]*[\)）]\s*$/u, '')
+    .trim();
+}
+
+/** Compact 8-seat ring caption: readable EN/TA/SI without wrapping into the orb. */
+export function compactPackSeatCaption(
+  castKey: CastKey,
+  lang: Lang = 'en',
+): string {
+  const dossier = CAST[castKey];
+  if (lang === 'en') return dossier.short;
+  const studioId = studioIdForCastKey(castKey);
+  const entry = studioId ? AGENT_REGISTRY[studioId] : null;
+  const localized = stripRoleParenthetical(
+    entry?.personaLocalized?.[lang]
+      || entry?.personaLocalized?.en
+      || entry?.name
+      || dossier.short,
+  );
+  const parts = localized.split(/\s+/).filter(Boolean);
+  // Honorific + given name (e.g. டாக்டர் லய்லா / ආචාර්ය ලයිලා) stays readable.
+  if (parts.length <= 2) return localized || dossier.short;
+  return parts.slice(0, 2).join(' ') || dossier.short;
+}
+
 /** Card B speaker panel / seat labels from AGENT_REGISTRY (not dossier CAST disciplines). */
 export function packSpeakerMeta(
   castKey: CastKey | null,
   lang: Lang = 'en',
 ): {
   name: string;
-  /** Visible seat caption — scholar short name, never agent numbers 01–07. */
+  /** Visible seat caption — compact scholar name, never agent numbers 01–07. */
   short: string;
   role: string;
   /** Empty when idle/waiting so the panel does not advertise a voice. */
@@ -79,15 +107,15 @@ export function packSpeakerMeta(
   const studioId = studioIdForCastKey(castKey);
   const entry = studioId ? AGENT_REGISTRY[studioId] : null;
   const dossier = CAST[castKey];
-  const localizedName =
+  const localizedName = stripRoleParenthetical(
     entry?.personaLocalized?.[lang]
-    || entry?.personaLocalized?.en
-    || entry?.name
-    || dossier.name;
+      || entry?.personaLocalized?.en
+      || entry?.name
+      || dossier.name,
+  );
   return {
-    name: localizedName,
-    // Seat caption = scholar name (localized), never agent numbers 01–07.
-    short: localizedName.replace(/\s*\(Host\)\s*$/i, '').trim() || dossier.short,
+    name: localizedName || dossier.name,
+    short: compactPackSeatCaption(castKey, lang),
     role: entry?.titles[lang] ?? entry?.titles.en ?? dossier.role,
     // Card B Play is ElevenLabs LBL — never advertise Gemini dossier voices here.
     voiceLabel: entry?.elevenLabsName ?? 'ElevenLabs',
