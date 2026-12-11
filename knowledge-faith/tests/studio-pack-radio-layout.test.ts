@@ -61,9 +61,10 @@ describe('Studio Pack radio layout (DD-245)', () => {
     );
     assert.match(premix, /bedDb:\s*-19/);
     assert.match(premix, /chimeDb:\s*-15/);
-    assert.match(premix, /rt-premix-v14-continuous-hum-bed/);
-    // Closing handoff: duck full-episode bed into closing-hum (no double stack).
+    assert.match(premix, /rt-premix-v15-closing-hum-tail/);
+    // Closing handoff: duck full-episode bed into end-of-speech closing-hum only.
     assert.match(mix, /closing-hum/);
     assert.match(mix, /closingHumDelaySec/);
+    assert.match(mix, /speechDuration - Math\.min\(cueDur, 4\)/);
   });
 });

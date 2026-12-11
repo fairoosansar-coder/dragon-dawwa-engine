@@ -230,12 +230,34 @@ describe('ffmpeg mix tools', () => {
 
   it('ducks full-episode opening-hum when closing-hum is also placed', async () => {
     assert.equal(ffmpegAvailable(), true);
-    const clips = Array.from({ length: 4 }, (_, i) => ({
-      lineId: `rt:${i}`,
-      speaker: `Speaker ${i}`,
-      audioBase64: stereoToneWavBase64(0.9, 180 + i * 15),
-      mimeType: 'audio/wav',
-    }));
+    // Long final turn (>4s) — closing-hum must NOT anchor at last-turn start
+    // (beforeLineId), or the bed handoff would silence atmosphere mid-closing.
+    const clips = [
+      {
+        lineId: 'rt:0',
+        speaker: 'Speaker 0',
+        audioBase64: stereoToneWavBase64(0.7, 180),
+        mimeType: 'audio/wav',
+      },
+      {
+        lineId: 'rt:1',
+        speaker: 'Speaker 1',
+        audioBase64: stereoToneWavBase64(0.7, 200),
+        mimeType: 'audio/wav',
+      },
+      {
+        lineId: 'rt:2',
+        speaker: 'Speaker 2',
+        audioBase64: stereoToneWavBase64(0.7, 220),
+        mimeType: 'audio/wav',
+      },
+      {
+        lineId: 'rt:3',
+        speaker: 'Speaker 3',
+        audioBase64: stereoToneWavBase64(5.2, 240),
+        mimeType: 'audio/wav',
+      },
+    ];
     const mix = await mixComparativeEpisode({
       clips,
       gapMs: 300,
@@ -271,6 +293,39 @@ describe('ffmpeg mix tools', () => {
     );
     assert.equal(mix.cuesUsed.some(c => c.id.includes('opening-hum')), true);
     assert.equal(mix.cuesUsed.some(c => c.id.includes('closing-hum')), true);
+
+    const last = mix.speechTimings.at(-1)!;
+    const midClosing = last.offsetSec + Math.min(2.0, last.durationSec * 0.4);
+    assert.ok(
+      midClosing > last.offsetSec + 0.5,
+      `mid-closing probe should sit after last-turn start (${midClosing})`,
+    );
+    // Opening bed must still be audible mid-closing speech (before end-tail handoff).
+    const dir = mkdtempSync(path.join(tmpdir(), 'dd-bed-closing-'));
+    try {
+      const master = path.join(dir, 'master.mp3');
+      const slice = path.join(dir, 'mid-closing.wav');
+      writeFileSync(master, Buffer.from(mix.audioBase64!, 'base64'));
+      const cut = await runFfmpeg([
+        '-i', master,
+        '-ss', String(midClosing),
+        '-t', '0.12',
+        '-ac', '1',
+        '-ar', '44100',
+        '-c:a', 'pcm_s16le',
+        slice,
+      ]);
+      assert.equal(cut.code, 0, cut.stderr.slice(0, 160));
+      const pcm = readFileSync(slice);
+      let peak = 0;
+      for (let i = 44; i + 1 < pcm.length; i += 2) {
+        const sample = Math.abs(pcm.readInt16LE(i));
+        if (sample > peak) peak = sample;
+      }
+      assert.ok(peak > 80, `expected audible bed mid-closing speech, peak=${peak}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('does not full-loop comparative cue:music:opening-hum', async () => {

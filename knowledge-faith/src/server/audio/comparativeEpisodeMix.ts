@@ -610,6 +610,12 @@ export async function mixComparativeEpisode(input: {
       if (fullBed) {
         // Continuous bed starts with the episode (covers gaps between turns).
         delaySec = 0;
+      } else if (cue.type === 'music' && cue.id.includes('closing-hum')) {
+        // Outro swell near the *end* of speech — never the start of lastId.
+        // Long closing turns must keep the full-episode bed under the whole sign-off;
+        // beforeLineId=lastId would otherwise place this cue mid-closing and starve
+        // the remainder once the opening bed hands off.
+        delaySec = Math.max(0, speechDuration - Math.min(cueDur, 4));
       } else if (cue.beforeLineId && lineIdToOffset.has(cue.beforeLineId)) {
         delaySec = lineIdToOffset.get(cue.beforeLineId)!;
       } else if (cue.actId === 'closing') {
@@ -632,13 +638,19 @@ export async function mixComparativeEpisode(input: {
       });
     }
 
-    // When closing-hum is present, duck the full-episode bed into it so both
-    // vocal/duff layers do not double-stack awkwardly under the outro.
+    // When closing-hum is present, duck the full-episode bed into the *tail*
+    // outro window only — never at last-turn start (that killed bed mid-closing).
     const closingHum = placed.find(
       c => c.type === 'music' && c.id.includes('closing-hum') && !c.fullBed,
     );
-    const closingHumDelaySec =
+    const closingHumPlacedSec =
       typeof closingHum?.delayMs === 'number' ? closingHum.delayMs / 1000 : undefined;
+    const closingHumTailSec = Math.min(closingHum?.durationSec ?? 4, 4);
+    // Prefer end-of-speech handoff even if a stale cue somehow lands earlier.
+    const closingHumDelaySec =
+      typeof closingHumPlacedSec === 'number'
+        ? Math.max(closingHumPlacedSec, speechDuration - closingHumTailSec)
+        : undefined;
 
     // Loudness-normalize speech first with soft fallbacks (never abort on short-clip loudnorm).
     const speechNorm = path.join(work, 'speech-norm.wav');
