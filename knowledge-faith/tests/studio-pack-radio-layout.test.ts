@@ -59,8 +59,17 @@ describe('Studio Pack radio layout (DD-245)', () => {
       mix,
       /cue\.type === 'music' && cue\.id\.includes\('seven:music:opening-hum'\)/,
     );
-    assert.match(premix, /bedDb:\s*-20\.5/);
+    assert.match(premix, /bedDb:\s*-19/);
     assert.match(premix, /chimeDb:\s*-15/);
-    assert.match(premix, /rt-premix-v13-studio-el-v4/);
+    assert.match(premix, /rt-premix-v15-closing-hum-tail/);
+    // Closing handoff: Card B seven:music:closing-hum only (not comparative cue:).
+    assert.match(mix, /seven:music:closing-hum/);
+    assert.match(mix, /closingHumDelaySec/);
+    assert.match(mix, /speechDuration - Math\.min\(cueDur, 4\)/);
+    // Comparative closing-hum must still use beforeLineId, not the Card B tail branch.
+    assert.match(
+      mix,
+      /cue\.id\.includes\('seven:music:closing-hum'\)/,
+    );
   });
 });

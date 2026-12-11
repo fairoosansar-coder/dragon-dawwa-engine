@@ -107,7 +107,7 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     const native = read('src/server/nativeRoundtable.ts');
     assert.match(premix, /normalizeTextForTts/);
     assert.match(premix, /synthesizeArabicVerseClip/);
-    assert.match(premix, /bedDb:\s*-20\.5/);
+    assert.match(premix, /bedDb:\s*-19/);
     assert.match(bayanPkg, /mapWithConcurrency/);
     assert.match(bayanPkg, /synthesizeArabicVerseClip/);
     assert.match(bayanPkg, /normalizeTextForTts/);

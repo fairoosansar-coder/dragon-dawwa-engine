@@ -75,7 +75,7 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.match(server, /buildClassicRoundtablePremix/);
     assert.match(server, /RoundtableMixCancelledError/);
     assert.match(jobs, /scheduleRoundtablePremix/);
-    assert.match(premix, /bedDb:\s*-20\.5/);
+    assert.match(premix, /bedDb:\s*-19/);
     assert.match(premix, /Promise\.all|mapWithConcurrency/);
     assert.match(premix, /inflightPremix|join-inflight/);
     assert.match(premix, /voiceSettingsFingerprint|PREMIX_CACHE_VERSION/);

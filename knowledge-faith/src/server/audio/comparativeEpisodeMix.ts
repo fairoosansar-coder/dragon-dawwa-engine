@@ -315,15 +315,16 @@ async function normalizeSpeechLoudness(
 /**
  * Mix speech clips with optional SFX/music cues.
  * Music/ambient is ducked under speech and emphasized at opening/closing.
- * Optional bedDb / chimeDb / gapMs let classic roundtable match Bayan (−20.5 / −15).
+ * Optional bedDb / chimeDb / gapMs let classic roundtable stay under speech (−19 / −15).
  * Opening music beds are stream_loop'd across the full speech duration so the
  * ambient channel never cuts mid-episode (radio continuity under turns + gaps).
+ * When closing-hum is present, the full-episode bed ducks into it (no double stack).
  */
 export async function mixComparativeEpisode(input: {
   clips: MixSpeechClip[];
   cues?: readonly ComparativeStudioCue[];
   signal?: AbortSignal;
-  /** Ambient / vocal-duff bed level in dB (default ≈ −19). Classic roundtable uses −21. */
+  /** Ambient / vocal-duff bed level in dB (default ≈ −19). Classic roundtable uses −19. */
   bedDb?: number;
   /** Transition chime / foley level in dB (default ≈ −14). Classic roundtable uses −15. */
   chimeDb?: number;
@@ -535,6 +536,7 @@ export async function mixComparativeEpisode(input: {
     // Full-episode music beds are stream_loop'd so the radio bed never dies mid-show
     // (sound-gen clips max ~22s; Bayan uses the same pattern).
     type PlacedCue = {
+      id: string;
       file: string;
       delayMs: number;
       type: 'sfx' | 'music';
@@ -608,6 +610,16 @@ export async function mixComparativeEpisode(input: {
       if (fullBed) {
         // Continuous bed starts with the episode (covers gaps between turns).
         delaySec = 0;
+      } else if (
+        cue.type === 'music'
+        && cue.id.includes('seven:music:closing-hum')
+      ) {
+        // Card B only: outro swell near the *end* of speech — never lastId start.
+        // Comparative `cue:music:closing-hum` keeps beforeLineId placement below.
+        // Long closing turns must keep the full-episode bed under the whole sign-off;
+        // beforeLineId=lastId would otherwise place this cue mid-closing and starve
+        // the remainder once the opening bed hands off.
+        delaySec = Math.max(0, speechDuration - Math.min(cueDur, 4));
       } else if (cue.beforeLineId && lineIdToOffset.has(cue.beforeLineId)) {
         delaySec = lineIdToOffset.get(cue.beforeLineId)!;
       } else if (cue.actId === 'closing') {
@@ -619,15 +631,34 @@ export async function mixComparativeEpisode(input: {
       }
 
       placed.push({
+        id: cue.id,
         file: placedFile,
         delayMs: Math.round(delaySec * 1000),
         type: cue.type,
-        // Ambient bed / transition chime levels (classic roundtable: −21 / −15).
+        // Ambient bed / transition chime levels (classic roundtable: −19 / −15).
         volume: cue.type === 'music' ? bedVolume : chimeVolume,
         durationSec: cueDur,
         fullBed,
       });
     }
+
+    // Card B only: when seven:music:closing-hum is present, duck the full-episode
+    // bed into the *tail* outro window — never at last-turn start.
+    // Do not match comparative cue:music:closing-hum.
+    const closingHum = placed.find(
+      c =>
+        c.type === 'music'
+        && c.id.includes('seven:music:closing-hum')
+        && !c.fullBed,
+    );
+    const closingHumPlacedSec =
+      typeof closingHum?.delayMs === 'number' ? closingHum.delayMs / 1000 : undefined;
+    const closingHumTailSec = Math.min(closingHum?.durationSec ?? 4, 4);
+    // Prefer end-of-speech handoff even if a stale cue somehow lands earlier.
+    const closingHumDelaySec =
+      typeof closingHumPlacedSec === 'number'
+        ? Math.max(closingHumPlacedSec, speechDuration - closingHumTailSec)
+        : undefined;
 
     // Loudness-normalize speech first with soft fallbacks (never abort on short-clip loudnorm).
     const speechNorm = path.join(work, 'speech-norm.wav');
@@ -647,8 +678,21 @@ export async function mixComparativeEpisode(input: {
       if (cue.fullBed) {
         // Episode-length fade so bed never cuts mid-speech (radio channel under dialogue).
         const fadeIn = Math.min(3.5, Math.max(1.2, cue.durationSec * 0.04));
-        const fadeOut = Math.min(4, Math.max(1.5, cue.durationSec * 0.05));
-        const fadeOutStart = Math.max(fadeIn + 0.1, cue.durationSec - fadeOut);
+        let fadeOut = Math.min(4, Math.max(1.5, cue.durationSec * 0.05));
+        let fadeOutStart = Math.max(fadeIn + 0.1, cue.durationSec - fadeOut);
+        // Hand off into closing-hum: start ducking ~0.6s before the outro swell.
+        if (
+          typeof closingHumDelaySec === 'number'
+          && closingHumDelaySec > fadeIn + 0.8
+          && closingHumDelaySec < cue.durationSec - 0.4
+        ) {
+          fadeOut = Math.min(2.8, Math.max(1.6, (closingHum?.durationSec ?? 4) * 0.55));
+          fadeOutStart = Math.max(fadeIn + 0.1, closingHumDelaySec - 0.6);
+          // Keep fade inside the bed timeline if the outro sits near the end.
+          if (fadeOutStart + fadeOut > cue.durationSec) {
+            fadeOut = Math.max(0.8, cue.durationSec - fadeOutStart);
+          }
+        }
         filterParts.push(
           `[${inputIdx}:a]volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)}[${label}]`,
         );

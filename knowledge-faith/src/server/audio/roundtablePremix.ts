@@ -1,7 +1,7 @@
 /**
  * Card B Roundtable parallel Google TTS + ffmpeg premix cache.
  * Synthesizes clips with concurrency ~5, masters one continuous MP3
- * (−16 LUFS speech, −20.5 dB cached duff/vocal bed, −15 dB chapter chimes).
+ * (−16 LUFS speech, −19 dB continuous a cappella hum/duff bed, −15 dB chapter chimes).
  * Arabic script blocks → dedicated ar-XA clips before vernacular translation.
  */
 
@@ -61,7 +61,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / model / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v13-studio-el-v4';
+const PREMIX_CACHE_VERSION = 'rt-premix-v15-closing-hum-tail';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -132,9 +132,10 @@ export function roundtableScriptDigest(
         `provider=${provider}`,
         // Fingerprint studio EL model so eleven_v3 → eleven_v4 (etc.) cannot cache-hit.
         `elModel=${ELEVENLABS_STUDIO_MODEL_ID}`,
-        'bed=-20.5',
+        'bed=-19',
         'chime=-15',
         'gap=280',
+        'closing-hum-tail-handoff',
         'ar-xa+normalizer',
         voices,
         body,
@@ -366,12 +367,13 @@ async function buildClassicRoundtablePremixUncached(input: {
   );
 
   assertNotCancelled();
-  // Card B mastering: −16 LUFS speech, −20.5 dB vocal/duff bed, −15 dB chapter chimes.
+  // Card B mastering: −16 LUFS speech, −19 dB continuous hum/duff bed, −15 dB chapter chimes.
+  // Opening-hum loops under all acts; mixer ducks it into closing-hum to avoid stacking.
   const mix = await mixComparativeEpisode({
     clips,
     cues,
     signal: input.signal,
-    bedDb: -20.5,
+    bedDb: -19,
     chimeDb: -15,
     gapMs: 280,
   });
