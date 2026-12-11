@@ -1,7 +1,7 @@
 /**
  * Non-fixture Bayan + classic roundtable mix verification.
- * Prefers live ElevenLabs eleven_v3 for Tamil when ELEVENLABS_API_KEY is present.
- * Reports SI provider (google si-LK vs eleven_v3 fallback) and ffprobe RMS for bed/chimes.
+ * Prefers live ElevenLabs eleven_v4 for Tamil when ELEVENLABS_API_KEY is present.
+ * Reports SI provider (google si-LK vs eleven_v4 fallback) and ffprobe RMS for bed/chimes.
  */
 import { writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -44,7 +44,7 @@ const taRoute = bayanTtsRouteSummary('ta');
 const siRoute = bayanTtsRouteSummary('si');
 console.log('TTS routes:', { ta: taRoute, si: siRoute });
 
-// Card A — short Tamil meditative Bayan (live eleven_v3 when keyed).
+// Card A — short Tamil meditative Bayan (live eleven_v4 when keyed).
 const bayan = await buildMeditativeBayanPackage({
   lang: 'ta',
   islamicBayan: {

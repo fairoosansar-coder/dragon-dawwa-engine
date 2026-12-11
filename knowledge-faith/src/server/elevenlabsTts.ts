@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   ELEVENLABS_HADITH_MODELS,
+  ELEVENLABS_STUDIO_MODEL_ID,
   HADITH_VOICE_PROFILES,
   resolveHadithVoiceProfile,
   type HadithPlaybackSpeed,
@@ -329,7 +330,9 @@ export async function synthesizeRegistryElevenLabsVoice(input: {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
   const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
-  const preserveDeliveryTags = /eleven_v3/i.test(modelId || 'eleven_v3');
+  const requestedModel = modelId || ELEVENLABS_STUDIO_MODEL_ID;
+  // Audio tags are an eleven_v3 feature — strip them on eleven_v4 / other models.
+  const preserveDeliveryTags = /eleven_v3/i.test(requestedModel);
   const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
   if (!cleaned) return null;
   const lang = normalizeHadithSpeechLang(input.lang);
@@ -339,7 +342,7 @@ export async function synthesizeRegistryElevenLabsVoice(input: {
     'yusuf',
     lang,
     speed,
-    modelId || 'eleven_v3',
+    requestedModel,
     undefined,
     voiceId,
     input.signal,
@@ -523,7 +526,7 @@ export async function synthesizeHadithVoice(input: {
   // Include speaker + Gemini fallback voice so tradition desks that share an
   // ElevenLabs ID (Buddhism/Christianity/Hinduism) never replay each other's cache.
   const cacheIdentity = sevenAgentRegistryVoice
-    ? `7agent:${sevenAgentRegistryVoice}:${input.speaker ?? ''}:${input.modelId || 'eleven_v3'}`
+    ? `7agent:${sevenAgentRegistryVoice}:${input.speaker ?? ''}:${input.modelId || ELEVENLABS_STUDIO_MODEL_ID}`
     : comparativeCast
       ? `cmp:${comparativeCast.role}:${comparativeCast.elevenLabsVoiceId}:${input.speaker ?? ''}:${comparativeCast.geminiVoice}`
       : speakerVoice
@@ -559,14 +562,14 @@ export async function synthesizeHadithVoice(input: {
     return entry;
   }
 
-  // Card B / 7-agent Listen: canonical registry voice_id via eleven_v3 (same as studio-mix).
+  // Card B / 7-agent Listen: canonical registry voice_id via eleven_v4 (same as studio-mix).
   if (sevenAgentRegistryVoice) {
     const elevenAgent = await synthesizeWithElevenLabs(
       cleaned,
       profile.id,
       lang,
       speed,
-      input.modelId || 'eleven_v3',
+      input.modelId || ELEVENLABS_STUDIO_MODEL_ID,
       undefined,
       sevenAgentRegistryVoice,
       input.signal,

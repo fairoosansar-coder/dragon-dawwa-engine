@@ -63,9 +63,9 @@ describe('Card B studio cleanup (DD-240)', () => {
     assert.equal(pack.includes("'Mix unavailable'"), false);
   });
 
-  it('wires Listen-to-This-Agent through registry eleven_v3 voice_ids', () => {
+  it('wires Listen-to-This-Agent through registry eleven_v4 voice_ids', () => {
     assert.match(lineTts, /agentRegistryEntryForSpeaker/);
-    assert.match(lineTts, /eleven_v3/);
+    assert.match(lineTts, /ELEVENLABS_STUDIO_MODEL_ID|eleven_v4/);
     assert.match(lineTts, /voiceId:\s*registryVoice\.elevenLabsVoiceId/);
     assert.match(lineTts, /comparative host/);
     assert.match(board, /listen-agent-\$\{agent\.agentNumber\}-btn/);

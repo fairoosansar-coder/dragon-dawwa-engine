@@ -254,7 +254,7 @@ describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => 
     const pack = read('src/components/research/UnifiedStudioPack.tsx');
     const elSrc = read('src/server/elevenlabsTts.ts');
     assert.match(bayanSrc, /synthesizeRegistryElevenLabsVoice/);
-    assert.match(bayanSrc, /eleven_v3/);
+    assert.match(bayanSrc, /ELEVENLABS_STUDIO_MODEL_ID|eleven_v4/);
     assert.match(bayanSrc, /BAYAN_ELEVENLABS_NARRATOR_VOICE_ID/);
     assert.match(bayanSrc, /elHash/);
     assert.match(bayanSrc, /googleHash/);

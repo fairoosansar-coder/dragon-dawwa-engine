@@ -25,6 +25,13 @@ export const ELEVENLABS_HADITH_MODELS = [
 
 export type ElevenLabsModelId = (typeof ELEVENLABS_HADITH_MODELS)[number];
 
+/**
+ * Studio Pack primary model — Card A Bayan, Card B Roundtable/podcast,
+ * and Agents 01–07 Listen all request this ElevenLabs model id first.
+ * Official API name: "Eleven v4" (`eleven_v4`). Fallbacks stay in ELEVENLABS_HADITH_MODELS.
+ */
+export const ELEVENLABS_STUDIO_MODEL_ID: ElevenLabsModelId = 'eleven_v4';
+
 export const HADITH_PLAYBACK_SPEEDS: readonly HadithPlaybackSpeed[] = [0.85, 1, 1.15] as const;
 
 export const HADITH_VOICE_PROFILES: readonly HadithVoiceProfile[] = [

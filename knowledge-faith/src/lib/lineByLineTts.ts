@@ -9,11 +9,12 @@ import {
 } from './audio.ts';
 import { agentRegistryEntryForSpeaker } from '../shared/agentRegistry.ts';
 import { geminiVoiceNameForSpeaker } from '../shared/geminiVoices.ts';
-import type {
-  HadithPlaybackSpeed,
-  HadithSpeechLang,
-  HadithTtsResponse,
-  HadithVoiceProfileId,
+import {
+  ELEVENLABS_STUDIO_MODEL_ID,
+  type HadithPlaybackSpeed,
+  type HadithSpeechLang,
+  type HadithTtsResponse,
+  type HadithVoiceProfileId,
 } from '../shared/hadithVoices.ts';
 
 /** Soft target for one TTS request; keep under API / client caps. */
@@ -265,9 +266,9 @@ async function defaultFetchLineAudio(
         lang,
         voiceProfile,
         speed,
-        // Card B / 7-agent Listen: registry eleven_v3 voice_id (same cast as studio-mix).
-        // Comparative desks keep multilingual_v2 / Gemini desk mapping.
-        modelId: speakerKey && !isComparativeDesk ? 'eleven_v3' : 'eleven_v4',
+        // Card A/B / 7-agent Listen: registry eleven_v4 (same cast as studio-mix).
+        // Comparative desks still resolve via server comparative cast → multilingual_v2 fallback chain.
+        modelId: ELEVENLABS_STUDIO_MODEL_ID,
         ...(speakerKey
           ? {
               speaker: speakerKey,

@@ -1,6 +1,6 @@
 /**
  * Canonical 7-Agent + Host registry — single source of truth for names,
- * localized titles, orb colors, ElevenLabs eleven_v3 voice_ids, and Google Cloud TTS profiles for Card B.
+ * localized titles, orb colors, ElevenLabs voice_ids (studio uses eleven_v4), and Google Cloud TTS profiles for Card B.
  * Import this everywhere so UI cards, progress strip, roundtable, and audio mixer stay 1:1.
  */
 
@@ -41,7 +41,7 @@ export interface AgentRegistryEntry {
   personaLocalized: Record<Lang, string>;
   /** Orb gradient / glow for Live Studio Stage. */
   orb: { gradient: string; glow: string };
-  /** ElevenLabs eleven_v3 voice_id. */
+  /** ElevenLabs voice_id (Card A/B + Agents synthesize with eleven_v4). */
   elevenLabsVoiceId: string;
   /** Human label for logs (scholar name — never Chris/Daniel/Bill/Sarah). */
   elevenLabsName: string;

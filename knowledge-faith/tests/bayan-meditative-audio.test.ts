@@ -110,7 +110,7 @@ describe('Classic roundtable voice cast', () => {
     const route = bayanTtsRouteSummary('en');
     assert.ok(route.primary === 'elevenlabs' || route.primary === 'google');
     if (route.primary === 'elevenlabs') {
-      assert.equal(route.model, 'eleven_v3');
+      assert.equal(route.model, 'eleven_v4');
       assert.equal(route.narrator, ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId);
     } else {
       assert.equal(route.model, bayanModelId() === 'google-cloud-tts'
