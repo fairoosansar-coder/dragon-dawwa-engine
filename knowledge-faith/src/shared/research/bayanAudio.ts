@@ -275,6 +275,65 @@ export function prepBayanElevenV3Speech(raw: string, role: BayanVoiceRole = 'nar
   return prepElevenLabsDeliverySpeech(raw, role);
 }
 
+/**
+ * Preserve author/script delivery tags + breath prosody without injecting new
+ * leading tags. Used before Arabic/vernacular split so we never create a
+ * tag-only vernacular clip ahead of an Arabic Bayan passage.
+ */
+export function prepBayanSpeechKeepingExistingTags(raw: string): string {
+  const text = cleanBayanTextKeepingExpressiveCues(raw);
+  if (!text) return '';
+  return applyBreathProsody(text);
+}
+
+/** True when speech is only allowlisted EL delivery tags (no speakable prose). */
+export function isElevenDeliveryTagsOnlySpeech(raw: string): boolean {
+  const source = String(raw || '').trim();
+  if (!source) return false;
+  const stripped = source
+    .replace(ELEVEN_AUDIO_DELIVERY_TAG_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  ELEVEN_AUDIO_DELIVERY_TAG_RE.lastIndex = 0;
+  return !stripped && ELEVEN_AUDIO_DELIVERY_TAG_RE.test(source);
+}
+
+/**
+ * After Arabic/vernacular split: fold tag-only vernacular fragments into the
+ * next vernacular part (never onto Arabic ar-XA text). Drops orphan tags when
+ * no vernacular remains — avoids empty Google TTS jobs that abort the package.
+ */
+export function coalesceSpeechPartsForSynthesis<
+  T extends { kind: 'arabic' | 'vernacular'; text: string },
+>(parts: readonly T[]): T[] {
+  const out: T[] = [];
+  let carry = '';
+  for (const part of parts) {
+    const text = String(part.text || '').trim();
+    if (!text) continue;
+    if (part.kind === 'vernacular' && isElevenDeliveryTagsOnlySpeech(text)) {
+      carry = `${carry} ${text}`.trim();
+      continue;
+    }
+    if (part.kind === 'vernacular') {
+      out.push({ ...part, text: carry ? `${carry} ${text}`.trim() : text });
+      carry = '';
+      continue;
+    }
+    // Keep Arabic free of Latin delivery tags for ar-XA.
+    out.push({ ...part, text });
+  }
+  if (carry) {
+    for (let i = out.length - 1; i >= 0; i -= 1) {
+      if (out[i]!.kind === 'vernacular') {
+        out[i] = { ...out[i]!, text: `${carry} ${out[i]!.text}`.trim() };
+        return out;
+      }
+    }
+  }
+  return out;
+}
+
 export function bayanMovementHeading(
   movementId: BayanMovementId,
   lang: Lang = 'en',
@@ -380,7 +439,8 @@ export function parseBayanDualVoiceScript(input: {
       });
     }
 
-    const narrationSpeak = prepBayanElevenV3Speech(movement.narration, 'narrator');
+    // Keep existing tags; inject new ones later at vernacular synth — not before Arabic split.
+    const narrationSpeak = prepBayanSpeechKeepingExistingTags(movement.narration);
     const narrationDisplay = cleanSpeakableBayanText(movement.narration);
     if (!narrationSpeak) continue;
     segments.push({

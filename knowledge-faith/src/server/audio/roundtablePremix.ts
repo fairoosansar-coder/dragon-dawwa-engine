@@ -11,6 +11,7 @@ import path from 'node:path';
 import { STUDIO_CAST_ORDER } from '../../shared/agentRegistry.ts';
 import { ELEVENLABS_STUDIO_MODEL_ID } from '../../shared/hadithVoices.ts';
 import type { Lang } from '../../shared/sources.ts';
+import { coalesceSpeechPartsForSynthesis } from '../../shared/research/bayanAudio.ts';
 import {
   buildGuaranteedSevenAgentStudioCues,
 } from '../../shared/research/sevenAgentStudioCues.ts';
@@ -231,9 +232,11 @@ async function buildClassicRoundtablePremixUncached(input: {
     const turn = stamped[turnIdx]!;
     const lineId = turn.id || `rt:${turnIdx}`;
     const speechParts = splitArabicAndVernacular(turn.text);
-    const parts = speechParts.length
-      ? speechParts
-      : [{ kind: 'vernacular' as const, text: turn.text }];
+    const parts = coalesceSpeechPartsForSynthesis(
+      speechParts.length
+        ? speechParts
+        : [{ kind: 'vernacular' as const, text: turn.text }],
+    );
     let clipIdx = 0;
     for (const part of parts) {
       if (part.kind === 'arabic') {
@@ -258,7 +261,8 @@ async function buildClassicRoundtablePremixUncached(input: {
       if (!chunks.length) continue;
       for (let i = 0; i < chunks.length; i++) {
         const text = String(chunks[i] || '').trim();
-        if (!text) continue;
+        // Skip tag-only remnants (Google strips tags → empty abort).
+        if (!text || !text.replace(/\[[^\]]+\]/g, ' ').replace(/\s+/g, ' ').trim()) continue;
         jobs.push({
           lineId: clipIdx === 0 ? lineId : `${lineId}#${clipIdx + 1}`,
           speaker: turn.speaker,

@@ -7,14 +7,22 @@ import {
   cleanHadithTextForSpeech,
   modelPreservesAudioDeliveryTags,
 } from '../src/server/elevenlabsTts.ts';
+import { mergeNativeTurns } from '../src/server/nativeRoundtable.ts';
+import { mergePostSynthesisTurns } from '../src/server/sevenAgentService.ts';
 import {
   cleanSpeakableBayanText,
+  coalesceSpeechPartsForSynthesis,
   ELEVEN_AUDIO_DELIVERY_TAGS,
   EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT,
+  parseBayanDualVoiceScript,
   prepBayanElevenV3Speech,
+  prepBayanSpeechKeepingExistingTags,
   prepElevenLabsDeliverySpeech,
   prepSpokenBroadcastProsody,
 } from '../src/shared/research/bayanAudio.ts';
+import { speakableTurn } from '../src/shared/research/studioDialogue.ts';
+import { splitArabicAndVernacular } from '../src/server/audio/ttsNormalizer.ts';
+import type { RoundtableTurn } from '../src/shared/sevenAgentTypes.ts';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
@@ -38,6 +46,31 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(spoken, /إِنَّ الْمُسْلِمِينَ/);
     assert.equal(/\[reverent\]/.test(cleanSpeakableBayanText(spoken)), false);
     assert.equal(/\[clears throat\]/.test(prepSpokenBroadcastProsody(spoken)), false);
+  });
+
+  it('does not create tag-only vernacular clips before Arabic Bayan passages', () => {
+    const arabicLed = 'بسم الله الرحمن الرحيم This is the meaning.';
+    const kept = prepBayanSpeechKeepingExistingTags(arabicLed);
+    assert.equal(/^\s*\[/.test(kept), false);
+    const injected = prepBayanElevenV3Speech(arabicLed, 'narrator');
+    const coalesced = coalesceSpeechPartsForSynthesis(splitArabicAndVernacular(injected));
+    assert.ok(coalesced.every(p => p.kind === 'arabic' || !/^\s*\[[^\]]+\]\s*(\[[^\]]+\]\s*)*$/.test(p.text)));
+    assert.ok(coalesced.some(p => p.kind === 'arabic'));
+    assert.ok(coalesced.some(p => p.kind === 'vernacular' && /meaning/i.test(p.text)));
+    const segments = parseBayanDualVoiceScript({
+      lang: 'en',
+      islamicBayan: {
+        openingInvocation: arabicLed,
+        quranicPropheticAnchor: 'Anchor without Arabic.',
+        fiqhHikmah: 'Hikmah without Arabic.',
+        modernForesightNaseehah: 'Closing without Arabic.',
+      },
+    });
+    const opening = segments.find(s => s.id === 'bayan:opening:narration');
+    assert.ok(opening);
+    assert.equal(/^\s*\[/.test(opening!.text), false);
+    const pkg = read('src/server/audio/bayanPackage.ts');
+    assert.match(pkg, /coalesceSpeechPartsForSynthesis/);
   });
 
   it('preserves clears throat for eleven_v4 and strips for Google/non-tag models', () => {
@@ -65,6 +98,7 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(bayan, /forEleven/);
     assert.match(bayan, /forGoogle/);
     assert.match(premix, /rt-premix-v16-el-tags-closing-hum/);
+    assert.match(premix, /coalesceSpeechPartsForSynthesis/);
   });
 
   it('script prompts instruct Host + Agents to emit allowlisted tags', () => {
@@ -80,5 +114,46 @@ describe('Expressive ElevenLabs delivery tags', () => {
       'host',
     );
     assert.match(host, /\[[a-z ]+\]/i);
+  });
+
+  it('allows allowlisted tags through speakableTurn and merge helpers', () => {
+    assert.equal(
+      speakableTurn('[thoughtful] Wait — is that in the ayah itself, or your reading of it?', 'en'),
+      true,
+    );
+    assert.equal(speakableTurn('[SFX bed] Wait.', 'en'), false);
+    const base: RoundtableTurn[] = [
+      {
+        speaker: 'Brother Feroz (Host)',
+        role: 'host',
+        text: 'Is repayment required for every gift?',
+        voiceProfile: 'noor',
+      },
+      {
+        speaker: 'Dr. Layla al-Kasimi',
+        role: 'quran',
+        text: 'The opened ayah frames gifts as trust, not debt.',
+        voiceProfile: 'tariq',
+      },
+      {
+        speaker: 'Brother Feroz (Host)',
+        role: 'host',
+        text: 'Which words in the passage make that difference?',
+        voiceProfile: 'noor',
+      },
+    ];
+    const tagged = base.map((t, i) =>
+      i === 1
+        ? { ...t, text: '[reverent] The opened ayah frames gifts as trust, not debt.' }
+        : i === 0
+          ? { ...t, text: '[thoughtful] Is repayment required for every gift?' }
+          : t,
+    );
+    assert.deepEqual(mergePostSynthesisTurns(base, tagged, 'en'), tagged);
+    assert.deepEqual(mergeNativeTurns(base, tagged, 'en'), tagged);
+    assert.equal(
+      mergeNativeTurns(base, tagged.map((t, i) => (i === 1 ? { ...t, text: '[SFX] boom' } : t)), 'en'),
+      null,
+    );
   });
 });

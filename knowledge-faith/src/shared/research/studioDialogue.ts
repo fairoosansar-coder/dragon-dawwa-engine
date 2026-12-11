@@ -1,4 +1,5 @@
 import type { Lang } from '../sources.ts';
+import { ELEVEN_AUDIO_DELIVERY_TAG_RE } from './bayanAudio.ts';
 
 export function studioDirection(lang:Lang):string {
   return [
@@ -16,7 +17,7 @@ export function studioDirection(lang:Lang):string {
     'Once per episode, let two specialists answer each other directly (Tariq↔Imran, Tariq↔Farhan, Farhan↔Amina, or Farhan↔Zainab) when the evidence warrants it. Feroz still owns the skeptical probes and never reads a checklist aloud.',
     'Each reply MUST pick up a concrete word, example, citation, or doubt in the last turn (cross-link). Let someone ask “does that really follow?” when warranted. Compact pacing — no obligatory agreement, manufactured disputes, biographies, role lectures, or re-saying section titles/headers (“Qur’an & Tafsir”, “Hadith & Sunnah”, etc.).',
     'End on a useful distinction or next step, not a recap of every speaker. Preserve qualifications, attributions, and uncertainty. Never suggest testing a poison or treating poisoning with food. Separate devotional meaning from clinical evidence.',
-    'Do not put bracketed performance instructions, speaker labels, SSML, [SFX], [MUSIC], or cue labels in spoken text — atmosphere cues are separate metadata. Spoken prosody for TTS realism: use breath pauses as ellipses (...) and em dashes (—) for conversational asides; warm commas and question marks — never invent [pause] tags.',
+    'Atmosphere [SFX]/[MUSIC]/[PAUSE]/[CUE] and speaker labels/SSML stay out of spoken text. DO embed sparse allowlisted ElevenLabs delivery tags ([thoughtful], [clears throat], [warmly], [reverent], [earnestly], [softly], [firmly], [gently], [calmly], [sighs]) — especially [reverent] before Arabic. Spoken prosody: breath ellipses (...) and em dashes (—); never invent [pause] tags.',
     lang==='ta'?'Use Pechu Tamizh / பேச்சுத் தமிழ் — dignified everyday spoken Tamil Bayan cadence, not textbook Tamil. Prefer “கொஞ்சம் யோசிச்சுப் பாருங்க…” / “அப்படியானால், அதை எப்படி புரிந்துகொள்வது?” to “மேற்கூறிய விடயத்தின் அடிப்படையில்”. Keep Arabic terms reverent (அல்லாஹ், தவக்குல், ஈமான், சுஜூத், அல்ஹம்துலில்லாஹ்). Use short clauses; explain essential Arabic or technical terms in Tamil when first used. No stock praise, English filler, ornamental jargon, or phonetic English written in Tamil script.':'',
     lang==='si'?'Use Kathā Sinhala / ස්වාභාවික කථන සිංහල — dignified everyday spoken Bayan cadence, not stiff Likhita. Short clauses; explain essential Arabic terms in Sinhala when first used. Keep Feroz interruptions, Tariq citations, Farhan Fiqh/Usul/Mantiq, and Zainab 1-Step-Ahead science vivid. No English stubs, no English-then-literal-translate drafts, and no phonetic English written in Sinhala letters.':'',
     'Never expose internal QA rubrics, gold-ring checklists, or test instructions in titles, summaries, or spoken lines.',
@@ -38,10 +39,17 @@ export function listenerProbe(lang:Lang,claim:string,focus:'source'|'application
 /** Reject a lecture rather than cutting a qualification or a quotation in half. */
 export function speakableTurn(text:string,lang?:Lang):boolean {
   if (!text.trim() || text.length>740 || text.trim().split(/\s+/u).length>70) return false;
-  // Any bracketed performance cue or SSML/HTML tag is not spoken prose.
-  if (/\[[^\]]*\]|<\/?[a-z][^>]*>/i.test(text)) return false;
+  // Allowlisted ElevenLabs delivery tags are metadata for eleven_v3/v4 — strip before prose checks.
+  const prose = text
+    .replace(ELEVEN_AUDIO_DELIVERY_TAG_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  ELEVEN_AUDIO_DELIVERY_TAG_RE.lastIndex = 0;
+  if (!prose) return false;
+  // Any other bracketed cue or SSML/HTML tag is not spoken prose.
+  if (/\[[^\]]*\]|<\/?[a-z][^>]*>/i.test(prose)) return false;
   // Breath ellipses (...) are pauses, not sentence boundaries — normalize before counting.
-  const body=text
+  const body=prose
     .replace(/\b(?:Dr|Mr|Mrs|Prof|No)\./gi,'')
     .replace(/(\d)\.(?=\d)/g,'$1')
     .replace(/\.{2,}|…+/g,' ');
@@ -49,8 +57,9 @@ export function speakableTurn(text:string,lang?:Lang):boolean {
   if(lang==='ta'||lang==='si'){
     // An Arabic quotation may accompany native prose. A token of Tamil or
     // Sinhala in front of an English lecture is not a translated turn.
-    const native=text.match(lang==='ta'?/[\u0b80-\u0bff]/gu:/[\u0d80-\u0dff]/gu)?.length??0;
-    const latin=text.match(/[a-z]/gi)?.length??0;
+    // Latin delivery tags are already stripped so they do not inflate the Latin count.
+    const native=prose.match(lang==='ta'?/[\u0b80-\u0bff]/gu:/[\u0d80-\u0dff]/gu)?.length??0;
+    const latin=prose.match(/[a-z]/gi)?.length??0;
     return native>0 && native>=latin;
   }
   return true;

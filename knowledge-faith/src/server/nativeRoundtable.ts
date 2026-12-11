@@ -141,7 +141,8 @@ export async function composeNativeRoundtableTurns(
   return null;
 }
 
-function mergeNativeTurns(
+/** Merge native rewrite turns when speakers match and each line is speakable (allowlisted EL tags OK). */
+export function mergeNativeTurns(
   source: readonly RoundtableTurn[],
   generated: Array<{ speaker?: string; text?: string }> | undefined,
   lang:Lang,
