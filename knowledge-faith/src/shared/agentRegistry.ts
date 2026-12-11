@@ -1,6 +1,6 @@
 /**
  * Canonical 7-Agent + Host registry — single source of truth for names,
- * localized titles, orb colors, ElevenLabs eleven_v3 voice_ids, and Google Cloud TTS profiles for Card B.
+ * localized titles, orb colors, ElevenLabs voice_ids (studio uses eleven_v4), and Google Cloud TTS profiles for Card B.
  * Import this everywhere so UI cards, progress strip, roundtable, and audio mixer stay 1:1.
  */
 
@@ -41,7 +41,7 @@ export interface AgentRegistryEntry {
   personaLocalized: Record<Lang, string>;
   /** Orb gradient / glow for Live Studio Stage. */
   orb: { gradient: string; glow: string };
-  /** ElevenLabs eleven_v3 voice_id. */
+  /** ElevenLabs voice_id (Card A/B + Agents synthesize with eleven_v4). */
   elevenLabsVoiceId: string;
   /** Human label for logs (scholar name — never Chris/Daniel/Bill/Sarah). */
   elevenLabsName: string;
@@ -369,7 +369,8 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
       gradient: 'from-emerald-200 via-emerald-600 to-stone-900',
       glow: 'rgba(4, 120, 87, 0.55)',
     },
-    elevenLabsVoiceId: 'nPczCjzI2devNBz1zQrb',
+    // Full Bayan / Agent 07 narrator (Card A + Roundtable seat 07 share this intentionally).
+    elevenLabsVoiceId: '0Xr3l2lRTBCHqKRYOVtZ',
     elevenLabsName: 'Shaykh Yusuf al-Azhari',
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Umbriel', fallbackVoiceName: 'en-US-Neural2-J', rate: 0.95, pitch: -1.4 },

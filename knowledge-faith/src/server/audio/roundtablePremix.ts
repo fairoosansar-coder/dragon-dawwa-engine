@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { STUDIO_CAST_ORDER } from '../../shared/agentRegistry.ts';
+import { ELEVENLABS_STUDIO_MODEL_ID } from '../../shared/hadithVoices.ts';
 import type { Lang } from '../../shared/sources.ts';
 import {
   buildGuaranteedSevenAgentStudioCues,
@@ -59,8 +60,8 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 /** In-flight dedupe so Stage-2 schedule + client prefetch share one Google fan-out. */
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
-/** Bump when voice map / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v12-all-studio-el';
+/** Bump when voice map / model / mastering / digest shape changes so stale disk caches miss. */
+const PREMIX_CACHE_VERSION = 'rt-premix-v13-studio-el-v4';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -129,6 +130,8 @@ export function roundtableScriptDigest(
         PREMIX_CACHE_VERSION,
         lang,
         `provider=${provider}`,
+        // Fingerprint studio EL model so eleven_v3 → eleven_v4 (etc.) cannot cache-hit.
+        `elModel=${ELEVENLABS_STUDIO_MODEL_ID}`,
         'bed=-20.5',
         'chime=-15',
         'gap=280',

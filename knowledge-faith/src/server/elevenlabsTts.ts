@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   ELEVENLABS_HADITH_MODELS,
+  ELEVENLABS_STUDIO_MODEL_ID,
   HADITH_VOICE_PROFILES,
   resolveHadithVoiceProfile,
   type HadithPlaybackSpeed,
@@ -86,11 +87,17 @@ function normalizeSpeed(raw: unknown): HadithPlaybackSpeed {
   return 1;
 }
 
-/** ElevenLabs eleven_v3 delivery tags — keep these so Bayan expressive cues reach the model. */
-const ELEVEN_V3_DELIVERY_TAG_RE = /\[(warmly|thoughtful|reverent|earnestly)\]/gi;
+/** Bracket audio tags shared by ElevenLabs v3/v4 — keep so Bayan expressive cues reach the model. */
+const ELEVEN_AUDIO_DELIVERY_TAG_RE = /\[(warmly|thoughtful|reverent|earnestly)\]/gi;
+
+/** True when the model accepts Bayan bracket audio tags (eleven_v3 / eleven_v4). */
+export function modelPreservesAudioDeliveryTags(modelId?: string | null): boolean {
+  const id = String(modelId || ELEVENLABS_STUDIO_MODEL_ID).trim();
+  return /eleven_v[34]\b/i.test(id);
+}
 
 /**
- * Strip non-speech bracket metadata. When `preserveDeliveryTags` is true (eleven_v3),
+ * Strip non-speech bracket metadata. When `preserveDeliveryTags` is true (eleven_v3 / eleven_v4),
  * keep supported emotional delivery cues that prepBayanElevenV3Speech injects.
  */
 export function cleanHadithTextForSpeech(
@@ -100,8 +107,8 @@ export function cleanHadithTextForSpeech(
   let t = String(text || '');
   const preserved: string[] = [];
   if (opts?.preserveDeliveryTags) {
-    t = t.replace(ELEVEN_V3_DELIVERY_TAG_RE, match => {
-      const token = `__ELV3TAG${preserved.length}__`;
+    t = t.replace(ELEVEN_AUDIO_DELIVERY_TAG_RE, match => {
+      const token = `__ELAUDIOTAG${preserved.length}__`;
       preserved.push(match);
       return token;
     });
@@ -111,7 +118,7 @@ export function cleanHadithTextForSpeech(
     .replace(/\s+/g, ' ')
     .trim();
   if (preserved.length) {
-    t = t.replace(/__ELV3TAG(\d+)__/g, (_, idx) => preserved[Number(idx)] ?? '');
+    t = t.replace(/__ELAUDIOTAG(\d+)__/g, (_, idx) => preserved[Number(idx)] ?? '');
   }
   return t.slice(0, 2800);
 }
@@ -253,6 +260,12 @@ async function synthesizeWithElevenLabs(
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
     try {
+      // Keep Bayan audio tags only for eleven_v3/v4 — strip before multilingual/flash/turbo
+      // so fallback models never vocalize "[warmly]" / "[earnestly]".
+      const speechText = modelPreservesAudioDeliveryTags(modelId)
+        ? text
+        : cleanHadithTextForSpeech(text, { preserveDeliveryTags: false });
+      if (!speechText) continue;
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
         voiceId,
       )}?output_format=mp3_44100_128`;
@@ -265,7 +278,7 @@ async function synthesizeWithElevenLabs(
         },
         signal: elevenLabsFetchSignal(signal),
         body: JSON.stringify({
-          text,
+          text: speechText,
           model_id: modelId,
           language_code: lang,
           voice_settings: {
@@ -329,7 +342,8 @@ export async function synthesizeRegistryElevenLabsVoice(input: {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
   const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
-  const preserveDeliveryTags = /eleven_v3/i.test(modelId || 'eleven_v3');
+  const requestedModel = modelId || ELEVENLABS_STUDIO_MODEL_ID;
+  const preserveDeliveryTags = modelPreservesAudioDeliveryTags(requestedModel);
   const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
   if (!cleaned) return null;
   const lang = normalizeHadithSpeechLang(input.lang);
@@ -339,7 +353,7 @@ export async function synthesizeRegistryElevenLabsVoice(input: {
     'yusuf',
     lang,
     speed,
-    modelId || 'eleven_v3',
+    requestedModel,
     undefined,
     voiceId,
     input.signal,
@@ -490,7 +504,7 @@ export async function synthesizeHadithVoice(input: {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
   const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
-  const preserveDeliveryTags = /eleven_v3/i.test(modelId);
+  const preserveDeliveryTags = modelPreservesAudioDeliveryTags(modelId);
   const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
   if (!cleaned) {
     throw new Error('Hadith text is required for voice synthesis.');
@@ -523,7 +537,7 @@ export async function synthesizeHadithVoice(input: {
   // Include speaker + Gemini fallback voice so tradition desks that share an
   // ElevenLabs ID (Buddhism/Christianity/Hinduism) never replay each other's cache.
   const cacheIdentity = sevenAgentRegistryVoice
-    ? `7agent:${sevenAgentRegistryVoice}:${input.speaker ?? ''}:${input.modelId || 'eleven_v3'}`
+    ? `7agent:${sevenAgentRegistryVoice}:${input.speaker ?? ''}:${input.modelId || ELEVENLABS_STUDIO_MODEL_ID}`
     : comparativeCast
       ? `cmp:${comparativeCast.role}:${comparativeCast.elevenLabsVoiceId}:${input.speaker ?? ''}:${comparativeCast.geminiVoice}`
       : speakerVoice
@@ -559,14 +573,14 @@ export async function synthesizeHadithVoice(input: {
     return entry;
   }
 
-  // Card B / 7-agent Listen: canonical registry voice_id via eleven_v3 (same as studio-mix).
+  // Card B / 7-agent Listen: canonical registry voice_id via eleven_v4 (same as studio-mix).
   if (sevenAgentRegistryVoice) {
     const elevenAgent = await synthesizeWithElevenLabs(
       cleaned,
       profile.id,
       lang,
       speed,
-      input.modelId || 'eleven_v3',
+      input.modelId || ELEVENLABS_STUDIO_MODEL_ID,
       undefined,
       sevenAgentRegistryVoice,
       input.signal,
@@ -633,12 +647,15 @@ export async function synthesizeHadithVoice(input: {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
 
+  // Gemini / neural never understand bracket audio tags — always strip before fallback.
+  const plainSpeech = cleanHadithTextForSpeech(cleaned, { preserveDeliveryTags: false });
+
   // Speaker-aware Gemini fallback (distinct prebuilt voices when ElevenLabs unavailable).
   if (speakerVoice) {
     const targetLang: Lang = lang === 'ta' ? 'ta' : lang === 'si' ? 'si' : 'en';
     try {
       const generated = await synthesizeRoundtableVoice(
-        cleaned,
+        plainSpeech || cleaned,
         speakerVoice.speaker,
         speakerVoice.voice,
         targetLang,
@@ -701,7 +718,7 @@ export async function synthesizeHadithVoice(input: {
   }
 
   // 2. Try Gemini Multilingual Neural TTS
-  const gemini = await synthesizeWithGeminiFallback(cleaned, profile.id, lang);
+  const gemini = await synthesizeWithGeminiFallback(plainSpeech || cleaned, profile.id, lang);
   if (gemini) {
     const entry: HadithTtsResponse = {
       audioBase64: gemini.audioBase64,
@@ -728,7 +745,7 @@ export async function synthesizeHadithVoice(input: {
   }
 
   // 3. Neural Speech Stream / Offline Synth fallback
-  const fallback = await synthesizeWithNeuralStreamFallback(cleaned, lang);
+  const fallback = await synthesizeWithNeuralStreamFallback(plainSpeech || cleaned, lang);
   const entry: HadithTtsResponse = {
     audioBase64: fallback.audioBase64,
     mimeType: fallback.mimeType,

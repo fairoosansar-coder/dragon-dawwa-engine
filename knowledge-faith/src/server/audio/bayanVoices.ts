@@ -1,7 +1,7 @@
 /**
  * Card A — Agent 07 Meditative Bayan TTS.
  * Download MP3 uses the same ElevenLabs registry voice pipeline as live Play
- * (Shaykh Yusuf / Brian) so spoken identity matches what the user heard.
+ * (Shaykh Yusuf / Agent 07 registry voice) so spoken identity matches what the user heard.
  * Google Cloud TTS remains a fallback; mastering/beds stay in bayanMeditativeMix.
  */
 
@@ -26,6 +26,7 @@ import {
   isFemaleBannedBayanVoice,
 } from '../../engine/utils/episodeAudio.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
+import { ELEVENLABS_STUDIO_MODEL_ID } from '../../shared/hadithVoices.ts';
 import {
   elevenlabsConfigured,
   synthesizeRegistryElevenLabsVoice,
@@ -498,7 +499,7 @@ export async function synthesizeBayanVoice(input: {
     lang,
     String(speakRate),
     'elevenlabs',
-    `el:${elVoiceId}:eleven_v3`,
+    `el:${elVoiceId}:${ELEVENLABS_STUDIO_MODEL_ID}`,
     cleaned,
   ]);
   const googleHash = cacheHash([
@@ -531,7 +532,7 @@ export async function synthesizeBayanVoice(input: {
         text: cleaned,
         lang,
         voiceId: elVoiceId,
-        modelId: 'eleven_v3',
+        modelId: ELEVENLABS_STUDIO_MODEL_ID,
         speed: speakRate,
         signal: input.signal,
       });
@@ -543,7 +544,7 @@ export async function synthesizeBayanVoice(input: {
           audioBase64: el.audioBase64,
           mimeType: el.mimeType || 'audio/mpeg',
           provider: 'elevenlabs',
-          modelId: el.modelUsed || 'eleven_v3',
+          modelId: el.modelUsed || ELEVENLABS_STUDIO_MODEL_ID,
           voiceId: el.voiceId || elVoiceId,
           role,
           lang,
@@ -629,7 +630,7 @@ export function bayanTtsRouteSummary(lang: Lang): {
   if (elevenlabsConfigured()) {
     return {
       primary: 'elevenlabs',
-      model: 'eleven_v3',
+      model: ELEVENLABS_STUDIO_MODEL_ID,
       fallback: 'google',
       presenter: BAYAN_ELEVENLABS_PRESENTER_VOICE_ID,
       narrator: BAYAN_ELEVENLABS_NARRATOR_VOICE_ID,

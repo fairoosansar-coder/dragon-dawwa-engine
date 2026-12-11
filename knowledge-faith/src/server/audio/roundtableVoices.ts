@@ -33,6 +33,7 @@ import {
 } from './ttsUtf8.ts';
 import { normalizeTextForTts } from './ttsNormalizer.ts';
 import { geminiConfigured, narrate } from '../gemini.ts';
+import { ELEVENLABS_STUDIO_MODEL_ID } from '../../shared/hadithVoices.ts';
 import {
   elevenlabsConfigured,
   synthesizeRegistryElevenLabsVoice,
@@ -484,7 +485,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
         text: cleaned,
         lang,
         voiceId: cast.elevenLabsVoiceId,
-        modelId: 'eleven_v3',
+        modelId: ELEVENLABS_STUDIO_MODEL_ID,
         speed: cast.google[lang]?.rate ?? 1,
         signal: input.signal,
       });
@@ -494,7 +495,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
           audioBase64: el.audioBase64,
           mimeType: el.mimeType || 'audio/mpeg',
           provider: 'elevenlabs',
-          modelId: el.modelUsed || 'eleven_v3',
+          modelId: el.modelUsed || ELEVENLABS_STUDIO_MODEL_ID,
           voiceId: el.voiceId || cast.elevenLabsVoiceId,
           role: cast.seat === 'host' ? 'presenter' : 'narrator',
           lang,
@@ -556,7 +557,7 @@ export function roundtableTtsRouteSummary(lang: Lang): {
   if (elevenlabsConfigured()) {
     return {
       primary: 'elevenlabs',
-      model: 'eleven_v3',
+      model: ELEVENLABS_STUDIO_MODEL_ID,
       cast: STUDIO_CAST_ORDER.map(seat => ({
         seat,
         voice: ROUNDTABLE_STUDIO_CAST[seat].elevenLabsVoiceId,

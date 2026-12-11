@@ -27,7 +27,10 @@ import {
   assertMaleOnlyBayanVoice,
   isFemaleBannedBayanVoice,
 } from '../src/engine/utils/episodeAudio.ts';
-import { cleanHadithTextForSpeech } from '../src/server/elevenlabsTts.ts';
+import {
+  cleanHadithTextForSpeech,
+  modelPreservesAudioDeliveryTags,
+} from '../src/server/elevenlabsTts.ts';
 import { buildGuaranteedSevenAgentStudioCues } from '../src/shared/research/sevenAgentStudioCues.ts';
 import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
 import { readFileSync } from 'node:fs';
@@ -92,7 +95,7 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST['04'].elevenLabsVoiceId, 'pqHfZKP75CvOlQylNhV4');
     assert.equal(ROUNDTABLE_STUDIO_CAST['05'].elevenLabsVoiceId, 'Z0ocGS7BSRxFSMhV00nB');
     assert.equal(ROUNDTABLE_STUDIO_CAST['06'].elevenLabsVoiceId, 'XcWoPxj7pwnIgM3dQnWv');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId, 'nPczCjzI2devNBz1zQrb');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId, '0Xr3l2lRTBCHqKRYOVtZ');
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.elevenLabsName, 'Brother Feroz');
     assert.equal(roundtableSeatForSpeaker('Brother Feroz (Host)'), 'host');
     assert.equal(roundtableSeatForSpeaker('Dr. Layla al-Kasimi'), '01');
@@ -110,7 +113,7 @@ describe('Classic roundtable voice cast', () => {
     const route = bayanTtsRouteSummary('en');
     assert.ok(route.primary === 'elevenlabs' || route.primary === 'google');
     if (route.primary === 'elevenlabs') {
-      assert.equal(route.model, 'eleven_v3');
+      assert.equal(route.model, 'eleven_v4');
       assert.equal(route.narrator, ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId);
     } else {
       assert.equal(route.model, bayanModelId() === 'google-cloud-tts'
@@ -151,7 +154,7 @@ describe('Classic roundtable voice cast', () => {
     assert.match(withArabic, /\[reverent\]/);
     assert.match(withArabic, /وَلَا تَعَاوَنُوا/);
     assert.equal(cleanSpeakableBayanText('[reverent] Trust Allah'), 'Trust Allah');
-    // eleven_v3 path must keep delivery tags; other metadata still stripped.
+    // eleven_v3 / eleven_v4 paths must keep delivery tags; other metadata still stripped.
     const kept = cleanHadithTextForSpeech(
       '[warmly] Trust Allah [citation: Bukhari 1]',
       { preserveDeliveryTags: true },
@@ -161,6 +164,18 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(/citation/i.test(kept), false);
     const stripped = cleanHadithTextForSpeech('[warmly] Trust Allah');
     assert.equal(/\[warmly\]/.test(stripped), false);
+    assert.match(voices, /ELEVENLABS_STUDIO_MODEL_ID|eleven_v4/);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_v3'), true);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_v4'), true);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_multilingual_v2'), false);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_flash_v2_5'), false);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_turbo_v2_5'), false);
+    const elSrc = readFileSync(
+      path.join(process.cwd(), 'src/server/elevenlabsTts.ts'),
+      'utf8',
+    );
+    assert.match(elSrc, /speechText = modelPreservesAudioDeliveryTags\(modelId\)/);
+    assert.match(elSrc, /plainSpeech = cleanHadithTextForSpeech\(cleaned/);
   });
 
   it('keeps expressive cues on TTS text and strips them from displayText', () => {

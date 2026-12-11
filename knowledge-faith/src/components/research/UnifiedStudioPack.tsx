@@ -5,7 +5,7 @@
  * (PR #190 tick-ring / star). Podcast uses RoundtableStage pack embed (center
  * orb + seat ring + gold beam handoff).
  *
- * Live Play for Card A/B uses the same line-by-line ElevenLabs `eleven_v3`
+ * Live Play for Card A/B uses the same line-by-line ElevenLabs `eleven_v4`
  * pipeline as 7-agent Listen (`/api/tts/hadith` + registry voice ids). Download
  * MP3 (`bayan-mix` / `studio-mix`) uses that same ElevenLabs voice identity
  * (registry ids), with beds/chimes mastering kept — not a Google-only premix
@@ -78,7 +78,7 @@ function toLblSpeed(speed: number): HadithPlaybackSpeed {
   return 1;
 }
 
-/** Single-voice Bayan — always Shaykh Yusuf (Brian), never Host dual-voice. */
+/** Single-voice Bayan — always Shaykh Yusuf (Agent 07 registry), never Host dual-voice. */
 function bayanNarratorSpeaker(_role?: BayanVoiceRole): string {
   return 'Shaykh Yusuf al-Azhari';
 }
@@ -774,7 +774,7 @@ export function UnifiedStudioPack({
     })();
   };
 
-  /** Card A Play — same EL eleven_v3 + registry path as 7-agent Listen (Yusuf/Brian). */
+  /** Card A Play — same EL eleven_v4 + registry path as 7-agent Listen (Yusuf / Agent 07). */
   const startBayanLineByLine = (startSegIndex = 0) => {
     if (!bayanSegments.length) return;
     // Prefer seg.text (keeps authored cues); displayText is display-only (cues stripped).
@@ -810,7 +810,7 @@ export function UnifiedStudioPack({
     });
   };
 
-  /** Card B Play — same multi-speaker EL eleven_v3 path as agent Listen / board LBL. */
+  /** Card B Play — same multi-speaker EL eleven_v4 path as agent Listen / board LBL. */
   const startRoundtableLineByLine = (startTurnIdx = 0) => {
     const lines = roundtableTurns.map(t => t.text);
     const lineSpeakers = roundtableTurns.map(t => t.speaker);

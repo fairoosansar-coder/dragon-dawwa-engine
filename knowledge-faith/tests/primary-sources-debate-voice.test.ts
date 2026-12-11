@@ -247,14 +247,14 @@ describe('5-step Adversarial Debate Defense (en/ta/si prompts + nativeRoundtable
 describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => {
   it('maps Bayan + Roundtable routes to registry ElevenLabs ids when configured', () => {
     // In CI without keys, route falls back to google — still assert wiring + Yusuf id.
-    assert.equal(AGENT_REGISTRY['07'].elevenLabsVoiceId, 'nPczCjzI2devNBz1zQrb');
+    assert.equal(AGENT_REGISTRY['07'].elevenLabsVoiceId, '0Xr3l2lRTBCHqKRYOVtZ');
     const bayanSrc = read('src/server/audio/bayanVoices.ts');
     const rtSrc = read('src/server/audio/roundtableVoices.ts');
     const premix = read('src/server/audio/roundtablePremix.ts');
     const pack = read('src/components/research/UnifiedStudioPack.tsx');
     const elSrc = read('src/server/elevenlabsTts.ts');
     assert.match(bayanSrc, /synthesizeRegistryElevenLabsVoice/);
-    assert.match(bayanSrc, /eleven_v3/);
+    assert.match(bayanSrc, /ELEVENLABS_STUDIO_MODEL_ID|eleven_v4/);
     assert.match(bayanSrc, /BAYAN_ELEVENLABS_NARRATOR_VOICE_ID/);
     assert.match(bayanSrc, /elHash/);
     assert.match(bayanSrc, /googleHash/);
@@ -266,7 +266,8 @@ describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => 
     assert.match(elSrc, /signal\?: AbortSignal/);
     assert.match(elSrc, /Only rethrow on caller cancel/);
     assert.match(premix, /elevenlabs-parallel-premix/);
-    assert.match(premix, /rt-premix-v12-all-studio-el/);
+    assert.match(premix, /rt-premix-v13-studio-el-v4/);
+    assert.match(premix, /ELEVENLABS_STUDIO_MODEL_ID|elModel=/);
     assert.match(premix, /allStudioElevenLabs/);
     assert.match(premix, /mixedStudioFallback/);
     assert.match(pack, /same ElevenLabs voice identity/);
