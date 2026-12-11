@@ -260,6 +260,12 @@ async function synthesizeWithElevenLabs(
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
     try {
+      // Keep Bayan audio tags only for eleven_v3/v4 — strip before multilingual/flash/turbo
+      // so fallback models never vocalize "[warmly]" / "[earnestly]".
+      const speechText = modelPreservesAudioDeliveryTags(modelId)
+        ? text
+        : cleanHadithTextForSpeech(text, { preserveDeliveryTags: false });
+      if (!speechText) continue;
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
         voiceId,
       )}?output_format=mp3_44100_128`;
@@ -272,7 +278,7 @@ async function synthesizeWithElevenLabs(
         },
         signal: elevenLabsFetchSignal(signal),
         body: JSON.stringify({
-          text,
+          text: speechText,
           model_id: modelId,
           language_code: lang,
           voice_settings: {
@@ -641,12 +647,15 @@ export async function synthesizeHadithVoice(input: {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
 
+  // Gemini / neural never understand bracket audio tags — always strip before fallback.
+  const plainSpeech = cleanHadithTextForSpeech(cleaned, { preserveDeliveryTags: false });
+
   // Speaker-aware Gemini fallback (distinct prebuilt voices when ElevenLabs unavailable).
   if (speakerVoice) {
     const targetLang: Lang = lang === 'ta' ? 'ta' : lang === 'si' ? 'si' : 'en';
     try {
       const generated = await synthesizeRoundtableVoice(
-        cleaned,
+        plainSpeech || cleaned,
         speakerVoice.speaker,
         speakerVoice.voice,
         targetLang,
@@ -709,7 +718,7 @@ export async function synthesizeHadithVoice(input: {
   }
 
   // 2. Try Gemini Multilingual Neural TTS
-  const gemini = await synthesizeWithGeminiFallback(cleaned, profile.id, lang);
+  const gemini = await synthesizeWithGeminiFallback(plainSpeech || cleaned, profile.id, lang);
   if (gemini) {
     const entry: HadithTtsResponse = {
       audioBase64: gemini.audioBase64,
@@ -736,7 +745,7 @@ export async function synthesizeHadithVoice(input: {
   }
 
   // 3. Neural Speech Stream / Offline Synth fallback
-  const fallback = await synthesizeWithNeuralStreamFallback(cleaned, lang);
+  const fallback = await synthesizeWithNeuralStreamFallback(plainSpeech || cleaned, lang);
   const entry: HadithTtsResponse = {
     audioBase64: fallback.audioBase64,
     mimeType: fallback.mimeType,

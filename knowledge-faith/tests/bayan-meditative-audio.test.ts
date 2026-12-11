@@ -168,6 +168,14 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(modelPreservesAudioDeliveryTags('eleven_v3'), true);
     assert.equal(modelPreservesAudioDeliveryTags('eleven_v4'), true);
     assert.equal(modelPreservesAudioDeliveryTags('eleven_multilingual_v2'), false);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_flash_v2_5'), false);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_turbo_v2_5'), false);
+    const elSrc = readFileSync(
+      path.join(process.cwd(), 'src/server/elevenlabsTts.ts'),
+      'utf8',
+    );
+    assert.match(elSrc, /speechText = modelPreservesAudioDeliveryTags\(modelId\)/);
+    assert.match(elSrc, /plainSpeech = cleanHadithTextForSpeech\(cleaned/);
   });
 
   it('keeps expressive cues on TTS text and strips them from displayText', () => {
