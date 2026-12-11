@@ -1,7 +1,7 @@
 /**
  * Card A — Agent 07 Meditative Bayan TTS.
  * Download MP3 uses the same ElevenLabs registry voice pipeline as live Play
- * (Shaykh Yusuf / Brian) so spoken identity matches what the user heard.
+ * (Shaykh Yusuf / Agent 07 registry voice) so spoken identity matches what the user heard.
  * Google Cloud TTS remains a fallback; mastering/beds stay in bayanMeditativeMix.
  */
 

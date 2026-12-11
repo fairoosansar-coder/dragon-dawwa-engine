@@ -369,7 +369,8 @@ export const AGENT_REGISTRY: Record<StudioCastId, AgentRegistryEntry> = {
       gradient: 'from-emerald-200 via-emerald-600 to-stone-900',
       glow: 'rgba(4, 120, 87, 0.55)',
     },
-    elevenLabsVoiceId: 'nPczCjzI2devNBz1zQrb',
+    // Full Bayan / Agent 07 narrator (Card A + Roundtable seat 07 share this intentionally).
+    elevenLabsVoiceId: '0Xr3l2lRTBCHqKRYOVtZ',
     elevenLabsName: 'Shaykh Yusuf al-Azhari',
     googleCloud: {
       en: { voiceName: 'en-US-Chirp3-HD-Umbriel', fallbackVoiceName: 'en-US-Neural2-J', rate: 0.95, pitch: -1.4 },

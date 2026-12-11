@@ -247,7 +247,7 @@ describe('5-step Adversarial Debate Defense (en/ta/si prompts + nativeRoundtable
 describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => {
   it('maps Bayan + Roundtable routes to registry ElevenLabs ids when configured', () => {
     // In CI without keys, route falls back to google — still assert wiring + Yusuf id.
-    assert.equal(AGENT_REGISTRY['07'].elevenLabsVoiceId, 'nPczCjzI2devNBz1zQrb');
+    assert.equal(AGENT_REGISTRY['07'].elevenLabsVoiceId, '0Xr3l2lRTBCHqKRYOVtZ');
     const bayanSrc = read('src/server/audio/bayanVoices.ts');
     const rtSrc = read('src/server/audio/roundtableVoices.ts');
     const premix = read('src/server/audio/roundtablePremix.ts');

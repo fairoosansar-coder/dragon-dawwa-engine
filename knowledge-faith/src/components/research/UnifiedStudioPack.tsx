@@ -78,7 +78,7 @@ function toLblSpeed(speed: number): HadithPlaybackSpeed {
   return 1;
 }
 
-/** Single-voice Bayan — always Shaykh Yusuf (Brian), never Host dual-voice. */
+/** Single-voice Bayan — always Shaykh Yusuf (Agent 07 registry), never Host dual-voice. */
 function bayanNarratorSpeaker(_role?: BayanVoiceRole): string {
   return 'Shaykh Yusuf al-Azhari';
 }
@@ -774,7 +774,7 @@ export function UnifiedStudioPack({
     })();
   };
 
-  /** Card A Play — same EL eleven_v3 + registry path as 7-agent Listen (Yusuf/Brian). */
+  /** Card A Play — same EL eleven_v3 + registry path as 7-agent Listen (Yusuf / Agent 07). */
   const startBayanLineByLine = (startSegIndex = 0) => {
     if (!bayanSegments.length) return;
     // Prefer seg.text (keeps authored cues); displayText is display-only (cues stripped).

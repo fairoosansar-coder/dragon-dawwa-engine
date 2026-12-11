@@ -92,7 +92,7 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST['04'].elevenLabsVoiceId, 'pqHfZKP75CvOlQylNhV4');
     assert.equal(ROUNDTABLE_STUDIO_CAST['05'].elevenLabsVoiceId, 'Z0ocGS7BSRxFSMhV00nB');
     assert.equal(ROUNDTABLE_STUDIO_CAST['06'].elevenLabsVoiceId, 'XcWoPxj7pwnIgM3dQnWv');
-    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId, 'nPczCjzI2devNBz1zQrb');
+    assert.equal(ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId, '0Xr3l2lRTBCHqKRYOVtZ');
     assert.equal(ROUNDTABLE_STUDIO_CAST.host.elevenLabsName, 'Brother Feroz');
     assert.equal(roundtableSeatForSpeaker('Brother Feroz (Host)'), 'host');
     assert.equal(roundtableSeatForSpeaker('Dr. Layla al-Kasimi'), '01');
