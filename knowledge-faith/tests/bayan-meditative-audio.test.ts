@@ -271,6 +271,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     const server = readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
     assert.match(board, /UnifiedStudioPack/);
     assert.match(board, /board-studio-pack-slot/);
+    assert.match(board, /cleanSpeakableBayanText/);
     assert.match(pack, /studio-pack-card-bayan/);
     assert.match(pack, /studio-pack-card-roundtable/);
     assert.match(pack, /bayan-studio-bar/);

@@ -116,6 +116,17 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(host, /\[[a-z ]+\]/i);
   });
 
+  it('strips delivery tags from Bayan reading view while TTS keeps tagged originals', () => {
+    const board = read('src/components/research/SevenAgentResearchBoard.tsx');
+    assert.match(board, /cleanSpeakableBayanText/);
+    assert.match(board, /islamic-bayan-sections/);
+    assert.match(board, /Strip EL delivery tags for reading view/);
+    assert.equal(
+      cleanSpeakableBayanText('[thoughtful] [clears throat] Bismillah — a seeker asks.'),
+      'Bismillah — a seeker asks.',
+    );
+  });
+
   it('allows allowlisted tags through speakableTurn and merge helpers', () => {
     assert.equal(
       speakableTurn('[thoughtful] Wait — is that in the ayah itself, or your reading of it?', 'en'),
