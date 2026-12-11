@@ -610,8 +610,12 @@ export async function mixComparativeEpisode(input: {
       if (fullBed) {
         // Continuous bed starts with the episode (covers gaps between turns).
         delaySec = 0;
-      } else if (cue.type === 'music' && cue.id.includes('closing-hum')) {
-        // Outro swell near the *end* of speech — never the start of lastId.
+      } else if (
+        cue.type === 'music'
+        && cue.id.includes('seven:music:closing-hum')
+      ) {
+        // Card B only: outro swell near the *end* of speech — never lastId start.
+        // Comparative `cue:music:closing-hum` keeps beforeLineId placement below.
         // Long closing turns must keep the full-episode bed under the whole sign-off;
         // beforeLineId=lastId would otherwise place this cue mid-closing and starve
         // the remainder once the opening bed hands off.
@@ -638,10 +642,14 @@ export async function mixComparativeEpisode(input: {
       });
     }
 
-    // When closing-hum is present, duck the full-episode bed into the *tail*
-    // outro window only — never at last-turn start (that killed bed mid-closing).
+    // Card B only: when seven:music:closing-hum is present, duck the full-episode
+    // bed into the *tail* outro window — never at last-turn start.
+    // Do not match comparative cue:music:closing-hum.
     const closingHum = placed.find(
-      c => c.type === 'music' && c.id.includes('closing-hum') && !c.fullBed,
+      c =>
+        c.type === 'music'
+        && c.id.includes('seven:music:closing-hum')
+        && !c.fullBed,
     );
     const closingHumPlacedSec =
       typeof closingHum?.delayMs === 'number' ? closingHum.delayMs / 1000 : undefined;
