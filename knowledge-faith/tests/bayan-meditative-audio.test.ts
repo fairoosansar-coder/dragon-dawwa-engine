@@ -310,7 +310,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
       'utf8',
     );
     assert.match(premix, /ROUNDTABLE_TTS_CONCURRENCY/);
-    assert.match(premix, /bedDb:\s*-20\.5/);
+    assert.match(premix, /bedDb:\s*-19/);
     assert.match(premix, /chimeDb:\s*-15/);
     assert.match(premix, /mapWithConcurrency/);
     const bayanVoices = readFileSync(

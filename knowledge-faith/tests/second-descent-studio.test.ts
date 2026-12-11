@@ -89,7 +89,7 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     assert.match(mix, /refusing stacked-cue episode/);
     assert.match(mix, /FFMPEG_UNAVAILABLE|failCode/);
     assert.match(mix, /ffmpegAvailable|writeSilenceWavNode/);
-    // Audible atmosphere levels via dB → linear (default ≈ −19 / −14; classic roundtable −21).
+    // Audible atmosphere levels via dB → linear (default ≈ −19 / −14; classic roundtable −19).
     assert.match(mix, /bedDb/);
     assert.match(mix, /chimeDb/);
     assert.match(mix, /bedVolume/);
@@ -99,6 +99,8 @@ describe('Second Descent studio cast + halal audio guardrails', () => {
     assert.match(mix, /stream_loop/);
     assert.match(mix, /fullBed/);
     assert.match(mix, /isFullEpisodeBed/);
+    // Closing handoff ducks opening bed into closing-hum.
+    assert.match(mix, /closingHumDelaySec/);
   });
 
   it('builds a non-silent procedural atmosphere WAV when ElevenLabs is unavailable', () => {

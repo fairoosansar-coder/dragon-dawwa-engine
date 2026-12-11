@@ -59,8 +59,11 @@ describe('Studio Pack radio layout (DD-245)', () => {
       mix,
       /cue\.type === 'music' && cue\.id\.includes\('seven:music:opening-hum'\)/,
     );
-    assert.match(premix, /bedDb:\s*-20\.5/);
+    assert.match(premix, /bedDb:\s*-19/);
     assert.match(premix, /chimeDb:\s*-15/);
-    assert.match(premix, /rt-premix-v13-studio-el-v4/);
+    assert.match(premix, /rt-premix-v14-continuous-hum-bed/);
+    // Closing handoff: duck full-episode bed into closing-hum (no double stack).
+    assert.match(mix, /closing-hum/);
+    assert.match(mix, /closingHumDelaySec/);
   });
 });

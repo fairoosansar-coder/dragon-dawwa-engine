@@ -228,6 +228,51 @@ describe('ffmpeg mix tools', () => {
     }
   });
 
+  it('ducks full-episode opening-hum when closing-hum is also placed', async () => {
+    assert.equal(ffmpegAvailable(), true);
+    const clips = Array.from({ length: 4 }, (_, i) => ({
+      lineId: `rt:${i}`,
+      speaker: `Speaker ${i}`,
+      audioBase64: stereoToneWavBase64(0.9, 180 + i * 15),
+      mimeType: 'audio/wav',
+    }));
+    const mix = await mixComparativeEpisode({
+      clips,
+      gapMs: 300,
+      bedDb: -19,
+      chimeDb: -15,
+      cues: [
+        {
+          id: 'seven:music:opening-hum',
+          type: 'music',
+          prompt:
+            'soft a cappella vocal hum with gentle duff pulse, no melodic instruments',
+          durationSeconds: 1,
+          beforeLineId: 'rt:0',
+          label: 'Vocal & Duff Bed',
+          actId: 'opening_scene',
+        },
+        {
+          id: 'seven:music:closing-hum',
+          type: 'music',
+          prompt:
+            'warm human vocal hum swell after closing, a cappella only',
+          durationSeconds: 2,
+          beforeLineId: 'rt:3',
+          label: 'Vocal & Duff Bed · Outro',
+          actId: 'closing',
+        },
+      ],
+    });
+    assert.equal(mix.ok, true, mix.detail);
+    assert.ok(
+      typeof mix.fullBedExtendedSec === 'number' && mix.fullBedExtendedSec > 2.5,
+      `expected full-bed loop, got ${mix.fullBedExtendedSec}`,
+    );
+    assert.equal(mix.cuesUsed.some(c => c.id.includes('opening-hum')), true);
+    assert.equal(mix.cuesUsed.some(c => c.id.includes('closing-hum')), true);
+  });
+
   it('does not full-loop comparative cue:music:opening-hum', async () => {
     assert.equal(ffmpegAvailable(), true);
     const clips = Array.from({ length: 3 }, (_, i) => ({
