@@ -164,7 +164,8 @@ test('host probes alternate before each specialist and URLs stay out of speech',
   assert.match(spoken[5],/SHEIKH YUSUF:/);
 });
 test('speakableTurn rejects arbitrary bracket cues and SSML; Ajwa nutrition is not poisoning',()=>{
-  assert.equal(speakableTurn('[thoughtful] Yes.','en'),false);
+  assert.equal(speakableTurn('[thoughtful] Yes.','en'),true);
+  assert.equal(speakableTurn('[SFX] Yes.','en'),false);
   assert.equal(speakableTurn('<break time="300ms"/> Yes.','en'),false);
   assert.equal(spokenFinding('English only source.','ta'),studioCopy.ta.limit);
   assert.equal(spokenHostOpen('What about Ajwa dates?', 'ta'), studioCopy.ta.hook);

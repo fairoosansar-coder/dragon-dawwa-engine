@@ -27,6 +27,7 @@ import {
   comparativeStudioVoiceForSpeaker,
 } from './audio/comparativeStudioVoices.ts';
 import { agentRegistryEntryForSpeaker } from '../shared/agentRegistry.ts';
+import { ELEVEN_AUDIO_DELIVERY_TAG_RE } from '../shared/research/bayanAudio.ts';
 
 const memoryTtsCache = new Map<string, HadithTtsResponse>();
 
@@ -88,7 +89,6 @@ function normalizeSpeed(raw: unknown): HadithPlaybackSpeed {
 }
 
 /** Bracket audio tags shared by ElevenLabs v3/v4 — keep so Bayan expressive cues reach the model. */
-const ELEVEN_AUDIO_DELIVERY_TAG_RE = /\[(warmly|thoughtful|reverent|earnestly)\]/gi;
 
 /** True when the model accepts Bayan bracket audio tags (eleven_v3 / eleven_v4). */
 export function modelPreservesAudioDeliveryTags(modelId?: string | null): boolean {

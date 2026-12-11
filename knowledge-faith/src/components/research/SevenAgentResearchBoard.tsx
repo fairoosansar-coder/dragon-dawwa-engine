@@ -64,6 +64,7 @@ import {
   type SevenAgentResearchDossier,
   type SpecialistAgentFinding,
 } from '../../shared/sevenAgentTypes.ts';
+import { cleanSpeakableBayanText } from '../../shared/research/bayanAudio.ts';
 import {
   COMPARATIVE_ROLE_STAGES,
   type ComparativeRoleStatus,
@@ -2452,6 +2453,11 @@ function IslamicSevenAgentResearchBoard({
                   },
                 ] as const
               )
+                .map(section => ({
+                  ...section,
+                  // Strip EL delivery tags for reading view; dossier originals stay tagged for TTS.
+                  body: cleanSpeakableBayanText(section.body),
+                }))
                 .filter(section => section.body.trim().length > 0)
                 .map(section => (
                   <section

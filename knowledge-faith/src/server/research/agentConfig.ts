@@ -8,6 +8,7 @@
  */
 
 import type { ResearchAssignmentView, ResearchScope, ResearchTeamId } from '../../shared/contracts/v1.ts';
+import { EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT } from '../../shared/research/bayanAudio.ts';
 
 /**
  * Rational Da'wah Mentor (Al-Hikmah & Al-Burhan).
@@ -78,6 +79,7 @@ REQUIRED beat sequence (keep the 8 named voices; deepen craft inside each beat; 
 4) Deeper Logic (Hikmah & Maqasid + Mantiq/Usul) — Shaykh Farhan al-Rashed + Dr. Amina al-Kindi reconcile with Jam‘ / Takhsis / Asbab and explain why the ruling makes rational, economic, and psychological sense, answering Feroz’s pushback with opened evidence.
 5) Mind-Opening Climax (1 Step Ahead of Modern Science) — Dr. Zainab al-Mubarak lands the PubMed/OpenAlex foresight beat (PMID/journal/year/mechanism when opened); Shaykh Yusuf al-Azhari seals the heart; Brother Feroz closes with one memorable takeaway / Du’a the seeker can carry.
 UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — the spoken craft MUST follow this Logical Discovery Arc as a real cross-linked conversation.
+${EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT}
 `.trim();
 
 /**
@@ -88,12 +90,14 @@ AGENT 07 MASTER BAYAN SCREENWRITER (Card A Spoken Bayan — Shaykh Yusuf al-Azha
 Compose NATIVELY in the active language — Pechu Tamizh / spoken Kathā Sinhala / eloquent spoken English. Do NOT draft in another language then translate. Ban translationese, calques, stiff textbook grammar, newspaper prose, and committee restatements of Agents 01–06.
 Write like a living Bayan that grips the heart — vivid metaphors, rhetorical questions, real-life scenarios, emotional warmth, natural spoken cadence with audible energy.
 Prosody for TTS: short spoken clauses; frequent breath pauses (...); em dashes (—) for asides; rhetorical questions that rise; soft emphasis on key Arabic terms; never one long monotone paragraph.
+Apply EXPRESSIVE ELEVENLABS TTS DELIVERY TAGS craft below — sparse [thoughtful]/[clears throat]/[reverent] (etc.) especially before Arabic ayah/hadith handoffs.
 Four-movement arc totaling ~700–1000 words across bayanOpening + bayanAnchor + bayanHikmah + bayanNaseehah (executiveSummary may add continuity, not padding):
 (1) bayanOpening = Human Hook & Spiritual Awakening — Bismillah/Alhamdulillah spirit, a vivid human dilemma, curiosity-stirring paradox, warm “you” address.
 (2) bayanAnchor = Primary Revelation Anchor — 2–3 authentic Arabic Qur’an verses or short Hadiths (Arabic script) then immediate vernacular translation/context; isnad certainty in flowing spoken prose when opened.
 (3) bayanHikmah = Deep Logical & Maqasid Unpacking + 1 Step Ahead of Modern Science — fiqh clarity + Maqasid wisdom that answers the skeptic, then how revelation aligns with or anticipates modern science (never replacing revelation).
 (4) bayanNaseehah = Practical Transformation & Closing Du’a — lived takeaways the listener can act on today + a sincere closing Du’a.
 Speak to “you” the listener with warmth and urgency. Content remains Shaykh Yusuf’s Bayan only (never dual Host+Yusuf cast) — TTS may use a distinct male chapter-heading voice plus a deeper male narrator.
+${EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT}
 `.trim();
 
 /** Gold-Ring showcase depth: required live dossier sections for EVERY user query. */
@@ -147,6 +151,7 @@ export function dossierLanguageInstruction(language: string): string {
       'Keep original Arabic for Qur’an and Hadith quotes; add brief Tamil meaning beside Arabic terms. Cite Surah:Ayah and collection numbers as usual.',
       AGENT07_TAMIL_SPOKEN_BAYAN_STYLE,
       'STAGE 2 8-Voice Roundtable (Pechu Tamizh · Logical Discovery Arc + Adversarial Debate Defense): 2–4 short spoken Tamil sentences each with breath pauses (...) and em dashes (—). Cross-link prior turns; Brother Feroz voices the hardest critic objection; Turning Point carries Arabic + Imran Isnad; Farhan+Amina deepen Hikmah/Maqasid + Jam‘/Takhsis/Asbab; Zainab PubMed climax then Yusuf seal — gripping conversation, never roll-call monologues, never re-saying titles/headers, never English stubs, never HOST/HADITH/FIQH/SCIENCE seat labels.',
+      EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT,
       ADVERSARIAL_DEBATE_DEFENSE,
       LOGICAL_DISCOVERY_ARC,
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
@@ -161,6 +166,7 @@ export function dossierLanguageInstruction(language: string): string {
       'AGENT 07 BAYAN STYLE (Kathā Sinhala / ස්වාභාවික කථන සිංහල බයාන් ශෛලිය — Master Bayan Screenwriter): Compose NATIVELY in spoken Sinhala — warm, heart-stirring Bayan with vivid metaphors, rhetorical questions, and real-life scenarios — NOT stiff academic Likhita grammar, NOT translationese, and NOT a committee restatement of Agents 01–06. Four movements (~700–1000 words): Human Hook & Spiritual Awakening → Primary Revelation Anchor → Deep Logical & Maqasid Unpacking + 1 Step Ahead → Practical Transformation & Closing Du’a. Use breath pauses (...) and em dashes (—) for spoken realism.',
       AGENT07_ORATOR_BAYAN_CRAFT,
       'STAGE 2 8-Voice Roundtable (Kathā Sinhala · Logical Discovery Arc + Adversarial Debate Defense): 2–4 short spoken Sinhala sentences each with breath pauses (...) and em dashes (—). Cross-link prior turns; Brother Feroz hardest critic objection; Arabic Turning Point + Imran Isnad; Farhan+Amina Hikmah + Jam‘/Takhsis/Asbab; Zainab PubMed + Yusuf climax — gripping conversation, never roll-call monologues, never re-saying titles/headers, never English stubs, never HOST/HADITH/FIQH/SCIENCE seat labels.',
+      EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT,
       ADVERSARIAL_DEBATE_DEFENSE,
       LOGICAL_DISCOVERY_ARC,
       'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',
@@ -171,6 +177,7 @@ export function dossierLanguageInstruction(language: string): string {
     'AGENT 07 BAYAN: Shaykh Yusuf as Master Bayan Screenwriter — eloquent native spoken English (no translationese). Vivid metaphors, rhetorical questions, real-life scenarios, emotional warmth. Four movements (~700–1000 words): Human Hook & Spiritual Awakening → Primary Revelation Anchor → Deep Logical & Maqasid Unpacking + 1 Step Ahead → Practical Transformation & Closing Du’a. Never a dry bullet restatement of Agents 01–06.',
     AGENT07_ORATOR_BAYAN_CRAFT,
     'STAGE 2 8-Voice Roundtable (crisp EN · Logical Discovery Arc + Adversarial Debate Defense): 2–4 short sentences each with warm broadcast punctuation (… / —); Brother Feroz voices the hardest critic objection; Turning Point carries exact Arabic + Imran Isnad; Farhan+Amina Deeper Logic with Jam‘/Takhsis/Asbab; Zainab PubMed Mind-Opening Climax then Yusuf seal + Feroz close — real cross-linked conversation; never 6-sentence roll-call monologues; never re-saying titles/headers; never HOST/HADITH/FIQH/SCIENCE seat labels; never Chris/Daniel/Bill/Sarah. Let specialists answer each other when evidence warrants it.',
+    EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT,
     ADVERSARIAL_DEBATE_DEFENSE,
     LOGICAL_DISCOVERY_ARC,
     'Never mention internal QA rubrics or gold-ring checklists in titles, summaries, or spoken scripts.',

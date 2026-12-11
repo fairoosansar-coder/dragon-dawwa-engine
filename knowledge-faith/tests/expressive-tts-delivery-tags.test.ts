@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  cleanHadithTextForSpeech,
+  modelPreservesAudioDeliveryTags,
+} from '../src/server/elevenlabsTts.ts';
+import { mergeNativeTurns } from '../src/server/nativeRoundtable.ts';
+import { mergePostSynthesisTurns } from '../src/server/sevenAgentService.ts';
+import {
+  cleanSpeakableBayanText,
+  coalesceSpeechPartsForSynthesis,
+  ELEVEN_AUDIO_DELIVERY_TAGS,
+  EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT,
+  parseBayanDualVoiceScript,
+  prepBayanElevenV3Speech,
+  prepBayanSpeechKeepingExistingTags,
+  prepElevenLabsDeliverySpeech,
+  prepSpokenBroadcastProsody,
+} from '../src/shared/research/bayanAudio.ts';
+import { speakableTurn } from '../src/shared/research/studioDialogue.ts';
+import { splitArabicAndVernacular } from '../src/server/audio/ttsNormalizer.ts';
+import type { RoundtableTurn } from '../src/shared/sevenAgentTypes.ts';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
+
+describe('Expressive ElevenLabs delivery tags', () => {
+  it('allowlists creative performance tags including clears throat', () => {
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('clears throat'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('warmly'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('reverent'));
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /clears throat/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /reverent/);
+  });
+
+  it('injects reverent + clears throat around Arabic Bayan handoffs', () => {
+    const spoken = prepBayanElevenV3Speech(
+      'ඒක සම්පූර්ණයෙන්ම මුලාශ්‍ර වැරදියට වටහාගැනීමක්. إِنَّ الْمُسْلِمِينَ وَالْمُسْلِمَاتِ — නියත වශයෙන්ම මුස්ලිම් පිරිමින්ට සහ මුස්ලිම් ගැහැනුන්ට.',
+      'narrator',
+    );
+    assert.match(spoken, /\[reverent\]/);
+    assert.match(spoken, /\[clears throat\]/);
+    assert.match(spoken, /إِنَّ الْمُسْلِمِينَ/);
+    assert.equal(/\[reverent\]/.test(cleanSpeakableBayanText(spoken)), false);
+    assert.equal(/\[clears throat\]/.test(prepSpokenBroadcastProsody(spoken)), false);
+  });
+
+  it('does not create tag-only vernacular clips before Arabic Bayan passages', () => {
+    const arabicLed = 'بسم الله الرحمن الرحيم This is the meaning.';
+    const kept = prepBayanSpeechKeepingExistingTags(arabicLed);
+    assert.equal(/^\s*\[/.test(kept), false);
+    const injected = prepBayanElevenV3Speech(arabicLed, 'narrator');
+    const coalesced = coalesceSpeechPartsForSynthesis(splitArabicAndVernacular(injected));
+    assert.ok(coalesced.every(p => p.kind === 'arabic' || !/^\s*\[[^\]]+\]\s*(\[[^\]]+\]\s*)*$/.test(p.text)));
+    assert.ok(coalesced.some(p => p.kind === 'arabic'));
+    assert.ok(coalesced.some(p => p.kind === 'vernacular' && /meaning/i.test(p.text)));
+    const segments = parseBayanDualVoiceScript({
+      lang: 'en',
+      islamicBayan: {
+        openingInvocation: arabicLed,
+        quranicPropheticAnchor: 'Anchor without Arabic.',
+        fiqhHikmah: 'Hikmah without Arabic.',
+        modernForesightNaseehah: 'Closing without Arabic.',
+      },
+    });
+    const opening = segments.find(s => s.id === 'bayan:opening:narration');
+    assert.ok(opening);
+    assert.equal(/^\s*\[/.test(opening!.text), false);
+    const pkg = read('src/server/audio/bayanPackage.ts');
+    assert.match(pkg, /coalesceSpeechPartsForSynthesis/);
+  });
+
+  it('preserves clears throat for eleven_v4 and strips for Google/non-tag models', () => {
+    const raw = '[thoughtful] [clears throat] Trust Allah [citation: Bukhari 1]';
+    const kept = cleanHadithTextForSpeech(raw, { preserveDeliveryTags: true });
+    assert.match(kept, /\[thoughtful\]/);
+    assert.match(kept, /\[clears throat\]/);
+    assert.equal(/citation/i.test(kept), false);
+    const stripped = cleanHadithTextForSpeech(raw, { preserveDeliveryTags: false });
+    assert.equal(/\[thoughtful\]/.test(stripped), false);
+    assert.equal(/\[clears throat\]/.test(stripped), false);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_v4'), true);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_multilingual_v2'), false);
+  });
+
+  it('Card B keeps EL delivery prep separate from Google strip path', () => {
+    const rt = read('src/server/audio/roundtableVoices.ts');
+    const bayan = read('src/server/audio/bayanVoices.ts');
+    const premix = read('src/server/audio/roundtablePremix.ts');
+    assert.match(rt, /prepElevenLabsDeliverySpeech/);
+    assert.match(rt, /forEleven/);
+    assert.match(rt, /forGoogle/);
+    assert.match(rt, /prepSpokenBroadcastProsody/);
+    assert.match(bayan, /prepBayanElevenV3Speech/);
+    assert.match(bayan, /forEleven/);
+    assert.match(bayan, /forGoogle/);
+    assert.match(premix, /rt-premix-v16-el-tags-closing-hum/);
+    assert.match(premix, /coalesceSpeechPartsForSynthesis/);
+  });
+
+  it('script prompts instruct Host + Agents to emit allowlisted tags', () => {
+    const agentConfig = read('src/server/research/agentConfig.ts');
+    const seven = read('src/server/sevenAgentService.ts');
+    const native = read('src/server/nativeRoundtable.ts');
+    assert.match(agentConfig, /EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT/);
+    assert.match(seven, /clears throat/);
+    assert.match(seven, /allowlisted ElevenLabs delivery tags/);
+    assert.match(native, /allowlisted ElevenLabs delivery tags/);
+    const host = prepElevenLabsDeliverySpeech(
+      'Wait — that citation cannot be right. Let us open the ayah carefully.',
+      'host',
+    );
+    assert.match(host, /\[[a-z ]+\]/i);
+  });
+
+  it('strips delivery tags from Bayan reading view while TTS keeps tagged originals', () => {
+    const board = read('src/components/research/SevenAgentResearchBoard.tsx');
+    assert.match(board, /cleanSpeakableBayanText/);
+    assert.match(board, /islamic-bayan-sections/);
+    assert.match(board, /Strip EL delivery tags for reading view/);
+    assert.equal(
+      cleanSpeakableBayanText('[thoughtful] [clears throat] Bismillah — a seeker asks.'),
+      'Bismillah — a seeker asks.',
+    );
+  });
+
+  it('allows allowlisted tags through speakableTurn and merge helpers', () => {
+    assert.equal(
+      speakableTurn('[thoughtful] Wait — is that in the ayah itself, or your reading of it?', 'en'),
+      true,
+    );
+    assert.equal(speakableTurn('[SFX bed] Wait.', 'en'), false);
+    const base: RoundtableTurn[] = [
+      {
+        speaker: 'Brother Feroz (Host)',
+        role: 'host',
+        text: 'Is repayment required for every gift?',
+        voiceProfile: 'noor',
+      },
+      {
+        speaker: 'Dr. Layla al-Kasimi',
+        role: 'quran',
+        text: 'The opened ayah frames gifts as trust, not debt.',
+        voiceProfile: 'tariq',
+      },
+      {
+        speaker: 'Brother Feroz (Host)',
+        role: 'host',
+        text: 'Which words in the passage make that difference?',
+        voiceProfile: 'noor',
+      },
+    ];
+    const tagged = base.map((t, i) =>
+      i === 1
+        ? { ...t, text: '[reverent] The opened ayah frames gifts as trust, not debt.' }
+        : i === 0
+          ? { ...t, text: '[thoughtful] Is repayment required for every gift?' }
+          : t,
+    );
+    assert.deepEqual(mergePostSynthesisTurns(base, tagged, 'en'), tagged);
+    assert.deepEqual(mergeNativeTurns(base, tagged, 'en'), tagged);
+    assert.equal(
+      mergeNativeTurns(base, tagged.map((t, i) => (i === 1 ? { ...t, text: '[SFX] boom' } : t)), 'en'),
+      null,
+    );
+  });
+});

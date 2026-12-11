@@ -47,15 +47,63 @@ export const BAYAN_HEADING_CHIME_PROMPT =
 export const BAYAN_MOVEMENT_CHIME_PROMPT =
   'subtle 1.2-second warm acoustic chapter transition chime and gentle studio breath, soft room tone, no string instruments, no wind instruments';
 
-/** Expressive eleven_v3/v4 delivery cues — spoken by Card A TTS, never shown on-screen. */
-export const BAYAN_EXPRESSIVE_CUES = [
+/**
+ * Expressive ElevenLabs v3/v4 bracket audio tags — condition delivery, never shown
+ * on-screen, and always stripped before Google / Gemini / non-v3/v4 fallbacks.
+ * Keep tags in Latin brackets even when vernacular speech is Tamil or Sinhala.
+ */
+export const ELEVEN_AUDIO_DELIVERY_TAGS = [
   'warmly',
   'thoughtful',
   'reverent',
   'earnestly',
+  'clears throat',
+  'softly',
+  'firmly',
+  'gently',
+  'calmly',
+  'sighs',
 ] as const;
 
-const BAYAN_EXPRESSIVE_CUE_RE = /\[(?:warmly|thoughtful|reverent|earnestly)\]/gi;
+/** @deprecated Prefer ELEVEN_AUDIO_DELIVERY_TAGS — kept for older imports/tests. */
+export const BAYAN_EXPRESSIVE_CUES = ELEVEN_AUDIO_DELIVERY_TAGS;
+
+const ELEVEN_AUDIO_DELIVERY_TAG_ALT = ELEVEN_AUDIO_DELIVERY_TAGS.map(tag =>
+  tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'),
+).join('|');
+
+/** Matches allowlisted bracket delivery tags (case-insensitive). */
+export const ELEVEN_AUDIO_DELIVERY_TAG_RE = new RegExp(
+  `\\[(?:${ELEVEN_AUDIO_DELIVERY_TAG_ALT})\\]`,
+  'gi',
+);
+
+const BAYAN_EXPRESSIVE_CUE_RE = ELEVEN_AUDIO_DELIVERY_TAG_RE;
+
+export function normalizeElevenAudioDeliveryTagLabel(label: string): string {
+  return String(label || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+export function isElevenAudioDeliveryTag(label: string): boolean {
+  const normalized = normalizeElevenAudioDeliveryTagLabel(label);
+  return (ELEVEN_AUDIO_DELIVERY_TAGS as readonly string[]).includes(normalized);
+}
+
+/** Prompt craft block for Bayan + Roundtable script writers (Agents 01–07 + Host). */
+export const EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT = `
+EXPRESSIVE ELEVENLABS TTS DELIVERY TAGS (mandatory for Bayan sections + Roundtable spoken turns — Agents 01–07 + Host):
+Embed sparse Latin bracket audio tags that ElevenLabs v3/v4 understand. Tags condition delivery; UI captions strip them; Google/non-tag models strip them.
+Allowed ONLY: [warmly] [thoughtful] [reverent] [earnestly] [clears throat] [softly] [firmly] [gently] [calmly] [sighs]
+Rules:
+- 1–3 tags per turn/movement; never denser than every few sentences.
+- Before Arabic Qur’an/Hadith handoffs use [reverent] (optionally [clears throat] then the Arabic).
+- Host/opening hooks: [thoughtful] or [warmly]; pushback: [firmly]; seal/du’a: [earnestly] or [softly].
+- Keep tags in Latin brackets even when spoken vernacular is Tamil or Sinhala.
+- FORBIDDEN in spoken text: [SFX] [MUSIC] [PAUSE] [CUE] [BED] [CHIME], atmosphere prompts, or any bracket tag outside the allowlist.
+`.trim();
 
 /** Strip markdown / studio cue tags so on-screen reading never shows markup. */
 export function cleanSpeakableBayanText(raw: string): string {
@@ -75,8 +123,8 @@ export function cleanSpeakableBayanText(raw: string): string {
 }
 
 /**
- * Clean Bayan text for eleven_v3/v4 while keeping expressive delivery cues.
- * Strips markdown / SFX tags but preserves `[warmly]` `[thoughtful]` `[reverent]` `[earnestly]`.
+ * Clean Bayan/roundtable text for eleven_v3/v4 while keeping allowlisted delivery tags.
+ * Strips markdown / SFX tags but preserves `[warmly]` `[thoughtful]` `[clears throat]` etc.
  */
 export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
   return String(raw || '')
@@ -85,8 +133,8 @@ export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, (_, label: string) => {
       const trimmed = String(label || '').trim();
-      if (/^(warmly|thoughtful|reverent|earnestly)$/i.test(trimmed)) {
-        return `[${trimmed.toLowerCase()}]`;
+      if (isElevenAudioDeliveryTag(trimmed)) {
+        return `[${normalizeElevenAudioDeliveryTagLabel(trimmed)}]`;
       }
       return ` ${trimmed} `;
     })
@@ -94,6 +142,13 @@ export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
     .replace(/\*\*|__/g, '')
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
     .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME)[^\]]*\]/gi, ' ')
+    // Normalize allowlisted tags; drop unknown bare brackets (stage junk).
+    .replace(/\[([^\]]+)\]/g, (full, label: string) => {
+      if (isElevenAudioDeliveryTag(label)) {
+        return `[${normalizeElevenAudioDeliveryTagLabel(label)}]`;
+      }
+      return ' ';
+    })
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -151,23 +206,132 @@ export function isChirp3HdVoice(voiceName: string | null | undefined): boolean {
   return /Chirp3/i.test(String(voiceName || ''));
 }
 
+export type ElevenDeliverySpeechRole = BayanVoiceRole | 'host' | 'scholar';
+
+/**
+ * Shared eleven_v3/v4 conditioning for Bayan + Roundtable + agent Listen.
+ * Keeps allowlisted tags, injects natural cues when missing (esp. Arabic handoffs),
+ * and never leaves tags for Google/UI (callers must strip via prepSpokenBroadcastProsody).
+ */
+export function prepElevenLabsDeliverySpeech(
+  raw: string,
+  role: ElevenDeliverySpeechRole = 'narrator',
+): string {
+  let text = cleanBayanTextKeepingExpressiveCues(raw);
+  if (!text) return '';
+  text = applyBreathProsody(text);
+  const hasArabic = /[\u0600-\u06FF]/.test(text);
+
+  // Prefer [reverent] immediately before the first Arabic span when absent.
+  if (hasArabic && !/\[reverent\]/i.test(text)) {
+    text = text.replace(/([\u0600-\u06FF])/, '[reverent] $1');
+  }
+
+  // Arabic ayah/hadith handoffs: pair [clears throat] with [reverent] when missing.
+  if (hasArabic && !/\[clears\s+throat\]/i.test(text)) {
+    if (/\[reverent\]/i.test(text)) {
+      text = text.replace(/\[reverent\]/i, '[reverent] [clears throat]');
+    } else {
+      text = text.replace(/([\u0600-\u06FF])/, '[clears throat] $1');
+    }
+  }
+
+  const hasAnyTag = ELEVEN_AUDIO_DELIVERY_TAG_RE.test(text);
+  ELEVEN_AUDIO_DELIVERY_TAG_RE.lastIndex = 0;
+  if (!hasAnyTag) {
+    const cue =
+      role === 'presenter' || role === 'host'
+        ? '[warmly]'
+        : role === 'scholar'
+          ? '[thoughtful]'
+          : '[earnestly]';
+    text = `${cue} ${text}`;
+  }
+
+  // Long vernacular hooks: thoughtful + clears throat (matches natural Bayan openings).
+  if (
+    text.length > 160
+    && !/\[clears\s+throat\]/i.test(text)
+    && (role === 'narrator' || role === 'host' || role === 'scholar')
+  ) {
+    if (/\[thoughtful\]/i.test(text)) {
+      text = text.replace(/\[thoughtful\]/i, '[thoughtful] [clears throat]');
+    } else if (/^\s*\[[^\]]+\]/.test(text)) {
+      text = text.replace(/^(\s*\[[^\]]+\])/, '$1 [clears throat]');
+    } else {
+      text = `[thoughtful] [clears throat] ${text}`;
+    }
+  }
+
+  return text.replace(/\s+/g, ' ').trim();
+}
+
 /**
  * Card A Bayan eleven_v3/v4 conditioning: warm pauses, emphasis dashes, expressive cues.
  * Cues are injected when missing so delivery stays emotional without showing on-screen.
  * Arabic scripture spans stay intact for native-language Bayan with Arabic reads.
  */
 export function prepBayanElevenV3Speech(raw: string, role: BayanVoiceRole = 'narrator'): string {
-  let text = cleanBayanTextKeepingExpressiveCues(raw);
+  return prepElevenLabsDeliverySpeech(raw, role);
+}
+
+/**
+ * Preserve author/script delivery tags + breath prosody without injecting new
+ * leading tags. Used before Arabic/vernacular split so we never create a
+ * tag-only vernacular clip ahead of an Arabic Bayan passage.
+ */
+export function prepBayanSpeechKeepingExistingTags(raw: string): string {
+  const text = cleanBayanTextKeepingExpressiveCues(raw);
   if (!text) return '';
-  text = applyBreathProsody(text);
-  // Prefer a reverent cue when the line carries Arabic scripture; otherwise emotional warmth.
-  if (!/\[(?:warmly|thoughtful|reverent|earnestly)\]/i.test(text)) {
-    const hasArabic = /[\u0600-\u06FF]/.test(text);
-    const cue =
-      hasArabic ? '[reverent]' : role === 'presenter' ? '[warmly]' : '[earnestly]';
-    text = `${cue} ${text}`;
+  return applyBreathProsody(text);
+}
+
+/** True when speech is only allowlisted EL delivery tags (no speakable prose). */
+export function isElevenDeliveryTagsOnlySpeech(raw: string): boolean {
+  const source = String(raw || '').trim();
+  if (!source) return false;
+  const stripped = source
+    .replace(ELEVEN_AUDIO_DELIVERY_TAG_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  ELEVEN_AUDIO_DELIVERY_TAG_RE.lastIndex = 0;
+  return !stripped && ELEVEN_AUDIO_DELIVERY_TAG_RE.test(source);
+}
+
+/**
+ * After Arabic/vernacular split: fold tag-only vernacular fragments into the
+ * next vernacular part (never onto Arabic ar-XA text). Drops orphan tags when
+ * no vernacular remains — avoids empty Google TTS jobs that abort the package.
+ */
+export function coalesceSpeechPartsForSynthesis<
+  T extends { kind: 'arabic' | 'vernacular'; text: string },
+>(parts: readonly T[]): T[] {
+  const out: T[] = [];
+  let carry = '';
+  for (const part of parts) {
+    const text = String(part.text || '').trim();
+    if (!text) continue;
+    if (part.kind === 'vernacular' && isElevenDeliveryTagsOnlySpeech(text)) {
+      carry = `${carry} ${text}`.trim();
+      continue;
+    }
+    if (part.kind === 'vernacular') {
+      out.push({ ...part, text: carry ? `${carry} ${text}`.trim() : text });
+      carry = '';
+      continue;
+    }
+    // Keep Arabic free of Latin delivery tags for ar-XA.
+    out.push({ ...part, text });
   }
-  return text.replace(/\s+/g, ' ').trim();
+  if (carry) {
+    for (let i = out.length - 1; i >= 0; i -= 1) {
+      if (out[i]!.kind === 'vernacular') {
+        out[i] = { ...out[i]!, text: `${carry} ${out[i]!.text}`.trim() };
+        return out;
+      }
+    }
+  }
+  return out;
 }
 
 export function bayanMovementHeading(
@@ -275,7 +439,8 @@ export function parseBayanDualVoiceScript(input: {
       });
     }
 
-    const narrationSpeak = cleanBayanTextKeepingExpressiveCues(movement.narration);
+    // Keep existing tags; inject new ones later at vernacular synth — not before Arabic split.
+    const narrationSpeak = prepBayanSpeechKeepingExistingTags(movement.narration);
     const narrationDisplay = cleanSpeakableBayanText(movement.narration);
     if (!narrationSpeak) continue;
     segments.push({
@@ -283,7 +448,7 @@ export function parseBayanDualVoiceScript(input: {
       movementId: movement.id,
       role: 'narrator',
       text: narrationSpeak,
-      displayText: narrationDisplay || narrationSpeak,
+      displayText: narrationDisplay || cleanSpeakableBayanText(narrationSpeak),
       speakRate: bayanSegmentSpeakRate('narrator', lang),
       chapterLabel,
     });

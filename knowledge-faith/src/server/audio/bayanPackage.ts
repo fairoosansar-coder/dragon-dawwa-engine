@@ -4,6 +4,7 @@
  */
 
 import {
+  coalesceSpeechPartsForSynthesis,
   parseBayanDualVoiceScript,
   type BayanScriptSegment,
 } from '../../shared/research/bayanAudio.ts';
@@ -102,7 +103,9 @@ export async function buildMeditativeBayanPackage(input: {
   const jobs: BayanClipJob[] = [];
   for (const segment of segments) {
     const parts = splitArabicAndVernacular(segment.text);
-    const expanded = parts.length ? parts : [{ kind: 'vernacular' as const, text: segment.text }];
+    const expanded = coalesceSpeechPartsForSynthesis(
+      parts.length ? parts : [{ kind: 'vernacular' as const, text: segment.text }],
+    );
     let partIdx = 0;
     for (const part of expanded) {
       if (part.kind === 'arabic') {
@@ -127,7 +130,8 @@ export async function buildMeditativeBayanPackage(input: {
       const pieces = chunks.length ? chunks : [normalized || part.text];
       for (let i = 0; i < pieces.length; i++) {
         const text = String(pieces[i] || '').trim();
-        if (!text) continue;
+        // Skip tag-only remnants (Google would strip to empty and abort).
+        if (!text || !text.replace(/\[[^\]]+\]/g, ' ').replace(/\s+/g, ' ').trim()) continue;
         const segmentId =
           partIdx === 0 && i === 0 && expanded.length === 1 && pieces.length === 1
             ? segment.id
