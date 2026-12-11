@@ -106,7 +106,7 @@ export async function composeNativeRoundtableTurns(
   const system = systemPrompt(lang);
   const user = userPrompt(turns, lang);
 
-  // Stage-2 creative writer: Gemini first (temp 0.78), Claude Sonnet fallback.
+  // Stage-2 creative writer: Gemini first (temp 0.72), Claude Sonnet fallback.
   if (geminiConfigured()) {
     try {
       const { value } = await generateJsonWithModels<{

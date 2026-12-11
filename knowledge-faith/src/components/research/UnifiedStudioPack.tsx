@@ -42,6 +42,7 @@ import {
   bayanAmbientPillLabel,
   bayanMovementHeading,
   bayanSpeakerBadge,
+  cleanSpeakableBayanText,
   parseBayanDualVoiceScript,
   prepBayanElevenV3Speech,
   type BayanVoiceRole,
@@ -53,6 +54,8 @@ import {
   type SevenAgentResearchDossier,
 } from '../../shared/sevenAgentTypes.ts';
 import type { Lang } from '../../shared/sources.ts';
+import { LiveSyncedTeleprompter } from '../roundtable/LiveSyncedTeleprompter.tsx';
+import { containsArabicScript } from '../roundtable/scriptDisplay.ts';
 import { RoundtableOrb } from '../roundtable/RoundtableOrb.tsx';
 import { RoundtableStage } from '../roundtable/RoundtableStage.tsx';
 import type { CastKey } from '../roundtable/types.ts';
@@ -101,11 +104,12 @@ function chapterPillsForTurns(
   // Labels track the true 5-act remapping in actIdForRoundtableChapter:
   // opening_scene=Cold Open · tradition_seat=Host Welcome · islamic_seat=Scriptural
   // common_seat=Climax · closing=Takeaway / Du’a
+  // Teleprompter chapter pills — திறப்பு / நூல் ஆதாரம் / உச்சம் / முடிவு (+ SI/EN).
   const labels: Record<string, { en: string; ta: string; si: string }> = {
     opening_scene: {
-      en: 'Cold Open',
-      ta: 'திடீர் தொடக்கம்',
-      si: 'සීතල ආරම්භය',
+      en: 'Opening',
+      ta: 'திறப்பு',
+      si: 'විවෘතය',
     },
     tradition_seat: {
       en: 'Welcome',
@@ -123,9 +127,9 @@ function chapterPillsForTurns(
       si: 'උච්චතමය',
     },
     closing: {
-      en: 'Takeaway',
+      en: 'Close',
       ta: 'முடிவு',
-      si: 'ගෙනයාම',
+      si: 'අවසානය',
     },
   };
   stamped.forEach((turn, idx) => {
@@ -282,6 +286,47 @@ export function UnifiedStudioPack({
   });
   const roundtableStageIndex =
     activeCard === 'roundtable' || rtLblActive ? activeTurn : -1;
+  const activeRoundtableChapterId = useMemo(() => {
+    if (roundtableStageIndex < 0) return chapterPills[0]?.id;
+    const turn = roundtableTurns[roundtableStageIndex];
+    const act = turn?.actId || (turn ? actIdForRoundtableChapter(turn.chapter) : '');
+    return act || chapterPills[0]?.id;
+  }, [roundtableStageIndex, roundtableTurns, chapterPills]);
+
+  const bayanActiveSeg =
+    (activeCard === 'bayan' || bayanLblActive) && activeTurn >= 0
+      ? bayanSegments[activeTurn]
+      : bayanSegments[0];
+  // Teleprompter shows the active LBL speech chunk (not the whole movement body).
+  const bayanSpeechLines = bayanLblActive ? lineTts.lines : [];
+  const bayanSpeechIndex = bayanLblActive ? lineTts.currentIndex : -1;
+  const bayanChunkText = cleanSpeakableBayanText(
+    bayanLblActive && bayanSpeechIndex >= 0
+      ? (lineTts.currentLineText || bayanSpeechLines[bayanSpeechIndex] || '')
+      : '',
+  );
+  const bayanLineText =
+    bayanChunkText
+    || bayanActiveSeg?.displayText
+    || '';
+  const bayanNextText = cleanSpeakableBayanText(
+    bayanLblActive && bayanSpeechIndex >= 0
+      ? (bayanSpeechLines[bayanSpeechIndex + 1] || '')
+      : bayanActiveSeg
+        ? (bayanSegments[Math.max(0, activeTurn) + 1]?.displayText || '')
+        : (bayanSegments[1]?.displayText || ''),
+  );
+  // Gold resonance only while the current spoken chunk carries Arabic (ar-XA).
+  const bayanArabicLive = containsArabicScript(bayanChunkText);
+  const bayanChapterPills = useMemo(
+    () =>
+      (['opening', 'anchor', 'hikmah', 'naseehah'] as const).map(id => ({
+        id,
+        label: bayanMovementHeading(id, lang),
+      })),
+    [lang],
+  );
+  const bayanActiveChapterId = bayanActiveSeg?.movementId || 'opening';
 
   const stopLocalElement = () => {
     if (audioRef.current) {
@@ -345,7 +390,8 @@ export function UnifiedStudioPack({
         const seg = bayanSegments[preservedTurn];
         if (seg) {
           setChapterLabel(bayanMovementHeading(seg.movementId, lang));
-          setSpeakerLabel(bayanSpeakerBadge('narrator', lang));
+          // Keep presenter/narrator role from the active movement segment (never hardcode narrator).
+          setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
         }
       } else {
         const turn = roundtableTurns[preservedTurn];
@@ -845,7 +891,33 @@ export function UnifiedStudioPack({
         setPlaying(false);
         return;
       }
-      startBayanLineByLine(0);
+
+      // Timeline / chapter pills seek the LBL segment index (same Yusuf voice as Play).
+      if (opts?.chapterSeek) {
+        const seekIdx = Math.max(
+          0,
+          Math.min(seekTurnIndex, Math.max(0, bayanSegments.length - 1)),
+        );
+        if (
+          lineTts.sessionId === bayanSessionId
+          && lineTts.status !== 'idle'
+        ) {
+          claimLblOwnership(bayanSessionId, { resume: true });
+          void lineTts.jumpToSource(seekIdx);
+          setActiveTurn(seekIdx);
+          const seg = bayanSegments[seekIdx];
+          if (seg) {
+            setChapterLabel(bayanMovementHeading(seg.movementId, lang));
+            setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+          }
+          return;
+        }
+        startBayanLineByLine(seekIdx);
+        softPrefetchBayanMix();
+        return;
+      }
+
+      startBayanLineByLine(Math.max(0, seekTurnIndex));
       // Warm Google master in background for Download MP3 (not audible Play).
       softPrefetchBayanMix();
       return;
@@ -1239,6 +1311,16 @@ export function UnifiedStudioPack({
                   orbState={roundtableOrbState}
                   liveLevels={false}
                   isPlaying={stagePlaying}
+                  chapterPills={chapterPills}
+                  activeChapterId={activeRoundtableChapterId}
+                  onChapterSeek={turnIndex => {
+                    setPodcastFocused(true);
+                    void requestMix('roundtable', turnIndex, { chapterSeek: true });
+                  }}
+                  onSeekIndex={index => {
+                    setPodcastFocused(true);
+                    void requestMix('roundtable', index, { chapterSeek: true });
+                  }}
                   onPlayPause={() => {
                     setPodcastFocused(true);
                     void requestMix('roundtable');
@@ -1276,7 +1358,8 @@ export function UnifiedStudioPack({
               </div>
             )}
 
-            <div className="mt-2 flex flex-wrap gap-1" data-testid="roundtable-chapter-pills">
+            {/* Chapter pills also live inside the teleprompter; keep a compact bar for a11y/tests. */}
+            <div className="mt-2 flex flex-wrap gap-1 lg:hidden" data-testid="roundtable-chapter-pills">
               {chapterPills.map(pill => (
                 <button
                   key={pill.id}
@@ -1469,35 +1552,147 @@ export function UnifiedStudioPack({
               data-testid="bayan-solo-orb-stage"
               data-orb-design="roundtable-v2"
               data-solo-orb="true"
+              data-pack-split="side-by-side"
               // ResearchDesk themes omit --brand-green; night supplies orb tokens.
               data-theme="night"
             >
               <div
-                className="relative flex flex-col items-center justify-center overflow-hidden rounded-3xl border border-emerald-900/30 bg-gradient-to-br from-[#0B1C18] via-[#0F2A24] to-[#071411] px-4 py-8 text-[#F7F2E4] shadow-md sm:py-10"
+                className="relative overflow-hidden rounded-3xl border border-emerald-900/30 bg-gradient-to-br from-[#0B1C18] via-[#0F2A24] to-[#071411] px-3 py-5 text-[#F7F2E4] shadow-md sm:px-4 sm:py-6"
               >
-                <p className="mb-4 font-mono text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300/90">
+                <p className="mb-3 font-mono text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300/90">
                   Live Acoustic Studio · Bayan
                 </p>
-                <RoundtableOrb
-                  size={220}
-                  state={bayanOrbState}
-                  center="star"
-                  liveLevels={false}
-                  label={
-                    label === 'ta'
-                      ? 'பயான் குரல் ஆர்ப்'
-                      : label === 'si'
-                        ? 'බයාන් හඬ ඕර්බ්'
-                        : 'Bayan voice orb'
-                  }
-                />
-                <p className="mt-4 text-center text-[11px] font-semibold text-amber-100/90">
-                  {label === 'ta'
-                    ? 'ஒரே குரல் · உணர்ச்சி · அரபு'
-                    : label === 'si'
-                      ? 'එකම හඬ · හැඟීම් · අරාබි'
-                      : 'Single voice · Emotion · Arabic'}
-                </p>
+                <div
+                  className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch"
+                  data-testid="bayan-pack-split"
+                >
+                  <div
+                    className="flex flex-col items-center justify-center lg:col-span-5"
+                    data-testid="bayan-reactive-emblem"
+                  >
+                    <RoundtableOrb
+                      size={220}
+                      state={bayanOrbState}
+                      center="star"
+                      liveLevels={false}
+                      goldResonance={bayanArabicLive && bayanIsPlaying}
+                      label={
+                        label === 'ta'
+                          ? 'பயான் குரல் ஆர்ப்'
+                          : label === 'si'
+                            ? 'බයාන් හඬ ඕර්බ්'
+                            : 'Bayan voice orb'
+                      }
+                    />
+                    <p className="mt-4 text-center text-[11px] font-semibold text-amber-100/90">
+                      {label === 'ta'
+                        ? 'ஒரே குரல் · உணர்ச்சி · அரபு'
+                        : label === 'si'
+                          ? 'එකම හඬ · හැඟීම් · අරාබි'
+                          : 'Single voice · Emotion · Arabic'}
+                    </p>
+                  </div>
+                  <div className="lg:col-span-7" data-testid="bayan-pack-teleprompter">
+                    <LiveSyncedTeleprompter
+                      mode="bayan"
+                      badgeHeading={
+                        bayanIsPlaying
+                          ? label === 'ta'
+                            ? 'இப்போது பேசுகிறார் · குரல் YUSUF'
+                            : label === 'si'
+                              ? 'දැන් කතා කරයි · හඬ YUSUF'
+                              : 'Now speaking · Voice YUSUF'
+                          : bayanLblActive
+                            ? label === 'ta'
+                              ? 'இடைநிறுத்தம் · குரல் YUSUF'
+                              : label === 'si'
+                                ? 'විරාමය · හඬ YUSUF'
+                                : 'Paused · Voice YUSUF'
+                            : label === 'ta'
+                              ? 'காத்திருப்பு · பயான் மேடை'
+                              : label === 'si'
+                                ? 'රැඳී සිටී · බයාන් වේදිකාව'
+                                : 'Waiting · Bayan stage'
+                      }
+                      speakerName={
+                        speakerLabel
+                        || bayanSpeakerBadge('narrator', lang)
+                      }
+                      speakerRole={
+                        label === 'ta'
+                          ? 'ஷெய்க் யூசுப் · பயான்'
+                          : label === 'si'
+                            ? 'ෂෙයික් යූසුෆ් · බයාන්'
+                            : 'Shaykh Yusuf · Bayan'
+                      }
+                      chapterTitle={
+                        chapterLabel
+                        || bayanActiveSeg?.chapterLabel
+                        || bayanMovementHeading('opening', lang)
+                      }
+                      lineText={bayanLineText}
+                      nextLineText={bayanNextText}
+                      speechIndex={
+                        bayanLblActive && bayanSpeechIndex >= 0
+                          ? bayanSpeechIndex
+                          : activeCard === 'bayan' || bayanLblActive
+                            ? Math.max(0, activeTurn)
+                            : -1
+                      }
+                      speechCount={
+                        bayanLblActive && bayanSpeechLines.length > 0
+                          ? bayanSpeechLines.length
+                          : bayanSegments.length
+                      }
+                      isPlaying={bayanIsPlaying}
+                      onSeekIndex={index => {
+                        // Timeline scrubber follows LBL speech chunks while session is live.
+                        if (
+                          bayanLblActive
+                          && lineTts.sessionId === bayanSessionId
+                          && bayanSpeechLines.length > 0
+                        ) {
+                          const lineIdx = Math.max(
+                            0,
+                            Math.min(index, bayanSpeechLines.length - 1),
+                          );
+                          claimLblOwnership(bayanSessionId, { resume: true });
+                          // Restore badge from the chunk's source segment (same as chapter seek).
+                          // claimLblOwnership(resume) alone used to stick "narrator" when
+                          // currentSourceIndex does not change within a movement.
+                          const sourceIdx =
+                            lineTts.lineSourceIndices?.[lineIdx]
+                            ?? lineTts.currentSourceIndex;
+                          const seg =
+                            sourceIdx >= 0 ? bayanSegments[sourceIdx] : undefined;
+                          if (seg) {
+                            setActiveTurn(sourceIdx);
+                            setChapterLabel(
+                              bayanMovementHeading(seg.movementId, lang),
+                            );
+                            setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+                          }
+                          void lineTts.jumpToLine(lineIdx);
+                          return;
+                        }
+                        void requestMix('bayan', index, { chapterSeek: true });
+                      }}
+                      chapterPills={bayanChapterPills}
+                      activeChapterId={bayanActiveChapterId}
+                      onChapterClick={id => {
+                        const idx = bayanSegments.findIndex(
+                          seg => seg.movementId === id && seg.role === 'presenter',
+                        );
+                        const fallback = bayanSegments.findIndex(
+                          seg => seg.movementId === id,
+                        );
+                        const target = idx >= 0 ? idx : fallback;
+                        if (target < 0) return;
+                        void requestMix('bayan', target, { chapterSeek: true });
+                      }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
             <div

@@ -50,7 +50,7 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /Hifz al-Mal/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /empirical fields/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /STAGE 2/);
-    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /800–1200 words/);
+    assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /700–1000 words/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /8-VOICE SCHOLARLY ROUNDTABLE/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /LOGICAL DISCOVERY ARC|Logical Discovery Arc/);
     assert.match(LIVE_DOSSIER_OUTPUT_SCHEMA, /committee roll-call/);
@@ -296,7 +296,7 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(premix, /mapWithConcurrency|ROUNDTABLE_TTS_CONCURRENCY/);
     assert.match(service, /maxTokens:\s*16384/);
     assert.match(service, /maxTokens:\s*8192/);
-    assert.match(service, /seven-agent-v13/);
+    assert.match(service, /seven-agent-v14/);
     assert.match(service, /LOGICAL_DISCOVERY_ARC/);
     assert.match(dossierLanguageInstruction('en'), /Logical Discovery Arc|LOGICAL DISCOVERY ARC/);
     assert.match(dossierLanguageInstruction('ta'), /Logical Discovery Arc|LOGICAL DISCOVERY ARC/);

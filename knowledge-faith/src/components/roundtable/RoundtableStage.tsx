@@ -3,10 +3,17 @@ import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
 import { packSpeakerMeta } from '../research/studioStageAdapter.ts';
 import type { Lang } from '../../shared/sources.ts';
 import { CAST, PACK_SEATED_CAST, SEATED_CAST, seatPosition } from './cast.ts';
+import { LiveSyncedTeleprompter } from './LiveSyncedTeleprompter.tsx';
 import { RoundtableOrb } from './RoundtableOrb.tsx';
 import { SeatMoreButton } from './SeatPopover.tsx';
 import { StudioIcon } from './icons.tsx';
 import type { CastKey, IconKey, OrbState, ScriptLine } from './types.ts';
+
+export interface RoundtableChapterPill {
+  id: string;
+  label: string;
+  turnIndex: number;
+}
 
 export interface RoundtableStageProps {
   lines: ScriptLine[];
@@ -33,6 +40,12 @@ export interface RoundtableStageProps {
   hideTransport?: boolean;
   /** UI language for pack AGENT_REGISTRY discipline titles (Card B). */
   lang?: Lang;
+  /** Card B chapter pills (திறப்பு / நூல் ஆதாரம் / உச்சம் / முடிவு …). */
+  chapterPills?: RoundtableChapterPill[];
+  activeChapterId?: string;
+  onChapterSeek?: (turnIndex: number) => void;
+  /** Seek by absolute speech/source index (12-segment timeline). */
+  onSeekIndex?: (index: number) => void;
 }
 
 function stripCues(text: string): string {
@@ -57,6 +70,10 @@ export function RoundtableStage(props: RoundtableStageProps) {
     variant = 'full',
     hideTransport = false,
     lang = 'en',
+    chapterPills = [],
+    activeChapterId,
+    onChapterSeek,
+    onSeekIndex,
   } = props;
 
   const pack = variant === 'pack';
@@ -80,13 +97,30 @@ export function RoundtableStage(props: RoundtableStageProps) {
     return speechLines.slice(Math.max(0, from + 1), Math.max(0, from + 1) + 2);
   }, [current, currentIndex, pack, speechLines]);
 
-  const box = useRef<HTMLDivElement>(null);
-  const [k, setK] = useState(1);
+  const nextLineText = useMemo(() => {
+    if (speechIndex < 0) return speechLines[0] ? stripCues(speechLines[0].text) : '';
+    const next = speechLines[speechIndex + 1];
+    return next ? stripCues(next.text) : '';
+  }, [speechIndex, speechLines]);
+
+  const phoneBox = useRef<HTMLDivElement>(null);
+  const packLeftBox = useRef<HTMLDivElement>(null);
+  const [phoneK, setPhoneK] = useState(1);
+  const [packK, setPackK] = useState(1);
   useLayoutEffect(() => {
-    const el = box.current;
+    const el = phoneBox.current;
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => {
-      setK(Math.min(1, entry.contentRect.width / 358));
+      setPhoneK(Math.min(1, entry.contentRect.width / 358));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const el = packLeftBox.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      setPackK(Math.min(1, entry.contentRect.width / 400));
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -118,6 +152,47 @@ export function RoundtableStage(props: RoundtableStageProps) {
         icon: packMeta!.icon,
       }
     : null;
+
+  const voiceChip = panelMeta?.voiceLabel?.trim()
+    ? panelMeta.voiceLabel.toUpperCase()
+    : '';
+  const speakingNow = isPlaying || orbState === 'speaking';
+  const pausedNow = !speakingNow && (orbState === 'paused' || Boolean(voiceChip));
+  const teleprompterBadge = speakingNow
+    ? (voiceChip ? `Now speaking · Voice ${voiceChip}` : 'Now speaking')
+    : pausedNow
+      ? (voiceChip ? `Paused · Voice ${voiceChip}` : 'Paused')
+      : 'Waiting · Studio';
+
+  const packTeleprompter = (
+    <LiveSyncedTeleprompter
+      mode="podcast"
+      badgeHeading={teleprompterBadge}
+      speakerName={panelMeta?.name ?? 'Studio'}
+      speakerRole={panelMeta?.role ?? 'Waiting'}
+      chapterTitle={
+        chapterPills.find(p => p.id === activeChapterId)?.label
+        || chapterPills[0]?.label
+      }
+      lineText={lineText}
+      nextLineText={nextLineText}
+      speechIndex={speechIndex}
+      speechCount={speechLines.length}
+      isPlaying={isPlaying || orbState === 'speaking'}
+      onSeekIndex={onSeekIndex}
+      chapterPills={chapterPills.map(({ id, label }) => ({ id, label }))}
+      activeChapterId={activeChapterId}
+      onChapterClick={id => {
+        const pill = chapterPills.find(p => p.id === id);
+        if (pill) onChapterSeek?.(pill.turnIndex);
+      }}
+      icon={
+        panelMeta ? (
+          <StudioIcon name={panelMeta.icon} size={20} />
+        ) : undefined
+      }
+    />
+  );
 
   const desktop = !pack ? (
     <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
@@ -169,14 +244,70 @@ export function RoundtableStage(props: RoundtableStageProps) {
     </div>
   ) : null;
 
+  /** Card B desktop: 5/7 split — orbs left, live TTS teleprompter right. */
+  const packDesktop = pack ? (
+    <div
+      className="hidden grid-cols-1 gap-4 lg:grid lg:grid-cols-12 lg:items-stretch"
+      data-testid="roundtable-pack-split"
+    >
+      <div className="lg:col-span-5" data-testid="roundtable-pack-orbs">
+        <div
+          ref={packLeftBox}
+          className="mx-auto w-full overflow-visible"
+          style={{ height: 414 * packK }}
+        >
+          <div
+            style={{
+              width: 400,
+              height: 414,
+              transform: `scale(${packK})`,
+              transformOrigin: 'top left',
+            }}
+          >
+            <StageCanvas
+              size={400}
+              center={200}
+              ringOuter={154}
+              ringOuterSoft={160}
+              ringDashed={124}
+              orbSize={180}
+              orbOffset={110}
+              seatRadius={154}
+              disc={52}
+              icon={22}
+              showArabic={false}
+              beamR1={90}
+              beamR2={122}
+              seats={seatedKeys}
+              activeSeat={activeSeat}
+              orbState={orbState}
+              liveLevels={liveLevels}
+              imranVoiceLabel={imranVoiceLabel}
+              onJumpToSpeaker={onJumpToSpeaker}
+              onPauseBroadcast={onPauseBroadcast}
+              speakerLabel={speakerLabel}
+              compact
+              showHearVoice={false}
+              seatMetaMode="registry"
+              lang={lang}
+            />
+          </div>
+        </div>
+      </div>
+      <div className="lg:col-span-7" data-testid="roundtable-pack-teleprompter">
+        {packTeleprompter}
+      </div>
+    </div>
+  ) : null;
+
   const phone = (
-    <div className={`space-y-3.5 ${pack ? '' : 'md:hidden'}`}>
-      <div ref={box} className="w-full" style={{ height: 372 * k }}>
+    <div className={`space-y-3.5 ${pack ? 'lg:hidden' : 'md:hidden'}`}>
+      <div ref={phoneBox} className="w-full" style={{ height: 372 * phoneK }}>
         <div
           style={{
             width: 358,
             height: 372,
-            transform: `scale(${k})`,
+            transform: `scale(${phoneK})`,
             transformOrigin: 'top left',
           }}
         >
@@ -209,24 +340,28 @@ export function RoundtableStage(props: RoundtableStageProps) {
           />
         </div>
       </div>
-      <NowSpeakingPanel
-        castKey={activeSpeaker}
-        lineText={lineText}
-        speechIndex={speechIndex}
-        speechCount={speechLines.length}
-        upNext={upNext}
-        isPlaying={isPlaying}
-        imranVoiceLabel={imranVoiceLabel}
-        onPlayPause={onPlayPause}
-        onPrev={onPrev}
-        onNext={onNext}
-        onRestart={onRestart}
-        secondaryControls={secondaryControls}
-        dense
-        hideTransport={transportHidden}
-        hideUpNext={pack}
-        speakerMeta={panelMeta}
-      />
+      {pack ? (
+        packTeleprompter
+      ) : (
+        <NowSpeakingPanel
+          castKey={activeSpeaker}
+          lineText={lineText}
+          speechIndex={speechIndex}
+          speechCount={speechLines.length}
+          upNext={upNext}
+          isPlaying={isPlaying}
+          imranVoiceLabel={imranVoiceLabel}
+          onPlayPause={onPlayPause}
+          onPrev={onPrev}
+          onNext={onNext}
+          onRestart={onRestart}
+          secondaryControls={secondaryControls}
+          dense
+          hideTransport={transportHidden}
+          hideUpNext={false}
+          speakerMeta={null}
+        />
+      )}
     </div>
   );
 
@@ -238,6 +373,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
       data-theme="night"
       data-testid={pack ? 'roundtable-orb-stage' : undefined}
       data-orb-design="roundtable-v2"
+      data-pack-split={pack ? 'side-by-side' : undefined}
     >
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -257,7 +393,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
           )}
           {pack && (
             <p className="mt-1 text-sm font-semibold text-amber-50">
-              Orb handoff · seats · beam
+              Split stage · orbs · live teleprompter
             </p>
           )}
         </div>
@@ -271,8 +407,13 @@ export function RoundtableStage(props: RoundtableStageProps) {
           </span>
         </div>
       </header>
-      {/* Pack: one responsive canvas (phone scaler). Full: desktop + phone pair. */}
-      {pack ? phone : (
+      {/* Pack: lg side-by-side (5/7) + phone stack. Full: desktop + phone pair. */}
+      {pack ? (
+        <>
+          {packDesktop}
+          {phone}
+        </>
+      ) : (
         <>
           <div className="hidden md:block">{desktop}</div>
           {phone}
@@ -516,17 +657,17 @@ function NowSpeakingPanel(props: {
     : props.castKey === 'Shaykh Imran al-Hasani' && props.imranVoiceLabel
       ? props.imranVoiceLabel.toUpperCase()
       : cast?.geminiVoice.toUpperCase() ?? '—';
-  const denseHeading = voice
-    ? `Now speaking · Voice ${voice}`
+  const denseHeading = props.isPlaying
+    ? (voice ? `Now speaking · Voice ${voice}` : props.castKey ? 'Now speaking' : 'Waiting')
     : props.castKey
-      ? 'Now speaking'
+      ? (voice ? `Paused · Voice ${voice}` : 'Paused')
       : 'Waiting';
 
   return (
     <div className={`flex min-w-0 flex-1 flex-col gap-4 ${props.dense ? 'rounded-[20px] border border-slate-800 bg-[var(--surface-panel)] p-[18px]' : ''}`}>
       <div>
         <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-slate-500">
-          {props.dense ? denseHeading : 'Now speaking'}
+          {props.dense ? denseHeading : (props.isPlaying ? 'Now speaking' : props.castKey ? 'Paused' : 'Waiting')}
         </p>
         <div className="mt-2 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-[14px] border border-[var(--gold-border)] bg-[var(--surface-raised)]">

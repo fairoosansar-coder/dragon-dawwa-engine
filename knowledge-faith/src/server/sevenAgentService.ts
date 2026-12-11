@@ -652,6 +652,18 @@ type GeneratedDossierPayload = {
   bayanNaseehah: string;
 };
 
+/** Stage-2 Master Bayan Screenwriter JSON — creative models @ CREATIVE_WRITER_TEMPERATURE. */
+const bayanCreativeWriterSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    bayanOpening: { type: Type.STRING },
+    bayanAnchor: { type: Type.STRING },
+    bayanHikmah: { type: Type.STRING },
+    bayanNaseehah: { type: Type.STRING },
+  },
+  required: ['bayanOpening', 'bayanAnchor', 'bayanHikmah', 'bayanNaseehah'],
+};
+
 const roundtableAfterSynthesisSchema: Schema = {
   type: Type.OBJECT,
   properties: {
@@ -794,7 +806,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
         ].join('\n')
       : 'SEEKER SUB-QUESTIONS: Treat the seeker question as one primary ask; still cover every clarifying clause inside it.';
   return [
-    'Produce the Dragon Dawwa TWO-STAGE deep-synthesis dossier as JSON (Stage 1 = Agents 01–06 primary-text depth; Stage 2 = Agent 07 Spoken Bayan 800–1200 words).',
+    'Produce the Dragon Dawwa TWO-STAGE deep-synthesis dossier as JSON (Stage 1 = Agents 01–06 primary-text depth; Stage 2 = Agent 07 Spoken Bayan ~700–1000 words across four movements).',
     'Lead the Hikmah Synthesis with a direct Core Verdict / Core Insight sentence that answers the seeker first — no throat-clearing.',
     subQuestionBlock,
     'Agent 01: exact Surah:Ayah + Arabic + translation + Ibn Kathīr / al-Ṭabarī / al-Qurṭubī when opened + Asbab al-Nuzul / Historical Context; when DIRECT MORAL & LEGAL CLARITY applies, lead with the Qur’anic Halal/Haram ruling (cite Al-Ma’idah 5:2 when opened; otherwise state not-cooperating-in-sin substance without inventing an unopened quote).',
@@ -826,7 +838,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     '',
     'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadArabic, isnadRef, isnadPoints, isnadAnalysis, fiqhSummary, fiqhArabic, fiqhRef, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidArabic, maqasidRef, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceArabic, scienceRef, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
     'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
-    'Agent 07 Islamic Bayan — Shaykh Yusuf al-Azhari as master orator (spoken discourse for Listen-to-Full-Bayan TTS). Four flowing spoken movements as a gripping narrative discovery: bayanOpening = Paradox / Opening Hook (Bismillah/Alhamdulillah spirit + vivid human dilemma + rhetorical questions); bayanAnchor = Turning Point Qur’an & Sunnah (verified Arabic verses/Hadith + vernacular + isnad certainty in flowing spoken prose); bayanHikmah = Deeper Logic Practical Fiqh/Aqeedah Balance (fiqh ruling + maqasid wisdom that answers the skeptic); bayanNaseehah = Mind-Opening Climax / Heartfelt Naseehah (modern foresight + moving call to action). NEVER restate Agents 01–06 as a committee bullet list — weave them into one heart-stirring spoken story. When DIRECT MORAL & LEGAL CLARITY applies, Opening Hook / Qur’an & Sunnah Anchor MUST state the classical Halal/Haram ruling and not-cooperating-in-sin principle before financial or humanitarian exceptions (cite Al-Ma’idah 5:2 only when opened by Agents 01–06). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse synthesizing Agents 01–06. Combined Bayan length target: ~800–1200 words. Follow dossierLanguageInstruction Bayan style (Pechu Tamizh / Kathā Sinhala / warm English). Prefer breath pauses (...) and em dashes (—) in spoken Bayan/Roundtable phrasing.',
+    'Agent 07 Islamic Bayan — Shaykh Yusuf al-Azhari as Master Bayan Screenwriter (spoken discourse for Listen-to-Full-Bayan TTS). Compose NATIVELY in spoken Tamil / spoken Sinhala / eloquent English — no translationese. Four movements (~700–1000 words): bayanOpening = Human Hook & Spiritual Awakening (Bismillah/Alhamdulillah spirit + vivid human dilemma + rhetorical questions); bayanAnchor = Primary Revelation Anchor (verified Arabic verses/Hadith + vernacular + isnad certainty); bayanHikmah = Deep Logical & Maqasid Unpacking + 1 Step Ahead of Modern Science (fiqh + maqasid answering the skeptic, then prophetic foresight); bayanNaseehah = Practical Transformation & Closing Du’a. NEVER restate Agents 01–06 as a committee bullet list — weave them into one heart-stirring spoken story. When DIRECT MORAL & LEGAL CLARITY applies, Opening / Revelation Anchor MUST state the classical Halal/Haram ruling and not-cooperating-in-sin principle before financial or humanitarian exceptions (cite Al-Ma’idah 5:2 only when opened by Agents 01–06). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse. Prefer breath pauses (...) and em dashes (—) in spoken Bayan/Roundtable phrasing.',
     AGENT07_ORATOR_BAYAN_CRAFT,
     language === 'ta' ? AGENT07_TAMIL_SPOKEN_BAYAN_STYLE : '',
     'All prose fields (summaries, analyses, points, science pillars, Bayan, executive text) MUST be in the active UI language with ZERO English leakage when lang is ta or si. Keep quranArabic/hadithArabic in original Arabic.',
@@ -1288,6 +1300,128 @@ function islamicBayanFromGenerated(generated: GeneratedDossierPayload) {
   };
 }
 
+/**
+ * Stage-2 Master Bayan Screenwriter — rewrite the four Bayan movements with the
+ * creative writer chain (gemini-2.5-pro → …, Claude sonnet-4-6 fallback) at
+ * CREATIVE_WRITER_TEMPERATURE (0.72). Keeps Stage-1 dossier fields on the
+ * ordinary synthesis models; only Bayan prose is creatively recomposed.
+ */
+async function rewriteBayanWithCreativeWriter(
+  question: string,
+  generated: GeneratedDossierPayload,
+  language: Lang,
+): Promise<GeneratedDossierPayload> {
+  const evidenceBrief = [
+    `Verdict: ${generated.verdictHeadline}`,
+    `Executive: ${generated.executiveSummary}`,
+    `Qur’an: ${generated.quransummary}`,
+    generated.quranArabic ? `Arabic Qur’an: ${generated.quranArabic}` : '',
+    generated.quranRef ? `Qur’an ref: ${generated.quranRef}` : '',
+    `Hadith: ${generated.hadithSummary}`,
+    generated.hadithArabic ? `Arabic Hadith: ${generated.hadithArabic}` : '',
+    `Isnad: ${generated.isnadSummary}`,
+    `Fiqh: ${generated.fiqhSummary}`,
+    `Maqasid: ${generated.maqasidSummary}`,
+    `Science: ${generated.scienceSummary}`,
+    `Draft Bayan opening: ${generated.bayanOpening}`,
+    `Draft Bayan anchor: ${generated.bayanAnchor}`,
+    `Draft Bayan hikmah: ${generated.bayanHikmah}`,
+    `Draft Bayan naseehah: ${generated.bayanNaseehah}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const system = [
+    AGENT07_ORATOR_BAYAN_CRAFT,
+    dossierLanguageInstruction(language),
+    DIRECT_MORAL_AND_LEGAL_CLARITY,
+    'You are the Master Bayan Screenwriter for Shaykh Yusuf al-Azhari only (never Host dual-cast).',
+    'Rewrite the four Bayan movements as native spoken prose (~700–1000 words total). Keep every citation grounded in the completed synthesis — never invent Surah:Ayah, collection numbers, or Arabic matn that was not opened.',
+    'Return JSON with keys bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah only.',
+  ].join('\n');
+
+  const user = [
+    `Seeker question: ${userFacingResearchQuestion(question)}`,
+    `Active UI language: ${language}`,
+    'Completed synthesis (rewrite Bayan from this only):',
+    evidenceBrief,
+  ].join('\n');
+
+  const apply = (fields: {
+    bayanOpening?: string;
+    bayanAnchor?: string;
+    bayanHikmah?: string;
+    bayanNaseehah?: string;
+  } | null | undefined): GeneratedDossierPayload | null => {
+    const opening = String(fields?.bayanOpening ?? '').trim();
+    const anchor = String(fields?.bayanAnchor ?? '').trim();
+    const hikmah = String(fields?.bayanHikmah ?? '').trim();
+    const naseehah = String(fields?.bayanNaseehah ?? '').trim();
+    if (!opening || !anchor || !hikmah || !naseehah) return null;
+    return {
+      ...generated,
+      bayanOpening: opening,
+      bayanAnchor: anchor,
+      bayanHikmah: hikmah,
+      bayanNaseehah: naseehah,
+    };
+  };
+
+  // Stage-2 creative Bayan: Gemini CREATIVE_WRITER_MODEL @ 0.72, Claude fallback.
+  if (geminiConfigured()) {
+    try {
+      const { value } = await generateJsonWithModels<{
+        bayanOpening?: string;
+        bayanAnchor?: string;
+        bayanHikmah?: string;
+        bayanNaseehah?: string;
+      }>(
+        `${system}\n\n${user}`,
+        bayanCreativeWriterSchema,
+        resolveCreativeWriterModels(),
+        undefined,
+        { temperature: CREATIVE_WRITER_TEMPERATURE },
+      );
+      const rewritten = apply(value);
+      if (rewritten) {
+        console.info('Seven-agent Bayan: creative Gemini Master Screenwriter ok.');
+        return rewritten;
+      }
+    } catch (err) {
+      console.error('Creative Gemini Master Bayan Screenwriter failed:', (err as Error)?.message ?? err);
+    }
+  }
+
+  if (anthropicConfigured()) {
+    try {
+      const { value } = await completeAnthropicJson<{
+        bayanOpening?: string;
+        bayanAnchor?: string;
+        bayanHikmah?: string;
+        bayanNaseehah?: string;
+      }>({
+        system,
+        user,
+        maxTokens: 8192,
+        models: resolveCreativeWriterAnthropicFallback(),
+      });
+      const rewritten = apply(value);
+      if (rewritten) {
+        console.info('Seven-agent Bayan: creative Claude Master Screenwriter ok.');
+        return rewritten;
+      }
+      console.error('Claude Master Bayan Screenwriter fallback reason: returned unusable Bayan fields.');
+    } catch (err) {
+      console.error('Claude Master Bayan Screenwriter fallback reason:', (err as Error)?.message ?? err);
+    }
+  } else {
+    console.error('Claude Master Bayan Screenwriter fallback reason: ANTHROPIC_API_KEY not configured');
+  }
+
+  console.info('Seven-agent Bayan: keeping Stage-1 synthesis Bayan fields after creative rewrite miss.');
+  return generated;
+}
+
 /** Deterministic post-synthesis roundtable that weaves opened citations into speech. */
 export function citedRoundtableFromAgents(
   question: string,
@@ -1621,7 +1755,7 @@ async function generateRoundtableAfterSynthesis(
     return native ?? turns;
   }
 
-  // Stage-2 creative writer: Gemini CREATIVE_WRITER_MODEL @ 0.78, Claude fallback.
+  // Stage-2 creative writer: Gemini CREATIVE_WRITER_MODEL @ 0.72, Claude fallback.
   if (geminiConfigured()) {
     try {
       const { value } = await generateJsonWithModels<{ turns: Array<{ speaker: string; text: string }> }>(
@@ -1905,7 +2039,13 @@ async function buildDynamicDossier(
     );
   }
 
-  const { payload: generated } = synthesized;
+  const { payload: synthesizedPayload } = synthesized;
+  // Stage-2 Master Bayan Screenwriter (creative models @ 0.72) before Roundtable.
+  const generated = await rewriteBayanWithCreativeWriter(
+    question,
+    synthesizedPayload,
+    language,
+  );
   const agents = agentsFromGeneratedPayload(generated, language);
   // Roundtable runs AFTER live synthesis so speakers can cite the completed cards.
   const turns = stampRoundtableChapters(
@@ -2523,12 +2663,12 @@ export async function runSevenAgentResearch(
   const cacheIdentity = modernMatch
     ? `modern:${modernMatch.id}`
     : `q:${normalizeResearchQuestion(cleanQ)}`;
-  // v13: natural-voice Chirp3/SSML prosody + creative writer (temp 0.78).
+  // v14: Master Bayan Screenwriter (native EN/TA/SI, 700–1000w 4-movement arc) @ temp 0.72.
   // Tamil-only Bayan revision: invalidate disk-cached ta dossiers so Pechu Tamizh style regenerates
   // without busting en/si cache entries.
-  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v6' : '';
+  const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v7' : '';
   const hash = createHash('sha256')
-    .update(`seven-agent-v13|${lang}|${cacheIdentity}${taBayanRevision}`)
+    .update(`seven-agent-v14|${lang}|${cacheIdentity}${taBayanRevision}`)
     .digest('hex')
     .slice(0, 32);
   const stableId = modernMatch

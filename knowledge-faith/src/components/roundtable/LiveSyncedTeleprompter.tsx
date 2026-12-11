@@ -1,0 +1,266 @@
+import type { ReactNode } from 'react';
+import { LiveFrequencyBars } from './LiveFrequencyBars.tsx';
+import { containsArabicScript, splitArabicSpans } from './scriptDisplay.ts';
+
+export { containsArabicScript, splitArabicSpans } from './scriptDisplay.ts';
+
+export interface TeleprompterChapterPill {
+  id: string;
+  label: string;
+}
+
+export interface LiveSyncedTeleprompterProps {
+  mode: 'podcast' | 'bayan';
+  badgeHeading: string;
+  speakerName: string;
+  speakerRole: string;
+  chapterTitle?: string;
+  lineText: string;
+  nextLineText?: string;
+  speechIndex: number;
+  speechCount: number;
+  isPlaying: boolean;
+  /** 12-segment timeline seek → absolute speech/source index. */
+  onSeekIndex?: (index: number) => void;
+  chapterPills?: TeleprompterChapterPill[];
+  activeChapterId?: string;
+  onChapterClick?: (id: string) => void;
+  /** Optional icon slot (speaker glyph). */
+  icon?: ReactNode;
+  className?: string;
+  testId?: string;
+}
+
+/**
+ * Live Synced TTS Teleprompter & Equalizer — fills the dark emerald stage right pane
+ * for Card B Podcast and Card A Bayan (lg:col-span-7).
+ */
+export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
+  const {
+    mode,
+    badgeHeading,
+    speakerName,
+    speakerRole,
+    chapterTitle,
+    lineText,
+    nextLineText,
+    speechIndex,
+    speechCount,
+    isPlaying,
+    onSeekIndex,
+    chapterPills = [],
+    activeChapterId,
+    onChapterClick,
+    icon,
+    className = '',
+    testId = mode === 'bayan' ? 'bayan-live-teleprompter' : 'podcast-live-teleprompter',
+  } = props;
+
+  const arabic = containsArabicScript(lineText);
+  const spans = mode === 'bayan' ? splitArabicSpans(lineText) : null;
+  const segments = Math.max(12, 1);
+  const safeCount = Math.max(speechCount, 1);
+  // Highlight + seek must be inverses: seek(highlight(s)) lands on a line that
+  // highlights back to the same segment (ceil left-inverse of floor division).
+  const activeSeg =
+    speechIndex >= 0
+      ? Math.min(segments - 1, Math.floor((speechIndex * segments) / safeCount))
+      : -1;
+
+  return (
+    <div
+      data-testid={testId}
+      data-teleprompter-mode={mode}
+      className={`flex min-h-0 min-w-0 flex-col gap-3 rounded-[20px] border border-emerald-800/50 bg-[#071411]/90 p-4 shadow-[inset_0_0_40px_rgba(7,60,48,.35)] sm:p-5 ${className}`}
+    >
+      <div className="flex items-start gap-3">
+        {icon ? (
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-amber-500/40 bg-emerald-950/70">
+            {icon}
+          </div>
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <p
+            data-testid={`${testId}-badge`}
+            className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-amber-300/90 sm:text-[11px]"
+          >
+            {badgeHeading}
+          </p>
+          <p className="mt-1 truncate font-display text-[20px] font-semibold leading-tight text-amber-50 sm:text-[22px]">
+            {speakerName}
+          </p>
+          <p className="truncate text-[11px] text-emerald-100/70 sm:text-xs">{speakerRole}</p>
+          {chapterTitle ? (
+            <p
+              data-testid={`${testId}-chapter`}
+              className="mt-1.5 inline-flex max-w-full truncate rounded-md border border-amber-500/35 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-100"
+            >
+              {chapterTitle}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <LiveFrequencyBars
+        active={isPlaying}
+        gold={arabic && isPlaying}
+        testId={`${testId}-eq`}
+      />
+
+      <div
+        data-testid={`${testId}-line`}
+        className={`relative min-h-[96px] rounded-2xl border p-4 sm:min-h-[120px] sm:p-5 ${
+          arabic
+            ? 'border-amber-400/50 bg-gradient-to-br from-[#1a1408] via-[#0f1c16] to-[#071411] shadow-[0_0_28px_rgba(195,154,52,.14)]'
+            : 'border-emerald-700/45 bg-emerald-950/55'
+        }`}
+      >
+        {mode === 'bayan' && spans && spans.some(s => s.arabic) ? (
+          <div className="space-y-3">
+            {spans.map((span, i) =>
+              span.arabic ? (
+                <p
+                  key={`ar-${i}`}
+                  data-testid={`${testId}-arabic-verse`}
+                  lang="ar"
+                  dir="rtl"
+                  className="font-islamic text-[22px] leading-relaxed text-amber-300 sm:text-[26px]"
+                >
+                  {span.text}
+                </p>
+              ) : (
+                <p
+                  key={`vr-${i}`}
+                  className={`text-[15px] leading-relaxed sm:text-[17px] ${
+                    arabic ? 'text-[#F7F2E4]' : 'text-amber-50'
+                  }`}
+                >
+                  <PhraseEmphasis text={span.text} active={isPlaying} />
+                </p>
+              ),
+            )}
+          </div>
+        ) : (
+          <p
+            lang={arabic ? 'ar' : undefined}
+            dir={arabic ? 'rtl' : undefined}
+            className={`font-serif text-[18px] leading-snug sm:text-[22px] sm:leading-relaxed ${
+              arabic
+                ? 'font-islamic text-amber-300'
+                : 'italic text-[#F7F2E4]'
+            }`}
+          >
+            {lineText
+              ? arabic
+                ? lineText
+                : `“${lineText}”`
+              : '“Press Play to begin the live stage.”'}
+          </p>
+        )}
+      </div>
+
+      {nextLineText ? (
+        <p
+          data-testid={`${testId}-next`}
+          className="line-clamp-2 text-[12px] leading-snug text-emerald-100/45"
+        >
+          <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">
+            Next
+          </span>
+          {nextLineText}
+        </p>
+      ) : null}
+
+      <div
+        data-testid={`${testId}-timeline`}
+        className="grid grid-cols-12 gap-1"
+        role="group"
+        aria-label="Broadcast timeline"
+      >
+        {Array.from({ length: segments }).map((_, i) => {
+          // Left inverse of floor(s * segments / count): ceil(i * count / segments).
+          const targetIndex = Math.min(
+            safeCount - 1,
+            Math.ceil((i * safeCount) / segments),
+          );
+          const filled = speechIndex >= 0 && i <= activeSeg;
+          const current = i === activeSeg;
+          return (
+            <button
+              key={i}
+              type="button"
+              data-testid={`${testId}-seg-${i}`}
+              aria-label={`Jump to segment ${i + 1}`}
+              aria-current={current ? 'true' : undefined}
+              onClick={() => onSeekIndex?.(targetIndex)}
+              className={`h-2 rounded-sm transition-colors ${
+                current
+                  ? 'bg-amber-300'
+                  : filled
+                    ? 'bg-amber-600/80'
+                    : 'bg-emerald-900/80 hover:bg-emerald-700/70'
+              }`}
+            />
+          );
+        })}
+      </div>
+      <p className="font-mono text-[10px] text-slate-500">
+        Line {Math.max(speechIndex + 1, 0)} of {speechCount || 0}
+      </p>
+
+      {chapterPills.length > 0 ? (
+        <div
+          data-testid={`${testId}-chapters`}
+          className="flex flex-wrap gap-1.5"
+        >
+          {chapterPills.map(pill => {
+            const on = pill.id === activeChapterId;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                data-testid={`${testId}-chapter-${pill.id}`}
+                onClick={() => onChapterClick?.(pill.id)}
+                className={`rounded-full border px-2.5 py-1 text-[10px] font-bold transition-colors ${
+                  on
+                    ? 'border-amber-300 bg-amber-200 text-emerald-950'
+                    : 'border-amber-500/35 bg-emerald-950/50 text-amber-100 hover:border-amber-400/60'
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Soft word/phrase emphasis on the active vernacular paragraph. */
+function PhraseEmphasis({ text, active }: { text: string; active: boolean }) {
+  const words = text.split(/(\s+)/);
+  if (!active || words.length < 3) return <>{text}</>;
+  // Emphasize the middle third while speaking — visual phrase focus without word timings.
+  const tokens = words.filter(w => w.trim());
+  const midStart = Math.floor(tokens.length * 0.28);
+  const midEnd = Math.ceil(tokens.length * 0.62);
+  let tokenIdx = 0;
+  return (
+    <>
+      {words.map((chunk, i) => {
+        if (!chunk.trim()) return <span key={i}>{chunk}</span>;
+        const idx = tokenIdx++;
+        const hot = idx >= midStart && idx < midEnd;
+        return (
+          <span
+            key={i}
+            className={hot ? 'text-amber-100 underline decoration-amber-500/40 decoration-2 underline-offset-4' : 'opacity-85'}
+          >
+            {chunk}
+          </span>
+        );
+      })}
+    </>
+  );
+}

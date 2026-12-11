@@ -41,8 +41,8 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /generateRoundtableAfterSynthesis/);
     assert.match(sevenAgentSource, /sevenAgentLiveSynthesisEnabled/);
     assert.match(sevenAgentSource, /Claude creative roundtable fallback reason|creative Gemini post-synthesis/);
-    assert.match(sevenAgentSource, /seven-agent-v13/);
-    assert.match(sevenAgentSource, /ta-bayan-pechu-v6/);
+    assert.match(sevenAgentSource, /seven-agent-v14/);
+    assert.match(sevenAgentSource, /ta-bayan-pechu-v7/);
     assert.match(sevenAgentSource, /maxTokens:\s*16384/);
     assert.match(sevenAgentSource, /seekerSubQuestionOutline/);
     assert.match(sevenAgentSource, /Ibn Kath/);
@@ -52,9 +52,9 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /LIVE_DOSSIER_OUTPUT_SCHEMA/);
     assert.match(sevenAgentSource, /dossierLanguageInstruction/);
     assert.match(sevenAgentSource, /AGENT07_TAMIL_SPOKEN_BAYAN_STYLE/);
-    assert.match(sevenAgentSource, /Opening Hook/);
-    assert.match(sevenAgentSource, /Heartfelt Naseehah/);
-    assert.match(sevenAgentSource, /Practical Fiqh\/Aqeedah Balance/);
+    assert.match(sevenAgentSource, /Human Hook & Spiritual Awakening/);
+    assert.match(sevenAgentSource, /Practical Transformation & Closing Du/);
+    assert.match(sevenAgentSource, /Deep Logical & Maqasid Unpacking/);
     assert.match(sevenAgentSource, /confidenceScore: null/);
     assert.match(sevenAgentSource, /sources_only/);
     assert.match(sevenAgentSource, /hydrateRetrievedPassagesFromResearchJobs/);

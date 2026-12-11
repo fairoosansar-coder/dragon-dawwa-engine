@@ -1222,6 +1222,25 @@ body {
   transition: transform 80ms linear;
 }
 
+/* Card A Bayan — gold resonance when ar-XA / Arabic scripture is live. */
+.orb--gold-resonance.orb--speaking .orb-sph {
+  box-shadow:
+    0 0 calc(var(--orb-halo-out, 70px) * 1.25) rgba(232, 197, 71, .48),
+    inset 0 0 calc(var(--orb-halo-in, 40px) * 1.15) color-mix(in oklab, #e8c547 70%, transparent);
+}
+.orb--gold-resonance.orb--speaking .orb-star {
+  color: #f5d76e;
+  filter: drop-shadow(0 0 10px rgba(232, 197, 71, .55));
+  animation-duration: 22s;
+}
+.orb--gold-resonance.orb--speaking .orb-rip {
+  border-color: rgba(232, 197, 71, .45);
+  animation-duration: 2.4s;
+}
+.orb--gold-resonance.orb--speaking .orb-tick {
+  background: linear-gradient(to top, #c39a34, #f5e6a3);
+}
+
 .orb--paused { filter: saturate(.55) brightness(.8); }
 .orb--paused .orb-sph,
 .orb--paused .orb-star,

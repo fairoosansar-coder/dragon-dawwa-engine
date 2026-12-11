@@ -222,7 +222,7 @@ export function resolveAnthropicSynthesisModel(env: NodeJS.ProcessEnv = process.
 }
 
 /** Stage-2 native creative broadcast writer temperature (Pechu Tamizh / Kathā Sinhala / EN). */
-export const CREATIVE_WRITER_TEMPERATURE = 0.78;
+export const CREATIVE_WRITER_TEMPERATURE = 0.72;
 
 /**
  * Stage-2 creative writer model chain.
