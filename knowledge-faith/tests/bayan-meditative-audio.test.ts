@@ -27,7 +27,10 @@ import {
   assertMaleOnlyBayanVoice,
   isFemaleBannedBayanVoice,
 } from '../src/engine/utils/episodeAudio.ts';
-import { cleanHadithTextForSpeech } from '../src/server/elevenlabsTts.ts';
+import {
+  cleanHadithTextForSpeech,
+  modelPreservesAudioDeliveryTags,
+} from '../src/server/elevenlabsTts.ts';
 import { buildGuaranteedSevenAgentStudioCues } from '../src/shared/research/sevenAgentStudioCues.ts';
 import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
 import { readFileSync } from 'node:fs';
@@ -151,7 +154,7 @@ describe('Classic roundtable voice cast', () => {
     assert.match(withArabic, /\[reverent\]/);
     assert.match(withArabic, /وَلَا تَعَاوَنُوا/);
     assert.equal(cleanSpeakableBayanText('[reverent] Trust Allah'), 'Trust Allah');
-    // eleven_v3 path must keep delivery tags; other metadata still stripped.
+    // eleven_v3 / eleven_v4 paths must keep delivery tags; other metadata still stripped.
     const kept = cleanHadithTextForSpeech(
       '[warmly] Trust Allah [citation: Bukhari 1]',
       { preserveDeliveryTags: true },
@@ -161,6 +164,10 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(/citation/i.test(kept), false);
     const stripped = cleanHadithTextForSpeech('[warmly] Trust Allah');
     assert.equal(/\[warmly\]/.test(stripped), false);
+    assert.match(voices, /ELEVENLABS_STUDIO_MODEL_ID|eleven_v4/);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_v3'), true);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_v4'), true);
+    assert.equal(modelPreservesAudioDeliveryTags('eleven_multilingual_v2'), false);
   });
 
   it('keeps expressive cues on TTS text and strips them from displayText', () => {

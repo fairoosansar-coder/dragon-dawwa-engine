@@ -47,7 +47,7 @@ export const BAYAN_HEADING_CHIME_PROMPT =
 export const BAYAN_MOVEMENT_CHIME_PROMPT =
   'subtle 1.2-second warm acoustic chapter transition chime and gentle studio breath, soft room tone, no string instruments, no wind instruments';
 
-/** Expressive eleven_v3 delivery cues — spoken by Card A TTS, never shown on-screen. */
+/** Expressive eleven_v3/v4 delivery cues — spoken by Card A TTS, never shown on-screen. */
 export const BAYAN_EXPRESSIVE_CUES = [
   'warmly',
   'thoughtful',
@@ -75,7 +75,7 @@ export function cleanSpeakableBayanText(raw: string): string {
 }
 
 /**
- * Clean Bayan text for eleven_v3 while keeping expressive delivery cues.
+ * Clean Bayan text for eleven_v3/v4 while keeping expressive delivery cues.
  * Strips markdown / SFX tags but preserves `[warmly]` `[thoughtful]` `[reverent]` `[earnestly]`.
  */
 export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
@@ -152,7 +152,7 @@ export function isChirp3HdVoice(voiceName: string | null | undefined): boolean {
 }
 
 /**
- * Card A Bayan eleven_v3 conditioning: warm pauses, emphasis dashes, expressive cues.
+ * Card A Bayan eleven_v3/v4 conditioning: warm pauses, emphasis dashes, expressive cues.
  * Cues are injected when missing so delivery stays emotional without showing on-screen.
  * Arabic scripture spans stay intact for native-language Bayan with Arabic reads.
  */

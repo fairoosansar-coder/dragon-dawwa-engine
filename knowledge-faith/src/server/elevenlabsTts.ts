@@ -87,11 +87,17 @@ function normalizeSpeed(raw: unknown): HadithPlaybackSpeed {
   return 1;
 }
 
-/** ElevenLabs eleven_v3 delivery tags — keep these so Bayan expressive cues reach the model. */
-const ELEVEN_V3_DELIVERY_TAG_RE = /\[(warmly|thoughtful|reverent|earnestly)\]/gi;
+/** Bracket audio tags shared by ElevenLabs v3/v4 — keep so Bayan expressive cues reach the model. */
+const ELEVEN_AUDIO_DELIVERY_TAG_RE = /\[(warmly|thoughtful|reverent|earnestly)\]/gi;
+
+/** True when the model accepts Bayan bracket audio tags (eleven_v3 / eleven_v4). */
+export function modelPreservesAudioDeliveryTags(modelId?: string | null): boolean {
+  const id = String(modelId || ELEVENLABS_STUDIO_MODEL_ID).trim();
+  return /eleven_v[34]\b/i.test(id);
+}
 
 /**
- * Strip non-speech bracket metadata. When `preserveDeliveryTags` is true (eleven_v3),
+ * Strip non-speech bracket metadata. When `preserveDeliveryTags` is true (eleven_v3 / eleven_v4),
  * keep supported emotional delivery cues that prepBayanElevenV3Speech injects.
  */
 export function cleanHadithTextForSpeech(
@@ -101,8 +107,8 @@ export function cleanHadithTextForSpeech(
   let t = String(text || '');
   const preserved: string[] = [];
   if (opts?.preserveDeliveryTags) {
-    t = t.replace(ELEVEN_V3_DELIVERY_TAG_RE, match => {
-      const token = `__ELV3TAG${preserved.length}__`;
+    t = t.replace(ELEVEN_AUDIO_DELIVERY_TAG_RE, match => {
+      const token = `__ELAUDIOTAG${preserved.length}__`;
       preserved.push(match);
       return token;
     });
@@ -112,7 +118,7 @@ export function cleanHadithTextForSpeech(
     .replace(/\s+/g, ' ')
     .trim();
   if (preserved.length) {
-    t = t.replace(/__ELV3TAG(\d+)__/g, (_, idx) => preserved[Number(idx)] ?? '');
+    t = t.replace(/__ELAUDIOTAG(\d+)__/g, (_, idx) => preserved[Number(idx)] ?? '');
   }
   return t.slice(0, 2800);
 }
@@ -331,8 +337,7 @@ export async function synthesizeRegistryElevenLabsVoice(input: {
   }
   const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
   const requestedModel = modelId || ELEVENLABS_STUDIO_MODEL_ID;
-  // Audio tags are an eleven_v3 feature — strip them on eleven_v4 / other models.
-  const preserveDeliveryTags = /eleven_v3/i.test(requestedModel);
+  const preserveDeliveryTags = modelPreservesAudioDeliveryTags(requestedModel);
   const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
   if (!cleaned) return null;
   const lang = normalizeHadithSpeechLang(input.lang);
@@ -493,7 +498,7 @@ export async function synthesizeHadithVoice(input: {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
   const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
-  const preserveDeliveryTags = /eleven_v3/i.test(modelId);
+  const preserveDeliveryTags = modelPreservesAudioDeliveryTags(modelId);
   const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
   if (!cleaned) {
     throw new Error('Hadith text is required for voice synthesis.');
