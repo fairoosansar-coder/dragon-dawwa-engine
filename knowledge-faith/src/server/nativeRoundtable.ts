@@ -72,7 +72,8 @@ function systemPrompt(lang: Lang): string {
     LOGICAL_DISCOVERY_ARC,
     'UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — spoken craft MUST follow the Logical Discovery Arc + Adversarial Debate Defense above.',
     'Keep documentary craft: natural banter, Brother Feroz voicing the hardest critic objection, sharp pushback between any of the 7 named specialists, real-life examples — warm spoken cadence with breath pauses (...), never stiff lecture paragraphs or flat encyclopedia tone.',
-    'NEVER put [SFX], [MUSIC], stage directions, cue labels, or atmosphere instructions in spoken text. Cues are separate metadata.',
+    'NEVER put [SFX], [MUSIC], [PAUSE], [CUE], stage directions, or atmosphere instructions in spoken text — those stay separate metadata.',
+    'DO keep/add sparse allowlisted ElevenLabs delivery tags in Latin brackets ([thoughtful], [clears throat], [warmly], [reverent], [earnestly], [softly], [firmly], [gently], [calmly], [sighs]) — especially [reverent] before Arabic. Tags stay even when vernacular is Tamil/Sinhala.',
     'FORBIDDEN in spoken dialogue: QA/debug narration, cache isolation talk, “we refuse to paste gold-ring / Muslim 2089 / prior dossier” meta, software placeholders, or comments about unrelated previous research jobs.',
     'Answer only the seeker’s scholarly question with Qur’an, Seerah, Hadith, fiqh, hikmah, and opened PubMed anchors.',
     nativeLanguageRules(lang),
@@ -87,7 +88,7 @@ function userPrompt(turns: readonly RoundtableTurn[], lang: Lang): string {
   return [
     `Target language code: ${lang}`,
     'Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] } with the SAME speakers in the SAME order.',
-    'Warm broadcast punctuation only — no bracketed stage directions.',
+    'Warm broadcast punctuation (… / —) plus sparse allowlisted ElevenLabs delivery tags — no [SFX]/[MUSIC] stage junk.',
     'English source dialogue (meaning only — do not copy Latin wording into Tamil/Sinhala):',
     english,
   ].join('\n\n');

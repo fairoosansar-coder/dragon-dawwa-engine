@@ -15,6 +15,7 @@ import {
 } from '../../shared/agentRegistry.ts';
 import {
   isChirp3HdVoice,
+  prepElevenLabsDeliverySpeech,
   prepSpokenBroadcastProsody,
   toGoogleCloudSsml,
 } from '../../shared/research/bayanAudio.ts';
@@ -472,17 +473,25 @@ export async function synthesizeRoundtableStudioVoice(input: {
 }): Promise<BayanVoiceClip> {
   throwIfAborted(input.signal);
   const lang = toLang(input.lang);
-  const normalized = normalizeTextForTts(input.text, lang);
-  const cleaned = prepSpokenBroadcastProsody(normalized || input.text).slice(0, STUDIO_TTS_MAX_CHARS);
-  if (!cleaned) throw new Error('Roundtable text is required for voice synthesis.');
+  const normalized = normalizeTextForTts(input.text, lang) || input.text;
   const cast = roundtableVoiceForSpeaker(input.speaker);
+  const deliveryRole = cast.seat === 'host' ? 'host' : 'scholar';
+  // Keep allowlisted EL delivery tags for eleven_v4; strip before Google/Gemini.
+  const forEleven = prepElevenLabsDeliverySpeech(normalized, deliveryRole).slice(
+    0,
+    STUDIO_TTS_MAX_CHARS,
+  );
+  const forGoogle = prepSpokenBroadcastProsody(normalized).slice(0, STUDIO_TTS_MAX_CHARS);
+  if (!forEleven && !forGoogle) {
+    throw new Error('Roundtable text is required for voice synthesis.');
+  }
 
-  if (elevenlabsConfigured()) {
+  if (elevenlabsConfigured() && forEleven) {
     try {
       throwIfAborted(input.signal);
       // Strict registry voice_id only — null on failure (never alternate EL / neural tone).
       const el = await synthesizeRegistryElevenLabsVoice({
-        text: cleaned,
+        text: forEleven,
         lang,
         voiceId: cast.elevenLabsVoiceId,
         modelId: ELEVENLABS_STUDIO_MODEL_ID,
@@ -516,7 +525,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
   throwIfAborted(input.signal);
 
   const google = await synthesizeGoogleCloudSeat({
-    text: cleaned,
+    text: forGoogle || forEleven,
     seat: cast.seat,
     lang,
     signal: input.signal,
@@ -528,7 +537,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
     `[roundtable-tts] Google Cloud TTS absent/failed seat=${cast.seat} lang=${lang}; trying Gemini AI narrate rescue`,
   );
   const geminiAi = await synthesizeGeminiAiSeat({
-    text: cleaned,
+    text: forGoogle || forEleven,
     seat: cast.seat,
     lang,
     signal: input.signal,
@@ -540,7 +549,7 @@ export async function synthesizeRoundtableStudioVoice(input: {
     `[roundtable-tts] provider=fallback-bayan-google seat=${cast.seat} lang=${lang}`,
   );
   return synthesizeBayanVoice({
-    text: cleaned,
+    text: forGoogle || forEleven,
     role: cast.seat === 'host' ? 'presenter' : 'narrator',
     lang,
     speakRate: cast.google[lang]?.rate ?? 1,

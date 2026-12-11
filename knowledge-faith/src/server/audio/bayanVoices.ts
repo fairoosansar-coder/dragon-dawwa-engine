@@ -17,6 +17,7 @@ import { AGENT_REGISTRY } from '../../shared/agentRegistry.ts';
 import { toLang, type Lang } from '../../shared/sources.ts';
 import {
   isChirp3HdVoice,
+  prepBayanElevenV3Speech,
   prepSpokenBroadcastProsody,
   toGoogleCloudSsml,
   type BayanVoiceRole,
@@ -476,10 +477,11 @@ export async function synthesizeBayanVoice(input: {
   const lang = toLang(input.lang);
   const role = input.role;
   const profile = bayanGoogleProfile(role, lang);
-  const cleaned = prepSpokenBroadcastProsody(
-    normalizeTextForTts(input.text, lang) || input.text,
-  ).slice(0, STUDIO_TTS_MAX_CHARS);
-  if (!cleaned) {
+  const normalized = normalizeTextForTts(input.text, lang) || input.text;
+  // Keep allowlisted EL delivery tags for eleven_v4; strip before Google/Gemini.
+  const forEleven = prepBayanElevenV3Speech(normalized, role).slice(0, STUDIO_TTS_MAX_CHARS);
+  const forGoogle = prepSpokenBroadcastProsody(normalized).slice(0, STUDIO_TTS_MAX_CHARS);
+  if (!forEleven && !forGoogle) {
     throw new Error('Bayan text is required for voice synthesis.');
   }
   assertMaleOnlyBayanVoice(profile.primary);
@@ -494,22 +496,22 @@ export async function synthesizeBayanVoice(input: {
   const googleVoiceKey = `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
   // Fingerprint by actual provider slot — never store Google under an ElevenLabs key.
   const elHash = cacheHash([
-    'bayan-v9-actual-provider',
+    'bayan-v10-el-delivery-tags',
     role,
     lang,
     String(speakRate),
     'elevenlabs',
     `el:${elVoiceId}:${ELEVENLABS_STUDIO_MODEL_ID}`,
-    cleaned,
+    forEleven,
   ]);
   const googleHash = cacheHash([
-    'bayan-v9-actual-provider',
+    'bayan-v10-el-delivery-tags',
     role,
     lang,
     String(speakRate),
     'google',
     googleVoiceKey,
-    cleaned,
+    forGoogle,
   ]);
   if (elevenlabsConfigured()) {
     const cachedEl = readCache(elHash);
@@ -526,10 +528,10 @@ export async function synthesizeBayanVoice(input: {
   }
 
   // Strict registry-voice ElevenLabs only (same id as Card A live Play) — no alternate EL/tone.
-  if (elevenlabsConfigured() && !input.signal?.aborted) {
+  if (elevenlabsConfigured() && forEleven && !input.signal?.aborted) {
     try {
       const el = await synthesizeRegistryElevenLabsVoice({
-        text: cleaned,
+        text: forEleven,
         lang,
         voiceId: elVoiceId,
         modelId: ELEVENLABS_STUDIO_MODEL_ID,
@@ -566,7 +568,7 @@ export async function synthesizeBayanVoice(input: {
   }
 
   const google = await synthesizeBayanGoogleCloud({
-    text: cleaned,
+    text: forGoogle || forEleven,
     role,
     lang,
     speakRate,
@@ -583,7 +585,7 @@ export async function synthesizeBayanVoice(input: {
   }
 
   const rescue = await synthesizeBayanGeminiAiRescue({
-    text: cleaned,
+    text: forGoogle || forEleven,
     role,
     lang,
     speakRate,
