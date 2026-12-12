@@ -148,7 +148,7 @@ export function RecordShare({
           className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#073C30] px-4 py-2 text-xs font-bold text-[#F9E7B9] shadow-sm transition hover:bg-[#0A2E23] cursor-pointer"
         >
           <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
-          <span>Share Poster</span>
+          <span>{t.menuShareArtPoster}</span>
         </button>
 
         <button

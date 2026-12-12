@@ -275,7 +275,13 @@ function paintBrand(ctx: CanvasRenderingContext2D) {
   const right = POSTER_WIDTH - CONTENT_PAD_X;
   const bottom = POSTER_HEIGHT - 78;
   const medallionR = 18;
-  const medallionCx = right - 118;
+  const brandLine = `${POSTER_BRAND_NAME} · ${POSTER_BRAND_SITE}`;
+  // Measure brand line so the DD medallion stays flush to the bottom-right cluster.
+  ctx.save();
+  ctx.font = '600 13px "Plus Jakarta Sans", system-ui, sans-serif';
+  const brandWidth = ctx.measureText(brandLine).width;
+  ctx.restore();
+  const medallionCx = right - brandWidth - 12 - medallionR;
   const medallionCy = bottom;
 
   ctx.save();
@@ -300,15 +306,12 @@ function paintBrand(ctx: CanvasRenderingContext2D) {
   ctx.direction = 'ltr';
   ctx.fillText('DD', medallionCx, medallionCy + 0.5);
 
-  // Wordmark + site (bottom-right, no query params)
+  // Single bottom-right wordmark: DRAGON DAWWA · openpassage.page (no query params)
   const textX = medallionCx + medallionR + 12;
   ctx.textAlign = 'left';
   ctx.fillStyle = GOLD;
   ctx.font = '600 13px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(POSTER_BRAND_NAME, textX, medallionCy - 7);
-  ctx.fillStyle = 'rgba(244, 241, 234, 0.62)';
-  ctx.font = '500 12px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(POSTER_BRAND_SITE, textX, medallionCy + 10);
+  ctx.fillText(brandLine, textX, medallionCy + 0.5);
   ctx.restore();
 }
 
@@ -385,15 +388,16 @@ function cleanTranslation(text: string): string {
   return text.replace(/\[\d+\]/g, '').replace(/\s+/g, ' ').trim();
 }
 
-/** Build a clean citation string for clipboard (no ugly query-param URLs). */
+/** PNG share/clipboard caption: citation + site only — never Arabic or translation. */
 export function formatPosterCitationText(input: IslamicPosterInput): string {
-  const parts = [
-    input.arabic.trim(),
-    cleanTranslation(input.translation),
-    `— ${input.citation.trim()}`,
-    `${POSTER_BRAND_NAME} · ${POSTER_BRAND_SITE}`,
-  ].filter(Boolean);
-  return parts.join('\n\n');
+  const citation = input.citation.trim();
+  return [citation, `https://${POSTER_BRAND_SITE}`].filter(Boolean).join('\n');
+}
+
+/** Native share title for PNG files. */
+export function formatPosterShareTitle(citation: string): string {
+  const clean = citation.trim() || 'Open Passage';
+  return `${clean} · Dragon Dawwa`;
 }
 
 export function posterFilename(citation: string): string {

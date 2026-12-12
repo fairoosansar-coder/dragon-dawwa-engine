@@ -408,6 +408,7 @@ const en = {
   selectReciter: 'Select Reciter',
   menuWordByWord: 'Word by Word',
   menuTranslations: 'Translations',
+  menuShareArtPoster: 'Share Art Poster',
   menuCopy: 'Copy',
   menuCopied: 'Copied',
   menuCopyFailed: 'The verse could not be copied.',

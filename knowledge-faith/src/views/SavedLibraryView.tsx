@@ -5,9 +5,11 @@ import {
   ChevronDown,
   ChevronUp,
   ScrollText,
+  Share2,
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { SharePosterModal, type SharePosterPayload } from '../client/components/SharePosterModal.tsx';
 import { useRemote } from '../lib/api.ts';
 import {
   BOOK_PAGE_BOOKMARKS_KEY,
@@ -33,6 +35,27 @@ import { HadithCard, VerseCard } from '../components/cards.tsx';
 import { SevenAgentResearchBoard } from '../components/research/SevenAgentResearchBoard.tsx';
 import { EmptyState } from '../components/shell/widgets.tsx';
 import { ErrorNote, Loading } from '../components/ui.tsx';
+
+function savedDossierPosterPayload(dossier: SevenAgentResearchDossier, lang: Lang): SharePosterPayload {
+  const hadithAgent = dossier.agents.find(a => a.agentId === 'hadith_sunnah');
+  const quranAgent = dossier.agents.find(a => a.agentId === 'quran_tafsir');
+  const quoteAgent = hadithAgent?.arabicQuote?.trim()
+    ? hadithAgent
+    : quranAgent?.arabicQuote?.trim()
+      ? quranAgent
+      : null;
+  const arabic = (quoteAgent?.arabicQuote || '').trim();
+  const ref = quoteAgent?.arabicReference?.trim() || '';
+  return {
+    citation: '7-Agent Research Desk',
+    subtitle: (ref || dossier.question).slice(0, 72),
+    arabic,
+    translation: (dossier.executiveSummary || dossier.question || dossier.verdictHeadline || '').slice(0, 420),
+    lang: dossier.lang ?? lang,
+    shareTitle: dossier.verdictHeadline.slice(0, 120) || 'Open Passage Research',
+    filename: `open-passage-research-${dossier.id.slice(0, 12)}.png`,
+  };
+}
 
 function SavedVerseList({ refs }: { refs: string[] }) {
   const { lang, t } = useApp();
@@ -76,6 +99,8 @@ export function SavedLibraryView() {
   const [expandedDossierId, setExpandedDossierId] = useState<string | null>(null);
   const [openRoundtableForId, setOpenRoundtableForId] = useState<string | null>(null);
   const [pageBookmarks, setPageBookmarks] = useState<BookPageLocator[]>(() => readBookPageBookmarks());
+  const [posterOpen, setPosterOpen] = useState(false);
+  const [posterPayload, setPosterPayload] = useState<SharePosterPayload | null>(null);
   const activeLangLabel = LANGUAGE_NAMES[lang]?.native ?? 'English';
 
   useEffect(() => {
@@ -300,21 +325,37 @@ export function SavedLibraryView() {
                     </h2>
                   </div>
 
-                  <button
-                    type="button"
-                    data-testid="remove-saved-dossier-btn"
-                    title="Remove from Saved Library"
-                    onClick={() => toggleDossier(dossier)}
-                    style={
-                      isObsidian
-                        ? { backgroundColor: '#0D3529', color: '#FCA5A5', borderColor: 'rgba(248,113,113,0.35)' }
-                        : { backgroundColor: '#FEF2F2', color: '#991B1B', borderColor: '#FECACA' }
-                    }
-                    className="inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-bold cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                    <span>Remove</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="saved-share-art-poster-btn"
+                      title={t.menuShareArtPoster}
+                      onClick={() => {
+                        setPosterPayload(savedDossierPosterPayload(dossier, lang));
+                        setPosterOpen(true);
+                      }}
+                      style={{ backgroundColor: '#073C30', color: '#F9E7B9', borderColor: 'rgba(212,175,55,0.45)' }}
+                      className="inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+                      <span>{t.menuShareArtPoster}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="remove-saved-dossier-btn"
+                      title="Remove from Saved Library"
+                      onClick={() => toggleDossier(dossier)}
+                      style={
+                        isObsidian
+                          ? { backgroundColor: '#0D3529', color: '#FCA5A5', borderColor: 'rgba(248,113,113,0.35)' }
+                          : { backgroundColor: '#FEF2F2', color: '#991B1B', borderColor: '#FECACA' }
+                      }
+                      className="inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                      <span>Remove</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Collapsed: Question + 2-line verdict only (no Listen / Roundtable chrome). */}
@@ -453,6 +494,15 @@ export function SavedLibraryView() {
           ))}
         </section>
       )}
+
+      <SharePosterModal
+        open={posterOpen}
+        onClose={() => {
+          setPosterOpen(false);
+          setPosterPayload(null);
+        }}
+        payload={posterPayload}
+      />
     </div>
   );
 }

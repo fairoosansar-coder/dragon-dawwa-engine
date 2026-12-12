@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { BookOpen, Pause, SkipBack, SkipForward, Sparkles, Square, Volume2 } from 'lucide-react';
+import { BookOpen, Pause, Share2, SkipBack, SkipForward, Sparkles, Square, Volume2 } from 'lucide-react';
+import { SharePosterModal, type SharePosterPayload } from '../../client/components/SharePosterModal.tsx';
 import { useRemote } from '../../lib/api.ts';
 import { splitTextIntoSpeechLines, useLineByLineTts } from '../../lib/lineByLineTts.ts';
 import { useApp, useStored } from '../../lib/store.tsx';
@@ -35,6 +36,7 @@ export function AyahStudyPanel({
   const { t } = useApp();
   const [storedTafsir, setStoredTafsir] = useStored<unknown>('kf-mcp-tafsir', '');
   const [showArabicReference, setShowArabicReference] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
 
   const editions = useRemote<McpEdition[]>('/api/quran/mcp/editions?type=tafsir');
   const catalogue = editions.data ?? [];
@@ -86,13 +88,24 @@ export function AyahStudyPanel({
     });
   };
 
+  const posterPayload: SharePosterPayload | null = verse
+    ? {
+        citation: `${info.englishName} · ${info.number}:${ayah}`,
+        arabic: verse.arabic,
+        translation: verse.translation,
+        lang,
+        shareTitle: `Surah ${info.englishName} ${info.number}:${ayah}`,
+        filename: `open-passage-ayah-${info.number}-${ayah}.png`,
+      }
+    : null;
+
   return (
     <section className="mx-auto w-full max-w-[44rem] space-y-8" data-ayah-study>
       <header className="space-y-2">
         <p className="text-sm font-semibold text-pine">
           {info.englishName} · {ayah}
         </p>
-        <div className="flex flex-wrap gap-3 text-sm">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
           <button
             type="button"
             className="font-medium text-pine disabled:opacity-40"
@@ -109,6 +122,17 @@ export function AyahStudyPanel({
           >
             {t.nextAyah}
           </button>
+          {verse && (
+            <button
+              type="button"
+              data-testid="ayah-study-share-art-poster-btn"
+              onClick={() => setPosterOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#073C30] px-3 py-1 text-xs font-bold text-[#F9E7B9] shadow-2xs transition hover:bg-[#0A2E23]"
+            >
+              <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+              <span>{t.menuShareArtPoster}</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -130,6 +154,8 @@ export function AyahStudyPanel({
           ) : null}
         </div>
       )}
+
+      <SharePosterModal open={posterOpen} onClose={() => setPosterOpen(false)} payload={posterPayload} />
 
       {/* Dragon Dawwa Tafsir & Commentary in Selected Language */}
       <div className="space-y-4" data-testid="dragon-dawwa-tafsir-section">
