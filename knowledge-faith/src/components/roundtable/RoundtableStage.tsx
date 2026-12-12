@@ -489,11 +489,13 @@ function PackPrecisionOrbStage(props: {
             className={`rt-seat absolute flex flex-col items-center overflow-visible ${on ? 'is-on' : ''}`}
             data-seat-key={key}
             data-orbit-angle={angleDeg}
+            // Anchor the *disc* center on the 39% orbit — not the disc+caption block.
+            // translateY = −disc/2 so labels hang below the ray without pulling orbs inward.
             style={{
               left: `${xPct}%`,
               top: `${yPct}%`,
               width: 92,
-              transform: 'translate(-50%, -50%)',
+              transform: `translate(-50%, -${disc / 2}px)`,
             }}
           >
             <button

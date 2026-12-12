@@ -64,6 +64,17 @@ describe('StudioAcousticVisualizer + precision 8-orb geometry', () => {
     for (let i = 0; i < 8; i++) {
       assert.equal(packOrbitAngleDeg(i), -90 + i * 45);
     }
+    // Disc center (not disc+caption block) must sit on the orbit ray.
+    assert.match(stage, /translate\(-50%, -\$\{disc \/ 2\}px\)/);
+    assert.equal(stage.includes("transform: 'translate(-50%, -50%)'"), false);
+  });
+
+  it('honors prefers-reduced-motion with calm static frames', () => {
+    assert.match(viz, /prefers-reduced-motion/);
+    assert.match(viz, /motionActive/);
+    assert.match(viz, /if \(!prefersReduce\)/);
+    // Active+reduce must not keep driving organic phase / analyser motion.
+    assert.match(viz, /sampleLevels\(bins, analyser, motionActive/);
   });
 
   it('keeps Arabic RTL and vernacular LTR in separate teleprompter blocks', () => {

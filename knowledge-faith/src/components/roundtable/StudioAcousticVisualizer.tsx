@@ -364,26 +364,29 @@ export function StudioAcousticVisualizer({
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.clearRect(0, 0, displayW, displayH);
 
-      const playing = activeRef.current && !prefersReduce;
-      if (playing && !acquired) {
+      // Reduced-motion: never drive organic/analyser animation — calm static frame only.
+      const motionActive = activeRef.current && !prefersReduce;
+      if (motionActive && !acquired) {
         getStudioLblAnalyser(true);
         acquired = true;
-      } else if (!playing && acquired) {
+      } else if (!motionActive && acquired) {
         getStudioLblAnalyser(false);
         acquired = false;
       }
 
       const analyser = peekStudioLblAnalyser();
-      const { levels } = sampleLevels(bins, analyser, Boolean(playing || activeRef.current), phase);
+      const { levels } = sampleLevels(bins, analyser, motionActive, phase);
       const useGold = goldRef.current;
 
       if (mode === 'mandala') {
-        drawMandala(displayW, displayH, levels, activeRef.current, useGold);
+        drawMandala(displayW, displayH, levels, motionActive, useGold);
       } else {
-        drawRibbon(displayW, displayH, levels, activeRef.current, useGold);
+        drawRibbon(displayW, displayH, levels, motionActive, useGold);
       }
 
-      phase += activeRef.current ? (useGold ? 0.08 : 0.12) : 0.025;
+      if (!prefersReduce) {
+        phase += motionActive ? (useGold ? 0.08 : 0.12) : 0.025;
+      }
       raf = requestAnimationFrame(draw);
     };
 

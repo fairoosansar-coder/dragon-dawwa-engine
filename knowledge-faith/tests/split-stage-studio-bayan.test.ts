@@ -104,6 +104,7 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(stage, /max-w-\[92px\].*text-\[11px\].*leading-tight.*break-words/s);
     assert.match(stage, /aspect-square w-full max-w-\[400px\]/);
     assert.match(stage, /pack-astrolabe-mandala/);
+    assert.match(stage, /translate\(-50%, -\$\{disc \/ 2\}px\)/);
     const cast = read('src/components/roundtable/cast.ts');
     assert.match(cast, /PACK_ORBIT_START_DEG = -90/);
     assert.match(cast, /PACK_ORBIT_STEP_DEG = 45/);
