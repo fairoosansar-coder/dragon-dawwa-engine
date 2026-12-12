@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Bookmark, BookmarkCheck, Check, Pause, Play, Send, Share2, Sparkles } from 'lucide-react';
+import { SharePosterModal, type SharePosterPayload } from '../client/components/SharePosterModal.tsx';
 import { segmentHadithRecord } from '../shared/hadithSegmentation.ts';
 import { recitationUrl } from '../shared/sources.ts';
 import type { Evidence, Hadith, Verse } from '../shared/types.ts';
@@ -165,6 +166,7 @@ export function HadithCard({ hadith }: { hadith: Hadith }) {
   const ref = { collection: hadith.collection, number: hadith.number };
   const saved = isHadithSaved(ref);
   const [shareOpen, setShareOpen] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
   const [reflection, setReflection] = useState('');
   const [theme, setTheme] = useState<WallPostTheme>('emerald');
   const [isAnonymous, setIsAnonymous] = useState(false);
@@ -211,6 +213,15 @@ export function HadithCard({ hadith }: { hadith: Hadith }) {
       : `#/hadith/collections?book=${encodeURIComponent(hadith.collection)}`;
   const shortWhatsAppText = `${hadith.collectionName} #${hadith.number} · Dragon Dawwa\n${shareLandingUrl}`;
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shortWhatsAppText)}`;
+  const posterPayload: SharePosterPayload = {
+    citation: `${hadith.collectionName} · #${hadith.number}`,
+    arabic: seg.arabic.matn || hadith.arabic || '',
+    translation: seg.translation.matn || hadith.text,
+    lang: hadith.lang,
+    subtitle: hadith.grades?.[0]?.grade,
+    shareTitle: `${hadith.collectionName} #${hadith.number}`,
+    filename: `open-passage-hadith-${hadith.collection}-${hadith.number}.png`,
+  };
 
   return (
     <article
@@ -241,6 +252,17 @@ export function HadithCard({ hadith }: { hadith: Hadith }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="share-hadith-poster-btn"
+            onClick={() => setPosterOpen(true)}
+            style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#073C30] px-3 py-1 text-xs font-bold text-[#F9E7B9] shadow-2xs transition hover:bg-[#0A2E23] cursor-pointer"
+          >
+            <Share2 className="h-3 w-3 text-[#D4AF37]" aria-hidden />
+            <span>Share Poster</span>
+          </button>
+
           <button
             type="button"
             data-testid="share-hadith-to-wall-btn"
@@ -429,6 +451,8 @@ export function HadithCard({ hadith }: { hadith: Hadith }) {
       <div className="mt-3">
         <GradeList grades={hadith.grades} />
       </div>
+
+      <SharePosterModal open={posterOpen} onClose={() => setPosterOpen(false)} payload={posterPayload} />
     </article>
   );
 }

@@ -14,6 +14,7 @@ import { readSavedResearch, upsertSavedResearch, writeSavedResearch, type SavedR
 import type { AgentStep } from './components/AgentStatusTracker.tsx';
 import { ShareModal } from './components/ShareModal.tsx';
 import { PrintDossierReport } from './components/PrintDossierReport.tsx';
+import { SharePosterModal, type SharePosterPayload } from '../client/components/SharePosterModal.tsx';
 import { useApp } from '../lib/store.tsx';
 import type { Lang } from '../shared/sources.ts';
 
@@ -169,6 +170,7 @@ export function DossierProvider({ children }: { children: ReactNode }) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [reportOrigin, setReportOrigin] = useState<'idle' | 'example' | 'live' | 'saved' | 'researching' | 'failed'>('idle');
@@ -449,28 +451,72 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     setReportOrigin('idle');
   }, []);
 
-  const share = useCallback(async () => {
-    const url = new URL(window.location.href);
-    url.hash = '#/screen-15';
-    if (isPresetMatn(preset, matn)) url.searchParams.set('preset', preset.id);
-    else url.searchParams.set('q', matn.slice(0, 80));
-    const s = analysis.agent_6_synthesis;
-    const quote = analysis.query_hadith.length > 140 ? `${analysis.query_hadith.slice(0, 140)}…` : analysis.query_hadith;
-    const data = {
-      title: `DRAGON DAWWA: ${s.final_status}`,
-      text: `Hadith research report\nSynthesis status: ${s.final_status}\nA numerical purity percentage is not included. No documented purity calculation is attached.\n\n"${quote}"`,
-      url: url.toString(),
+  const pickArabicText = (value?: string | null): string => {
+    const text = (value || '').trim();
+    if (!text || !/[\u0600-\u06FF]/.test(text)) return '';
+    const letters = text.replace(/[^\p{L}\p{N}]/gu, '');
+    const arabicLetterCount = (letters.match(/[\u0600-\u06FF]/g) || []).length;
+    const ratio = letters.length ? arabicLetterCount / letters.length : 0;
+    // Predominantly Arabic matn — keep the full field so :, «», ﷺ, etc. do not split the narration.
+    if (ratio >= 0.55) return text;
+    // Mixed English with a quoted Arabic phrase — only keep a substantial Arabic run.
+    const arabicRun = text.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿«»]+/g)
+      ?.sort((a, b) => b.length - a.length)[0]
+      ?.trim() || '';
+    return arabicRun.length >= 24 ? arabicRun : '';
+  };
+
+  const dossierPosterPayload: SharePosterPayload | null = useMemo(() => {
+    // Only share a finished, language-matched report — never an in-flight or stale preset.
+    if (!displayed) return null;
+    const report = displayed;
+    const status = report.agent_6_synthesis?.final_status || 'Research';
+    const query = (report.query_hadith || matn || '').trim();
+    const hasArabicScript = /[\u0600-\u06FF]/.test(query);
+    const arabicFromQuery = query.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿]+/g)
+      ?.sort((a, b) => b.length - a.length)[0]
+      ?.trim() || '';
+    const primarySource = report.agent_1_takhrij?.sources?.[0];
+    // Prefer dedicated Arabic fields, then exact_wording when it is actually Arabic matn.
+    const primaryTakhrijArabic =
+      pickArabicText(primarySource?.exact_wording_arabic) ||
+      pickArabicText(primarySource?.exact_wording);
+    const primaryVariationArabic = pickArabicText(report.historical_variations_trend?.[0]?.exact_wording_arabic);
+    const directAgent7Arabic = (report.agent_7_source_research?.retrieved_records || [])
+      .filter(record => record.match_status === 'Direct Hadith Match')
+      .map(record => pickArabicText(record.arabic))
+      .find(Boolean) || '';
+    const arabic = hasArabicScript
+      ? (arabicFromQuery || query)
+      : (primaryTakhrijArabic || primaryVariationArabic || directAgent7Arabic || '');
+    const nonArabicQuery = query.replace(/[\u0600-\u06FF\u064B-\u065F\u0670﴾﴿]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const sourceMeaning =
+      primarySource?.exact_wording_english?.trim() ||
+      (primarySource?.exact_wording && !/[\u0600-\u06FF]/.test(primarySource.exact_wording)
+        ? primarySource.exact_wording.trim()
+        : '');
+    const translation = (hasArabicScript ? (sourceMeaning || nonArabicQuery) : query).slice(0, 420);
+    const usingPreset = isPresetMatn(preset, matn);
+    return {
+      citation: `Hadith Research · ${status}`,
+      subtitle: usingPreset ? preset.title?.slice(0, 72) : undefined,
+      arabic,
+      translation,
+      lang: report.content_language ?? lang,
+      shareTitle: `DRAGON DAWWA: ${status}`,
+      filename: `open-passage-dossier-${usingPreset ? preset.id : 'research'}.png`,
     };
-    if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare(data))) {
-      try {
-        await navigator.share(data);
-        return;
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') return;
-      }
-    }
-    setShareOpen(true);
-  }, [analysis, matn, preset]);
+  }, [displayed, lang, matn, preset.id, preset.title]);
+
+  useEffect(() => {
+    if (!displayed && posterOpen) setPosterOpen(false);
+  }, [displayed, posterOpen]);
+
+  const share = useCallback(async () => {
+    // Refuse quietly — do not overwrite research System Notices with a share guard.
+    if (!displayed) return;
+    setPosterOpen(true);
+  }, [displayed]);
 
   const copyReport = useCallback(async () => {
     if (!displayed) return;
@@ -570,6 +616,11 @@ export function DossierProvider({ children }: { children: ReactNode }) {
           analysis={analysis}
           presetId={isPresetMatn(preset, matn) ? preset.id : undefined}
           presetTitle={preset.title}
+        />
+        <SharePosterModal
+          open={posterOpen}
+          onClose={() => setPosterOpen(false)}
+          payload={dossierPosterPayload}
         />
       </div>
       {printing && displayed &&

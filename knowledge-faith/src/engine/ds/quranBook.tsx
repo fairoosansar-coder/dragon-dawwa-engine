@@ -16,6 +16,7 @@ import {
   QURAN_TRANSLATIONS, QURAN_RECITERS, ReadMode, BookmarkLabel,
 } from './quran';
 import { WordText, SelectBar, WordStrip, ReaderSettingsPanel, useStepAyah } from './quranStudy';
+import { SharePosterModal, type SharePosterPayload } from '../../client/components/SharePosterModal.tsx';
 
 const cx = (...c: Array<string | false | undefined | null>) => c.filter(Boolean).join(' ');
 const useB = (): BookStrings => BOOK_STRINGS[useQ().lang];
@@ -519,7 +520,22 @@ export const ShareAyahSheet: React.FC = () => {
   const [withRef, setWithRef] = React.useState(true);
   const [done, setDone] = React.useState<string | null>(null);
   const [img, setImg] = React.useState<string | null>(null);
-  React.useEffect(() => { if (!q.share) return; const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { q.openShare(null); setImg(null); } }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, [q.share]);
+  const [posterOpen, setPosterOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (!q.share) return;
+    const f = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Poster owns Escape first so closing it does not dismiss the whole share sheet.
+      if (posterOpen) {
+        setPosterOpen(false);
+        return;
+      }
+      q.openShare(null);
+      setImg(null);
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, [q.share, posterOpen]);
   if (!q.share) return null;
   const k = q.share; const [s, a] = k.split(':').map(Number);
   const v = q.ayahText(k); const m = SURAH_INDEX[s - 1];
@@ -529,34 +545,16 @@ export const ShareAyahSheet: React.FC = () => {
   const link = (typeof location !== 'undefined' ? location.origin : '') + `/quran/${s}/${a}`;
   const flash = (x: string) => { setDone(x); setTimeout(() => setDone(null), 1500); };
   const copy = async (t: string, label: string) => { try { await navigator.clipboard.writeText(t); } catch {} flash(label); };
-  const makeImage = async () => {
-    const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d')!;
-    try { await (document as any).fonts?.load('64px "Amiri Quran"'); await (document as any).fonts?.load('italic 40px "Cormorant Garamond"'); } catch {}
-    g.fillStyle = c.bg; g.fillRect(0, 0, W, H);
-    g.strokeStyle = c.frame; g.lineWidth = 3; g.strokeRect(48, 48, W - 96, H - 96); g.lineWidth = 1.5; g.strokeRect(64, 64, W - 128, H - 128);
-    const star = (x: number, y: number, r: number) => { g.save(); g.translate(x, y); g.strokeStyle = c.frame; g.lineWidth = 3; g.strokeRect(-r, -r, 2 * r, 2 * r); g.rotate(Math.PI / 4); g.strokeRect(-r, -r, 2 * r, 2 * r); g.restore(); };
-    star(W / 2, 150, 26);
-    const wrap = (t: string, font: string, max: number, rtl: boolean) => { g.font = font; g.direction = rtl ? 'rtl' : 'ltr'; const words = t.split(' '); const lines: string[] = []; let line = '';
-      for (const w of words) { const test = line ? line + ' ' + w : w; if (g.measureText(test).width > max && line) { lines.push(line); line = w; } else line = test; } if (line) lines.push(line); return lines; };
-    g.textAlign = 'center';
-    const arLines = wrap(`${v?.[0] ?? ''} ﴿${toArabicDigits(a)}﴾`, '64px "Amiri Quran", serif', W - 220, true);
-    const showTr = withTr && !!te && !!v;
-    const trLines = showTr ? wrap(`“${te}”`, 'italic 42px "Cormorant Garamond", Georgia, serif', W - 240, false) : [];
-    const contentH = arLines.length * 118 + (showTr ? 30 + trLines.length * 58 + 40 : 0);
-    let y = Math.max(300, Math.round((H - contentH) / 2) + 60);
-    g.fillStyle = c.ar; g.direction = 'rtl'; g.font = '64px "Amiri Quran", serif';
-    arLines.forEach(l => { g.fillText(l, W / 2, y); y += 118; });
-    if (showTr) {
-      y += 30; g.fillStyle = c.en; g.direction = 'ltr'; g.font = 'italic 42px "Cormorant Garamond", Georgia, serif';
-      trLines.forEach(l => { g.fillText(l, W / 2, y); y += 58; });
-      g.font = '24px ui-monospace, monospace'; g.fillStyle = c.ref; g.fillText(tr.name, W / 2, y + 10);
-    }
-    g.direction = 'ltr';
-    if (withRef) { g.fillStyle = c.ref; g.font = '600 34px "Cormorant Garamond", Georgia, serif'; g.fillText(`Surah ${m.tr} · ${k}`, W / 2, H - 150); }
-    g.font = '22px ui-monospace, monospace'; g.fillStyle = c.ref; g.fillText('DRAGON DAWWA', W / 2, H - 100);
-    setImg(cv.toDataURL('image/png'));
+  const posterPayload: SharePosterPayload = {
+    citation: withRef ? `Surah ${m.tr} · ${k}` : 'Qur’an',
+    arabic: `${v?.[0] ?? ''}${withRef ? ` ﴿${toArabicDigits(a)}﴾` : ''}`.trim(),
+    translation: withTr ? (te || '') : '',
+    lang: q.lang === 'ta' || q.lang === 'si' ? q.lang : 'en',
+    shareTitle: `Surah ${m.tr} ${k}`,
+    filename: `open-passage-ayah-${s}-${a}.png`,
   };
-  const nativeShare = async () => { try { await (navigator as any).share?.({ title: `Surah ${m.tr} ${k}`, text, url: link }); } catch {} };
+  const makeImage = () => { setPosterOpen(true); };
+  const nativeShare = () => { setPosterOpen(true); };
   const act = 'inline-flex items-center justify-center gap-2 rounded-2xl border px-3 py-3 text-xs font-semibold cursor-pointer';
   return (
     <div className="fixed inset-0 z-[70] flex items-end md:items-center justify-center p-0 md:p-6">
@@ -607,6 +605,7 @@ export const ShareAyahSheet: React.FC = () => {
           </div>
         </div>
       </div>
+      <SharePosterModal open={posterOpen} onClose={() => setPosterOpen(false)} payload={posterPayload} />
     </div>
   );
 };

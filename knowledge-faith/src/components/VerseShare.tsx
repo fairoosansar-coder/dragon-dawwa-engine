@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, Copy, Download, Link2, LogIn, Send, Share2, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { SharePosterModal, type SharePosterPayload } from '../client/components/SharePosterModal.tsx';
 import { useSeekerAuth } from '../lib/seekerAuth.ts';
 import { useApp } from '../lib/store.tsx';
 import { wallFontClass } from '../lib/typography.ts';
@@ -90,8 +91,17 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
   const [postAnonymously, setPostAnonymously] = useState(false);
   const [wallToast, setWallToast] = useState<string | null>(null);
   const [wallPosts, setWallPosts] = useState<FaithWallPost[]>(() => listFaithWallPosts());
+  const [posterOpen, setPosterOpen] = useState(false);
 
   const ready = Boolean(verse.arabic && verse.translation);
+  const posterPayload: SharePosterPayload = {
+    citation: `${verse.surahName || 'Qur’an'} · ${verse.surah}:${verse.ayah}`,
+    arabic: verse.arabic,
+    translation: verse.translation,
+    lang,
+    shareTitle: `Surah ${verse.surahName} ${verse.surah}:${verse.ayah}`,
+    filename: `open-passage-ayah-${verse.surah}-${verse.ayah}.png`,
+  };
   const hash = readingLinkHash({
     surah: verse.surah,
     ayah: verse.ayah,
@@ -158,20 +168,13 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
     flashNote(ok ? t.shareLinkCopied : t.shareFailed, ok ? 'link' : undefined);
   };
 
-  const quickShare = async () => {
-    const shareTitle = `${verse.surahName} ${verse.surah}:${verse.ayah}`;
-    const shareBody = `${verse.arabic}\n\n${quotedTranslation}\n— ${shareTitle}`;
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: shareTitle, text: shareBody, url });
-        setNote(null);
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-      }
+  const quickShare = () => {
+    if (!ready) {
+      flashNote(t.shareWaiting);
+      return;
     }
-    const ok = await writeClipboard(`${shareBody}\n${url}`);
-    flashNote(ok ? t.shareLinkCopied : t.shareFailed);
+    setPosterOpen(true);
+    setNote(null);
   };
 
   const openStudio = async () => {
@@ -210,18 +213,9 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
     anchor.click();
   };
 
-  const shareToSocials = async () => {
-    const shareTitle = `Surah ${verse.surahName} ${verse.surah}:${verse.ayah}`;
-    const shareBody = `${verse.arabic}\n\n${quotedTranslation}\n— ${shareTitle} · Dragon Dawwa`;
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: shareTitle, text: shareBody, url });
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-      }
-    }
-    setSocialDrawerOpen(open => !open);
+  const shareToSocials = () => {
+    setStudioOpen(false);
+    setPosterOpen(true);
   };
 
   const handleCommunityWallClick = async () => {
@@ -684,6 +678,8 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
           </div>
         </div>
       )}
+
+      <SharePosterModal open={posterOpen} onClose={() => setPosterOpen(false)} payload={posterPayload} />
     </div>
   );
 }
