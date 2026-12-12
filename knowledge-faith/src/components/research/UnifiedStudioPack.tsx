@@ -370,9 +370,17 @@ export function UnifiedStudioPack({
     (activeCard === 'bayan' || bayanLblActive) && activeTurn >= 0
       ? bayanSegments[activeTurn]
       : bayanSegments[0];
-  // Teleprompter shows the active LBL speech chunk (not the whole movement body).
+  // Teleprompter shows the active member sentence inside the TTS batch (line perception).
   const bayanSpeechLines = bayanLblActive ? lineTts.lines : [];
   const bayanSpeechIndex = bayanLblActive ? lineTts.currentIndex : -1;
+  const bayanMemberIndex =
+    bayanLblActive && typeof lineTts.globalMemberIndex === 'number'
+      ? lineTts.globalMemberIndex
+      : bayanSpeechIndex;
+  const bayanMemberCount =
+    bayanLblActive && (lineTts.totalMemberLines || 0) > 0
+      ? lineTts.totalMemberLines
+      : bayanSpeechLines.length;
   const bayanChunkText = cleanSpeakableBayanText(
     bayanLblActive && bayanSpeechIndex >= 0
       ? (lineTts.currentLineText || bayanSpeechLines[bayanSpeechIndex] || '')
@@ -382,9 +390,16 @@ export function UnifiedStudioPack({
     bayanChunkText
     || bayanActiveSeg?.displayText
     || '';
+  const bayanNextMember =
+    bayanLblActive && bayanSpeechIndex >= 0
+      ? (lineTts.batchMembers?.[bayanSpeechIndex]?.[(lineTts.currentMemberIndex ?? 0) + 1]
+        || lineTts.batchMembers?.[bayanSpeechIndex + 1]?.[0]
+        || bayanSpeechLines[bayanSpeechIndex + 1]
+        || '')
+      : '';
   const bayanNextText = cleanSpeakableBayanText(
     bayanLblActive && bayanSpeechIndex >= 0
-      ? (bayanSpeechLines[bayanSpeechIndex + 1] || '')
+      ? bayanNextMember
       : bayanActiveSeg
         ? (bayanSegments[Math.max(0, activeTurn) + 1]?.displayText || '')
         : (bayanSegments[1]?.displayText || ''),
@@ -1825,36 +1840,53 @@ export function UnifiedStudioPack({
                       lineText={bayanLineText}
                       nextLineText={bayanNextText}
                       speechIndex={
-                        bayanLblActive && bayanSpeechIndex >= 0
-                          ? bayanSpeechIndex
+                        bayanLblActive && bayanMemberIndex >= 0
+                          ? bayanMemberIndex
                           : activeCard === 'bayan' || bayanLblActive
                             ? Math.max(0, activeTurn)
                             : -1
                       }
                       speechCount={
-                        bayanLblActive && bayanSpeechLines.length > 0
-                          ? bayanSpeechLines.length
+                        bayanLblActive && bayanMemberCount > 0
+                          ? bayanMemberCount
                           : bayanSegments.length
                       }
                       isPlaying={bayanIsPlaying}
                       cuePulse={lblCuePulse}
                       onSeekIndex={index => {
-                        // Timeline scrubber follows LBL speech chunks while session is live.
+                        // Timeline emits global member-line indices (line perception).
+                        // Map member → containing TTS batch before jumpToLine.
                         if (
                           bayanLblActive
                           && lineTts.sessionId === bayanSessionId
                           && bayanSpeechLines.length > 0
                         ) {
-                          const lineIdx = Math.max(
+                          const memberIdx = Math.max(
                             0,
-                            Math.min(index, bayanSpeechLines.length - 1),
+                            Math.min(
+                              index,
+                              Math.max(0, (bayanMemberCount || 1) - 1),
+                            ),
                           );
                           claimLblOwnership(bayanSessionId, { resume: true });
-                          // Restore badge from the chunk's source segment (same as chapter seek).
-                          // claimLblOwnership(resume) alone used to stick "narrator" when
-                          // currentSourceIndex does not change within a movement.
+                          // Resolve batch + member source for chapter/speaker badges.
+                          let remaining = memberIdx;
+                          let batchIdx = 0;
+                          let memberInBatch = 0;
+                          const members = lineTts.batchMembers ?? [];
+                          for (let i = 0; i < members.length; i++) {
+                            const count = members[i]?.length || 0;
+                            if (remaining < count) {
+                              batchIdx = i;
+                              memberInBatch = remaining;
+                              break;
+                            }
+                            remaining -= count;
+                            batchIdx = i;
+                          }
                           const sourceIdx =
-                            lineTts.lineSourceIndices?.[lineIdx]
+                            lineTts.batchMemberSourceIndices?.[batchIdx]?.[memberInBatch]
+                            ?? lineTts.lineSourceIndices?.[batchIdx]
                             ?? lineTts.currentSourceIndex;
                           const seg =
                             sourceIdx >= 0 ? bayanSegments[sourceIdx] : undefined;
@@ -1865,7 +1897,7 @@ export function UnifiedStudioPack({
                             );
                             setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
                           }
-                          void lineTts.jumpToLine(lineIdx);
+                          void lineTts.jumpToMemberLine(memberIdx);
                           return;
                         }
                         void requestMix('bayan', index, { chapterSeek: true });

@@ -95,9 +95,22 @@ test('ElevenLabs v4 Hadith voice status and synthesis support Arabic matn and tr
   assert.equal(cachedAr.audioBase64, arResult.audioBase64);
 });
 
-test('Line-by-Line TTS sequential prefetch fetches Line 0 first, prefetches Line 1 when Line 0 starts playing, and waits for onEnded before advancing', async () => {
-  const segmented = splitTextIntoSpeechLines('1- First line of wisdom.\n2- Second line of explanation.\n3- Third line of lesson.');
-  assert.equal(segmented.length, 3);
+test('Line-by-Line TTS rolling lookahead batches sentences and prefetches N+1 and N+2', async () => {
+  // Eight short sentences → two batches of 4; third leftover would need 9.
+  const segmented = splitTextIntoSpeechLines(
+    [
+      '1- First line of wisdom.',
+      '2- Second line of explanation.',
+      '3- Third line of lesson.',
+      '4- Fourth line continues.',
+      '5- Fifth line opens batch two.',
+      '6- Sixth line keeps reading.',
+      '7- Seventh line almost done.',
+      '8- Eighth line finishes batch two.',
+      '9- Ninth line starts batch three.',
+    ].join('\n'),
+  );
+  assert.equal(segmented.length, 9);
 
   const fetchedLines: string[] = [];
   const playedOrder: number[] = [];
@@ -121,42 +134,35 @@ test('Line-by-Line TTS sequential prefetch fetches Line 0 first, prefetches Line
   await controller.startSession({
     sessionId: 'test-seq',
     lines: segmented,
+    // Same named speaker lets the 4-line batcher join adjacent sentences.
+    lineSpeakers: segmented.map(() => 'Sheikh Tariq'),
     lang: 'en',
   });
 
-  // Immediately after Line 0 starts playing:
-  // - Line 0 has started playing (playedOrder === [0])
-  // - Line 0 was fetched first, and Line 1 was prefetched inside onStarted
-  // - Line 2 has NOT been requested yet!
+  // After Batch 0 starts: prefetch Batches 1 and 2 (rolling lookahead).
   await new Promise(r => setTimeout(r, 10));
   assert.deepEqual(playedOrder, [0]);
-  assert.deepEqual(fetchedLines, [
-    '1- First line of wisdom.',
-    '2- Second line of explanation.',
-  ]);
-  assert.equal(controller.getSnapshot().currentIndex, 0);
-  assert.equal(controller.getSnapshot().status, 'playing');
-  assert.deepEqual(controller.getSnapshot().prefetchedIndices, [0, 1]);
+  const snap0 = controller.getSnapshot();
+  assert.equal(snap0.lines.length, 3);
+  assert.equal(snap0.currentIndex, 0);
+  assert.equal(snap0.status, 'playing');
+  assert.ok(snap0.prefetchedIndices.includes(0));
+  assert.ok(snap0.prefetchedIndices.includes(1));
+  assert.ok(snap0.prefetchedIndices.includes(2));
+  assert.equal(fetchedLines.length, 3);
+  assert.ok(snap0.batchMembers[0]!.length === 4);
 
-  // Now complete Line 0 -> should immediately start playing Line 1 and prefetch Line 2
+  // Complete Batch 0 → play Batch 1
   finishCurrentLine();
   await new Promise(r => setTimeout(r, 10));
-
   assert.deepEqual(playedOrder, [0, 1]);
-  assert.deepEqual(fetchedLines, [
-    '1- First line of wisdom.',
-    '2- Second line of explanation.',
-    '3- Third line of lesson.',
-  ]);
   assert.equal(controller.getSnapshot().currentIndex, 1);
 
-  // Complete Line 1 -> plays Line 2
   finishCurrentLine();
   await new Promise(r => setTimeout(r, 10));
   assert.deepEqual(playedOrder, [0, 1, 2]);
   assert.equal(controller.getSnapshot().currentIndex, 2);
 
-  // Complete Line 2 -> session finishes cleanly back to idle
   finishCurrentLine();
   await new Promise(r => setTimeout(r, 10));
   assert.equal(controller.getSnapshot().status, 'idle');

@@ -1905,6 +1905,7 @@ const hadithTtsHandler = route(async (req, res) => {
     typeof req.body?.voiceName === 'string' ? req.body.voiceName.slice(0, 40) : undefined;
   const voiceId =
     typeof req.body?.voiceId === 'string' ? req.body.voiceId.trim().slice(0, 64) : undefined;
+  const withTimestamps = req.body?.withTimestamps === true;
   const result = await synthesizeHadithVoice({
     text: body,
     lang,
@@ -1914,6 +1915,7 @@ const hadithTtsHandler = route(async (req, res) => {
     speaker,
     voiceName,
     voiceId,
+    withTimestamps,
   });
   res.json(result);
 });

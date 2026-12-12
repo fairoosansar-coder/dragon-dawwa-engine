@@ -16,6 +16,12 @@ import {
   buildGuaranteedSevenAgentStudioCues,
 } from '../../shared/research/sevenAgentStudioCues.ts';
 import {
+  groupSegmentsIntoBatches,
+  splitIntoSentenceAtoms,
+  TURN_GAP_AFTER_QURAN_MS,
+  TURN_GAP_QURAN_TARTEEL_POST_MS,
+} from '../../shared/research/ttsBatching.ts';
+import {
   stampRoundtableChapters,
   type RoundtableTurn,
 } from '../../shared/sevenAgentTypes.ts';
@@ -26,6 +32,10 @@ import {
   type ComparativeMixReport,
   type MixSpeechClip,
 } from './comparativeEpisodeMix.ts';
+import {
+  directProsodyBatch,
+  inferRoundtableBeat,
+} from './prosodyDirector.ts';
 import {
   mapWithConcurrency,
   ROUNDTABLE_STUDIO_CAST,
@@ -62,7 +72,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / model / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v18-halal-goosebump-stems';
+const PREMIX_CACHE_VERSION = 'rt-premix-v20-batch4-prosody-silence';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -135,7 +145,8 @@ export function roundtableScriptDigest(
         `elModel=${ELEVENLABS_STUDIO_MODEL_ID}`,
         'bed=-19',
         'chime=-15',
-        'gap=280',
+        'gaps=180-320-500',
+        'batch4+prosody',
         'closing-hum-tail-handoff',
         'ar-xa+normalizer',
         voices,
@@ -208,6 +219,16 @@ interface ClipJob {
   speaker: string;
   text: string;
   kind: 'arabic' | 'vernacular';
+  /** Explicit mixer gap after this clip (quran_tarteel post-silence = 650ms). */
+  gapAfterMs?: number;
+  /** Prosody beat voice_settings for ElevenLabs. */
+  voiceSettings?: {
+    stability?: number;
+    style?: number;
+    speed?: number;
+  };
+  /** Text already passed Prosodic Performance Director — skip re-prep. */
+  alreadyDirected?: boolean;
 }
 
 interface SynthClip extends MixSpeechClip {
@@ -240,36 +261,79 @@ async function buildClassicRoundtablePremixUncached(input: {
     let clipIdx = 0;
     for (const part of parts) {
       if (part.kind === 'arabic') {
-        const text = String(part.text || '').trim();
+        const rawAr = String(part.text || '').trim();
+        if (!rawAr) continue;
+        // Google ar-XA cannot speak ElevenLabs bracket cues — sanitize via googlePath.
+        const directed = directProsodyBatch({
+          text: rawAr,
+          beat: 'quran_tarteel',
+          lang: 'ar',
+          langKind: 'arabic',
+          role: 'narrator',
+          googlePath: true,
+        });
+        const text = String(directed.text || rawAr)
+          .replace(/\[[^\]]*\]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
         if (!text) continue;
         jobs.push({
           lineId: clipIdx === 0 ? lineId : `${lineId}#${clipIdx + 1}`,
           speaker: turn.speaker,
           text,
           kind: 'arabic',
+          // quran_tarteel post-silence (650ms) overrides the 500ms after-Qur’an schedule.
+          gapAfterMs: directed.preset.postSilenceMs || TURN_GAP_QURAN_TARTEEL_POST_MS,
         });
         clipIdx += 1;
         continue;
       }
       const normalized = normalizeTextForTts(part.text, lang);
       // SI Gemini-TTS uses a tighter UTF-8 byte budget than classic Cloud TTS.
-      const chunks = chunkSpeechForGoogleTts(
+      const budgetChunks = chunkSpeechForGoogleTts(
         normalized || part.text,
         lang === 'si' ? GEMINI_CLOUD_TTS_MAX_INPUT_BYTES : GOOGLE_TTS_MAX_INPUT_BYTES,
       );
       // Skip blank / whitespace-only turns — never queue empty TTS that throws.
-      if (!chunks.length) continue;
-      for (let i = 0; i < chunks.length; i++) {
-        const text = String(chunks[i] || '').trim();
-        // Skip tag-only remnants (Google strips tags → empty abort).
-        if (!text || !text.replace(/\[[^\]]+\]/g, ' ').replace(/\s+/g, ' ').trim()) continue;
-        jobs.push({
-          lineId: clipIdx === 0 ? lineId : `${lineId}#${clipIdx + 1}`,
-          speaker: turn.speaker,
-          text,
-          kind: 'vernacular',
-        });
-        clipIdx += 1;
+      if (!budgetChunks.length) continue;
+
+      // 3–4 sentence rolling batches inside each byte-budget chunk (same speaker).
+      for (const budgetChunk of budgetChunks) {
+        const sentences = splitIntoSentenceAtoms(budgetChunk);
+        const batches = groupSegmentsIntoBatches(
+          (sentences.length ? sentences : [budgetChunk]).map(text => ({
+            text,
+            speaker: turn.speaker,
+            langKind: 'vernacular' as const,
+            sourceIndex: turnIdx,
+          })),
+        );
+        for (const batch of batches) {
+          const beat = inferRoundtableBeat({
+            speaker: turn.speaker,
+            text: batch.text,
+            isHost: /feroz|host/i.test(turn.speaker),
+          });
+          const directed = directProsodyBatch({
+            text: batch.text,
+            beat,
+            lang,
+            langKind: 'vernacular',
+            role: /feroz|host/i.test(turn.speaker) ? 'host' : 'scholar',
+          });
+          const text = String(directed.text || '').trim();
+          // Skip tag-only remnants (Google strips tags → empty abort).
+          if (!text || !text.replace(/\[[^\]]+\]/g, ' ').replace(/\s+/g, ' ').trim()) continue;
+          jobs.push({
+            lineId: clipIdx === 0 ? lineId : `${lineId}#${clipIdx + 1}`,
+            speaker: turn.speaker,
+            text,
+            kind: 'vernacular',
+            alreadyDirected: true,
+            voiceSettings: directed.preset.voiceSettings,
+          });
+          clipIdx += 1;
+        }
       }
     }
   }
@@ -287,7 +351,7 @@ async function buildClassicRoundtablePremixUncached(input: {
         mimeType: 'audio/mpeg',
         audioBase64: null,
         loudnessTargetLufs: -16,
-        gapMs: 280,
+        gapMs: TURN_GAP_AFTER_QURAN_MS,
         cuesUsed: [],
         speechTimings: [],
         cueMarkers: [],
@@ -340,6 +404,7 @@ async function buildClassicRoundtablePremixUncached(input: {
               mimeType: arabic.mimeType,
               provider: arabic.provider,
               kind: 'arabic' as const,
+              gapAfterMs: job.gapAfterMs,
             };
           }
           // Fall through to seat voice if ar-XA is unavailable.
@@ -349,6 +414,8 @@ async function buildClassicRoundtablePremixUncached(input: {
           lang,
           speaker: job.speaker,
           signal: poolSignal,
+          alreadyDirected: job.alreadyDirected === true,
+          voiceSettings: job.voiceSettings,
           // Never force fixtures here — offline synth only when DD_BAYAN_OFFLINE_TTS is set
           // (verification scripts / CI). Production must fail closed without paid Google speech.
         });
@@ -359,6 +426,7 @@ async function buildClassicRoundtablePremixUncached(input: {
           mimeType: voice.mimeType,
           provider: voice.provider,
           kind: job.kind,
+          gapAfterMs: job.gapAfterMs,
         };
       },
     );
@@ -382,7 +450,9 @@ async function buildClassicRoundtablePremixUncached(input: {
     signal: input.signal,
     bedDb: -19,
     chimeDb: -15,
-    gapMs: 280,
+    // Variable turn gaps: 180 same-speaker / 320 handoff / 500 after Qur’an.
+    variableTurnGaps: true,
+    gapMs: TURN_GAP_AFTER_QURAN_MS,
   });
 
   const timingMs = Date.now() - started;

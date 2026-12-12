@@ -79,7 +79,7 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.match(premix, /Promise\.all|mapWithConcurrency/);
     assert.match(premix, /inflightPremix|join-inflight/);
     assert.match(premix, /voiceSettingsFingerprint|PREMIX_CACHE_VERSION/);
-    assert.match(premix, /if \(!chunks\.length\) continue/);
+    assert.match(premix, /if \(!budgetChunks\.length\) continue/);
     assert.match(premix, /chunkSpeechForGoogleTts|GOOGLE_TTS_MAX_INPUT_BYTES/);
     assert.match(premix, /t\.id \|\| ''|chapter/);
     assert.match(premix, /offline-synth|skipping durable cache/);

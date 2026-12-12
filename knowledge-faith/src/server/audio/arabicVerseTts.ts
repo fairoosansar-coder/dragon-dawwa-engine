@@ -8,7 +8,8 @@ import { googleTtsConfigured } from './bayanVoices.ts';
 
 const ARABIC_PRIMARY = 'ar-XA-Wavenet-B';
 const ARABIC_FALLBACK = 'ar-XA-Standard-B';
-const ARABIC_RATE = 0.85;
+/** Align with Prosodic Performance Director `quran_tarteel` speed (0.87). */
+const ARABIC_RATE = 0.87;
 const ARABIC_PITCH = -2.0;
 
 function resolveGoogleTtsApiKey(): string {

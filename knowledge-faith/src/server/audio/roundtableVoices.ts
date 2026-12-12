@@ -470,6 +470,17 @@ export async function synthesizeRoundtableStudioVoice(input: {
   signal?: AbortSignal;
   /** Verification fixtures only — production mixes must not emit beep tones. */
   allowOffline?: boolean;
+  /**
+   * When true, skip prepElevenLabsDeliverySpeech — caller already ran Prosodic
+   * Performance Director (≤1–2 cues). Re-prep would re-inject pause/throat tags.
+   */
+  alreadyDirected?: boolean;
+  /** Prosody beat voice_settings overrides (stability / style / speed). */
+  voiceSettings?: {
+    stability?: number;
+    style?: number;
+    speed?: number;
+  };
 }): Promise<BayanVoiceClip> {
   throwIfAborted(input.signal);
   const lang = toLang(input.lang);
@@ -477,10 +488,12 @@ export async function synthesizeRoundtableStudioVoice(input: {
   const cast = roundtableVoiceForSpeaker(input.speaker);
   const deliveryRole = cast.seat === 'host' ? 'host' : 'scholar';
   // Keep allowlisted EL delivery tags for eleven_v4; strip before Google/Gemini.
-  const forEleven = prepElevenLabsDeliverySpeech(normalized, deliveryRole).slice(
-    0,
-    STUDIO_TTS_MAX_CHARS,
-  );
+  // Directed batches already carry capped cues — do not re-run role prep.
+  const forEleven = (
+    input.alreadyDirected
+      ? normalized
+      : prepElevenLabsDeliverySpeech(normalized, deliveryRole)
+  ).slice(0, STUDIO_TTS_MAX_CHARS);
   const forGoogle = prepSpokenBroadcastProsody(normalized).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!forEleven && !forGoogle) {
     throw new Error('Roundtable text is required for voice synthesis.');
@@ -495,8 +508,9 @@ export async function synthesizeRoundtableStudioVoice(input: {
         lang,
         voiceId: cast.elevenLabsVoiceId,
         modelId: ELEVENLABS_STUDIO_MODEL_ID,
-        speed: cast.google[lang]?.rate ?? 1,
+        speed: input.voiceSettings?.speed ?? cast.google[lang]?.rate ?? 1,
         signal: input.signal,
+        voiceSettings: input.voiceSettings,
       });
       throwIfAborted(input.signal);
       if (el?.audioBase64 && el.audioBase64.length > 32) {

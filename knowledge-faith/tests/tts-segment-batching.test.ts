@@ -1,0 +1,293 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  computeProportionalEndFractions,
+  detectTtsLangKind,
+  groupSegmentsIntoBatches,
+  resolveTurnGapMs,
+  splitIntoSentenceAtoms,
+  TURN_GAP_AFTER_QURAN_MS,
+  TURN_GAP_BEFORE_QURAN_MS,
+  TURN_GAP_QURAN_TARTEEL_POST_MS,
+  TURN_GAP_SAME_SPEAKER_MS,
+  TURN_GAP_SPEAKER_CHANGE_MS,
+  TTS_BATCH_MAX_SENTENCES,
+  TTS_BATCH_MIN_SENTENCES,
+} from '../src/shared/research/ttsBatching.ts';
+import {
+  LineByLineTtsController,
+  splitTextIntoSpeechLines,
+} from '../src/lib/lineByLineTts.ts';
+import {
+  applyMicroCuesToBatch,
+  directProsodyBatch,
+  PROSODY_BEAT_PRESETS,
+  sanitizeProsodyTags,
+} from '../src/server/audio/prosodyDirector.ts';
+
+test('groupSegmentsIntoBatches packs 3–4 same-speaker vernacular sentences', () => {
+  const sentences = [
+    'First hook sentence for the seeker.',
+    'Second sentence keeps the same voice.',
+    'Third sentence fills the minimum batch.',
+    'Fourth sentence hits the max batch size.',
+    'Fifth sentence starts the next batch.',
+  ];
+  const batches = groupSegmentsIntoBatches(
+    sentences.map(text => ({ text, speaker: 'Shaykh Yusuf al-Azhari' })),
+  );
+  assert.equal(batches.length, 2);
+  assert.equal(batches[0]!.memberTexts.length, TTS_BATCH_MAX_SENTENCES);
+  assert.equal(batches[1]!.memberTexts.length, 1);
+  assert.equal(batches[0]!.speaker, 'Shaykh Yusuf al-Azhari');
+  assert.equal(batches[0]!.langKind, 'vernacular');
+  assert.ok(batches[0]!.proportionalEndFractions.length === 4);
+  assert.equal(batches[0]!.proportionalEndFractions[3], 1);
+});
+
+test('groupSegmentsIntoBatches splits on speaker change and ar-XA enter/exit', () => {
+  const batches = groupSegmentsIntoBatches([
+    { text: 'Host opens the paradox carefully.', speaker: 'Brother Feroz' },
+    { text: 'Host keeps the second beat.', speaker: 'Brother Feroz' },
+    { text: 'Host closes the third beat.', speaker: 'Brother Feroz' },
+    { text: 'وَمَا أُمِرُوا إِلَّا لِيَعْبُدُوا اللَّهَ', speaker: 'Dr. Layla al-Kasimi', langKind: 'arabic' },
+    { text: 'Layla gives the vernacular meaning next.', speaker: 'Dr. Layla al-Kasimi' },
+    { text: 'Layla adds a second vernacular sentence.', speaker: 'Dr. Layla al-Kasimi' },
+    { text: 'Layla finishes the third vernacular sentence.', speaker: 'Dr. Layla al-Kasimi' },
+  ]);
+  assert.ok(batches.length >= 3);
+  assert.equal(batches[0]!.speaker, 'Brother Feroz');
+  assert.equal(batches[0]!.memberTexts.length, 3);
+  const arabic = batches.find(b => b.langKind === 'arabic');
+  assert.ok(arabic);
+  assert.equal(arabic!.memberTexts.length, 1);
+  const laylaVern = batches.filter(
+    b => b.speaker === 'Dr. Layla al-Kasimi' && b.langKind === 'vernacular',
+  );
+  assert.ok(laylaVern.length >= 1);
+  assert.equal(
+    laylaVern.reduce((n, b) => n + b.memberTexts.length, 0),
+    3,
+  );
+});
+
+test('detectTtsLangKind and turn gaps match Card B schedule', () => {
+  assert.equal(detectTtsLangKind('بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ'), 'arabic');
+  assert.equal(detectTtsLangKind('Assalamu alaikum wa rahmatullah.'), 'vernacular');
+  assert.equal(
+    resolveTurnGapMs({ prevKind: 'arabic', prevSpeaker: 'A', nextSpeaker: 'A' }),
+    TURN_GAP_AFTER_QURAN_MS,
+  );
+  assert.equal(
+    resolveTurnGapMs({
+      prevKind: 'vernacular',
+      prevSpeaker: 'Brother Feroz',
+      nextSpeaker: 'Dr. Layla al-Kasimi',
+    }),
+    TURN_GAP_SPEAKER_CHANGE_MS,
+  );
+  assert.equal(
+    resolveTurnGapMs({
+      prevKind: 'vernacular',
+      prevSpeaker: 'Dr. Layla al-Kasimi',
+      nextSpeaker: 'Dr. Layla al-Kasimi',
+    }),
+    TURN_GAP_SAME_SPEAKER_MS,
+  );
+  assert.equal(TURN_GAP_SAME_SPEAKER_MS, 180);
+  assert.equal(TURN_GAP_SPEAKER_CHANGE_MS, 320);
+  assert.equal(TURN_GAP_AFTER_QURAN_MS, 500);
+  assert.equal(
+    resolveTurnGapMs({
+      prevKind: 'vernacular',
+      nextKind: 'arabic',
+      prevSpeaker: 'A',
+      nextSpeaker: 'A',
+    }),
+    TURN_GAP_BEFORE_QURAN_MS,
+  );
+  assert.equal(TURN_GAP_BEFORE_QURAN_MS, 450);
+  assert.equal(TURN_GAP_QURAN_TARTEEL_POST_MS, 650);
+});
+
+test('computeProportionalEndFractions is monotonic and ends at 1', () => {
+  const fr = computeProportionalEndFractions(['aa', 'bbbb', 'ccc']);
+  assert.equal(fr.length, 3);
+  assert.ok(fr[0]! < fr[1]!);
+  assert.ok(fr[1]! < fr[2]!);
+  assert.equal(fr[2], 1);
+});
+
+test('prosodyDirector quran_tarteel strips emotion tags and caps cues', () => {
+  const preset = PROSODY_BEAT_PRESETS.quran_tarteel;
+  assert.equal(preset.voiceSettings.speed, 0.87);
+  assert.equal(preset.voiceSettings.stability, 0.65);
+  assert.equal(preset.voiceSettings.style, 0.25);
+  assert.equal(preset.preSilenceMs, 450);
+  assert.equal(preset.postSilenceMs, 650);
+
+  const cleaned = sanitizeProsodyTags('[warmly] [sighs] بِسْمِ اللَّهِ [unsupported junk]', {
+    langKind: 'arabic',
+    forbidEmotionTags: true,
+  });
+  assert.doesNotMatch(cleaned, /warmly|sighs|unsupported/i);
+  assert.match(cleaned, /بِسْمِ اللَّهِ/);
+
+  const directed = directProsodyBatch({
+    text: 'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+    beat: 'quran_tarteel',
+    lang: 'ar',
+    langKind: 'arabic',
+  });
+  assert.equal(directed.beat, 'quran_tarteel');
+  assert.match(directed.text, /\[reverent\]/);
+  assert.equal((directed.text.match(/\[[^\]]+\]/g) || []).length <= 1, true);
+});
+
+test('prosodyDirector keeps ≤2 micro-cues on vernacular batches', () => {
+  const flooded =
+    '[warmly] One. [thoughtful] Two. [firmly] Three. [softly] Four. [gently] Five.';
+  const capped = applyMicroCuesToBatch(flooded, 'warm_wit', { lang: 'en' });
+  assert.ok((capped.match(/\[[^\]]+\]/g) || []).length <= 2);
+
+  const ta = applyMicroCuesToBatch(
+    'முதல் வாக்கியம். இரண்டாவது வாக்கியம். மூன்றாவது வாக்கியம்.',
+    'thoughtful_reflection',
+    { lang: 'ta' },
+  );
+  assert.ok((ta.match(/\[[^\]]+\]/g) || []).length <= 2);
+});
+
+test('LineByLineTtsController batches sentences and prefetches N+1 and N+2', async () => {
+  const lines = [
+    'Sentence one for batching.',
+    'Sentence two for batching.',
+    'Sentence three for batching.',
+    'Sentence four for batching.',
+    'Sentence five opens batch two.',
+    'Sentence six continues batch two.',
+    'Sentence seven fills batch two.',
+    'Sentence eight finishes batch two.',
+    'Sentence nine starts batch three.',
+  ];
+  const fetched: string[] = [];
+  let finishCurrent: () => void = () => {};
+
+  const controller = new LineByLineTtsController({
+    fetchLineAudio: async lineText => {
+      fetched.push(lineText);
+      return `blob:mock-${fetched.length}`;
+    },
+    playAudioLine: async (_id, _src, onStarted, onEnded) => {
+      onStarted();
+      finishCurrent = onEnded;
+    },
+    pauseCurrent: () => {},
+    stopCurrent: () => {},
+  });
+
+  await controller.startSession({
+    sessionId: 'batch-lookahead',
+    lines,
+    lineSpeakers: lines.map(() => 'Brother Feroz'),
+    lang: 'en',
+  });
+  await new Promise(r => setTimeout(r, 20));
+
+  const snap = controller.getSnapshot();
+  assert.ok(snap.lines.length >= 3, 'nine sentences → at least three batches of ≤4');
+  assert.ok(snap.batchMembers[0]!.length >= TTS_BATCH_MIN_SENTENCES);
+  assert.ok(snap.batchMembers[0]!.length <= TTS_BATCH_MAX_SENTENCES);
+  // While batch 0 plays: prefetch batches 1 and 2 (rolling lookahead).
+  assert.ok(snap.prefetchedIndices.includes(0));
+  assert.ok(snap.prefetchedIndices.includes(1));
+  assert.ok(snap.prefetchedIndices.includes(2));
+  assert.equal(fetched.length >= 3, true);
+
+  finishCurrent();
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(controller.getSnapshot().currentIndex, 1);
+});
+
+test('splitIntoSentenceAtoms stays aligned with LBL sentence split for short prose', () => {
+  const sample =
+    'Assalamu alaikum. This is the second sentence. And a third one follows.';
+  const atoms = splitIntoSentenceAtoms(sample);
+  const lbl = splitTextIntoSpeechLines(sample);
+  assert.deepEqual(atoms, lbl);
+});
+
+test('arabic googlePath / strip leaves no delivery tags for ar-XA', () => {
+  const directed = directProsodyBatch({
+    text: '[reverent] بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+    beat: 'quran_tarteel',
+    lang: 'ar',
+    langKind: 'arabic',
+    googlePath: true,
+  });
+  const stripped = directed.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+  assert.doesNotMatch(stripped, /\[[^\]]+\]/);
+  assert.match(stripped, /بِسْمِ/);
+});
+
+test('jumpToSource finds a named-speaker turn folded into an earlier batch', async () => {
+  const controller = new LineByLineTtsController({
+    fetchLineAudio: async () => 'blob:mock',
+    playAudioLine: async (_id, _src, onStarted) => {
+      onStarted();
+    },
+    pauseCurrent: () => {},
+    stopCurrent: () => {},
+  });
+  await controller.startSession({
+    sessionId: 'seek-merged-source',
+    lines: [
+      'Yusuf first short beat.',
+      'Yusuf second short beat.',
+      'Yusuf third short beat.',
+      'Host replies next.',
+    ],
+    lineSpeakers: [
+      'Shaykh Yusuf al-Azhari',
+      'Shaykh Yusuf al-Azhari',
+      'Shaykh Yusuf al-Azhari',
+      'Brother Feroz',
+    ],
+    lang: 'en',
+  });
+  await new Promise(r => setTimeout(r, 15));
+  const snap = controller.getSnapshot();
+  // Three Yusuf sentences batch together; Host is batch 1.
+  assert.equal(snap.lines.length, 2);
+  assert.ok(snap.sourceStartLineIndices[1] === 0, 'turn 1 maps into Yusuf batch 0');
+  assert.ok(snap.sourceStartLineIndices[2] === 0, 'turn 2 maps into Yusuf batch 0');
+  assert.equal(snap.sourceStartLineIndices[3], 1);
+  await controller.jumpToSource(2);
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(controller.getSnapshot().currentIndex, 0);
+});
+
+test('jumpToMemberLine maps global member index onto containing batch', async () => {
+  const controller = new LineByLineTtsController({
+    fetchLineAudio: async () => 'blob:mock',
+    playAudioLine: async (_id, _src, onStarted) => {
+      onStarted();
+    },
+    pauseCurrent: () => {},
+    stopCurrent: () => {},
+  });
+  await controller.startSession({
+    sessionId: 'seek-member',
+    lines: [
+      'One. Two. Three. Four.',
+      'Five. Six. Seven. Eight.',
+      'Nine alone.',
+    ],
+    lang: 'en',
+  });
+  await new Promise(r => setTimeout(r, 15));
+  // Expand → sentences → batches of ≤4. Member 5 should land in batch 1.
+  await controller.jumpToMemberLine(5);
+  await new Promise(r => setTimeout(r, 15));
+  assert.ok(controller.getSnapshot().currentIndex >= 1);
+});
