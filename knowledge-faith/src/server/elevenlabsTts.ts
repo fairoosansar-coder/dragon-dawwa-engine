@@ -668,23 +668,22 @@ export async function synthesizeHadithVoice(input: {
         : profile.id;
   const hash = computeCacheHash(cacheIdentity, lang, speed, cleaned, wantTimestamps);
 
+  // Cache keys already isolate ts=0 vs ts=1. Serve hits even without character
+  // alignment — teleprompter falls back to proportional member fractions; skipping
+  // would re-bill the provider for the same audio.
   const memHit = memoryTtsCache.get(hash);
   if (memHit) {
-    // Timestamp requests need character alignment — skip cache entries that lack it.
-    if (!wantTimestamps || memHit.alignment) {
-      return { ...memHit, cached: true };
-    }
+    return { ...memHit, cached: true };
   }
 
   const diskHit = readDiskCache(hash);
   if (diskHit) {
-    if (!wantTimestamps || diskHit.alignment) {
-      memoryTtsCache.set(hash, diskHit);
-      return diskHit;
-    }
+    memoryTtsCache.set(hash, diskHit);
+    return diskHit;
   }
 
-  // R2 stores mp3 only (no alignment) — never satisfy withTimestamps from R2.
+  // R2 stores mp3 only (no alignment). Fine for plain TTS; for withTimestamps
+  // prefer memory/disk (may carry alignment) and avoid poisoning ts=1 with mp3-only.
   if (!wantTimestamps) {
     const r2Hit = await readR2Cache(hash);
     if (r2Hit) {
@@ -738,7 +737,7 @@ export async function synthesizeHadithVoice(input: {
       }
       memoryTtsCache.set(hash, entry);
       writeDiskCache(hash, entry);
-      void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
+      if (!wantTimestamps) void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
       return entry;
     }
   }
@@ -775,7 +774,7 @@ export async function synthesizeHadithVoice(input: {
       }
       memoryTtsCache.set(hash, entry);
       writeDiskCache(hash, entry);
-      void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
+      if (!wantTimestamps) void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
       return entry;
     }
   }
@@ -814,7 +813,7 @@ export async function synthesizeHadithVoice(input: {
         }
         memoryTtsCache.set(hash, entry);
         writeDiskCache(hash, entry);
-        void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
+        if (!wantTimestamps) void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
         return entry;
       }
     } catch {
@@ -853,7 +852,7 @@ export async function synthesizeHadithVoice(input: {
     }
     memoryTtsCache.set(hash, entry);
     writeDiskCache(hash, entry);
-    void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
+        if (!wantTimestamps) void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
     return entry;
   }
 
@@ -876,7 +875,7 @@ export async function synthesizeHadithVoice(input: {
     }
     memoryTtsCache.set(hash, entry);
     writeDiskCache(hash, entry);
-    void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
+        if (!wantTimestamps) void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
     return entry;
   }
 
