@@ -19,6 +19,7 @@ import {
   prepBayanSpeechKeepingExistingTags,
   prepElevenLabsDeliverySpeech,
   prepSpokenBroadcastProsody,
+  toGoogleCloudSsml,
 } from '../src/shared/research/bayanAudio.ts';
 import { speakableTurn } from '../src/shared/research/studioDialogue.ts';
 import { splitArabicAndVernacular } from '../src/server/audio/ttsNormalizer.ts';
@@ -105,7 +106,7 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(bayan, /prepBayanElevenV3Speech/);
     assert.match(bayan, /forEleven/);
     assert.match(bayan, /forGoogle/);
-    assert.match(premix, /rt-premix-v16-el-tags-closing-hum/);
+    assert.match(premix, /rt-premix-v17-pause-tags-no-dashes/);
     assert.match(premix, /coalesceSpeechPartsForSynthesis/);
   });
 
@@ -140,6 +141,19 @@ describe('Expressive ElevenLabs delivery tags', () => {
       /whispering/i.test(cleanSpeakableBayanText('[whispering] Soft aside.')),
       false,
     );
+  });
+
+  it('maps authored pause tags into Google SSML breaks before cue strip', () => {
+    const ssml = toGoogleCloudSsml('First [short pause] second [long pause] third.');
+    assert.match(ssml, /First <break time="450ms"\/>/);
+    assert.match(ssml, /<break time="800ms"\/>/);
+    assert.doesNotMatch(ssml, /short pause|long pause/i);
+  });
+
+  it('does not count pause tags against speakableTurn word limit', () => {
+    const words = Array.from({ length: 64 }, (_, i) => `word${i + 1}`).join(' ');
+    const tagged = `[thoughtful] ${words} [short pause] [long pause] [short pause] [long pause]`;
+    assert.equal(speakableTurn(tagged, 'en'), true);
   });
 
   it('does not insert pauses inside Dr./Mr./Prof./No. abbreviations', () => {

@@ -61,7 +61,7 @@ describe('Studio Pack radio layout (DD-245)', () => {
     );
     assert.match(premix, /bedDb:\s*-19/);
     assert.match(premix, /chimeDb:\s*-15/);
-    assert.match(premix, /rt-premix-v16-el-tags-closing-hum/);
+    assert.match(premix, /rt-premix-v17-pause-tags-no-dashes/);
     // Closing handoff: Card B seven:music:closing-hum only (not comparative cue:).
     assert.match(mix, /seven:music:closing-hum/);
     assert.match(mix, /closingHumDelaySec/);

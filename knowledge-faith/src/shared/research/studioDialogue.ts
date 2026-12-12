@@ -38,14 +38,15 @@ export function listenerProbe(lang:Lang,claim:string,focus:'source'|'application
 
 /** Reject a lecture rather than cutting a qualification or a quotation in half. */
 export function speakableTurn(text:string,lang?:Lang):boolean {
-  if (!text.trim() || text.length>740 || text.trim().split(/\s+/u).length>70) return false;
-  // Allowlisted ElevenLabs delivery tags are metadata for eleven_v3/v4 — strip before prose checks.
+  if (!text.trim()) return false;
+  // Allowlisted ElevenLabs delivery tags are metadata for eleven_v3/v4 — strip before
+  // length/word checks so liberal [short pause]/[long pause] do not reject valid turns.
   const prose = text
     .replace(ELEVEN_AUDIO_DELIVERY_TAG_RE, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   ELEVEN_AUDIO_DELIVERY_TAG_RE.lastIndex = 0;
-  if (!prose) return false;
+  if (!prose || prose.length>740 || prose.split(/\s+/u).length>70) return false;
   // Any other bracketed cue or SSML/HTML tag is not spoken prose.
   if (/\[[^\]]*\]|<\/?[a-z][^>]*>/i.test(prose)) return false;
   // Breath ellipses (...) are pauses, not sentence boundaries — normalize before counting.

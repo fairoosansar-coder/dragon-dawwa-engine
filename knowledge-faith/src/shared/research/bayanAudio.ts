@@ -256,13 +256,24 @@ function applyBreathProsody(text: string, mode: BreathProsodyMode = 'eleven'): s
 }
 
 /**
+ * Map allowlisted pause tags to Google ellipsis holds before cue-stripping.
+ * `[long pause]` → `....` (800ms), `[short pause]` → `...` (450ms).
+ */
+function mapPauseTagsToGoogleEllipsis(raw: string): string {
+  return String(raw || '')
+    .replace(/\[long\s+pause\]/gi, ' .... ')
+    .replace(/\[short\s+pause\]/gi, ' ... ');
+}
+
+/**
  * Light broadcast prosody for Card B Google Cloud TTS / shared studio prep.
  * Strips expressive cues (Google would speak them literally) and keeps breath pauses.
  * Idempotent: a second call keeps long `....` holds (done-marker survives cleanSpeakable).
  */
 export function prepSpokenBroadcastProsody(raw: string): string {
   const alreadyDone = String(raw || '').includes(GOOGLE_PROSODY_DONE);
-  const text = cleanSpeakableBayanText(raw);
+  // Convert pause tags → ellipsis BEFORE cleanSpeakable strips delivery tags.
+  const text = cleanSpeakableBayanText(mapPauseTagsToGoogleEllipsis(raw));
   if (!text) return '';
   // Re-attach the done marker so applyBreathProsody skips sentence re-injection.
   return applyBreathProsody(alreadyDone ? `${text}${GOOGLE_PROSODY_DONE}` : text, 'google');
@@ -287,7 +298,10 @@ function escapeXmlForSsml(raw: string): string {
  * and glue dots onto `.` / `?`. Only strip tags + leftover dashes, then map markers.
  */
 export function toGoogleCloudSsml(raw: string): string {
-  let plain = stripGoogleProsodyDoneMarker(cleanSpeakableBayanText(raw));
+  // Pause tags → ellipsis before strip, so authored [short/long pause] survive Google.
+  let plain = stripGoogleProsodyDoneMarker(
+    cleanSpeakableBayanText(mapPauseTagsToGoogleEllipsis(raw)),
+  );
   if (!plain) return '';
   // Safety net — never leave speakable dash glyphs for Classic voices.
   plain = plain.replace(/\s*[—–]\s*/g, ' ... ').replace(/\s+-\s+/g, ' ... ');

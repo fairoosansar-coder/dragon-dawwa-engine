@@ -62,7 +62,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / model / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v16-el-tags-closing-hum';
+const PREMIX_CACHE_VERSION = 'rt-premix-v17-pause-tags-no-dashes';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
