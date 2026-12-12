@@ -174,10 +174,17 @@ function stripGoogleProsodyDoneMarker(text: string): string {
   return String(text || '').split(GOOGLE_PROSODY_DONE).join('');
 }
 
-/** Protect title abbreviations so sentence-break injection does not split them. */
+/**
+ * Protect title abbreviations so sentence-break injection does not split them.
+ * - Dr./Mr./Mrs./Prof. only when the dot is NOT part of an ellipsis (`Dr...`).
+ * - No. only when followed by a digit (`No. 5`), so a sentence-final “No.” still
+ *   gets a breath and `No...` ellipsis stays three dots for pause conversion.
+ */
 const TITLE_ABBREV_DOT = '\uE000';
 function shieldTitleAbbreviations(text: string): string {
-  return text.replace(/\b(?:Dr|Mr|Mrs|Prof|No)\./gi, m => `${m.slice(0, -1)}${TITLE_ABBREV_DOT}`);
+  return text
+    .replace(/\b(?:Dr|Mr|Mrs|Prof)\.(?!\.)/gi, m => `${m.slice(0, -1)}${TITLE_ABBREV_DOT}`)
+    .replace(/\bNo\.(?=\s*\d)/gi, m => `${m.slice(0, -1)}${TITLE_ABBREV_DOT}`);
 }
 function restoreTitleAbbreviations(text: string): string {
   return text.replace(new RegExp(TITLE_ABBREV_DOT, 'g'), '.');

@@ -173,6 +173,18 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(google, /Dr\.\s+Layla/);
   });
 
+  it('keeps ellipsis pauses after No/Dr and breathes after sentence-final No.', () => {
+    const glued = prepElevenLabsDeliverySpeech('No... then trust Allah.', 'narrator');
+    assert.match(glued, /No\s*\[short pause\]/i);
+    assert.equal(/\bNo\.\.\./.test(glued), false);
+    const finalNo = prepElevenLabsDeliverySpeech('That is a hard No. Then we continue.', 'narrator');
+    assert.match(finalNo, /No\.\s*\[short pause\]\s*Then/i);
+    const googleGlued = prepSpokenBroadcastProsody('No... then trust Allah.');
+    assert.match(googleGlued, /No\s*\.\.\./);
+    const googleFinal = prepSpokenBroadcastProsody('That is a hard No. Then we continue.');
+    assert.match(googleFinal, /No\.\s*\.\.\.\s*Then/);
+  });
+
   it('allows allowlisted tags through speakableTurn and merge helpers', () => {
     assert.equal(
       speakableTurn('[thoughtful] [short pause] Wait. Is that in the ayah itself, or your reading of it?', 'en'),
