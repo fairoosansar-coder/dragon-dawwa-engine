@@ -535,12 +535,15 @@ export class LineByLineTtsController {
     const batchMemberSourceIndices = batches.map(b => b.memberSourceIndices);
     const batchEndFractions = batches.map(b => b.proportionalEndFractions);
 
-    // Map original turn start → first batch whose sourceIndex matches that turn.
+    // Map original turn → first batch that *contains* that source (including when
+    // a named speaker's later turn was folded into an earlier batch's members).
     const sourceStartLineIndices = expanded.turnStartLineIndices.map(chunkStart => {
       if (chunkStart < 0) return -1;
       const src = expanded.lineTurnIndices[chunkStart];
       if (typeof src !== 'number') return -1;
-      const batchIdx = lineSourceIndices.findIndex(s => s === src);
+      const batchIdx = batchMemberSourceIndices.findIndex(members =>
+        members.some(m => m === src),
+      );
       return batchIdx >= 0 ? batchIdx : -1;
     });
 

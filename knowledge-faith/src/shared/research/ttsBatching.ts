@@ -147,8 +147,15 @@ export function fractionsFromCharacterAlignment(
   );
   if (!(totalDur > 0)) return null;
 
-  // Walk batch text (tags stripped for alignment matching is best-effort).
-  const plainBatch = String(batchText || '').replace(/\s+/g, ' ');
+  // Align against the synthesized (tag-stripped) text — EL fallback models drop tags.
+  const plainBatch = String(batchText || '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const alignmentPlain = chars.join('').replace(/\s+/g, ' ');
+  const matchAgainst = alignmentPlain.length >= Math.floor(plainBatch.length * 0.5)
+    ? alignmentPlain
+    : plainBatch;
   let cursor = 0;
   const fractions: number[] = [];
   for (let i = 0; i < memberTexts.length; i++) {
@@ -159,7 +166,7 @@ export function fractionsFromCharacterAlignment(
     const needle = member.slice(0, Math.min(48, member.length));
     let endCharIdx = chars.length - 1;
     if (needle) {
-      const found = plainBatch.indexOf(needle, cursor);
+      const found = matchAgainst.indexOf(needle, cursor);
       if (found >= 0) {
         const endAt = found + member.length;
         cursor = endAt;
@@ -172,6 +179,9 @@ export function fractionsFromCharacterAlignment(
             break;
           }
         }
+      } else {
+        // Unreliable match — fall back to proportional timing for the whole batch.
+        return computeProportionalEndFractions(memberTexts);
       }
     }
     const t = Number(ends[endCharIdx]) || Number(starts[endCharIdx]) || 0;
@@ -204,8 +214,8 @@ function canAppendToBatch(
   if (batch.speaker !== next.speaker) return false;
   if (batch.langKind !== next.langKind) return false;
   // When speaker is unnamed (library paragraphs), keep source turns separate so
-  // teleprompter highlights stay paragraph-accurate. Named speakers may continue
-  // across adjacent sentence atoms (pre-split LBL lines / same-seat turns).
+  // teleprompter / jumpToSource stay paragraph-accurate. Named speakers may
+  // continue across adjacent sentence atoms; seekers map via memberSourceIndices.
   if (!batch.speaker) {
     const batchSource = batch.memberSourceIndices[0];
     if (

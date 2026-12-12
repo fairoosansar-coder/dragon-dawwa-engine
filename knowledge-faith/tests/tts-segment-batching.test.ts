@@ -203,3 +203,53 @@ test('splitIntoSentenceAtoms stays aligned with LBL sentence split for short pro
   const lbl = splitTextIntoSpeechLines(sample);
   assert.deepEqual(atoms, lbl);
 });
+
+test('arabic googlePath / strip leaves no delivery tags for ar-XA', () => {
+  const directed = directProsodyBatch({
+    text: '[reverent] بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ',
+    beat: 'quran_tarteel',
+    lang: 'ar',
+    langKind: 'arabic',
+    googlePath: true,
+  });
+  const stripped = directed.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+  assert.doesNotMatch(stripped, /\[[^\]]+\]/);
+  assert.match(stripped, /بِسْمِ/);
+});
+
+test('jumpToSource finds a named-speaker turn folded into an earlier batch', async () => {
+  const controller = new LineByLineTtsController({
+    fetchLineAudio: async () => 'blob:mock',
+    playAudioLine: async (_id, _src, onStarted) => {
+      onStarted();
+    },
+    pauseCurrent: () => {},
+    stopCurrent: () => {},
+  });
+  await controller.startSession({
+    sessionId: 'seek-merged-source',
+    lines: [
+      'Yusuf first short beat.',
+      'Yusuf second short beat.',
+      'Yusuf third short beat.',
+      'Host replies next.',
+    ],
+    lineSpeakers: [
+      'Shaykh Yusuf al-Azhari',
+      'Shaykh Yusuf al-Azhari',
+      'Shaykh Yusuf al-Azhari',
+      'Brother Feroz',
+    ],
+    lang: 'en',
+  });
+  await new Promise(r => setTimeout(r, 15));
+  const snap = controller.getSnapshot();
+  // Three Yusuf sentences batch together; Host is batch 1.
+  assert.equal(snap.lines.length, 2);
+  assert.ok(snap.sourceStartLineIndices[1] === 0, 'turn 1 maps into Yusuf batch 0');
+  assert.ok(snap.sourceStartLineIndices[2] === 0, 'turn 2 maps into Yusuf batch 0');
+  assert.equal(snap.sourceStartLineIndices[3], 1);
+  await controller.jumpToSource(2);
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(controller.getSnapshot().currentIndex, 0);
+});

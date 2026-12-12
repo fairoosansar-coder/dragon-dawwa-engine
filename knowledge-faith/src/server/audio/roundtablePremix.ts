@@ -252,14 +252,19 @@ async function buildClassicRoundtablePremixUncached(input: {
       if (part.kind === 'arabic') {
         const rawAr = String(part.text || '').trim();
         if (!rawAr) continue;
+        // Google ar-XA cannot speak ElevenLabs bracket cues — sanitize via googlePath.
         const directed = directProsodyBatch({
           text: rawAr,
           beat: 'quran_tarteel',
           lang: 'ar',
           langKind: 'arabic',
           role: 'narrator',
+          googlePath: true,
         });
-        const text = String(directed.text || rawAr).trim();
+        const text = String(directed.text || rawAr)
+          .replace(/\[[^\]]*\]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
         if (!text) continue;
         jobs.push({
           lineId: clipIdx === 0 ? lineId : `${lineId}#${clipIdx + 1}`,
