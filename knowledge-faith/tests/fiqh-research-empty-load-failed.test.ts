@@ -1,0 +1,182 @@
+/**
+ * Fiqh house-on-fire / adhan scenario: concept anchors, no hard-abort on 0 keyword hits,
+ * Supporting sources never blank, SSE heartbeat route, client network retry.
+ */
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  applyFiqhCanonicalExpansion,
+  expandSemanticQuery,
+  mergeExpansionQueries,
+} from '../src/server/research/semanticExpansion.ts';
+import {
+  fiqhAnchorAyahRefs,
+  fiqhAnchorSearchQueries,
+  fiqhAnchorSourceSummaries,
+  formatFiqhAnchorEvidenceLines,
+  matchFiqhCanonicalAnchors,
+  passageMatchesFiqhConcepts,
+} from '../src/shared/research/fiqhCanonicalAnchors.ts';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const houseFireEn =
+  'A house on fire , adhan calling a Muslim to mosque, what will be his 1st thing ?';
+const houseFireTa =
+  'வீட்டில் நெருப்பு, அதான் முஸ்லிமை பள்ளிவாசலுக்கு அழைக்கிறது, அவன் முதலில் என்ன செய்வான்?';
+
+describe('Fiqh canonical anchors — house fire + adhan', () => {
+  it('matches English house-on-fire / adhan prompt', () => {
+    const match = matchFiqhCanonicalAnchors(houseFireEn);
+    assert.ok(match);
+    assert.equal(match!.id, 'hifz-al-nafs-emergency');
+    assert.ok(match!.concepts.some(c => /Hifz al-Nafs/i.test(c)));
+    assert.ok(match!.concepts.some(c => /Darurah/i.test(c)));
+    const ayahs = fiqhAnchorAyahRefs(match!);
+    assert.ok(ayahs.some(a => a.surah === 2 && a.ayah === 195));
+    assert.ok(ayahs.some(a => a.surah === 4 && a.ayah === 29));
+    assert.ok(match!.hadiths.some(h => h.number === '668'));
+    assert.ok(match!.hadiths.some(h => h.number === '551'));
+    assert.match(match!.verdictHint, /preserve life first|save life first/i);
+  });
+
+  it('matches Tamil fire + adhan wording', () => {
+    const match = matchFiqhCanonicalAnchors(houseFireTa);
+    assert.ok(match);
+    assert.equal(match!.id, 'hifz-al-nafs-emergency');
+  });
+
+  it('does not match unrelated zakat asks', () => {
+    assert.equal(matchFiqhCanonicalAnchors('How is zakat calculated on gold?'), null);
+  });
+
+  it('does not match afterlife burn-in-hell prayer questions', () => {
+    assert.equal(
+      matchFiqhCanonicalAnchors('Will I burn in hell if I miss prayer?'),
+      null,
+    );
+    assert.equal(
+      matchFiqhCanonicalAnchors('Does missing salah mean hellfire forever?'),
+      null,
+    );
+  });
+
+  it('builds EN/AR search seeds and evidence lines for empty keyword recovery', () => {
+    const match = matchFiqhCanonicalAnchors(houseFireEn)!;
+    const seeds = fiqhAnchorSearchQueries(match, 8);
+    assert.ok(seeds.length >= 4);
+    assert.ok(seeds.some(s => /hifz|darurah|تهلكة|عذر/i.test(s)));
+    const lines = formatFiqhAnchorEvidenceLines(match);
+    assert.ok(lines.some(l => /Canonical Fiqh anchors/i.test(l)));
+    assert.ok(lines.some(l => /2:195/i.test(l)));
+    const rows = fiqhAnchorSourceSummaries(match);
+    assert.ok(rows.some(r => r.locator === 'Q 2:195'));
+    assert.ok(rows.some(r => /Bukhari 668/i.test(r.locator)));
+  });
+
+  it('matches concept keywords against EN catalogue matn (ta seeker tokens)', () => {
+    const match = matchFiqhCanonicalAnchors(houseFireTa)!;
+    assert.equal(
+      passageMatchesFiqhConcepts(
+        match,
+        'Do not throw yourselves into destruction with your own hands. Necessity and fear excuse leaving the congregation.',
+      ),
+      true,
+    );
+  });
+});
+
+describe('Semantic expansion — deterministic Fiqh anchors without Gemini', () => {
+  it('applyFiqhCanonicalExpansion injects ayah hints and EN seeds', () => {
+    const expanded = applyFiqhCanonicalExpansion(
+      {
+        arabicRoots: [],
+        keywordsEn: [],
+        keywordsTa: [],
+        keywordsSi: [],
+        thematicPhrases: [],
+        ayahHints: [],
+        model: null,
+        available: false,
+      },
+      houseFireEn,
+    );
+    assert.equal(expanded.available, true);
+    assert.ok(expanded.ayahHints.some(h => h === '2:195' || h === '4:29'));
+    assert.ok(expanded.keywordsEn.some(k => /save life|darurah|hifz/i.test(k)));
+    const merged = mergeExpansionQueries(['house fire'], expanded, 'ta', 12);
+    assert.ok(merged.some(q => /save life|darurah|hifz|عذر|تهلكة/i.test(q)));
+  });
+
+  it('expandSemanticQuery returns Fiqh anchors when Gemini skipped', async () => {
+    process.env.DD_SKIP_SEMANTIC_EXPANSION = '1';
+    try {
+      const expansion = await expandSemanticQuery(houseFireEn, 'ta');
+      assert.equal(expansion.available, true);
+      assert.ok(expansion.fiqhMatch);
+      assert.ok(expansion.ayahHints.includes('2:195'));
+    } finally {
+      delete process.env.DD_SKIP_SEMANTIC_EXPANSION;
+    }
+  });
+});
+
+describe('Wiring — SSE heartbeats, network retry, Supporting sources, Agent 02 anchors', () => {
+  it('server exposes SSE status stream with heartbeats', () => {
+    const server = readFileSync(path.join(root, 'server.ts'), 'utf8');
+    assert.match(server, /\/api\/research\/status\/:jobId\/stream/);
+    assert.match(server, /text\/event-stream/);
+    assert.match(server, /heartbeat/);
+    assert.match(server, /12_000/);
+  });
+
+  it('client uses fetchWithNetworkRetry and maps Load failed', () => {
+    const api = readFileSync(path.join(root, 'src/lib/api.ts'), 'utf8');
+    assert.match(api, /export async function fetchWithNetworkRetry/);
+    assert.match(api, /isIdempotentMethod/);
+    assert.match(api, /allowNonIdempotent/);
+    assert.match(api, /load failed/i);
+    assert.match(api, /Connection interrupted while research was still running/);
+    const desk = readFileSync(path.join(root, 'src/views/ResearchDesk.tsx'), 'utf8');
+    assert.match(desk, /fetchWithNetworkRetry/);
+    assert.match(desk, /\/stream/);
+    assert.match(desk, /hardDeadlineMs/);
+    assert.match(desk, /Never auto-retry POST/);
+    assert.match(desk, /Load failed|Connection interrupted/i);
+  });
+
+  it('FullReport populates Fiqh anchors or collapses empty Supporting sources', () => {
+    const report = readFileSync(path.join(root, 'src/views/FullReport.tsx'), 'utf8');
+    assert.match(report, /fiqhAnchorSourceSummaries/);
+    assert.match(report, /matchFiqhCanonicalAnchors/);
+    assert.match(report, /showSupportingSources/);
+    assert.match(report, /No passage was kept/);
+  });
+
+  it('Agent 02 anchors include Bukhari 668 / Abi Dawud 551 Darurah path', () => {
+    const config = readFileSync(path.join(root, 'src/server/research/agentConfig.ts'), 'utf8');
+    assert.match(config, /Bukhari 668/);
+    assert.match(config, /Abi Dawud 551/);
+    assert.match(config, /Hifz al-Nafs/);
+    assert.match(config, /save life first/i);
+  });
+
+  it('primary evidence and seven-agent never hard-abort on empty connectors', () => {
+    const primary = readFileSync(path.join(root, 'src/server/research/sources/primaryEvidence.ts'), 'utf8');
+    assert.match(primary, /formatFiqhAnchorEvidenceLines/);
+    assert.match(primary, /fiqhAnchorsInjected/);
+    assert.match(primary, /Never hard-abort/);
+    const seven = readFileSync(path.join(root, 'src/server/sevenAgentService.ts'), 'utf8');
+    assert.match(seven, /fiqhAnchors/);
+    assert.match(seven, /parallelRequestForDesk\('fiqh'/);
+  });
+
+  it('engine keeps ar/en primary on ta translation miss for Fiqh', () => {
+    const engine = readFileSync(path.join(root, 'src/server/research/engine.ts'), 'utf8');
+    assert.match(engine, /keptPrimaryDespiteMissingTranslation/);
+    assert.match(engine, /passageMatchesFiqhConcepts/);
+    assert.match(engine, /Never discard primary evidence/);
+  });
+});

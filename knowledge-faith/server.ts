@@ -115,6 +115,7 @@ import {
   readSevenAgentAsyncJob,
   startSevenAgentAsyncJob,
 } from './src/server/research/sevenAgentJobs.ts';
+import { SEVEN_AGENT_ASYNC_TERMINAL } from './src/shared/research/sevenAgentAsync.ts';
 import { serveHadithShareLanding, serveVerseOgImage, serveVerseShareLanding } from './src/server/shareLanding.ts';
 import { extractHadithFromMedia } from './src/engine/server/hadithOcrService.ts';
 import { transcribeAudioWithGemini } from './src/engine/server/geminiAudioTranscribe.ts';
@@ -593,6 +594,78 @@ app.get(
     if (!found) throw new UpstreamError('Research job not found.', 404);
     res.json(publicSevenAgentAsyncPayload(found));
   }),
+);
+
+/**
+ * SSE stream for Islamic Deep Research status — heartbeats every 12s so mobile LTE
+ * (~30s idle timeouts) do not surface WebKit "Load failed" while synthesis continues.
+ */
+app.get(
+  '/api/research/status/:jobId/stream',
+  requireSeekerAuth,
+  (req, res, next) => {
+    void (async () => {
+      try {
+        const id = String(req.params.jobId ?? '').trim();
+        if (!id) throw new UpstreamError('jobId is required', 400);
+        const found = readSevenAgentAsyncJob(id);
+        if (!found) throw new UpstreamError('Research job not found.', 404);
+
+        res.status(200);
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
+        if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+        const writeEvent = (event: string, data: unknown) => {
+          if (res.writableEnded) return;
+          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
+
+        writeEvent('status', publicSevenAgentAsyncPayload(found));
+        let lastStage = found.asyncStage;
+        let lastUpdated = found.updatedAt;
+
+        const heartbeat = setInterval(() => {
+          if (res.writableEnded) return;
+          res.write(`: heartbeat ${Date.now()}\n\n`);
+          writeEvent('heartbeat', { t: Date.now(), jobId: id });
+        }, 12_000);
+
+        const tick = setInterval(() => {
+          if (res.writableEnded) return;
+          const current = readSevenAgentAsyncJob(id);
+          if (!current) {
+            writeEvent('error', { error: 'Research job not found.' });
+            clearInterval(tick);
+            clearInterval(heartbeat);
+            res.end();
+            return;
+          }
+          if (current.asyncStage !== lastStage || current.updatedAt !== lastUpdated) {
+            lastStage = current.asyncStage;
+            lastUpdated = current.updatedAt;
+            writeEvent('status', publicSevenAgentAsyncPayload(current));
+          }
+          if (SEVEN_AGENT_ASYNC_TERMINAL.has(current.asyncStage)) {
+            writeEvent('done', publicSevenAgentAsyncPayload(current));
+            clearInterval(tick);
+            clearInterval(heartbeat);
+            res.end();
+          }
+        }, 1_500);
+
+        req.on('close', () => {
+          clearInterval(tick);
+          clearInterval(heartbeat);
+          if (!res.writableEnded) res.end();
+        });
+      } catch (err) {
+        next(err);
+      }
+    })();
+  },
 );
 
 /** Seeker cancel for Islamic Deep Research async synthesis (stops stage publish + marks cancelled). */
@@ -1331,6 +1404,75 @@ app.get(
     if (!job) throw new UpstreamError('Unknown research job', 404);
     res.json(job);
   }),
+);
+
+/** SSE heartbeat stream for shared research jobs (Fiqh desk poll on mobile LTE). */
+app.get(
+  '/api/research/jobs/:id/stream',
+  requireSeekerAuth,
+  (req, res, next) => {
+    void (async () => {
+      try {
+        const id = String(req.params.id ?? '').trim();
+        if (!id) throw new UpstreamError('Unknown research job', 404);
+        const first = getSharedResearchJob(id);
+        if (!first) throw new UpstreamError('Unknown research job', 404);
+
+        res.status(200);
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        res.setHeader('X-Accel-Buffering', 'no');
+        if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+        const writeEvent = (event: string, data: unknown) => {
+          if (res.writableEnded) return;
+          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
+
+        writeEvent('status', first);
+        let lastStatus = first.job.status;
+        let lastFinished = first.job.finishedAt;
+
+        const heartbeat = setInterval(() => {
+          if (res.writableEnded) return;
+          res.write(`: heartbeat ${Date.now()}\n\n`);
+          writeEvent('heartbeat', { t: Date.now(), jobId: id });
+        }, 12_000);
+
+        const tick = setInterval(() => {
+          if (res.writableEnded) return;
+          const current = getSharedResearchJob(id);
+          if (!current) {
+            writeEvent('error', { error: 'Unknown research job' });
+            clearInterval(tick);
+            clearInterval(heartbeat);
+            res.end();
+            return;
+          }
+          if (current.job.status !== lastStatus || current.job.finishedAt !== lastFinished) {
+            lastStatus = current.job.status;
+            lastFinished = current.job.finishedAt;
+            writeEvent('status', current);
+          }
+          if (current.job.status !== 'running' && current.job.status !== 'queued') {
+            writeEvent('done', current);
+            clearInterval(tick);
+            clearInterval(heartbeat);
+            res.end();
+          }
+        }, 1_500);
+
+        req.on('close', () => {
+          clearInterval(tick);
+          clearInterval(heartbeat);
+          if (!res.writableEnded) res.end();
+        });
+      } catch (err) {
+        next(err);
+      }
+    })();
+  },
 );
 
 app.post(
