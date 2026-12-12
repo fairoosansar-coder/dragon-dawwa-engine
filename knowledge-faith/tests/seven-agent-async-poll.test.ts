@@ -146,8 +146,14 @@ describe('seven-agent async poll — Islamic Deep Research', () => {
     assert.match(deskSource, /cancelInFlightResearch/);
     assert.match(deskSource, /\/api\/research\/status\/\$\{encodeURIComponent\(asyncId\)\}\/cancel/);
     assert.match(deskSource, /\/api\/research\/jobs\/\$\{encodeURIComponent\(researchId\)\}\/cancel/);
+    assert.match(deskSource, /sevenAgentAsyncJobIdRef/);
+    assert.match(deskSource, /askSubmitGenerationRef/);
+    assert.match(deskSource, /__cancelled__/);
+    assert.match(deskSource, /cancelGuardRef\.current/);
     assert.match(countdownSource, /research-countdown-cancel/);
     assert.match(countdownSource, /onCancel/);
+    assert.match(serviceSource, /SevenAgentResearchCancelledError/);
+    assert.match(serviceSource, /signal\?: AbortSignal/);
   });
 
   it('surfaces product stage copy on the countdown elapsed timer', () => {

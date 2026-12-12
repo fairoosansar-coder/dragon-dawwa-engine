@@ -11,7 +11,10 @@ import {
   type SevenAgentAsyncStage,
 } from '../../shared/research/sevenAgentAsync.ts';
 import { scheduleRoundtablePremix } from '../audio/roundtablePremix.ts';
-import { runSevenAgentResearch } from '../sevenAgentService.ts';
+import {
+  isSevenAgentResearchCancelled,
+  runSevenAgentResearch,
+} from '../sevenAgentService.ts';
 
 const MAX_JOBS = 40;
 const TTL_MS = 15 * 60 * 1000;
@@ -172,6 +175,7 @@ export function startSevenAgentAsyncJob(input: {
       const dossier = await advanceStages(jobId, () =>
         runSevenAgentResearch(input.question, input.lang, {
           jobId: input.researchJobId?.trim() || null,
+          signal: controller.signal,
           onAsyncStage: stage => {
             if (isCancelled(jobId)) return;
             if (SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) return;
@@ -200,7 +204,16 @@ export function startSevenAgentAsyncJob(input: {
         });
       }
     } catch (err) {
-      if (isCancelled(jobId)) return;
+      if (isCancelled(jobId) || isSevenAgentResearchCancelled(err, jobs.get(jobId)?.controller.signal)) {
+        if (!isCancelled(jobId)) {
+          publish(jobId, {
+            asyncStage: 'cancelled',
+            error: 'Cancelled by seeker.',
+            dossier: null,
+          });
+        }
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       console.error('[seven-agent-async-failed]', { jobId, error: message });
       publish(jobId, {
