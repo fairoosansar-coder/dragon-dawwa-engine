@@ -988,6 +988,7 @@ function IslamicSevenAgentResearchBoard({
   const [speed, setSpeed] = useStored<HadithPlaybackSpeed>('kf-hadith-voice-speed', 1);
   const [wallToast, setWallToast] = useState<string | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
+  const [posterOverride, setPosterOverride] = useState<SharePosterPayload | null>(null);
   const mixAudioRef = useRef<HTMLAudioElement | null>(null);
   const mixUrlRef = useRef<string | null>(null);
   const mixRequestGenRef = useRef(0);
@@ -1927,6 +1928,7 @@ function IslamicSevenAgentResearchBoard({
                   type="button"
                   data-testid="board-share-poster-btn"
                   onClick={() => {
+                    setPosterOverride(null);
                     setPosterOpen(true);
                     closeMorePanel(true);
                   }}
@@ -1935,10 +1937,10 @@ function IslamicSevenAgentResearchBoard({
                   <Share2 className="h-3.5 w-3.5 text-[#B45309]" aria-hidden />
                   <span>
                     {labelLang === 'ta'
-                      ? 'காலிகிராபி போஸ்டர் பகிர்'
+                      ? 'கலை போஸ்டர் பகிர்'
                       : labelLang === 'si'
-                        ? 'කැලිග්‍රැෆි පෝස්ටරය බෙදාගන්න'
-                        : 'Share Calligraphic Poster'}
+                        ? 'කලා පෝස්ටරය බෙදාගන්න'
+                        : 'Share Art Poster'}
                   </span>
                 </button>
                 <button
@@ -2405,6 +2407,40 @@ function IslamicSevenAgentResearchBoard({
                 >
                   {formatAgentConfidenceLabel(bayanAgent.confidenceScore)}
                 </span>
+                <button
+                  type="button"
+                  data-testid="share-agent-7-art-poster-btn"
+                  aria-label={`${t.menuShareArtPoster} · ${bayanAgent.personaName}`}
+                  title={t.menuShareArtPoster}
+                  onClick={() => {
+                    const arabic = (bayanAgent.arabicQuote || '').trim();
+                    const translation = (
+                      bayanAgent.executiveHeadline?.trim() ||
+                      agentReportBody(bayanAgent).slice(0, 420) ||
+                      dossier.executiveSummary ||
+                      dossier.question
+                    ).slice(0, 420);
+                    setPosterOverride({
+                      citation: `Agent 07 · ${bayanAgent.personaName}`,
+                      subtitle: (bayanAgent.arabicReference || bayanAgent.roleBadge || dossier.question).slice(0, 72),
+                      arabic,
+                      translation,
+                      lang,
+                      shareTitle: `${bayanAgent.title} · Dragon Dawwa`,
+                      filename: `open-passage-agent-7-${dossier.id.slice(0, 10)}.png`,
+                    });
+                    setPosterOpen(true);
+                  }}
+                  style={{
+                    backgroundColor: '#073C30',
+                    color: '#F9E7B9',
+                    borderColor: 'rgba(212,175,55,0.45)',
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+                >
+                  <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+                  <span>{t.menuShareArtPoster}</span>
+                </button>
                 {!sourcesOnly && (
                   <button
                     type="button"
@@ -2846,6 +2882,41 @@ function IslamicSevenAgentResearchBoard({
                       >
                         {formatAgentConfidenceLabel(agent.confidenceScore)}
                       </span>
+                      <button
+                        type="button"
+                        data-testid={`share-agent-${agent.agentNumber}-art-poster-btn`}
+                        aria-label={`${t.menuShareArtPoster} · ${agent.personaName}`}
+                        title={t.menuShareArtPoster}
+                        onClick={event => {
+                          event.stopPropagation();
+                          const arabic = (agent.arabicQuote || '').trim();
+                          const translation = (
+                            agent.executiveHeadline?.trim() ||
+                            reportBody.slice(0, 420) ||
+                            dossier.executiveSummary ||
+                            dossier.question
+                          ).slice(0, 420);
+                          setPosterOverride({
+                            citation: `Agent ${String(agent.agentNumber).padStart(2, '0')} · ${agent.personaName}`,
+                            subtitle: (agent.arabicReference || agent.roleBadge || dossier.question).slice(0, 72),
+                            arabic,
+                            translation,
+                            lang,
+                            shareTitle: `${agent.title} · Dragon Dawwa`,
+                            filename: `open-passage-agent-${agent.agentNumber}-${dossier.id.slice(0, 10)}.png`,
+                          });
+                          setPosterOpen(true);
+                        }}
+                        style={{
+                          backgroundColor: '#073C30',
+                          color: '#F9E7B9',
+                          borderColor: 'rgba(212,175,55,0.45)',
+                        }}
+                        className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+                        <span>{t.menuShareArtPoster}</span>
+                      </button>
                       {!sourcesOnly && (
                         <button
                           type="button"
@@ -3038,8 +3109,11 @@ function IslamicSevenAgentResearchBoard({
 
       <SharePosterModal
         open={posterOpen}
-        onClose={() => setPosterOpen(false)}
-        payload={researchPosterPayload}
+        onClose={() => {
+          setPosterOpen(false);
+          setPosterOverride(null);
+        }}
+        payload={posterOverride ?? researchPosterPayload}
       />
     </div>
   );

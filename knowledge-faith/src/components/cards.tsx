@@ -51,6 +51,7 @@ export function VerseCard({
   const { t, toggleVerse, isVerseSaved } = useApp();
   const [reciter] = useReciter();
   const audio = useAudioState();
+  const [posterOpen, setPosterOpen] = useState(false);
   const id = `ayah-${verse.number}`;
   const active = audio.id === id && audio.playing;
   const saved = isVerseSaved(verse.key);
@@ -61,6 +62,14 @@ export function VerseCard({
   const meaningBusy = Boolean(meaningId) && audio.id === meaningId && (audio.status === 'playing' || audio.status === 'loading');
   const meaningPaused = Boolean(meaningId) && audio.id === meaningId && audio.status === 'paused';
   const body = translationScale ?? scale;
+  const posterPayload: SharePosterPayload = {
+    citation: `${verse.surahName || 'Qur’an'} · ${verse.key}`,
+    arabic: verse.arabic,
+    translation: verse.translation,
+    lang: verse.lang,
+    shareTitle: `Surah ${verse.surahName} ${verse.key}`,
+    filename: `open-passage-ayah-${verse.surah}-${verse.ayah}.png`,
+  };
 
   return (
     <article
@@ -71,7 +80,16 @@ export function VerseCard({
         <span className="rounded-full bg-mint px-3 py-1 text-xs font-semibold text-pine">
           {verse.surahName} · {verse.key}
         </span>
-        <div className="flex">
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          <button
+            type="button"
+            data-testid="share-verse-art-poster-btn"
+            onClick={() => setPosterOpen(true)}
+            className="inline-flex items-center gap-1 rounded-full border border-[#D4AF37]/45 bg-[#073C30] px-2.5 py-1 text-[11px] font-bold text-[#F9E7B9] shadow-2xs transition hover:bg-[#0A2E23]"
+          >
+            <Share2 className="h-3 w-3 text-[#D4AF37]" aria-hidden />
+            <span>{t.menuShareArtPoster}</span>
+          </button>
           {playback && (
             <IconButton
               label={active ? t.pause : t.play}
@@ -85,6 +103,7 @@ export function VerseCard({
           </IconButton>
         </div>
       </div>
+      <SharePosterModal open={posterOpen} onClose={() => setPosterOpen(false)} payload={posterPayload} />
       {showArabic && (
         <p lang="ar" className={`arabic text-ink ${compact ? 'text-2xl' : scale === 'lg' ? 'text-4xl' : scale === 'sm' ? 'text-2xl' : 'text-3xl'}`}>
           {verse.arabic}
@@ -260,7 +279,7 @@ export function HadithCard({ hadith }: { hadith: Hadith }) {
             className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#073C30] px-3 py-1 text-xs font-bold text-[#F9E7B9] shadow-2xs transition hover:bg-[#0A2E23] cursor-pointer"
           >
             <Share2 className="h-3 w-3 text-[#D4AF37]" aria-hidden />
-            <span>Share Poster</span>
+            <span>{t.menuShareArtPoster}</span>
           </button>
 
           <button

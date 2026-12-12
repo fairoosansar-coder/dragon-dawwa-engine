@@ -3,6 +3,7 @@ import { Check, Copy, Download, Share2, X } from 'lucide-react';
 import {
   canSharePosterFiles,
   formatPosterCitationText,
+  formatPosterShareTitle,
   generateIslamicPosterFile,
   generateIslamicPosterPng,
   POSTER_HEIGHT,
@@ -69,7 +70,8 @@ export function SharePosterModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- renderKey fingerprints payload content
     [renderKey],
   );
-  const title = payload?.shareTitle || payload?.citation || 'Open Passage';
+  // PNG file shares must use citation · Dragon Dawwa — never Arabic/translation as the title.
+  const title = payload ? formatPosterShareTitle(payload.citation) : 'Open Passage · Dragon Dawwa';
   const downloadName = payload?.filename || (payload ? posterFilename(payload.citation) : 'open-passage-poster.png');
 
   useEffect(() => {

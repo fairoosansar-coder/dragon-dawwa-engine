@@ -306,8 +306,8 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
 
           <DockIconButton
             actionId="share"
-            label="Quick share"
-            tooltip="Quick Share"
+            label={t.menuShareArtPoster}
+            tooltip={t.menuShareArtPoster}
             onClick={() => void quickShare()}
           >
             <Share2 className="h-4 w-4" aria-hidden />

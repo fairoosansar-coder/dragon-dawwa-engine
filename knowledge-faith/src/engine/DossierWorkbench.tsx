@@ -86,8 +86,13 @@ export function DossierActions() {
         {d.copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
         {d.copied ? 'Copied' : 'Copy Full Report'}
       </button>
-      <button type="button" className={btn} onClick={() => void d.share()}>
-        <Share2 className="h-4 w-4" aria-hidden /> Share
+      <button
+        type="button"
+        data-testid="dossier-share-art-poster-btn"
+        className={btn}
+        onClick={() => void d.share()}
+      >
+        <Share2 className="h-4 w-4" aria-hidden /> Share Art Poster
       </button>
     </div>
   );

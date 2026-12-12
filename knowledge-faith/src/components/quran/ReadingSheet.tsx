@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Bookmark, Info, MoreHorizontal, Pause, Play, Repeat, SkipBack, SkipForward } from 'lucide-react';
+import { Bookmark, Info, MoreHorizontal, Pause, Play, Repeat, Share2, SkipBack, SkipForward } from 'lucide-react';
+import { SharePosterModal, type SharePosterPayload } from '../../client/components/SharePosterModal.tsx';
 import { useRemote } from '../../lib/api.ts';
 import { pauseAudio, useAudioState } from '../../lib/audio.ts';
 import { doesAudioMatchVerse, isReaderAudioId, type AudioLang } from '../../lib/quranPlayback.ts';
@@ -116,6 +117,8 @@ export function ReadingSheet({
   const [wordsFor, setWordsFor] = useState<number | null>(null);
   const [picker, setPicker] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [posterOpen, setPosterOpen] = useState(false);
+  const [posterPayload, setPosterPayload] = useState<SharePosterPayload | null>(null);
   const placeName = revelationPlace(info.revelationType);
   const selected = verses.find(verse => verse.ayah === selectedAyah) ?? verses[0];
   const headerJuz = selected && typeof selected.juz === 'number' ? selected.juz : (verses.find(verse => typeof verse.juz === 'number')?.juz ?? null);
@@ -210,13 +213,29 @@ export function ReadingSheet({
     </span>
   );
 
+  const openArtPoster = (verse: Verse) => {
+    setPosterPayload({
+      citation: `${verse.surahName || info.englishName || 'Qur’an'} · ${verse.surah}:${verse.ayah}`,
+      arabic: verse.arabic,
+      translation: verse.translation,
+      lang,
+      shareTitle: `Surah ${verse.surahName || info.englishName} ${verse.surah}:${verse.ayah}`,
+      filename: `open-passage-ayah-${verse.surah}-${verse.ayah}.png`,
+    });
+    setPosterOpen(true);
+    setMoreAyah(null);
+  };
+
   const verseMenu = (verse: Verse) =>
     moreAyah === verse.ayah ? (
-      <div data-verse-menu role="menu" className="absolute right-0 z-30 mt-1 w-52 rounded-xl border border-[#d5deea] bg-white p-1 text-sm shadow-lg">
+      <div data-verse-menu role="menu" className="absolute right-0 z-30 mt-1 w-56 rounded-xl border border-[#d5deea] bg-white p-1 text-sm shadow-lg">
         <MenuButton onClick={() => { setWordsFor(verse.ayah); setMoreAyah(null); }}>{t.menuWordByWord}</MenuButton>
         <MenuButton onClick={() => { onRepeatAyah(verse.ayah); setMoreAyah(null); }}>{t.wordRepeat}</MenuButton>
         <MenuButton onClick={() => { setPicker(true); setMoreAyah(null); }}>{t.menuTranslations}</MenuButton>
         <MenuButton onClick={() => { onOpenSettings(); setMoreAyah(null); }}>{t.settings}</MenuButton>
+        <MenuButton onClick={() => openArtPoster(verse)}>
+          <Share2 className="h-4 w-4 text-[#B45309]" aria-hidden /> {t.menuShareArtPoster}
+        </MenuButton>
         <MenuButton onClick={() => { void copyVerse(verse); setMoreAyah(null); }}>{t.menuCopy}</MenuButton>
       </div>
     ) : null;
@@ -443,6 +462,8 @@ export function ReadingSheet({
       )}
 
       {picker && <TranslationPicker current={editionKey} onClose={() => setPicker(false)} onChoose={onChooseEdition} />}
+
+      <SharePosterModal open={posterOpen} onClose={() => setPosterOpen(false)} payload={posterPayload} />
 
     </article>
       <div

@@ -6,6 +6,7 @@ import {
   POSTER_HEIGHT,
   POSTER_WIDTH,
   formatPosterCitationText,
+  formatPosterShareTitle,
   posterFilename,
 } from '../src/client/lib/posterGenerator.ts';
 
@@ -21,20 +22,23 @@ test('brand footer uses openpassage.page with no query params', () => {
   assert.ok(!POSTER_BRAND_SITE.includes('#'));
 });
 
-test('citation text is clean and includes brand site without reader URLs', () => {
+test('PNG share caption is citation + site only — never Arabic or translation', () => {
   const text = formatPosterCitationText({
     citation: 'Surah Al-Baqarah · 2:255',
     arabic: 'ٱللَّهُ لَآ إِلَٰهَ إِلَّا هُوَ',
     translation: 'Allah — there is no god except Him. [1] footnote',
     lang: 'en',
   });
-  assert.match(text, /ٱللَّهُ/);
-  assert.match(text, /Allah — there is no god except Him\./);
-  assert.doesNotMatch(text, /\[1\]/);
-  assert.match(text, /Surah Al-Baqarah · 2:255/);
-  assert.match(text, /openpassage\.page/);
+  assert.equal(text, 'Surah Al-Baqarah · 2:255\nhttps://openpassage.page');
+  assert.doesNotMatch(text, /ٱللَّهُ/);
+  assert.doesNotMatch(text, /Allah/);
   assert.doesNotMatch(text, /#\/quran/);
   assert.doesNotMatch(text, /\?surah=/);
+});
+
+test('PNG share title is citation · Dragon Dawwa', () => {
+  assert.equal(formatPosterShareTitle('Surah Al-Baqarah · 2:255'), 'Surah Al-Baqarah · 2:255 · Dragon Dawwa');
+  assert.equal(formatPosterShareTitle('  '), 'Open Passage · Dragon Dawwa');
 });
 
 test('poster filename is a stable png slug', () => {
