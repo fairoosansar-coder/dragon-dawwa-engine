@@ -58,10 +58,18 @@ npm run build
 | Variable | Default | Purpose |
 |---|---|---|
 | `GEMINI_API_KEY` | — | Enables Ask, podcast scripts and Gemini neural voices |
+| `VITE_AMPLITUDE_API_KEY` | — | Browser Amplitude analytics (project 931781). Unset = silent no-op |
+| `VITE_AMPLITUDE_PRIVACY_MODE` | `1` | Hash seeker ids; never send raw query text / PII in event props |
 | `PORT` | `3000` | HTTP port |
 | `GEMINI_TEXT_MODELS` | `gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.8-flash,gemini-flash-latest` | Fallback order for text |
 | `GEMINI_TTS_MODELS` | `gemini-3.8-flash-tts,gemini-2.5-flash-preview-tts` | Fallback order for speech |
 | `AI_REQUESTS_PER_15_MIN` | `30` | Per-IP limit on AI endpoints |
+
+### Amplitude (openpassage.page / Railway)
+
+1. Copy the **API key** from Amplitude project **default / 931781** (Settings → Projects → API Key). Do **not** put the real key in git.
+2. Local: add `VITE_AMPLITUDE_API_KEY=…` to `knowledge-faith/.env` (gitignored) and restart `npm run dev`.
+3. Production (Railway → Open Passage service → Variables): set `VITE_AMPLITUDE_API_KEY`, then **redeploy** so Vite can inline it at build time. Client code lives in `src/client/lib/analytics.ts`.
 
 ## Privacy
 

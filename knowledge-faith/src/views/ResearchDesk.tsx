@@ -5,6 +5,7 @@ import { ContentText } from '../components/ContentText.tsx';
 import { materialPartLabel } from '../shared/research/materialCoverage.ts';
 import { researchOutcome } from '../shared/research/outcomes.ts';
 import { toLang, type Lang } from '../shared/sources.ts';
+import { trackEvent } from '../client/lib/analytics.ts';
 import { postJson, useRemote } from '../lib/api.ts';
 import {
   beginResearch,
@@ -64,6 +65,50 @@ function withInlineIsnad(question: string, isnad: string): string {
   if (!notes) return asked;
   if (asked.toLowerCase().includes(notes.toLowerCase())) return asked;
   return `${asked} [Isnad: ${notes}]`;
+}
+
+function evidenceBlob(row: object): string {
+  const r = row as Record<string, unknown>;
+  return [
+    r.provider,
+    r.collection,
+    r.sunnahCollection,
+    r.locator,
+    r.work,
+    r.edition,
+    r.canonicalUrl,
+    r.url,
+    r.source,
+    r.tradition,
+  ]
+    .map(v => (v == null ? '' : String(v)))
+    .join(' ');
+}
+
+/** Count PubMed / Turath hits from Islamic passages or comparative evidence rows. */
+function countSourceHits(
+  rows: readonly object[] | null | undefined,
+  kind: 'pubmed' | 'turath',
+): number {
+  if (!rows?.length) return 0;
+  const needle =
+    kind === 'pubmed'
+      ? /pubmed|pmid[:\s-]?\d+/i
+      : /turath(\.io)?|turāth|turath\.io/i;
+  return rows.filter(row => needle.test(evidenceBlob(row))).length;
+}
+
+/** Session-scoped dedupe so remount/reload of the same research job does not inflate completions. */
+const dossierCompletedKeys = new Set<string>();
+
+function markDossierCompletedOnce(key: string): boolean {
+  if (!key || dossierCompletedKeys.has(key)) return false;
+  dossierCompletedKeys.add(key);
+  return true;
+}
+
+function clearDossierCompletedKey(key: string): void {
+  if (key) dossierCompletedKeys.delete(key);
 }
 
 function deskFrameCopy(
@@ -182,6 +227,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   /** Blocks sticky in-flight re-arm while Cancel clears the route + server jobs. */
   const cancelGuardRef = useRef(false);
   const [cancelPending, setCancelPending] = useState(false);
+  /** Wall-clock stamps for research_dossier_completed latency_ms (Islamic / comparative). */
+  const islamicResearchStartedAtRef = useRef<number | null>(null);
+  const comparativeResearchStartedAtRef = useRef<number | null>(null);
   // Comparative mode must not poll leftover Islamic research jobs from a stale ?job= URL.
   const remote = useRemote<ResearchJobResponse>(
     researchMode === 'comparative' ? null : jobId ? `/api/research/jobs/${jobId}` : null,
@@ -722,6 +770,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setResearchInFlight(true);
     setSevenAgentAsyncBusy(true);
     setSevenAgentAsyncStage('opening_quran_tafsir');
+    islamicResearchStartedAtRef.current = performance.now();
     const generation = ++sevenAgentAsyncGenerationRef.current;
     sevenAgentAsyncAbortRef.current?.abort();
     const controller = new AbortController();
@@ -826,7 +875,26 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             );
           }
           setError(null);
-          if (polled.dossier) setInstantDossier(polled.dossier);
+          if (polled.dossier) {
+            setInstantDossier(polled.dossier);
+            const startedAt = islamicResearchStartedAtRef.current;
+            islamicResearchStartedAtRef.current = null;
+            // Only count a completion when this client run observed live progress
+            // (polls > 0). Immediate terminal responses are usually cache/reopen.
+            // Dedupe by question+lang so remounts that spawn a new job id do not inflate.
+            const completionKey = `islamic:${researchLang}:${trimmed.toLowerCase()}`;
+            if (polls > 0 && markDossierCompletedOnce(completionKey)) {
+              const passages = polled.dossier.retrievedPassages ?? [];
+              trackEvent('research_dossier_completed', {
+                language: researchLang,
+                research_scope: 'islamic',
+                pubmed_hits_count: countSourceHits(passages, 'pubmed'),
+                turath_hits_count: countSourceHits(passages, 'turath'),
+                latency_ms:
+                  startedAt == null ? 0 : Math.max(0, Math.round(performance.now() - startedAt)),
+              });
+            }
+          }
           break;
         }
       }
@@ -907,6 +975,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setComparativePendingQuestion(trimmed);
     setResearchInFlight(true);
     setComparativeBusy(true);
+    comparativeResearchStartedAtRef.current = performance.now();
     // Generation token: dossier select / mode leave / newer submit bumps this so late success is ignored.
     const generation = ++comparativeSubmitGenerationRef.current;
     comparativeAbortRef.current?.abort();
@@ -959,6 +1028,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       let stage = String(body.asyncStage ?? 'planning');
       let polls = 0;
       const maxPolls = 600; // 600 × 1s ≈ 10 minutes
+      let lastEvidence: Array<{ provider?: string }> = Array.isArray(body.evidence)
+        ? (body.evidence as Array<{ provider?: string }>)
+        : [];
       while (!terminal.has(stage) && polls < maxPolls) {
         if (generation !== comparativeSubmitGenerationRef.current) return;
         await new Promise(r => setTimeout(r, 1000));
@@ -972,9 +1044,27 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         if (generation !== comparativeSubmitGenerationRef.current) return;
         if (!poll.ok) throw new Error(polled.error || 'Comparative research poll failed');
         applyComparativeBody(polled, trimmed);
+        if (Array.isArray(polled.evidence)) {
+          lastEvidence = polled.evidence as Array<{ provider?: string }>;
+        }
         stage = String(polled.asyncStage ?? stage);
         polls += 1;
         if (terminal.has(stage)) break;
+      }
+      if (stage === 'ready') {
+        const startedAt = comparativeResearchStartedAtRef.current;
+        comparativeResearchStartedAtRef.current = null;
+        const completionKey = `comparative:${lang}:${trimmed.toLowerCase()}`;
+        if (polls > 0 && markDossierCompletedOnce(completionKey)) {
+          trackEvent('research_dossier_completed', {
+            language: lang,
+            research_scope: 'comparative',
+            pubmed_hits_count: countSourceHits(lastEvidence, 'pubmed'),
+            turath_hits_count: countSourceHits(lastEvidence, 'turath'),
+            latency_ms:
+              startedAt == null ? 0 : Math.max(0, Math.round(performance.now() - startedAt)),
+          });
+        }
       }
       if (!terminal.has(stage)) {
         // Soft timeout: keep the runId/result so the desk can keep showing live stage or reopen later.
@@ -1004,6 +1094,17 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     const runComparative = researchMode === 'comparative' && comparativeEnabled;
     if (researchMode === 'comparative' && !comparativeEnabled) {
       setResearchMode('islamic');
+    }
+    const submittedQuery = field.trim();
+    if (submittedQuery.length >= 3) {
+      // Fresh Ask may re-run the same question — allow a new completion event.
+      clearDossierCompletedKey(`islamic:${researchLang}:${submittedQuery.toLowerCase()}`);
+      clearDossierCompletedKey(`comparative:${lang}:${submittedQuery.toLowerCase()}`);
+      trackEvent('research_query_submitted', {
+        language: runComparative ? lang : researchLang,
+        research_scope: runComparative ? 'comparative' : 'islamic',
+        query_length: submittedQuery.length,
+      });
     }
     if (runComparative) {
       await submitComparative(field);
@@ -1630,6 +1731,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         }))}
         onOpenLocalSaved={record => {
           const asked = withInlineIsnad(record.question, record.isnad || '').slice(0, 4000);
+          // Local saved workbench records are Islamic Hadith desk archives, not comparative runs.
+          trackEvent('archive_item_opened', {
+            language: record.language || lang,
+            research_scope: 'islamic',
+          });
           setQuestion(asked);
           setRestoredWorkbench(null);
           // Restore the persisted Hadith workbench analysis/audio instead of re-running synthesis.
@@ -1659,6 +1765,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         onSelectDossier={selected => {
           // Archived Islamic dossiers must leave Comparative chrome so the board can render.
           // Also bump the submit generation / abort so a late comparative success cannot overwrite this dossier.
+          trackEvent('archive_item_opened', {
+            language: selected.lang || lang,
+            research_scope: 'islamic',
+          });
           dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);
@@ -1674,6 +1784,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           }, 60);
         }}
         onOpenRoundtable={selected => {
+          trackEvent('archive_item_opened', {
+            language: selected.lang || lang,
+            research_scope: 'islamic',
+          });
           dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);

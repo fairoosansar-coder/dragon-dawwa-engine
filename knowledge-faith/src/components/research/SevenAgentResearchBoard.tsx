@@ -23,6 +23,7 @@ import {
   Sparkles,
   Square,
 } from 'lucide-react';
+import { trackEvent } from '../../client/lib/analytics.ts';
 import {
   bindExternalStop,
   claimPlayback,
@@ -1056,8 +1057,16 @@ function IslamicSevenAgentResearchBoard({
 
   const isRoundtableVisible = onToggleRoundtable ? roundtableOpen : internalRoundtableOpen;
   const setRoundtableVisible = (next: boolean) => {
+    const wasVisible = isRoundtableVisible;
     setInternalRoundtableOpen(next);
     onToggleRoundtable?.(next);
+    if (next !== wasVisible) {
+      trackEvent('transcript_toggled', {
+        card: 'card_b_podcast',
+        language: uiLang || lang,
+        action: next ? 'show' : 'hide',
+      });
+    }
     if (next) {
       setDetailExpanded(true);
       window.setTimeout(() => {
@@ -1160,6 +1169,16 @@ function IslamicSevenAgentResearchBoard({
         .filter(Boolean)
         .join('\n\n'),
     );
+    // Track fresh starts only — pause / resume of the same agent session is silent.
+    const resumingOrPausing =
+      lineTts.sessionId === sid
+      && (lineTts.status === 'playing' || lineTts.status === 'paused');
+    if (!resumingOrPausing) {
+      trackEvent('agent_voice_played', {
+        agent_id: agent.agentId,
+        language: labelLang,
+      });
+    }
     // One speaker for every line of this agent card → distinct Gemini voice.
     playLines(
       sid,
