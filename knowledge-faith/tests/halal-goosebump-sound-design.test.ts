@@ -16,6 +16,7 @@ import {
   enforceHalalGoosebumpPrompt,
   HALAL_STEM_SPECS,
   isArabicBayanSegmentId,
+  mergeReverenceWindows,
   proceduralHalalStemWavBase64,
 } from '../src/server/audio/halalSoundDesign.ts';
 import { mixComparativeEpisode } from '../src/server/audio/comparativeEpisodeMix.ts';
@@ -144,6 +145,47 @@ describe('halal goosebump sound design', () => {
     assert.equal(activeHalalCueMarker(markers, 6), 'arabic_recitation');
     assert.equal(activeHalalCueMarker(markers, 92), 'dua');
     assert.ok(isArabicBayanSegmentId('bayan:anchor:narrator:ar0'));
+  });
+
+  it('merges overlapping reverence windows and lets reverence win over hook duck', () => {
+    const merged = mergeReverenceWindows([
+      { startSec: 10, endSec: 12 },
+      { startSec: 12.28, endSec: 15 },
+    ]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0]!.startSec, 10);
+    assert.equal(merged[0]!.endSec, 15);
+
+    const hookDuck = dbToLinear(-22).toFixed(6);
+    const bedLin = dbToLinear(-19).toFixed(6);
+    const outsideHook = `if(lt(t\\,8)\\,${hookDuck}\\,${bedLin})`;
+    const expr = buildReverenceVolumeExpression(
+      [{ startSec: 3, endSec: 6 }],
+      -19,
+      -48,
+      0.4,
+      0.5,
+      outsideHook,
+    );
+    // Outside expression nests under reverence — hook must not wrap the whole chain.
+    assert.match(expr, /between\(t/);
+    assert.match(expr, new RegExp(dbToLinear(-48).toFixed(6).replace('.', '\\.')));
+    assert.ok(expr.startsWith('if(between'));
+    assert.ok(!expr.startsWith('if(lt(t'));
+  });
+
+  it('does not map comparative cue: ids onto roundtable goosebump stems', () => {
+    const src = readFileSync(
+      path.join(
+        path.dirname(new URL(import.meta.url).pathname),
+        '../src/server/audio/comparativeEpisodeMix.ts',
+      ),
+      'utf8',
+    );
+    assert.match(src, /if \(id\.startsWith\('cue:'\)\) return null/);
+    assert.match(src, /seven:music:closing-hum/);
+    assert.match(src, /outsideHook/);
+    assert.match(src, /atrim=0:/);
   });
 
   it('roundtable cues prefer hook pulse + whoosh + revelation aura', () => {

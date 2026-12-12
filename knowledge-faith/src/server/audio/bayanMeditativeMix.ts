@@ -471,14 +471,19 @@ export async function mixMeditativeBayanEpisode(input: {
         engine: bedSeed.engine,
         cached: bedSeed.cached,
       });
-      const reverenceExpr = buildReverenceVolumeExpression(arabicWindows, BED_DB);
-      const climax = buildClimaxPadVolumeExpression(totalDuration, 0, 4.5, OUTRO_FADE_SEC, 0.15);
-      // Opening hook duck: extra −3 dB under intro swell window (0–INTRO_SEC).
+      // Opening hook duck is the *outside* level; reverence (−48 dB) always wins on ar-XA.
       const hookDuck = dbToLinear(BED_DB - 3).toFixed(6);
       const bedLin = dbToLinear(BED_DB).toFixed(6);
-      // Pass 1: loop + reverence (or base bed) + intro hook duck.
-      const pass1Vol =
-        `if(lt(t\\,${INTRO_SEC.toFixed(2)})\\,${hookDuck}\\,${reverenceExpr})`;
+      const outsideHook = `if(lt(t\\,${INTRO_SEC.toFixed(2)})\\,${hookDuck}\\,${bedLin})`;
+      const reverenceExpr = buildReverenceVolumeExpression(
+        arabicWindows,
+        BED_DB,
+        -48,
+        0.4,
+        0.5,
+        outsideHook,
+      );
+      const climax = buildClimaxPadVolumeExpression(totalDuration, 0, 4.5, OUTRO_FADE_SEC, 0.15);
       const bedRev = path.join(work, 'bed-reverence.wav');
       const bedPass1 = await runFfmpeg([
         '-stream_loop',
@@ -488,7 +493,7 @@ export async function mixMeditativeBayanEpisode(input: {
         '-t',
         String(totalDuration),
         '-af',
-        `volume='${pass1Vol}':eval=frame,afade=t=in:st=0:d=${INTRO_SEC.toFixed(2)}`,
+        `volume='${reverenceExpr}':eval=frame,afade=t=in:st=0:d=${INTRO_SEC.toFixed(2)}`,
         '-ac',
         '2',
         '-ar',
@@ -605,23 +610,32 @@ export async function mixMeditativeBayanEpisode(input: {
     if (climaxChoir) {
       const climaxStart = Math.max(0, totalDuration * 0.85);
       const climaxDelayMs = Math.round(climaxStart * 1000);
+      // Cap choir to remaining episode so a 6s stem never overruns the master.
+      const playDur = Math.min(6, Math.max(0.5, totalDuration - climaxStart));
+      const fadeOut = Math.min(OUTRO_FADE_SEC, Math.max(0.4, playDur * 0.4));
+      const fadeOutStart = Math.max(0.5, playDur - fadeOut);
       inputs.push('-i', climaxChoir.wav);
       filterParts.push(
-        `[${nextInput}:a]volume=${dbToLinear(BED_DB + 4.5).toFixed(4)},afade=t=in:st=0:d=0.8,afade=t=out:st=${Math.max(0.5, 6 - OUTRO_FADE_SEC).toFixed(2)}:d=${OUTRO_FADE_SEC.toFixed(2)},adelay=${climaxDelayMs}|${climaxDelayMs}[climax]`,
+        `[${nextInput}:a]atrim=0:${playDur.toFixed(3)},asetpts=PTS-STARTPTS,volume=${dbToLinear(BED_DB + 4.5).toFixed(4)},afade=t=in:st=0:d=${Math.min(0.8, playDur * 0.2).toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${climaxDelayMs}|${climaxDelayMs}[climax]`,
       );
       mixLabels.push('[climax]');
       nextInput += 1;
     }
 
-    // Masjid room aura on Arabic windows only (first window primary; extras light-stacked).
-    if (revelationAura && arabicWindows[0]) {
-      const delayMs = Math.round(Math.max(0, arabicWindows[0].startSec - 0.15) * 1000);
-      inputs.push('-i', revelationAura.wav);
-      filterParts.push(
-        `[${nextInput}:a]volume=${dbToLinear(-22).toFixed(4)},afade=t=in:st=0:d=0.25,afade=t=out:st=1.3:d=0.6,adelay=${delayMs}|${delayMs}[aura0]`,
-      );
-      mixLabels.push('[aura0]');
-      nextInput += 1;
+    // Masjid room aura on every Arabic window (cap 6 to keep filter graphs bounded).
+    if (revelationAura) {
+      const auraWindows = arabicWindows.slice(0, 6);
+      for (let ai = 0; ai < auraWindows.length; ai++) {
+        const w = auraWindows[ai]!;
+        const delayMs = Math.round(Math.max(0, w.startSec - 0.15) * 1000);
+        const volDb = ai === 0 ? -22 : -26;
+        inputs.push('-i', revelationAura.wav);
+        filterParts.push(
+          `[${nextInput}:a]volume=${dbToLinear(volDb).toFixed(4)},afade=t=in:st=0:d=0.25,afade=t=out:st=1.3:d=0.6,adelay=${delayMs}|${delayMs}[aura${ai}]`,
+        );
+        mixLabels.push(`[aura${ai}]`);
+        nextInput += 1;
+      }
     }
 
     let mapLabel = '[speech]';

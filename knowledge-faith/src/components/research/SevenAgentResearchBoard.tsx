@@ -996,6 +996,10 @@ function IslamicSevenAgentResearchBoard({
   /** True until the in-flight mix fetch settles (including after abort). */
   const mixInFlightRef = useRef(false);
   const mixTimingsRef = useRef<Array<{ lineId: string; offsetSec: number; durationSec: number }>>([]);
+  /** Cancel in-flight stinger fetch / Audio when the user switches agents or sessions. */
+  const agentStingerAbortRef = useRef<AbortController | null>(null);
+  const agentStingerGenRef = useRef(0);
+  const agentStingerAudioRef = useRef<HTMLAudioElement | null>(null);
   const [mixPlaying, setMixPlaying] = useState(false);
   const [mixBusy, setMixBusy] = useState(false);
   const [mixActiveTurn, setMixActiveTurn] = useState(-1);
@@ -1018,6 +1022,18 @@ function IslamicSevenAgentResearchBoard({
       mixRequestGenRef.current += 1;
       mixAbortRef.current?.abort();
       mixAbortRef.current = null;
+      agentStingerGenRef.current += 1;
+      agentStingerAbortRef.current?.abort();
+      agentStingerAbortRef.current = null;
+      if (agentStingerAudioRef.current) {
+        try {
+          agentStingerAudioRef.current.pause();
+          agentStingerAudioRef.current.src = '';
+        } catch {
+          /* ignore */
+        }
+        agentStingerAudioRef.current = null;
+      }
       bindExternalStop(null);
       if (mixAudioRef.current) {
         mixAudioRef.current.pause();
@@ -1197,12 +1213,28 @@ function IslamicSevenAgentResearchBoard({
       return;
     }
     const seat = String(agent.agentNumber).padStart(2, '0');
+    const stingerGen = ++agentStingerGenRef.current;
+    agentStingerAbortRef.current?.abort();
+    if (agentStingerAudioRef.current) {
+      try {
+        agentStingerAudioRef.current.pause();
+        agentStingerAudioRef.current.src = '';
+      } catch {
+        /* ignore */
+      }
+      agentStingerAudioRef.current = null;
+    }
+    const abort = new AbortController();
+    agentStingerAbortRef.current = abort;
     void (async () => {
+      const stillCurrent = () =>
+        stingerGen === agentStingerGenRef.current && !abort.signal.aborted;
       try {
         const res = await fetch(
           `/api/research/seven-agents/halal-stem/agent_${seat}_stinger`,
-          { credentials: 'include' },
+          { credentials: 'include', signal: abort.signal },
         );
+        if (!stillCurrent()) return;
         if (!res.ok) {
           startVoice();
           return;
@@ -1211,20 +1243,39 @@ function IslamicSevenAgentResearchBoard({
           audioBase64?: string;
           mimeType?: string;
         };
+        if (!stillCurrent()) return;
         if (!json.audioBase64) {
           startVoice();
           return;
         }
         await new Promise<void>(resolve => {
+          if (!stillCurrent()) {
+            resolve();
+            return;
+          }
           const audio = new Audio(
             `data:${json.mimeType || 'audio/mpeg'};base64,${json.audioBase64}`,
           );
+          agentStingerAudioRef.current = audio;
           let settled = false;
           const done = () => {
             if (settled) return;
             settled = true;
+            if (agentStingerAudioRef.current === audio) {
+              agentStingerAudioRef.current = null;
+            }
             resolve();
           };
+          const onAbort = () => {
+            try {
+              audio.pause();
+              audio.src = '';
+            } catch {
+              /* ignore */
+            }
+            done();
+          };
+          abort.signal.addEventListener('abort', onAbort, { once: true });
           audio.addEventListener('ended', done);
           audio.addEventListener('error', done);
           void audio.play().catch(done);
@@ -1233,7 +1284,7 @@ function IslamicSevenAgentResearchBoard({
       } catch {
         /* stinger is best-effort — never block agent voice */
       }
-      startVoice();
+      if (stillCurrent()) startVoice();
     })();
   };
 

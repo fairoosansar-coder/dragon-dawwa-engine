@@ -841,16 +841,33 @@ app.post(
 /**
  * Halal goosebump stem fetch (once-per-stem disk cache). Used by solo agent
  * signature stingers and mixer diagnostics — never invents API keys.
+ * Auth + AI rate limit; preferProcedural avoids paid burn on the HTTP GET path
+ * (mixers still call ElevenLabs once-per-stem when configured).
  */
 app.get(
   '/api/research/seven-agents/halal-stem/:stemId',
+  requireSeekerAuth,
+  aiLimiter,
   route(async (req, res) => {
     const raw = String(req.params.stemId || '').trim();
     const allowed = new Set(HALAL_STEM_SPECS.map(s => s.id));
     if (!allowed.has(raw as HalalStemId)) {
       throw new UpstreamError(`Unknown halal stem "${raw}".`, 404);
     }
-    const stem = await ensureHalalStem(raw as HalalStemId);
+    const stemAbort = new AbortController();
+    const onClientGone = () => stemAbort.abort();
+    req.on('aborted', onClientGone);
+    res.on('close', onClientGone);
+    let stem;
+    try {
+      stem = await ensureHalalStem(raw as HalalStemId, {
+        preferProcedural: true,
+        signal: stemAbort.signal,
+      });
+    } finally {
+      req.off('aborted', onClientGone);
+      res.off('close', onClientGone);
+    }
     res.json({
       id: stem.id,
       fileName: stem.fileName,

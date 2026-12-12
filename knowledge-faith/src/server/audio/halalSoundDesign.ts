@@ -368,17 +368,43 @@ async function maybeEncodeMp3(wavBase64: string, outFile: string): Promise<{ mim
   }
 }
 
+/** In-flight stem generation — coalesce concurrent ensureHalalStem calls per id. */
+const halalStemInFlight = new Map<string, Promise<HalalStemResult>>();
+
 /**
  * Ensure a named stem exists on disk (generate once, then reuse).
  * Prefer ElevenLabs; fall back to procedural DSP. Never invent paid API keys.
+ * `preferProcedural` skips paid generation (HTTP stem route / CI smoke).
  */
 export async function ensureHalalStem(
   id: HalalStemId,
-  options?: { signal?: AbortSignal; forceRefresh?: boolean },
+  options?: { signal?: AbortSignal; forceRefresh?: boolean; preferProcedural?: boolean },
+): Promise<HalalStemResult> {
+  const inflightKey = `${id}|${options?.forceRefresh ? '1' : '0'}|${options?.preferProcedural ? 'p' : 'e'}`;
+  if (!options?.forceRefresh) {
+    const pending = halalStemInFlight.get(inflightKey);
+    if (pending) return pending;
+  }
+
+  const run = ensureHalalStemUncached(id, options).finally(() => {
+    if (halalStemInFlight.get(inflightKey) === run) {
+      halalStemInFlight.delete(inflightKey);
+    }
+  });
+  if (!options?.forceRefresh) {
+    halalStemInFlight.set(inflightKey, run);
+  }
+  return run;
+}
+
+async function ensureHalalStemUncached(
+  id: HalalStemId,
+  options?: { signal?: AbortSignal; forceRefresh?: boolean; preferProcedural?: boolean },
 ): Promise<HalalStemResult> {
   const spec = halalStemSpec(id);
   const file = halalStemCachePath(id);
   const metaFile = metaPath(id);
+  const aborted = () => Boolean(options?.signal?.aborted);
 
   if (!options?.forceRefresh && existsSync(file)) {
     try {
@@ -414,13 +440,27 @@ export async function ensureHalalStem(
     .slice(0, 16);
 
   // Prefer shared ElevenLabs sound-gen (also disk-caches by prompt hash).
-  if (elevenlabsConfigured(apiKey())) {
+  if (!options?.preferProcedural && elevenlabsConfigured(apiKey())) {
     const generated = await generateStudioSound({
       kind: spec.kind,
       prompt,
       durationSeconds: spec.durationSeconds,
       signal: options?.signal,
     });
+    if (aborted()) {
+      // Do not persist aborted/fallback audio into the named-stem cache.
+      const wavB64 = proceduralHalalStemWavBase64(spec);
+      return {
+        id,
+        fileName: spec.fileName.replace(/\.mp3$/i, '.wav'),
+        audioBase64: wavB64,
+        mimeType: 'audio/wav',
+        durationSeconds: spec.durationSeconds,
+        cached: false,
+        engine: 'procedural-fallback',
+        absolutePath: null,
+      };
+    }
     if (generated.engine === 'elevenlabs-sound' && generated.audioBase64.length > 64) {
       const buf = Buffer.from(generated.audioBase64, 'base64');
       try {
@@ -454,7 +494,36 @@ export async function ensureHalalStem(
 
   // Procedural fallback — prefer MP3 on disk when ffmpeg is present.
   const wavB64 = proceduralHalalStemWavBase64(spec);
+  if (aborted()) {
+    return {
+      id,
+      fileName: spec.fileName.replace(/\.mp3$/i, '.wav'),
+      audioBase64: wavB64,
+      mimeType: 'audio/wav',
+      durationSeconds: spec.durationSeconds,
+      cached: false,
+      engine: 'procedural-fallback',
+      absolutePath: null,
+    };
+  }
   const encoded = await maybeEncodeMp3(wavB64, file);
+  if (aborted()) {
+    try {
+      if (existsSync(file)) unlinkSync(file);
+    } catch {
+      /* ignore */
+    }
+    return {
+      id,
+      fileName: spec.fileName.replace(/\.mp3$/i, '.wav'),
+      audioBase64: wavB64,
+      mimeType: 'audio/wav',
+      durationSeconds: spec.durationSeconds,
+      cached: false,
+      engine: 'procedural-fallback',
+      absolutePath: null,
+    };
+  }
   if (encoded) {
     try {
       writeFileSync(
@@ -529,8 +598,38 @@ export function dbToLinear(db: number): number {
 }
 
 /**
- * FFmpeg volume expression: bed stays at bedLinear, ducks to reverenceLinear
- * beginning 400ms before each Arabic window and recovers 500ms after.
+ * Merge Arabic windows whose pre/post fade envelopes would overlap so the
+ * recovery ramp of an earlier window cannot fight the next recitation duck.
+ */
+export function mergeReverenceWindows(
+  windows: readonly ReverenceWindow[],
+  preFadeSec = 0.4,
+  postFadeSec = 0.5,
+): ReverenceWindow[] {
+  const sorted = windows
+    .filter((w) => Number.isFinite(w.startSec) && Number.isFinite(w.endSec) && w.endSec > w.startSec)
+    .map((w) => ({ startSec: w.startSec, endSec: w.endSec }))
+    .sort((a, b) => a.startSec - b.startSec);
+  if (!sorted.length) return [];
+  const out: ReverenceWindow[] = [{ ...sorted[0]! }];
+  for (let i = 1; i < sorted.length; i++) {
+    const cur = sorted[i]!;
+    const last = out[out.length - 1]!;
+    // Merge when next pre-fade would begin before previous post-fade ends.
+    if (cur.startSec - preFadeSec <= last.endSec + postFadeSec) {
+      last.endSec = Math.max(last.endSec, cur.endSec);
+    } else {
+      out.push({ ...cur });
+    }
+  }
+  return out;
+}
+
+/**
+ * FFmpeg volume expression: bed ducks to reverenceLinear beginning 400ms before
+ * each Arabic window and recovers 500ms after. When `outsideExpr` is set (e.g.
+ * opening-hook duck), that expression is used only outside reverence envelopes —
+ * Qur'an/Hadith silence always wins over the hook level.
  */
 export function buildReverenceVolumeExpression(
   windows: readonly ReverenceWindow[],
@@ -538,25 +637,31 @@ export function buildReverenceVolumeExpression(
   reverenceDb = -48,
   preFadeSec = 0.4,
   postFadeSec = 0.5,
+  outsideExpr?: string,
 ): string {
   const bed = dbToLinear(bedDb);
   const rev = dbToLinear(reverenceDb);
-  if (!windows.length) return bed.toFixed(6);
+  const merged = mergeReverenceWindows(windows, preFadeSec, postFadeSec);
+  const outside = outsideExpr && outsideExpr.trim() ? outsideExpr : bed.toFixed(6);
+  if (!merged.length) return outside;
 
   // Nested if() chain evaluated per-frame.
-  let expr = bed.toFixed(6);
-  // Apply later windows outermost so earlier ones still match when overlapping.
-  for (let i = windows.length - 1; i >= 0; i--) {
-    const w = windows[i]!;
+  // Pre-fade ramps from the *outside* level (hook or bed) into reverence so a
+  // hook-window Arabic clip still reaches −48 dB instead of staying at hook duck.
+  let expr = outside;
+  for (let i = merged.length - 1; i >= 0; i--) {
+    const w = merged[i]!;
     const pre0 = Math.max(0, w.startSec - preFadeSec);
     const pre1 = Math.max(pre0, w.startSec);
     const post0 = Math.max(w.endSec, w.startSec);
     const post1 = post0 + postFadeSec;
     const preDur = Math.max(0.001, pre1 - pre0);
     const postDur = Math.max(0.001, post1 - post0);
-    // Cosine-ish linear ramps in amplitude space.
-    const preRamp = `${bed}+(${rev}-${bed})*((t-${pre0.toFixed(3)})/${preDur.toFixed(3)})`;
-    const postRamp = `${rev}+(${bed}-${rev})*((t-${post0.toFixed(3)})/${postDur.toFixed(3)})`;
+    const outsideNum = Number(outside);
+    const outsideIsConst = Number.isFinite(outsideNum);
+    const outsideTerm = outsideIsConst ? outsideNum.toFixed(6) : `(${outside})`;
+    const preRamp = `${outsideTerm}+(${rev}-${outsideTerm})*((t-${pre0.toFixed(3)})/${preDur.toFixed(3)})`;
+    const postRamp = `${rev.toFixed(6)}+(${outsideTerm}-${rev.toFixed(6)})*((t-${post0.toFixed(3)})/${postDur.toFixed(3)})`;
     expr =
       `if(between(t\\,${pre0.toFixed(3)}\\,${pre1.toFixed(3)})\\,${preRamp}\\,` +
       `if(between(t\\,${pre1.toFixed(3)}\\,${post0.toFixed(3)})\\,${rev.toFixed(6)}\\,` +

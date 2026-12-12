@@ -80,15 +80,24 @@ export interface ComparativeMixReport {
   fullBedExtendedSec?: number;
 }
 
-/** Map goosebump cue ids onto cached named stems when present. */
+/**
+ * Map goosebump cue ids onto cached named stems when present.
+ * Only Roundtable `seven:*` cues (and explicit goosebump ids) — never comparative
+ * `cue:music:opening-hum` / `cue:sfx:opening-chime`, which keep their own prompts.
+ */
 function resolveHalalStemIdFromCue(cueId: string): HalalStemId | null {
-  if (cueId.includes('podcast_hook_pulse') || cueId.includes('opening-chime')) {
-    return 'podcast_hook_pulse';
+  const id = String(cueId || '');
+  if (id.startsWith('cue:')) return null;
+  if (id.includes('podcast_hook_pulse')) return 'podcast_hook_pulse';
+  if (id.includes('seven:sfx:opening-chime')) return 'podcast_hook_pulse';
+  if (id.includes('podcast_transition_whoosh')) return 'podcast_transition_whoosh';
+  if (id.includes('arabic_revelation_aura')) return 'arabic_revelation_aura';
+  if (id.includes('seven:music:opening-hum') || id.includes('bayan_vocal_pad')) {
+    return 'bayan_vocal_pad_loop';
   }
-  if (cueId.includes('podcast_transition_whoosh')) return 'podcast_transition_whoosh';
-  if (cueId.includes('arabic_revelation_aura')) return 'arabic_revelation_aura';
-  if (cueId.includes('opening-hum') || cueId.includes('vocal-pad')) return 'bayan_vocal_pad_loop';
-  if (cueId.includes('closing-hum') || cueId.includes('climax')) return 'bayan_climax_choir_swell';
+  if (id.includes('seven:music:closing-hum') || id.includes('bayan_climax_choir')) {
+    return 'bayan_climax_choir_swell';
+  }
   return null;
 }
 
@@ -746,23 +755,39 @@ export async function mixComparativeEpisode(input: {
             fadeOut = Math.max(0.8, cue.durationSec - fadeOutStart);
           }
         }
-        // Qur'an/Hadith reverence: duck bed to −48 dB 400ms before ar-XA, restore 500ms after.
-        // Opening hook duck (−3 dB) for first 8s; climax +4.5 dB over last 15%.
-        const reverenceExpr = buildReverenceVolumeExpression(arabicWindows, bedDb);
-        const climax = buildClimaxPadVolumeExpression(cue.durationSec, 0, 4.5, 2.5, 0.15);
+        // Qur'an/Hadith reverence wins over opening hook duck (−3 dB / first 8s).
+        // Hook level is the *outside* expression so Arabic windows still reach −48 dB.
         const hookDuck = Math.pow(10, (bedDb - 3) / 20).toFixed(6);
-        const pass1 =
-          `if(lt(t\\,8)\\,${hookDuck}\\,${reverenceExpr})`;
+        const bedLin = Math.pow(10, bedDb / 20).toFixed(6);
+        const outsideHook = `if(lt(t\\,8)\\,${hookDuck}\\,${bedLin})`;
+        const reverenceExpr = buildReverenceVolumeExpression(
+          arabicWindows,
+          bedDb,
+          -48,
+          0.4,
+          0.5,
+          outsideHook,
+        );
+        const climax = buildClimaxPadVolumeExpression(cue.durationSec, 0, 4.5, 2.5, 0.15);
         filterParts.push(
-          `[${inputIdx}:a]volume='${pass1}':eval=frame,volume='${climax.expr}':eval=frame,afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)}[${label}]`,
+          `[${inputIdx}:a]volume='${reverenceExpr}':eval=frame,volume='${climax.expr}':eval=frame,afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)}[${label}]`,
         );
       } else {
-        // Fade the dry cue first, then adelay — so fades apply to audible audio, not silence.
-        const fadeIn = Math.min(0.8, Math.max(0.2, cue.durationSec * 0.15));
-        const fadeOut = Math.min(1.5, Math.max(0.4, cue.durationSec * 0.25));
-        const fadeOutStart = Math.max(fadeIn + 0.1, cue.durationSec - fadeOut);
+        // Closing choir / outro: trim to placed duration so a 6s stem cannot overrun the episode.
+        const isClosingChoir =
+          cue.type === 'music'
+          && (cue.id.includes('seven:music:closing-hum') || cue.id.includes('bayan_climax'));
+        const playDur = isClosingChoir
+          ? Math.min(cue.durationSec, Math.max(0.4, speechDuration - cue.delayMs / 1000))
+          : cue.durationSec;
+        const fadeIn = Math.min(0.8, Math.max(0.2, playDur * 0.15));
+        const fadeOut = Math.min(1.5, Math.max(0.4, playDur * 0.25));
+        const fadeOutStart = Math.max(fadeIn + 0.1, playDur - fadeOut);
+        const trimPrefix = isClosingChoir && playDur + 0.05 < cue.durationSec
+          ? `atrim=0:${playDur.toFixed(3)},asetpts=PTS-STARTPTS,`
+          : '';
         filterParts.push(
-          `[${inputIdx}:a]volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs}[${label}]`,
+          `[${inputIdx}:a]${trimPrefix}volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs}[${label}]`,
         );
       }
       mixLabels.push(`[${label}]`);
