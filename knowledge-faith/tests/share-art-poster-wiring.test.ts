@@ -30,6 +30,28 @@ test('SharePosterModal uses citation title + clean citation text for navigator.s
   assert.match(src, /navigator\.share\(\{[\s\S]*files: \[file\][\s\S]*title[\s\S]*text: citationText/);
 });
 
+test('SharePosterModal exposes seven theme swatches plus Random with localStorage persistence', () => {
+  const src = read('src/client/components/SharePosterModal.tsx');
+  assert.match(src, /share-poster-theme-picker/);
+  assert.match(src, /share-poster-theme-random/);
+  assert.match(src, /POSTER_THEMES\.map/);
+  assert.match(src, /loadStoredPosterThemeChoice/);
+  assert.match(src, /storePosterThemeChoice/);
+  assert.match(src, /resolvePosterTheme/);
+  assert.match(src, /themeId: palette\.id/);
+
+  const generator = read('src/client/lib/posterGenerator.ts');
+  assert.match(generator, /export const POSTER_THEMES/);
+  assert.match(generator, /emerald-noir/);
+  assert.match(generator, /lapis-night/);
+  assert.match(generator, /rosewood-mihrab/);
+  assert.match(generator, /ink-and-brass/);
+  assert.match(generator, /malachite-vault/);
+  assert.match(generator, /saffron-obsidian/);
+  assert.match(generator, /azure-minaret/);
+  assert.match(generator, /POSTER_THEME_STORAGE_KEY/);
+});
+
 test('Qur’an Read ayah menu and Ayah Study expose Share Art Poster', () => {
   const sheet = read('src/components/quran/ReadingSheet.tsx');
   assert.match(sheet, /menuShareArtPoster/);
