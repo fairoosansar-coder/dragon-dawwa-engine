@@ -432,12 +432,16 @@ async function synthesizeBayanGeminiAiRescue(input: {
     GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
   );
   if (!pieces.length) return null;
+  const warmth =
+    input.role === 'presenter'
+      ? 'Warm, clear female chapter-heading presence'
+      : 'Male scholarly warmth';
   const style =
     input.lang === 'si'
-      ? `Speak a warm, living Sinhala Bayan (Kathā Sinhala) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. Male scholarly warmth, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
+      ? `Speak a warm, living Sinhala Bayan (Kathā Sinhala) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. ${warmth}, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
       : input.lang === 'ta'
-        ? `Speak a warm, living Tamil Bayan (Pechu Tamizh) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. Male scholarly warmth, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
-        : `Speak a warm, living Islamic Bayan with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. Male scholarly warmth, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`;
+        ? `Speak a warm, living Tamil Bayan (Pechu Tamizh) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. ${warmth}, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
+        : `Speak a warm, living Islamic Bayan with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. ${warmth}, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`;
   try {
     const wavParts: string[] = [];
     let modelUsed = 'gemini-ai-tts';

@@ -111,7 +111,7 @@ Rules:
 
 /** Strip markdown / studio cue tags so on-screen reading never shows markup. */
 export function cleanSpeakableBayanText(raw: string): string {
-  return String(raw || '')
+  return stripGoogleProsodyDoneMarker(String(raw || ''))
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`[^`]*`/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
@@ -162,31 +162,48 @@ export type BreathProsodyMode = 'eleven' | 'google';
 
 const SHORT_PAUSE_TAG = '[short pause]';
 const LONG_PAUSE_TAG = '[long pause]';
+/** Marks Google prosody as already applied — stripped before SSML / display. */
+const GOOGLE_PROSODY_DONE = '\u200B\u200B';
 
 /** True when the next speakable token is already a pause tag or ellipsis breath. */
 function alreadyHasBreathMarker(after: string): boolean {
   return /^\s*(?:\[(?:short|long)\s+pause\]|\.{2,}|…)/i.test(after);
 }
 
+function stripGoogleProsodyDoneMarker(text: string): string {
+  return String(text || '').split(GOOGLE_PROSODY_DONE).join('');
+}
+
+/** Protect title abbreviations so sentence-break injection does not split them. */
+const TITLE_ABBREV_DOT = '\uE000';
+function shieldTitleAbbreviations(text: string): string {
+  return text.replace(/\b(?:Dr|Mr|Mrs|Prof|No)\./gi, m => `${m.slice(0, -1)}${TITLE_ABBREV_DOT}`);
+}
+function restoreTitleAbbreviations(text: string): string {
+  return text.replace(new RegExp(TITLE_ABBREV_DOT, 'g'), '.');
+}
+
 /**
  * Strip em/en dashes and spaced hyphen asides (ElevenLabs reads them as “dashhhhh”),
  * then place audible breaths. Eleven path uses allowlisted pause tags; Google path
- * uses ellipses that SSML / Chirp treat as breaks.
+ * uses ellipses that SSML / Chirp treat as breaks. Safe to re-run: existing pause
+ * markers are preserved (google `....` long holds are not collapsed to `...`).
  */
 function applyBreathProsody(text: string, mode: BreathProsodyMode = 'eleven'): string {
-  let out = text;
+  let out = shieldTitleAbbreviations(stripGoogleProsodyDoneMarker(text));
+  const googleAlreadyDone = mode === 'google' && text.includes(GOOGLE_PROSODY_DONE);
   // Em dash / en dash / spaced hyphen asides → short pause (never leave dash glyphs).
   out = out.replace(/\s*[—–]\s*/g, mode === 'eleven' ? ` ${SHORT_PAUSE_TAG} ` : ' ... ');
   out = out.replace(/\s+-\s+/g, mode === 'eleven' ? ` ${SHORT_PAUSE_TAG} ` : ' ... ');
-  // Collapse runaway dots into a single breath ellipsis first.
-  out = out.replace(/\.{4,}/g, '...');
-  out = out.replace(/…+/g, '...');
 
   if (mode === 'eleven') {
-    // Prefer pause tags over bare ellipses so EL does not invent dash-like holds.
+    // Collapse runaway / unicode dots, then prefer pause tags over bare ellipses.
+    out = out.replace(/\.{4,}/g, '...');
+    out = out.replace(/…+/g, '...');
     out = out.replace(/\s*\.\.\.\s*/g, ` ${SHORT_PAUSE_TAG} `);
     // Liberally breathe between sentences / strong clause breaks.
-    out = out.replace(/([.!?؟।])(\s+)(?!\s*$)/g, (full, punct: string, space: string, offset: number, source: string) => {
+    // Never treat a `.` inside `...` / `....` as a sentence end (lookaround).
+    out = out.replace(/(?<!\.)([.!?؟।])(?!\.)(\s+)(?!\s*$)/g, (full, punct: string, space: string, offset: number, source: string) => {
       const after = source.slice(offset + full.length);
       if (alreadyHasBreathMarker(after)) return `${punct}${space}`;
       // Questions and section-like beats get a longer hold.
@@ -205,33 +222,50 @@ function applyBreathProsody(text: string, mode: BreathProsodyMode = 'eleven'): s
     out = out.replace(/\[long pause\]\s*\[short pause\]/gi, LONG_PAUSE_TAG);
   } else {
     // Google: `...` = short break, `....` = long break (see toGoogleCloudSsml).
-    out = out.replace(/\s*\.\.\.\.\s*/g, '.... ');
-    out = out.replace(/\s*\.\.\.\s*/g, '... ');
-    // Liberally breathe between sentences for Google (ellipsis → SSML break).
-    out = out.replace(/([.!?؟।])(\s+)(?!\s*$)/g, (full, punct: string, space: string, offset: number, source: string) => {
-      const after = source.slice(offset + full.length);
-      if (alreadyHasBreathMarker(after)) return `${punct}${space}`;
-      if (punct === '?' || punct === '؟') return `${punct} .... `;
-      return `${punct} ... `;
-    });
-    out = out.replace(/([;:])(\s+)(?!\s*$)/g, (full, punct: string, _space: string, offset: number, source: string) => {
-      const after = source.slice(offset + full.length);
-      if (alreadyHasBreathMarker(after)) return `${punct} `;
-      return `${punct} ... `;
-    });
+    // Tokenize ellipsis runs so a short `...` matcher cannot eat inside `....`.
+    out = out.replace(/…{2,}/g, '....');
+    out = out.replace(/…/g, '...');
+    out = out.replace(/\.{4,}/g, '§LONG§');
+    out = out.replace(/\.{3}/g, '§SHORT§');
+    if (!googleAlreadyDone) {
+      // Liberally breathe between sentences — never split ellipsis runs.
+      out = out.replace(/(?<!\.)([.!?؟।])(?!\.)(\s+)(?!\s*$)/g, (full, punct: string, space: string, offset: number, source: string) => {
+        const after = source.slice(offset + full.length);
+        if (/^\s*(?:§(?:LONG|SHORT)§|\[(?:short|long)\s+pause\]|\.{2,}|…)/i.test(after)) {
+          return `${punct}${space}`;
+        }
+        if (punct === '?' || punct === '؟') return `${punct} §LONG§ `;
+        return `${punct} §SHORT§ `;
+      });
+      out = out.replace(/([;:])(\s+)(?!\s*$)/g, (full, punct: string, _space: string, offset: number, source: string) => {
+        const after = source.slice(offset + full.length);
+        if (/^\s*(?:§(?:LONG|SHORT)§|\[(?:short|long)\s+pause\]|\.{2,}|…)/i.test(after)) {
+          return `${punct} `;
+        }
+        return `${punct} §SHORT§ `;
+      });
+    }
+    // Expand tokens with surrounding spaces — never run a short `...` regex over
+    // raw `....` (it can match inside the long hold and leave a stray `.`).
+    out = out.replace(/§LONG§/g, ' .... ').replace(/§SHORT§/g, ' ... ');
+    out = `${restoreTitleAbbreviations(out).replace(/\s+/g, ' ').trim()}${GOOGLE_PROSODY_DONE}`;
+    return out;
   }
 
-  return out.replace(/\s+/g, ' ').trim();
+  return restoreTitleAbbreviations(out).replace(/\s+/g, ' ').trim();
 }
 
 /**
  * Light broadcast prosody for Card B Google Cloud TTS / shared studio prep.
  * Strips expressive cues (Google would speak them literally) and keeps breath pauses.
+ * Idempotent: a second call keeps long `....` holds (done-marker survives cleanSpeakable).
  */
 export function prepSpokenBroadcastProsody(raw: string): string {
+  const alreadyDone = String(raw || '').includes(GOOGLE_PROSODY_DONE);
   const text = cleanSpeakableBayanText(raw);
   if (!text) return '';
-  return applyBreathProsody(text, 'google');
+  // Re-attach the done marker so applyBreathProsody skips sentence re-injection.
+  return applyBreathProsody(alreadyDone ? `${text}${GOOGLE_PROSODY_DONE}` : text, 'google');
 }
 
 function escapeXmlForSsml(raw: string): string {
@@ -246,17 +280,23 @@ function escapeXmlForSsml(raw: string): string {
 /**
  * Convert breath-marked plain speech into Google Cloud Classic SSML.
  * Chirp3-HD rejects SSML — callers must keep plain `text` for Chirp voices.
- * Ellipses / leftover dash glyphs become audible breaks; question marks get a short tail pause.
+ *
+ * Callers (Card A/B Google synth) usually pass text already run through
+ * `prepSpokenBroadcastProsody`. This converter must NOT re-inject sentence
+ * pauses — a second `applyBreathProsody` pass would collapse `....` long holds
+ * and glue dots onto `.` / `?`. Only strip tags + leftover dashes, then map markers.
  */
 export function toGoogleCloudSsml(raw: string): string {
-  const plain = prepSpokenBroadcastProsody(raw);
+  let plain = stripGoogleProsodyDoneMarker(cleanSpeakableBayanText(raw));
+  if (!plain) return '';
+  // Safety net — never leave speakable dash glyphs for Classic voices.
+  plain = plain.replace(/\s*[—–]\s*/g, ' ... ').replace(/\s+-\s+/g, ' ... ');
+  plain = stripGoogleProsodyDoneMarker(plain).replace(/\s+/g, ' ').trim();
   if (!plain) return '';
   let body = escapeXmlForSsml(plain);
   // Long hold first (`....`), then short (`...`) — order matters.
   body = body.replace(/\.\.\.\./g, '<break time="800ms"/>');
   body = body.replace(/\.\.\./g, '<break time="450ms"/>');
-  // Safety net — never leave speakable dash glyphs for Classic voices.
-  body = body.replace(/\s*[—–]\s*/g, ' <break time="280ms"/> ');
   body = body.replace(/\?\s+/g, '?<break time="320ms"/> ');
   body = body.replace(/!\s+/g, '!<break time="220ms"/> ');
   body = body.replace(/\s+/g, ' ').trim();

@@ -6,6 +6,7 @@ import {
   containsUnspeakableBayanMarkup,
   parseBayanDualVoiceScript,
   prepBayanElevenV3Speech,
+  prepSpokenBroadcastProsody,
   toGoogleCloudSsml,
 } from '../src/shared/research/bayanAudio.ts';
 import {
@@ -134,12 +135,20 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(BAYAN_GOOGLE_VOICES.presenter.si.primary, 'si-LK-Standard-A');
     assert.equal(BAYAN_GOOGLE_VOICES.presenter.en.primary, 'en-US-Chirp3-HD-Aoede');
     assert.equal(BAYAN_GOOGLE_VOICES.narrator.en.primary, 'en-US-Chirp3-HD-Charon');
-    const ssml = toGoogleCloudSsml('Pause here... then — ask yourself? Next.');
+    // Chunk path preps once, then toGoogleCloudSsml converts only (no second inject).
+    const prepped = prepSpokenBroadcastProsody('Pause here... then — ask yourself? Next.');
+    const ssml = toGoogleCloudSsml(prepped);
     assert.match(ssml, /^<speak>/);
     assert.match(ssml, /<break time="450ms"\/>/);
     assert.match(ssml, /<break time="800ms"\/>/);
     assert.equal(/[—–]/.test(ssml), false);
     assert.match(ssml, /\?<break time="320ms"\/>/);
+    // Idempotent: second prep must keep long `....` holds (not collapse to short).
+    const again = prepSpokenBroadcastProsody(prepped);
+    assert.match(again, /\.\.\.\./);
+    const ssml2 = toGoogleCloudSsml(again);
+    assert.match(ssml2, /<break time="800ms"\/>/);
+    assert.doesNotMatch(ssml2, /\.{2,}/);
     const voices = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanVoices.ts'),
       'utf8',

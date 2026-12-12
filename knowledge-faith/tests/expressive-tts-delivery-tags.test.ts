@@ -142,6 +142,23 @@ describe('Expressive ElevenLabs delivery tags', () => {
     );
   });
 
+  it('does not insert pauses inside Dr./Mr./Prof./No. abbreviations', () => {
+    const el = prepElevenLabsDeliverySpeech(
+      'Dr. Layla opens the ayah. Prof. Farhan answers. No. 5 is the key verse.',
+      'scholar',
+    );
+    assert.equal(/Dr\.\s*\[short pause\]/i.test(el), false);
+    assert.equal(/Prof\.\s*\[short pause\]/i.test(el), false);
+    assert.equal(/No\.\s*\[short pause\]/i.test(el), false);
+    assert.match(el, /Dr\.\s+Layla/);
+    assert.match(el, /\[short pause\]/);
+    const google = prepSpokenBroadcastProsody(
+      'Dr. Layla opens the ayah. Prof. Farhan answers.',
+    );
+    assert.equal(/Dr\.\s*\.\.\./i.test(google), false);
+    assert.match(google, /Dr\.\s+Layla/);
+  });
+
   it('allows allowlisted tags through speakableTurn and merge helpers', () => {
     assert.equal(
       speakableTurn('[thoughtful] [short pause] Wait. Is that in the ayah itself, or your reading of it?', 'en'),
