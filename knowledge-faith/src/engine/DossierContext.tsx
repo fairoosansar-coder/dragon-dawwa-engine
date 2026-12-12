@@ -454,18 +454,16 @@ export function DossierProvider({ children }: { children: ReactNode }) {
   const pickArabicText = (value?: string | null): string => {
     const text = (value || '').trim();
     if (!text || !/[\u0600-\u06FF]/.test(text)) return '';
-    // Prefer contiguous Arabic runs so mixed English+quote fields are not painted as matn.
-    const arabicRun = text.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿]+/g)
+    const letters = text.replace(/[^\p{L}\p{N}]/gu, '');
+    const arabicLetterCount = (letters.match(/[\u0600-\u06FF]/g) || []).length;
+    const ratio = letters.length ? arabicLetterCount / letters.length : 0;
+    // Predominantly Arabic matn — keep the full field so :, «», ﷺ, etc. do not split the narration.
+    if (ratio >= 0.55) return text;
+    // Mixed English with a quoted Arabic phrase — only keep a substantial Arabic run.
+    const arabicRun = text.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿«»]+/g)
       ?.sort((a, b) => b.length - a.length)[0]
       ?.trim() || '';
-    if (!arabicRun) return '';
-    const letters = text.replace(/[^\p{L}\p{N}]/gu, '');
-    const arabicLetters = (letters.match(/[\u0600-\u06FF]/g) || []).join('');
-    // Require Arabic to dominate the field (or the extracted run to be substantial).
-    if (letters.length > 0 && arabicLetters.length / letters.length < 0.55 && arabicRun.length < 24) {
-      return '';
-    }
-    return arabicRun.length >= 8 ? arabicRun : (arabicLetters.length / Math.max(letters.length, 1) >= 0.7 ? text : '');
+    return arabicRun.length >= 24 ? arabicRun : '';
   };
 
   const dossierPosterPayload: SharePosterPayload | null = useMemo(() => {
