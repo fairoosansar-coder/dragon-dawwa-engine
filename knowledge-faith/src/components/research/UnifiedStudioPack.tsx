@@ -51,6 +51,8 @@ import {
   prepBayanElevenV3Speech,
   type BayanVoiceRole,
 } from '../../shared/research/bayanAudio.ts';
+import type { StudioCueMarker, StudioCueMarkerKind } from '../../shared/research/comparative.ts';
+import { activeHalalCueMarker } from '../../shared/research/halalCueMarkers.ts';
 import {
   actIdForRoundtableChapter,
   islamicBayanSectionsComplete,
@@ -218,6 +220,7 @@ export function UnifiedStudioPack({
     audioBase64: string;
     mimeType: string;
     timings: MixTiming[];
+    cueMarkers: StudioCueMarker[];
     detail: string | null;
     lang: Lang;
   } | null>(null);
@@ -226,6 +229,7 @@ export function UnifiedStudioPack({
     audioBase64: string;
     mimeType: string;
     timings: MixTiming[];
+    cueMarkers: StudioCueMarker[];
     detail: string | null;
     lang: Lang;
   } | null>(null);
@@ -253,6 +257,8 @@ export function UnifiedStudioPack({
     mimeType: string;
   } | null>(null);
   const [podcastFocused, setPodcastFocused] = useState(false);
+  /** Premix cue pulse while continuous mix audio is the owner (timeupdate-driven). */
+  const [mixCuePulse, setMixCuePulse] = useState<StudioCueMarkerKind | null>(null);
   /** Which transport owns audible output — prevents LBL ↔ premix fights. */
   const audioOwnerRef = useRef<'lbl' | 'mix' | null>(null);
   /** Studio analytics: one completed event per card play session at ≥85% *listened* lines. */
@@ -385,6 +391,84 @@ export function UnifiedStudioPack({
   );
   // Gold resonance only while the current spoken chunk carries Arabic (ar-XA).
   const bayanArabicLive = containsArabicScript(bayanChunkText);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!playing || !audio || audioOwnerRef.current !== 'mix') {
+      setMixCuePulse(null);
+      return;
+    }
+    const markers =
+      activeCard === 'bayan'
+        ? bayanMixRef.current?.cueMarkers
+        : roundtablePremixRef.current?.cueMarkers;
+    if (!markers?.length) {
+      setMixCuePulse(null);
+      return;
+    }
+    const onTime = () => {
+      setMixCuePulse(activeHalalCueMarker(markers, audio.currentTime || 0));
+    };
+    onTime();
+    audio.addEventListener('timeupdate', onTime);
+    return () => audio.removeEventListener('timeupdate', onTime);
+  }, [playing, activeCard]);
+
+  /**
+   * Goosebump cue pulse for Astrolabe Mandala / Silk Ribbon.
+   * Prefer server cueMarkers (mix timeline or LBL mapped via speech timings);
+   * fall back to content/act heuristics when markers are not yet available.
+   */
+  const lblCuePulse: StudioCueMarkerKind | null = (() => {
+    if (mixCuePulse && playing && audioOwnerRef.current === 'mix') {
+      return mixCuePulse;
+    }
+    if (bayanLblActive && bayanIsPlaying) {
+      const markers = bayanMixRef.current?.cueMarkers;
+      const timings = bayanMixRef.current?.timings;
+      if (markers?.length && timings?.length) {
+        const srcIdx = Math.max(0, lineTts.currentSourceIndex ?? activeTurn);
+        const timing =
+          timings.find(t => t.segmentId && bayanSegments[srcIdx]?.id === t.segmentId)
+          || timings[Math.min(srcIdx, timings.length - 1)];
+        if (timing) {
+          const fromMarkers = activeHalalCueMarker(
+            markers,
+            timing.offsetSec + Math.min(0.35, timing.durationSec * 0.25),
+          );
+          if (fromMarkers) return fromMarkers;
+        }
+      }
+      if (bayanArabicLive) return 'arabic_recitation';
+      if (bayanActiveSeg?.movementId === 'naseehah') return 'dua';
+      if (bayanActiveSeg?.movementId === 'hikmah') return 'climax';
+      if (bayanActiveSeg?.movementId === 'opening' || bayanSpeechIndex <= 0) return 'hook';
+      return null;
+    }
+    if (rtLblActive && roundtableIsPlaying) {
+      const markers = roundtablePremixRef.current?.cueMarkers;
+      const timings = roundtablePremixRef.current?.timings;
+      const turnIdx = Math.max(0, activeTurn);
+      if (markers?.length && timings?.length) {
+        const timing = timings[Math.min(turnIdx, timings.length - 1)];
+        if (timing) {
+          const fromMarkers = activeHalalCueMarker(
+            markers,
+            timing.offsetSec + Math.min(0.35, timing.durationSec * 0.25),
+          );
+          if (fromMarkers) return fromMarkers;
+        }
+      }
+      const turn = roundtableTurns[turnIdx] || roundtableTurns[0];
+      if (turn && containsArabicScript(turn.text)) return 'arabic_recitation';
+      const act = turn?.actId || actIdForRoundtableChapter(turn?.chapter);
+      if (act === 'closing') return 'dua';
+      if (act === 'common_seat') return 'climax';
+      if (act === 'opening_scene' || act === 'tradition_seat') return 'hook';
+      return null;
+    }
+    return null;
+  })();
   const bayanChapterPills = useMemo(
     () =>
       (['opening', 'anchor', 'hikmah', 'naseehah'] as const).map(id => ({
@@ -643,6 +727,7 @@ export function UnifiedStudioPack({
             ...t,
             lineId: t.lineId,
           })),
+          cueMarkers: Array.isArray(mix.cueMarkers) ? mix.cueMarkers : [],
           detail: mix.detail || null,
           lang,
         };
@@ -731,6 +816,7 @@ export function UnifiedStudioPack({
       audioBase64: mix.audioBase64 as string,
       mimeType: (mix.mimeType || 'audio/mpeg') as string,
       timings: (mix.speechTimings || []).map((t: MixTiming) => t) as MixTiming[],
+      cueMarkers: (Array.isArray(mix.cueMarkers) ? mix.cueMarkers : []) as StudioCueMarker[],
       detail: (mix.detail || null) as string | null,
       lang: requestLang,
     };
@@ -814,6 +900,7 @@ export function UnifiedStudioPack({
       audioBase64: mix.audioBase64 as string,
       mimeType: (mix.mimeType || 'audio/mpeg') as string,
       timings,
+      cueMarkers: (Array.isArray(mix.cueMarkers) ? mix.cueMarkers : []) as StudioCueMarker[],
       detail: (mix.detail || null) as string | null,
       lang: requestLang,
     };
@@ -1402,6 +1489,7 @@ export function UnifiedStudioPack({
                   orbState={roundtableOrbState}
                   liveLevels={false}
                   isPlaying={stagePlaying}
+                  cuePulse={lblCuePulse}
                   chapterPills={chapterPills}
                   activeChapterId={activeRoundtableChapterId}
                   onChapterSeek={turnIndex => {
@@ -1684,6 +1772,7 @@ export function UnifiedStudioPack({
                         mode="mandala"
                         active={bayanIsPlaying || bayanOrbState === 'speaking'}
                         gold={bayanArabicLive && bayanIsPlaying}
+                        cuePulse={lblCuePulse}
                         testId="bayan-astrolabe-mandala"
                       />
                     </div>
@@ -1748,6 +1837,7 @@ export function UnifiedStudioPack({
                           : bayanSegments.length
                       }
                       isPlaying={bayanIsPlaying}
+                      cuePulse={lblCuePulse}
                       onSeekIndex={index => {
                         // Timeline scrubber follows LBL speech chunks while session is live.
                         if (

@@ -87,6 +87,7 @@ export async function buildMeditativeBayanPackage(input: {
         headingChimeDb: -15,
         speechTimings: [],
         cuesUsed: [],
+        cueMarkers: [],
         detail: 'No speakable Bayan segments.',
       },
     };
@@ -167,6 +168,7 @@ export async function buildMeditativeBayanPackage(input: {
         headingChimeDb: -15,
         speechTimings: [],
         cuesUsed: [],
+        cueMarkers: [],
         detail: 'No speakable Bayan clips after normalize/split.',
       },
     };
@@ -245,6 +247,7 @@ export async function buildMeditativeBayanPackage(input: {
     movementId: r.job.movementId,
     audioBase64: r.audioBase64,
     mimeType: r.mimeType,
+    kind: r.job.kind,
   }));
   const mixSegments: BayanScriptSegment[] = synthResults.map(r => ({
     id: r.job.segmentId,

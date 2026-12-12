@@ -16,9 +16,20 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
+import type {
+  ComparativeStudioCue,
+  StudioCueMarker,
+} from '../../shared/research/comparative.ts';
 import { persistRoot } from '../persist.ts';
 import { generateStudioSound } from './elevenlabsSound.ts';
+import {
+  buildClimaxPadVolumeExpression,
+  buildHalalCueMarkers,
+  buildReverenceVolumeExpression,
+  ensureHalalStem,
+  type HalalStemId,
+  type ReverenceWindow,
+} from './halalSoundDesign.ts';
 import {
   MIX_SAMPLE_RATE as SAMPLE_RATE,
   type MixFailCode,
@@ -36,12 +47,15 @@ export interface MixSpeechClip {
   speaker: string;
   audioBase64: string;
   mimeType?: string;
+  /** ar-XA revelation clip — triggers reverence duck + masjid aura. */
+  kind?: 'arabic' | 'vernacular';
 }
 
 export interface MixSpeechTiming {
   lineId: string;
   offsetSec: number;
   durationSec: number;
+  kind?: 'arabic' | 'vernacular';
 }
 
 export interface ComparativeMixReport {
@@ -54,6 +68,8 @@ export interface ComparativeMixReport {
   cuesUsed: Array<{ id: string; type: string; engine: string; cached: boolean }>;
   /** Measured speech clip offsets/durations for accurate transcript highlighting. */
   speechTimings: MixSpeechTiming[];
+  /** Hook / arabic_recitation / climax / dua markers for UI visualizers. */
+  cueMarkers: StudioCueMarker[];
   detail: string;
   /** Machine-readable reason when ok=false (UI / ops). */
   failCode?: MixFailCode;
@@ -62,6 +78,27 @@ export interface ComparativeMixReport {
    * the extended bed length in seconds (≈ speechDuration).
    */
   fullBedExtendedSec?: number;
+}
+
+/**
+ * Map goosebump cue ids onto cached named stems when present.
+ * Only Roundtable `seven:*` cues (and explicit goosebump ids) — never comparative
+ * `cue:music:opening-hum` / `cue:sfx:opening-chime`, which keep their own prompts.
+ */
+function resolveHalalStemIdFromCue(cueId: string): HalalStemId | null {
+  const id = String(cueId || '');
+  if (id.startsWith('cue:')) return null;
+  if (id.includes('podcast_hook_pulse')) return 'podcast_hook_pulse';
+  if (id.includes('seven:sfx:opening-chime')) return 'podcast_hook_pulse';
+  if (id.includes('podcast_transition_whoosh')) return 'podcast_transition_whoosh';
+  if (id.includes('arabic_revelation_aura')) return 'arabic_revelation_aura';
+  if (id.includes('seven:music:opening-hum') || id.includes('bayan_vocal_pad')) {
+    return 'bayan_vocal_pad_loop';
+  }
+  if (id.includes('seven:music:closing-hum') || id.includes('bayan_climax_choir')) {
+    return 'bayan_climax_choir_swell';
+  }
+  return null;
 }
 
 /** Keep cue filenames inside the work dir — never interpolate raw client ids. */
@@ -350,6 +387,7 @@ export async function mixComparativeEpisode(input: {
     gapMs,
     cuesUsed,
     speechTimings: [],
+    cueMarkers: [],
     detail,
     failCode: 'UNKNOWN',
     ...extras,
@@ -443,6 +481,7 @@ export async function mixComparativeEpisode(input: {
         lineId: clip.lineId,
         offsetSec: cursorSec,
         durationSec: dur,
+        kind: clip.kind === 'arabic' ? 'arabic' : 'vernacular',
       });
       cursorSec += dur + gapMs / 1000;
       speechWavs.push(speechClip);
@@ -552,34 +591,55 @@ export async function mixComparativeEpisode(input: {
     let fullBedExtendedSec: number | undefined;
     const placed: PlacedCue[] = [];
     const cueList = input.cues ?? [];
+    const arabicWindows: ReverenceWindow[] = speechTimings
+      .filter(t => t.kind === 'arabic')
+      .map(t => ({ startSec: t.offsetSec, endSec: t.offsetSec + t.durationSec }));
+
     for (let cueIdx = 0; cueIdx < cueList.length; cueIdx++) {
       const cue = cueList[cueIdx]!;
       if (cue.type === 'pause') continue;
-      const generated = await generateStudioSound({
-        kind: cue.type === 'music' ? 'music' : 'sfx',
-        prompt: cue.prompt,
-        durationSeconds: cue.durationSeconds,
-        signal: input.signal,
-      });
+      const stemId = resolveHalalStemIdFromCue(cue.id);
+      let audioBase64: string;
+      let mimeType: string;
+      let engine: string;
+      let cached: boolean;
+      if (stemId) {
+        const stem = await ensureHalalStem(stemId, { signal: input.signal });
+        audioBase64 = stem.audioBase64;
+        mimeType = stem.mimeType;
+        engine = stem.engine;
+        cached = stem.cached;
+      } else {
+        const generated = await generateStudioSound({
+          kind: cue.type === 'music' ? 'music' : 'sfx',
+          prompt: cue.prompt,
+          durationSeconds: cue.durationSeconds,
+          signal: input.signal,
+        });
+        audioBase64 = generated.audioBase64;
+        mimeType = generated.mimeType;
+        engine = generated.engine;
+        cached = generated.cached;
+      }
       cuesUsed.push({
         id: cue.id,
         type: cue.type,
-        engine: generated.engine,
-        cached: generated.cached,
+        engine,
+        cached,
       });
       const fileToken = safeCueFileToken(cue.id, cueIdx);
-      const rawExt = generated.mimeType.includes('wav') ? 'wav' : 'mp3';
+      const rawExt = mimeType.includes('wav') ? 'wav' : 'mp3';
       const raw = path.join(work, `cue-raw-${fileToken}.${rawExt}`);
       const wav = path.join(work, `cue-${fileToken}.wav`);
-      writeB64(raw, generated.audioBase64);
+      writeB64(raw, audioBase64);
       if (!(await toPcmWav(raw, wav))) continue;
       let cueDur = (await runFfprobeDurationSeconds(wav)) || cue.durationSeconds || 3;
       const seedDur = cueDur;
       const fullBed = isFullEpisodeBed(cue);
       let placedFile = wav;
 
-      if (fullBed && speechDuration > cueDur + 0.25) {
-        // Loop seed bed across the full speech timeline (radio continuity under every turn).
+      if (fullBed && Math.abs(speechDuration - cueDur) > 0.08) {
+        // Fit seed bed to the full speech timeline (loop when short; trim when longer).
         const bedFull = path.join(work, `cue-bed-full-${fileToken}.wav`);
         const bedExtend = await runFfmpeg([
           '-stream_loop',
@@ -601,9 +661,11 @@ export async function mixComparativeEpisode(input: {
           cueDur = speechDuration;
           fullBedExtendedSec = speechDuration;
           console.info(
-            `[studio-mix] full-bed loop seven:music:opening-hum seed=${seedDur.toFixed(2)}s → ${speechDuration.toFixed(2)}s`,
+            `[studio-mix] full-bed fit seven:music:opening-hum seed=${seedDur.toFixed(2)}s → ${speechDuration.toFixed(2)}s`,
           );
         }
+      } else if (fullBed) {
+        fullBedExtendedSec = cueDur;
       }
 
       let delaySec = 0;
@@ -678,7 +740,7 @@ export async function mixComparativeEpisode(input: {
       if (cue.fullBed) {
         // Episode-length fade so bed never cuts mid-speech (radio channel under dialogue).
         const fadeIn = Math.min(3.5, Math.max(1.2, cue.durationSec * 0.04));
-        let fadeOut = Math.min(4, Math.max(1.5, cue.durationSec * 0.05));
+        let fadeOut = Math.min(2.5, Math.max(1.5, cue.durationSec * 0.05));
         let fadeOutStart = Math.max(fadeIn + 0.1, cue.durationSec - fadeOut);
         // Hand off into closing-hum: start ducking ~0.6s before the outro swell.
         if (
@@ -686,24 +748,63 @@ export async function mixComparativeEpisode(input: {
           && closingHumDelaySec > fadeIn + 0.8
           && closingHumDelaySec < cue.durationSec - 0.4
         ) {
-          fadeOut = Math.min(2.8, Math.max(1.6, (closingHum?.durationSec ?? 4) * 0.55));
+          fadeOut = Math.min(2.5, Math.max(1.6, (closingHum?.durationSec ?? 4) * 0.55));
           fadeOutStart = Math.max(fadeIn + 0.1, closingHumDelaySec - 0.6);
           // Keep fade inside the bed timeline if the outro sits near the end.
           if (fadeOutStart + fadeOut > cue.durationSec) {
             fadeOut = Math.max(0.8, cue.durationSec - fadeOutStart);
           }
         }
+        // Qur'an/Hadith reverence wins over opening hook duck (−3 dB / first 8s).
+        // Hook level is the *outside* expression so Arabic windows still reach −48 dB.
+        const hookDuck = Math.pow(10, (bedDb - 3) / 20).toFixed(6);
+        const bedLin = Math.pow(10, bedDb / 20).toFixed(6);
+        const outsideHook = `if(lt(t\\,8)\\,${hookDuck}\\,${bedLin})`;
+        const reverenceExpr = buildReverenceVolumeExpression(
+          arabicWindows,
+          bedDb,
+          -48,
+          0.4,
+          0.5,
+          outsideHook,
+        );
+        const climax = buildClimaxPadVolumeExpression(cue.durationSec, 0, 4.5, 2.5, 0.15);
         filterParts.push(
-          `[${inputIdx}:a]volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)}[${label}]`,
+          `[${inputIdx}:a]volume='${reverenceExpr}':eval=frame,volume='${climax.expr}':eval=frame,afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)}[${label}]`,
         );
       } else {
-        // Fade the dry cue first, then adelay — so fades apply to audible audio, not silence.
-        const fadeIn = Math.min(0.8, Math.max(0.2, cue.durationSec * 0.15));
-        const fadeOut = Math.min(1.5, Math.max(0.4, cue.durationSec * 0.25));
-        const fadeOutStart = Math.max(fadeIn + 0.1, cue.durationSec - fadeOut);
-        filterParts.push(
-          `[${inputIdx}:a]volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs}[${label}]`,
-        );
+        // Closing choir / outro: trim to placed duration so a 6s stem cannot overrun the episode.
+        const isClosingChoir =
+          cue.type === 'music'
+          && (cue.id.includes('seven:music:closing-hum') || cue.id.includes('bayan_climax'));
+        const isAura = cue.id.includes('arabic_revelation_aura');
+        const playDur = isClosingChoir
+          ? Math.min(cue.durationSec, Math.max(0.4, speechDuration - cue.delayMs / 1000))
+          : cue.durationSec;
+        const fadeIn = Math.min(0.8, Math.max(0.2, playDur * 0.15));
+        const fadeOut = Math.min(1.5, Math.max(0.4, playDur * 0.25));
+        const fadeOutStart = Math.max(fadeIn + 0.1, playDur - fadeOut);
+        const trimPrefix = isClosingChoir && playDur + 0.05 < cue.durationSec
+          ? `atrim=0:${playDur.toFixed(3)},asetpts=PTS-STARTPTS,`
+          : '';
+        // Duck non-aura beds/hook under Arabic (adelay keeps t on the episode timeline).
+        const shouldReverenceDuck =
+          !isAura
+          && (cue.type === 'music' || cue.id.includes('podcast_hook_pulse'));
+        const cueBedDb = 20 * Math.log10(Math.max(1e-6, cue.volume));
+        const cueVolExpr = shouldReverenceDuck
+          ? buildReverenceVolumeExpression(arabicWindows, cueBedDb, -48, 0.4, 0.5)
+          : cue.volume.toFixed(6);
+        // Fade dry cue, adelay onto the episode timeline, then reverence-duck by wall-clock t.
+        if (shouldReverenceDuck) {
+          filterParts.push(
+            `[${inputIdx}:a]${trimPrefix}afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs},volume='${cueVolExpr}':eval=frame[${label}]`,
+          );
+        } else {
+          filterParts.push(
+            `[${inputIdx}:a]${trimPrefix}volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs}[${label}]`,
+          );
+        }
       }
       mixLabels.push(`[${label}]`);
     }
@@ -730,6 +831,21 @@ export async function mixComparativeEpisode(input: {
       ? ` Soft-skipped clip(s) ${skippedClips.join(',')}.`
       : '';
 
+    const duaCue = cueList.find(c => c.actId === 'closing' && c.type === 'music');
+    const duaOffset =
+      typeof closingHumDelaySec === 'number'
+        ? closingHumDelaySec
+        : (duaCue && lineIdToOffset.has(duaCue.beforeLineId || '')
+          ? lineIdToOffset.get(duaCue.beforeLineId || '')
+          : speechDuration * 0.9);
+    const cueMarkers = buildHalalCueMarkers({
+      totalDurationSec: speechDuration,
+      hookDurationSec: 8,
+      arabicWindows,
+      duaOffsetSec: typeof duaOffset === 'number' ? duaOffset : null,
+      duaDurationSec: 4,
+    });
+
     if (mix.code !== 0 || !existsSync(mastered)) {
       const wav = readFileSync(speechForMix);
       return {
@@ -741,6 +857,7 @@ export async function mixComparativeEpisode(input: {
         gapMs,
         cuesUsed,
         speechTimings,
+        cueMarkers,
         detail: `Master encode skipped; returned ${loudness.filter}-normalized speech concat.${skipNote} ${mix.stderr.slice(0, 160)}`,
       };
     }
@@ -759,8 +876,9 @@ export async function mixComparativeEpisode(input: {
       gapMs,
       cuesUsed,
       speechTimings,
+      cueMarkers,
       fullBedExtendedSec,
-      detail: `Mixed ${speechWavs.length}/${input.clips.length} speech clip(s) with ${cuesUsed.length} cue(s); loudness=${loudness.filter} target ${loudnessTargetLufs} LUFS.${skipNote}${bedNote}`,
+      detail: `Mixed ${speechWavs.length}/${input.clips.length} speech clip(s) with ${cuesUsed.length} cue(s); loudness=${loudness.filter} target ${loudnessTargetLufs} LUFS; markers=${cueMarkers.map(m => m.id).join(',')}.${skipNote}${bedNote}`,
     };
   } finally {
     cleanupWork(work);

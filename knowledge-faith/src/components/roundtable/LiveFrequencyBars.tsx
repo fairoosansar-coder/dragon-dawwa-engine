@@ -1,3 +1,4 @@
+import type { StudioCueMarkerKind } from '../../shared/research/comparative.ts';
 import { StudioAcousticVisualizer } from './StudioAcousticVisualizer.tsx';
 
 /**
@@ -8,6 +9,7 @@ export function LiveFrequencyBars({
   active,
   barCount: _barCount = 32,
   gold = false,
+  cuePulse = null,
   className = '',
   testId = 'live-frequency-bars',
 }: {
@@ -15,6 +17,8 @@ export function LiveFrequencyBars({
   barCount?: number;
   /** Gold resonance for ar-XA / Arabic scripture segments. */
   gold?: boolean;
+  /** Goosebump cue pulse for Harmonic Silk Ribbon. */
+  cuePulse?: StudioCueMarkerKind | null;
   className?: string;
   testId?: string;
 }) {
@@ -23,6 +27,7 @@ export function LiveFrequencyBars({
       mode="ribbon"
       active={active}
       gold={gold}
+      cuePulse={cuePulse}
       className={className}
       testId={testId}
     />

@@ -62,7 +62,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / model / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v17-pause-tags-no-dashes';
+const PREMIX_CACHE_VERSION = 'rt-premix-v18-halal-goosebump-stems';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -290,6 +290,7 @@ async function buildClassicRoundtablePremixUncached(input: {
         gapMs: 280,
         cuesUsed: [],
         speechTimings: [],
+        cueMarkers: [],
         detail: 'No roundtable speech clips to synthesize.',
         failCode: 'NO_SPEECH',
       },
@@ -338,6 +339,7 @@ async function buildClassicRoundtablePremixUncached(input: {
               audioBase64: arabic.audioBase64,
               mimeType: arabic.mimeType,
               provider: arabic.provider,
+              kind: 'arabic' as const,
             };
           }
           // Fall through to seat voice if ar-XA is unavailable.
@@ -356,6 +358,7 @@ async function buildClassicRoundtablePremixUncached(input: {
           audioBase64: voice.audioBase64,
           mimeType: voice.mimeType,
           provider: voice.provider,
+          kind: job.kind,
         };
       },
     );

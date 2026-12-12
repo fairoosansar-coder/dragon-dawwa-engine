@@ -53,7 +53,9 @@ describe('7-agent documentary studio cues', () => {
     const cues = buildGuaranteedSevenAgentStudioCues(turns);
     assert.ok(cues.length >= 5);
     assert.ok(cues.some(c => c.type === 'music' && /vocal|duff/i.test(c.prompt)));
-    assert.ok(cues.some(c => c.id.includes('opening-chime')));
+    assert.ok(cues.some(c => c.id.includes('podcast_hook_pulse') || c.id.includes('opening-chime')));
+    assert.ok(cues.some(c => c.id.includes('podcast_transition_whoosh') || c.id.includes('transition-')));
+    assert.ok(cues.some(c => c.id.includes('arabic_revelation_aura')));
     assert.ok(cues.some(c => c.id.includes('closing-hum')));
     assert.ok(cues.every(c => !/violin|guitar|piano|flute|saxophone|trumpet/i.test(c.prompt)));
     // Cue prompts must never be concatenated into spoken turn text.
@@ -78,7 +80,7 @@ describe('7-agent documentary studio cues', () => {
     const first = buildGuaranteedSevenAgentStudioCues(turns);
     const second = buildGuaranteedSevenAgentStudioCues(turns, first);
     assert.equal(
-      second.filter(c => c.id.includes('opening-chime')).length,
+      second.filter(c => c.id.includes('podcast_hook_pulse') || c.id.includes('opening-chime')).length,
       1,
     );
   });
@@ -125,8 +127,8 @@ describe('7-agent documentary studio cues', () => {
       },
     ]);
     const cues = buildGuaranteedSevenAgentStudioCues(turns);
-    assert.ok(cues.some(c => c.id.includes('transition-fiqh')));
-    assert.ok(cues.some(c => c.id.includes('transition-modern')));
+    assert.ok(cues.some(c => c.id.includes('transition-fiqh') || c.id.includes('whoosh:fiqh')));
+    assert.ok(cues.some(c => c.id.includes('transition-modern') || c.id.includes('whoosh:modern')));
     const guest = turns.find(t => /tariq/i.test(t.speaker));
     assert.equal(guest?.chapter, 'Scriptural Evidence & Cross-Exam');
   });
