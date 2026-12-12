@@ -4,8 +4,10 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  agentTimelineCardIconKind,
   asymptoticProgressPercent,
   formatElapsedClock,
+  resolveActiveStageIndex,
 } from '../src/components/research/SevenAgentCountdownCard.tsx';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -57,5 +59,39 @@ describe('seven-agent real-time progress timeline', () => {
     assert.match(desk, /comparativeResult\?\.asyncStage/);
     assert.match(desk, /job\.progress\?\.step/);
     assert.match(desk, /composing/);
+  });
+
+  it('shows a checkmark on green-complete / holding cards, spinner only while active', () => {
+    assert.equal(agentTimelineCardIconKind('completed'), 'check');
+    assert.equal(agentTimelineCardIconKind('holding'), 'check');
+    assert.equal(agentTimelineCardIconKind('active'), 'spinner');
+    assert.equal(agentTimelineCardIconKind('pending'), 'role');
+    assert.match(countdown, /agentTimelineCardIconKind/);
+    assert.match(countdown, /agent-timeline-complete-check/);
+    assert.match(countdown, /if \(raw >= 100\) return 100/);
+    // Holding must not keep the searching-circle spinner once the card is green-complete.
+    assert.equal(countdown.includes('isCurrent || isHolding ? (\n                        <AudioLoadingSpinner'), false);
+    assert.match(
+      countdown,
+      /iconKind === 'check' \?[\s\S]*?agent-timeline-complete-check[\s\S]*?iconKind === 'spinner' \?[\s\S]*?AudioLoadingSpinner/,
+    );
+  });
+
+  it('keeps Stage 7 when every phase is completed but the job is still running', () => {
+    const allCompleted = Array.from({ length: 7 }, () => ({ status: 'completed' as const }));
+    assert.equal(resolveActiveStageIndex(allCompleted, false), 6);
+    assert.equal(resolveActiveStageIndex(allCompleted, true), 6);
+
+    const midRun = [
+      { status: 'completed' as const },
+      { status: 'completed' as const },
+      { status: 'holding' as const },
+      { status: 'active' as const },
+      { status: 'pending' as const },
+      { status: 'pending' as const },
+      { status: 'pending' as const },
+    ];
+    assert.equal(resolveActiveStageIndex(midRun, false), 3);
+    assert.match(countdown, /resolveActiveStageIndex/);
   });
 });

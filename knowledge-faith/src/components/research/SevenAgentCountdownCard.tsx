@@ -386,7 +386,9 @@ function phaseProgress(elapsedSeconds: number, start: number, duration: number, 
   if (complete) return 100;
   if (elapsedSeconds <= start) return 0;
   const raw = ((elapsedSeconds - start) / Math.max(1, duration)) * 100;
-  // Soft cap under 100 so incomplete phases never look frozen-done before backend resolves.
+  // Phase window finished → mark this agent card complete (checkmark), even if the job is still running.
+  if (raw >= 100) return 100;
+  // Soft cap under 100 while the phase is still climbing so mid-run cards don't look frozen-done.
   return Math.min(97, Math.max(0, Math.round(raw)));
 }
 
@@ -412,6 +414,33 @@ export type AgentTimelineState = {
   status: AgentTimelineStatus;
   microStatus: string;
 };
+
+/** Card chrome icon: checkmark once green-complete; spinner only while actively searching. */
+export function agentTimelineCardIconKind(
+  status: AgentTimelineStatus,
+): 'check' | 'spinner' | 'role' {
+  if (status === 'completed' || status === 'holding') return 'check';
+  if (status === 'active') return 'spinner';
+  return 'role';
+}
+
+/** Prefer the latest live card; if every phase is done but the job is not, keep the latest completed stage. */
+export function resolveActiveStageIndex(
+  timeline: ReadonlyArray<Pick<AgentTimelineState, 'status'>>,
+  complete: boolean,
+): number {
+  if (complete) return Math.max(0, timeline.length - 1);
+  let latestLive = -1;
+  let latestCompleted = -1;
+  for (let i = 0; i < timeline.length; i += 1) {
+    const status = timeline[i]?.status;
+    if (status === 'active' || status === 'holding') latestLive = i;
+    else if (status === 'completed') latestCompleted = i;
+  }
+  if (latestLive >= 0) return latestLive;
+  if (latestCompleted >= 0) return latestCompleted;
+  return 0;
+}
 
 function resolveBannerStage(
   elapsedSeconds: number,
@@ -546,15 +575,7 @@ export function useResearchCountdown(
 
   // Proportional stage index from the staggered timeline (prefer the latest active/holding card).
   const timeline = buildAgentTimeline(elapsedSeconds, complete, 'en');
-  let activeStageIndex = 0;
-  if (complete) {
-    activeStageIndex = 6;
-  } else {
-    for (let i = 0; i < timeline.length; i += 1) {
-      const status = timeline[i]?.status;
-      if (status === 'active' || status === 'holding') activeStageIndex = i;
-    }
-  }
+  const activeStageIndex = resolveActiveStageIndex(timeline, complete);
 
   return {
     /** @deprecated Prefer elapsedSeconds / elapsedLabel — remaining countdown was the freeze bug. */
@@ -921,8 +942,12 @@ export function SevenAgentCountdownCard({
                       >
                         {!applicable ? (
                           <span className="text-[10px] font-extrabold">—</span>
-                        ) : isCompleted ? (
-                          <Check className="h-3.5 w-3.5" aria-hidden />
+                        ) : isCompleted || isHolding ? (
+                          <Check
+                            data-testid="agent-timeline-complete-check"
+                            className="h-3.5 w-3.5"
+                            aria-hidden
+                          />
                         ) : isCurrent ? (
                           <AudioLoadingSpinner size={14} />
                         ) : (
@@ -975,6 +1000,7 @@ export function SevenAgentCountdownCard({
               const isCompleted = status === 'completed';
               const isCurrent = status === 'active';
               const isHolding = status === 'holding';
+              const iconKind = agentTimelineCardIconKind(status);
 
               return (
                 <div
@@ -1017,9 +1043,13 @@ export function SevenAgentCountdownCard({
                       }}
                       className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-bold"
                     >
-                      {isCompleted ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden />
-                      ) : isCurrent || isHolding ? (
+                      {iconKind === 'check' ? (
+                        <Check
+                          data-testid="agent-timeline-complete-check"
+                          className="h-3.5 w-3.5"
+                          aria-hidden
+                        />
+                      ) : iconKind === 'spinner' ? (
                         <AudioLoadingSpinner size={14} />
                       ) : (
                         <Icon className="h-3.5 w-3.5" aria-hidden />
