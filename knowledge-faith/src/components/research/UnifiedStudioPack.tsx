@@ -1854,22 +1854,39 @@ export function UnifiedStudioPack({
                       isPlaying={bayanIsPlaying}
                       cuePulse={lblCuePulse}
                       onSeekIndex={index => {
-                        // Timeline scrubber follows LBL speech chunks while session is live.
+                        // Timeline emits global member-line indices (line perception).
+                        // Map member → containing TTS batch before jumpToLine.
                         if (
                           bayanLblActive
                           && lineTts.sessionId === bayanSessionId
                           && bayanSpeechLines.length > 0
                         ) {
-                          const lineIdx = Math.max(
+                          const memberIdx = Math.max(
                             0,
-                            Math.min(index, bayanSpeechLines.length - 1),
+                            Math.min(
+                              index,
+                              Math.max(0, (bayanMemberCount || 1) - 1),
+                            ),
                           );
                           claimLblOwnership(bayanSessionId, { resume: true });
-                          // Restore badge from the chunk's source segment (same as chapter seek).
-                          // claimLblOwnership(resume) alone used to stick "narrator" when
-                          // currentSourceIndex does not change within a movement.
+                          // Resolve batch + member source for chapter/speaker badges.
+                          let remaining = memberIdx;
+                          let batchIdx = 0;
+                          let memberInBatch = 0;
+                          const members = lineTts.batchMembers ?? [];
+                          for (let i = 0; i < members.length; i++) {
+                            const count = members[i]?.length || 0;
+                            if (remaining < count) {
+                              batchIdx = i;
+                              memberInBatch = remaining;
+                              break;
+                            }
+                            remaining -= count;
+                            batchIdx = i;
+                          }
                           const sourceIdx =
-                            lineTts.lineSourceIndices?.[lineIdx]
+                            lineTts.batchMemberSourceIndices?.[batchIdx]?.[memberInBatch]
+                            ?? lineTts.lineSourceIndices?.[batchIdx]
                             ?? lineTts.currentSourceIndex;
                           const seg =
                             sourceIdx >= 0 ? bayanSegments[sourceIdx] : undefined;
@@ -1880,7 +1897,7 @@ export function UnifiedStudioPack({
                             );
                             setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
                           }
-                          void lineTts.jumpToLine(lineIdx);
+                          void lineTts.jumpToMemberLine(memberIdx);
                           return;
                         }
                         void requestMix('bayan', index, { chapterSeek: true });

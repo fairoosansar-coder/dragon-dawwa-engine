@@ -546,6 +546,7 @@ export async function mixComparativeEpisode(input: {
       if (variableTurnGaps) {
         speechGapAfterMs[i] = resolveTurnGapMs({
           prevKind: prev.kind,
+          nextKind: next.kind,
           prevSpeaker: prev.speaker,
           nextSpeaker: next.speaker,
         });

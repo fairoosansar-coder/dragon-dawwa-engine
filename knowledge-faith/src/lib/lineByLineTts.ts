@@ -766,6 +766,28 @@ export class LineByLineTtsController {
     await this.playLineAtIndex(index, token);
   }
 
+  /**
+   * Map a global member-sentence index (teleprompter "Line X of Y") onto its
+   * containing TTS batch, then jump. In-batch offsets are honored via playback
+   * progress once the batch audio starts (proportional / timestamp fractions).
+   */
+  async jumpToMemberLine(globalMemberIndex: number): Promise<void> {
+    if (!this.state.sessionId || globalMemberIndex < 0) return;
+    let remaining = globalMemberIndex;
+    for (let batchIdx = 0; batchIdx < this.state.batchMembers.length; batchIdx++) {
+      const count = this.state.batchMembers[batchIdx]?.length || 0;
+      if (remaining < count) {
+        await this.jumpToLine(batchIdx);
+        return;
+      }
+      remaining -= count;
+    }
+    // Past the end → last batch.
+    if (this.state.lines.length > 0) {
+      await this.jumpToLine(this.state.lines.length - 1);
+    }
+  }
+
   /** Jump to the first speech chunk of an original caller item (paragraph / lesson / turn). */
   async jumpToSource(sourceIndex: number): Promise<void> {
     if (!this.state.sessionId) return;
@@ -917,6 +939,7 @@ export function useLineByLineTts(sessionPrefix?: string) {
     stop: () => sharedLineTts.stop(),
     setSpeed: (speed: HadithPlaybackSpeed) => sharedLineTts.setSpeed(speed),
     jumpToLine: (idx: number) => sharedLineTts.jumpToLine(idx),
+    jumpToMemberLine: (memberIdx: number) => sharedLineTts.jumpToMemberLine(memberIdx),
     jumpToSource: (sourceIdx: number) => sharedLineTts.jumpToSource(sourceIdx),
   };
 }

@@ -7,6 +7,8 @@ import {
   resolveTurnGapMs,
   splitIntoSentenceAtoms,
   TURN_GAP_AFTER_QURAN_MS,
+  TURN_GAP_BEFORE_QURAN_MS,
+  TURN_GAP_QURAN_TARTEEL_POST_MS,
   TURN_GAP_SAME_SPEAKER_MS,
   TURN_GAP_SPEAKER_CHANGE_MS,
   TTS_BATCH_MAX_SENTENCES,
@@ -95,6 +97,17 @@ test('detectTtsLangKind and turn gaps match Card B schedule', () => {
   assert.equal(TURN_GAP_SAME_SPEAKER_MS, 180);
   assert.equal(TURN_GAP_SPEAKER_CHANGE_MS, 320);
   assert.equal(TURN_GAP_AFTER_QURAN_MS, 500);
+  assert.equal(
+    resolveTurnGapMs({
+      prevKind: 'vernacular',
+      nextKind: 'arabic',
+      prevSpeaker: 'A',
+      nextSpeaker: 'A',
+    }),
+    TURN_GAP_BEFORE_QURAN_MS,
+  );
+  assert.equal(TURN_GAP_BEFORE_QURAN_MS, 450);
+  assert.equal(TURN_GAP_QURAN_TARTEEL_POST_MS, 650);
 });
 
 test('computeProportionalEndFractions is monotonic and ends at 1', () => {
@@ -252,4 +265,29 @@ test('jumpToSource finds a named-speaker turn folded into an earlier batch', asy
   await controller.jumpToSource(2);
   await new Promise(r => setTimeout(r, 15));
   assert.equal(controller.getSnapshot().currentIndex, 0);
+});
+
+test('jumpToMemberLine maps global member index onto containing batch', async () => {
+  const controller = new LineByLineTtsController({
+    fetchLineAudio: async () => 'blob:mock',
+    playAudioLine: async (_id, _src, onStarted) => {
+      onStarted();
+    },
+    pauseCurrent: () => {},
+    stopCurrent: () => {},
+  });
+  await controller.startSession({
+    sessionId: 'seek-member',
+    lines: [
+      'One. Two. Three. Four.',
+      'Five. Six. Seven. Eight.',
+      'Nine alone.',
+    ],
+    lang: 'en',
+  });
+  await new Promise(r => setTimeout(r, 15));
+  // Expand → sentences → batches of ≤4. Member 5 should land in batch 1.
+  await controller.jumpToMemberLine(5);
+  await new Promise(r => setTimeout(r, 15));
+  assert.ok(controller.getSnapshot().currentIndex >= 1);
 });

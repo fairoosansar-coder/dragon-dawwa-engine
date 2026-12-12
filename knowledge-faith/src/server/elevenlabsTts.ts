@@ -28,6 +28,11 @@ import {
 } from './audio/comparativeStudioVoices.ts';
 import { agentRegistryEntryForSpeaker } from '../shared/agentRegistry.ts';
 import { ELEVEN_AUDIO_DELIVERY_TAG_RE } from '../shared/research/bayanAudio.ts';
+import { detectTtsLangKind } from '../shared/research/ttsBatching.ts';
+import {
+  directProsodyBatch,
+  inferRoundtableBeat,
+} from './audio/prosodyDirector.ts';
 
 const memoryTtsCache = new Map<string, HadithTtsResponse>();
 
@@ -128,9 +133,10 @@ function computeCacheHash(
   lang: HadithSpeechLang,
   speed: HadithPlaybackSpeed,
   text: string,
+  withTimestamps = false,
 ): string {
   return createHash('sha256')
-    .update(`hadith-v4|${voiceId}|${lang}|${speed}|${text}`)
+    .update(`hadith-v4|${voiceId}|${lang}|${speed}|ts=${withTimestamps ? 1 : 0}|${text}`)
     .digest('hex')
     .slice(0, 32);
 }
@@ -410,6 +416,11 @@ export async function synthesizeRegistryElevenLabsVoice(input: {
   modelId?: string;
   speed?: unknown;
   signal?: AbortSignal;
+  voiceSettings?: {
+    stability?: number;
+    style?: number;
+    speed?: number;
+  };
 }): Promise<{
   audioBase64: string;
   mimeType: string;
@@ -438,6 +449,8 @@ export async function synthesizeRegistryElevenLabsVoice(input: {
     undefined,
     voiceId,
     input.signal,
+    false,
+    input.voiceSettings,
   );
   if (!result || !isElevenLabsSpeechEngine(result.engine)) return null;
   if (input.signal?.aborted) {
@@ -582,19 +595,46 @@ export async function synthesizeHadithVoice(input: {
   signal?: AbortSignal;
   /** Prefer ElevenLabs with-timestamps for teleprompter line sync inside TTS batches. */
   withTimestamps?: boolean;
+  /** Prosody director voice_settings (e.g. quran_tarteel) — never blanket-applied by lang. */
+  voiceSettings?: {
+    stability?: number;
+    style?: number;
+    speed?: number;
+  };
 }): Promise<HadithTtsResponse> {
   if (input.signal?.aborted) {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
   const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
   const preserveDeliveryTags = modelPreservesAudioDeliveryTags(modelId);
-  const cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
+  let cleaned = cleanHadithTextForSpeech(input.text, { preserveDeliveryTags });
   if (!cleaned) {
     throw new Error('Hadith text is required for voice synthesis.');
   }
   const profile = resolveHadithVoiceProfile(input.voiceProfile);
   const lang = normalizeHadithSpeechLang(input.lang);
   const speed = normalizeSpeed(input.speed);
+  const wantTimestamps = input.withTimestamps === true;
+  // Live LBL / teleprompter batches: Prosodic Performance Director (≤1–2 cues).
+  let resolvedVoiceSettings = input.voiceSettings;
+  if (wantTimestamps && !input.voiceSettings) {
+    const langKind = detectTtsLangKind(cleaned);
+    const beat = inferRoundtableBeat({
+      speaker: input.speaker,
+      text: cleaned,
+      isArabic: langKind === 'arabic',
+      isHost: /feroz|host/i.test(String(input.speaker || '')),
+    });
+    const directed = directProsodyBatch({
+      text: cleaned,
+      beat,
+      lang,
+      langKind,
+      role: /feroz|host/i.test(String(input.speaker || '')) ? 'host' : 'narrator',
+    });
+    cleaned = directed.text;
+    resolvedVoiceSettings = directed.preset.voiceSettings;
+  }
   const speakerVoice = resolveSpeakerGeminiVoice(input.speaker, input.voiceName);
   const comparativeCast = input.speaker
     ? comparativeStudioVoiceForSpeaker(
@@ -626,37 +666,43 @@ export async function synthesizeHadithVoice(input: {
       : speakerVoice
         ? `speaker:${speakerVoice.speaker}:${speakerVoice.voice}`
         : profile.id;
-  const hash = computeCacheHash(cacheIdentity, lang, speed, cleaned);
+  const hash = computeCacheHash(cacheIdentity, lang, speed, cleaned, wantTimestamps);
 
   const memHit = memoryTtsCache.get(hash);
   if (memHit) {
-    return { ...memHit, cached: true };
+    // Timestamp requests need character alignment — skip cache entries that lack it.
+    if (!wantTimestamps || memHit.alignment) {
+      return { ...memHit, cached: true };
+    }
   }
 
   const diskHit = readDiskCache(hash);
   if (diskHit) {
-    memoryTtsCache.set(hash, diskHit);
-    return diskHit;
+    if (!wantTimestamps || diskHit.alignment) {
+      memoryTtsCache.set(hash, diskHit);
+      return diskHit;
+    }
   }
 
-  const r2Hit = await readR2Cache(hash);
-  if (r2Hit) {
-    const entry: HadithTtsResponse = {
-      audioBase64: r2Hit.audioBase64,
-      mimeType: r2Hit.mimeType,
-      voiceProfile: profile.id,
-      voiceLabel: speakerVoice ? `${speakerVoice.speaker} · ${speakerVoice.voice}` : profile.label,
-      modelUsed: speakerVoice ? speakerVoice.voice : 'eleven_v4',
-      engine: speakerVoice ? 'gemini-tts' : 'elevenlabs-v4',
-      lang,
-      cached: true,
-    };
-    memoryTtsCache.set(hash, entry);
-    writeDiskCache(hash, entry);
-    return entry;
+  // R2 stores mp3 only (no alignment) — never satisfy withTimestamps from R2.
+  if (!wantTimestamps) {
+    const r2Hit = await readR2Cache(hash);
+    if (r2Hit) {
+      const entry: HadithTtsResponse = {
+        audioBase64: r2Hit.audioBase64,
+        mimeType: r2Hit.mimeType,
+        voiceProfile: profile.id,
+        voiceLabel: speakerVoice ? `${speakerVoice.speaker} · ${speakerVoice.voice}` : profile.label,
+        modelUsed: speakerVoice ? speakerVoice.voice : 'eleven_v4',
+        engine: speakerVoice ? 'gemini-tts' : 'elevenlabs-v4',
+        lang,
+        cached: true,
+      };
+      memoryTtsCache.set(hash, entry);
+      writeDiskCache(hash, entry);
+      return entry;
+    }
   }
-
-  const wantTimestamps = input.withTimestamps === true;
 
   // Card B / 7-agent Listen: canonical registry voice_id via eleven_v4 (same as studio-mix).
   if (sevenAgentRegistryVoice) {
@@ -670,9 +716,7 @@ export async function synthesizeHadithVoice(input: {
       sevenAgentRegistryVoice,
       input.signal,
       wantTimestamps,
-      lang === 'ar'
-        ? { speed: 0.87, stability: 0.65, style: 0.25 }
-        : undefined,
+      resolvedVoiceSettings,
     );
     if (elevenAgent) {
       const entry: HadithTtsResponse = {
@@ -711,6 +755,7 @@ export async function synthesizeHadithVoice(input: {
       comparativeCast.elevenLabsVoiceId,
       input.signal,
       wantTimestamps,
+      resolvedVoiceSettings,
     );
     if (elevenCast) {
       const entry: HadithTtsResponse = {
@@ -788,9 +833,7 @@ export async function synthesizeHadithVoice(input: {
     undefined,
     input.signal,
     wantTimestamps,
-    lang === 'ar'
-      ? { speed: 0.87, stability: 0.65, style: 0.25 }
-      : undefined,
+    resolvedVoiceSettings,
   );
   if (eleven) {
     const entry: HadithTtsResponse = {

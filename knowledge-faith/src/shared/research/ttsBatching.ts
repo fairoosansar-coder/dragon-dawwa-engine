@@ -338,14 +338,21 @@ export function groupSegmentsIntoBatches(
  */
 export const TURN_GAP_SAME_SPEAKER_MS = 180;
 export const TURN_GAP_SPEAKER_CHANGE_MS = 320;
+/** Card B conversational gap after Qur’an/Hadith Arabic (ms). */
 export const TURN_GAP_AFTER_QURAN_MS = 500;
+/** quran_tarteel pre-silence before ar-XA (ms). */
+export const TURN_GAP_BEFORE_QURAN_MS = 450;
+/** quran_tarteel post-silence after ar-XA (ms) — preferred over 500 when set on the clip. */
+export const TURN_GAP_QURAN_TARTEEL_POST_MS = 650;
 
 export function resolveTurnGapMs(input: {
   prevKind?: TtsLangKind | null;
+  nextKind?: TtsLangKind | null;
   prevSpeaker?: string | null;
   nextSpeaker?: string | null;
 }): number {
   if (input.prevKind === 'arabic') return TURN_GAP_AFTER_QURAN_MS;
+  if (input.nextKind === 'arabic') return TURN_GAP_BEFORE_QURAN_MS;
   const a = normalizeSpeaker(input.prevSpeaker);
   const b = normalizeSpeaker(input.nextSpeaker);
   if (a && b && a !== b) return TURN_GAP_SPEAKER_CHANGE_MS;

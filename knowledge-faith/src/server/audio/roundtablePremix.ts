@@ -19,6 +19,7 @@ import {
   groupSegmentsIntoBatches,
   splitIntoSentenceAtoms,
   TURN_GAP_AFTER_QURAN_MS,
+  TURN_GAP_QURAN_TARTEEL_POST_MS,
 } from '../../shared/research/ttsBatching.ts';
 import {
   stampRoundtableChapters,
@@ -71,7 +72,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / model / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v19-batch4-prosody-gaps';
+const PREMIX_CACHE_VERSION = 'rt-premix-v20-batch4-prosody-silence';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -218,6 +219,16 @@ interface ClipJob {
   speaker: string;
   text: string;
   kind: 'arabic' | 'vernacular';
+  /** Explicit mixer gap after this clip (quran_tarteel post-silence = 650ms). */
+  gapAfterMs?: number;
+  /** Prosody beat voice_settings for ElevenLabs. */
+  voiceSettings?: {
+    stability?: number;
+    style?: number;
+    speed?: number;
+  };
+  /** Text already passed Prosodic Performance Director — skip re-prep. */
+  alreadyDirected?: boolean;
 }
 
 interface SynthClip extends MixSpeechClip {
@@ -271,6 +282,8 @@ async function buildClassicRoundtablePremixUncached(input: {
           speaker: turn.speaker,
           text,
           kind: 'arabic',
+          // quran_tarteel post-silence (650ms) overrides the 500ms after-Qur’an schedule.
+          gapAfterMs: directed.preset.postSilenceMs || TURN_GAP_QURAN_TARTEEL_POST_MS,
         });
         clipIdx += 1;
         continue;
@@ -316,6 +329,8 @@ async function buildClassicRoundtablePremixUncached(input: {
             speaker: turn.speaker,
             text,
             kind: 'vernacular',
+            alreadyDirected: true,
+            voiceSettings: directed.preset.voiceSettings,
           });
           clipIdx += 1;
         }
@@ -389,6 +404,7 @@ async function buildClassicRoundtablePremixUncached(input: {
               mimeType: arabic.mimeType,
               provider: arabic.provider,
               kind: 'arabic' as const,
+              gapAfterMs: job.gapAfterMs,
             };
           }
           // Fall through to seat voice if ar-XA is unavailable.
@@ -398,6 +414,8 @@ async function buildClassicRoundtablePremixUncached(input: {
           lang,
           speaker: job.speaker,
           signal: poolSignal,
+          alreadyDirected: job.alreadyDirected === true,
+          voiceSettings: job.voiceSettings,
           // Never force fixtures here — offline synth only when DD_BAYAN_OFFLINE_TTS is set
           // (verification scripts / CI). Production must fail closed without paid Google speech.
         });
@@ -408,6 +426,7 @@ async function buildClassicRoundtablePremixUncached(input: {
           mimeType: voice.mimeType,
           provider: voice.provider,
           kind: job.kind,
+          gapAfterMs: job.gapAfterMs,
         };
       },
     );
