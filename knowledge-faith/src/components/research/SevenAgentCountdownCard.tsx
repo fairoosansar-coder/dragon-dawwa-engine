@@ -386,7 +386,9 @@ function phaseProgress(elapsedSeconds: number, start: number, duration: number, 
   if (complete) return 100;
   if (elapsedSeconds <= start) return 0;
   const raw = ((elapsedSeconds - start) / Math.max(1, duration)) * 100;
-  // Soft cap under 100 so incomplete phases never look frozen-done before backend resolves.
+  // Phase window finished → mark this agent card complete (checkmark), even if the job is still running.
+  if (raw >= 100) return 100;
+  // Soft cap under 100 while the phase is still climbing so mid-run cards don't look frozen-done.
   return Math.min(97, Math.max(0, Math.round(raw)));
 }
 
@@ -412,6 +414,15 @@ export type AgentTimelineState = {
   status: AgentTimelineStatus;
   microStatus: string;
 };
+
+/** Card chrome icon: checkmark once green-complete; spinner only while actively searching. */
+export function agentTimelineCardIconKind(
+  status: AgentTimelineStatus,
+): 'check' | 'spinner' | 'role' {
+  if (status === 'completed' || status === 'holding') return 'check';
+  if (status === 'active') return 'spinner';
+  return 'role';
+}
 
 function resolveBannerStage(
   elapsedSeconds: number,
@@ -921,8 +932,12 @@ export function SevenAgentCountdownCard({
                       >
                         {!applicable ? (
                           <span className="text-[10px] font-extrabold">—</span>
-                        ) : isCompleted ? (
-                          <Check className="h-3.5 w-3.5" aria-hidden />
+                        ) : isCompleted || isHolding ? (
+                          <Check
+                            data-testid="agent-timeline-complete-check"
+                            className="h-3.5 w-3.5"
+                            aria-hidden
+                          />
                         ) : isCurrent ? (
                           <AudioLoadingSpinner size={14} />
                         ) : (
@@ -975,6 +990,7 @@ export function SevenAgentCountdownCard({
               const isCompleted = status === 'completed';
               const isCurrent = status === 'active';
               const isHolding = status === 'holding';
+              const iconKind = agentTimelineCardIconKind(status);
 
               return (
                 <div
@@ -1017,9 +1033,13 @@ export function SevenAgentCountdownCard({
                       }}
                       className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-xs font-bold"
                     >
-                      {isCompleted ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden />
-                      ) : isCurrent || isHolding ? (
+                      {iconKind === 'check' ? (
+                        <Check
+                          data-testid="agent-timeline-complete-check"
+                          className="h-3.5 w-3.5"
+                          aria-hidden
+                        />
+                      ) : iconKind === 'spinner' ? (
                         <AudioLoadingSpinner size={14} />
                       ) : (
                         <Icon className="h-3.5 w-3.5" aria-hidden />
