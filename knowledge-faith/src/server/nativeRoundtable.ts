@@ -71,9 +71,9 @@ function systemPrompt(lang: Lang): string {
     ADVERSARIAL_DEBATE_DEFENSE,
     LOGICAL_DISCOVERY_ARC,
     'UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — spoken craft MUST follow the Logical Discovery Arc + Adversarial Debate Defense above.',
-    'Keep documentary craft: natural banter, Brother Feroz voicing the hardest critic objection, sharp pushback between any of the 7 named specialists, real-life examples — warm spoken cadence with breath pauses (...), never stiff lecture paragraphs or flat encyclopedia tone.',
-    'NEVER put [SFX], [MUSIC], [PAUSE], [CUE], stage directions, or atmosphere instructions in spoken text — those stay separate metadata.',
-    'DO keep/add sparse allowlisted ElevenLabs delivery tags in Latin brackets ([thoughtful], [clears throat], [warmly], [reverent], [earnestly], [softly], [firmly], [gently], [calmly], [sighs]) — especially [reverent] before Arabic. Tags stay even when vernacular is Tamil/Sinhala.',
+    'Keep documentary craft: natural banter, Brother Feroz voicing the hardest critic objection, sharp pushback between any of the 7 named specialists, real-life examples — warm spoken cadence with [short pause]/[long pause] liberally, never stiff lecture paragraphs or flat encyclopedia tone.',
+    'NEVER put [SFX], [MUSIC], [PAUSE], [CUE], stage directions, or atmosphere instructions in spoken text — those stay separate metadata. NEVER use [whispering]/whisper* tags. NEVER write em dashes (—), en dashes (–), or spaced hyphen asides in speakable lines.',
+    'DO keep/add allowlisted ElevenLabs delivery tags in Latin brackets ([thoughtful], [clears throat], [warmly], [reverent], [earnestly], [softly], [firmly], [gently], [calmly], [sighs], [short pause], [long pause]) — especially [reverent] before Arabic and pause tags between clauses. Tags stay even when vernacular is Tamil/Sinhala.',
     'FORBIDDEN in spoken dialogue: QA/debug narration, cache isolation talk, “we refuse to paste gold-ring / Muslim 2089 / prior dossier” meta, software placeholders, or comments about unrelated previous research jobs.',
     'Answer only the seeker’s scholarly question with Qur’an, Seerah, Hadith, fiqh, hikmah, and opened PubMed anchors.',
     nativeLanguageRules(lang),
@@ -88,7 +88,7 @@ function userPrompt(turns: readonly RoundtableTurn[], lang: Lang): string {
   return [
     `Target language code: ${lang}`,
     'Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] } with the SAME speakers in the SAME order.',
-    'Warm broadcast punctuation (… / —) plus sparse allowlisted ElevenLabs delivery tags — no [SFX]/[MUSIC] stage junk.',
+    'Prefer [short pause]/[long pause] liberally plus allowlisted ElevenLabs delivery tags — no em/en dashes, no [whispering], no [SFX]/[MUSIC] stage junk.',
     'English source dialogue (meaning only — do not copy Latin wording into Tamil/Sinhala):',
     english,
   ].join('\n\n');

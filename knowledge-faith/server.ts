@@ -747,8 +747,8 @@ app.post(
 );
 
 /**
- * Agent 07 Meditative Bayan dual-male Google TTS package:
- * presenter headings + scholar narration, vocal/duff bed, heading chimes.
+ * Agent 07 Meditative Bayan dual-voice TTS package:
+ * female Presenter headings (+ bed/SFX) + male scholar narration, vocal/duff bed, heading chimes.
  */
 app.post(
   '/api/research/seven-agents/bayan-mix',

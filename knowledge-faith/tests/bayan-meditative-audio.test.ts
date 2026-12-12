@@ -6,6 +6,7 @@ import {
   containsUnspeakableBayanMarkup,
   parseBayanDualVoiceScript,
   prepBayanElevenV3Speech,
+  prepSpokenBroadcastProsody,
   toGoogleCloudSsml,
 } from '../src/shared/research/bayanAudio.ts';
 import {
@@ -36,7 +37,7 @@ import { stampRoundtableChapters } from '../src/shared/sevenAgentTypes.ts';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-describe('Meditative Bayan dual-male Google script', () => {
+describe('Meditative Bayan dual-voice script (female heading + male body)', () => {
   it('parses 4 movements into presenter heading + narrator body segments', () => {
     const segments = parseBayanDualVoiceScript({
       lang: 'en',
@@ -54,6 +55,8 @@ describe('Meditative Bayan dual-male Google script', () => {
     assert.equal(segments[1]?.role, 'narrator');
     assert.equal(segments[1]?.movementId, 'opening');
     assert.match(segments[1]!.text, /Bismillah/i);
+    assert.match(segments[1]!.text, /\[short pause\]/);
+    assert.equal(/[—–]/.test(segments[1]!.text), false);
     assert.match(segments[0]!.text, /Opening Invocation/i);
     assert.equal(segments[0]?.speakRate, 0.97);
     assert.equal(segments[1]?.speakRate, 0.93);
@@ -109,33 +112,43 @@ describe('Classic roundtable voice cast', () => {
     assert.equal(ROUNDTABLE_STUDIO_CAST['06'].elevenLabsVoiceId, 'XcWoPxj7pwnIgM3dQnWv'); // Kanika
   });
 
-  it('routes Card A Bayan Download through ElevenLabs (match live Play) with Google male-only fallback map', () => {
+  it('routes Card A Bayan Download through ElevenLabs (female heading + male body) with Google fallback map', () => {
     const route = bayanTtsRouteSummary('en');
     assert.ok(route.primary === 'elevenlabs' || route.primary === 'google');
     if (route.primary === 'elevenlabs') {
       assert.equal(route.model, 'eleven_v4');
       assert.equal(route.narrator, ROUNDTABLE_STUDIO_CAST['07'].elevenLabsVoiceId);
+      assert.equal(route.presenter, ROUNDTABLE_STUDIO_CAST['01'].elevenLabsVoiceId); // Anika
     } else {
       assert.equal(route.model, bayanModelId() === 'google-cloud-tts'
         ? route.narrator
         : bayanModelId());
-      assert.equal(bayanTtsRouteSummary('ta').presenter, 'ta-IN-Wavenet-B');
+      assert.equal(bayanTtsRouteSummary('ta').presenter, 'ta-IN-Wavenet-A');
       assert.equal(bayanTtsRouteSummary('ta').narrator, 'ta-IN-Wavenet-D');
-      assert.equal(bayanTtsRouteSummary('si').presenter, 'si-LK-Standard-B');
-      assert.equal(bayanTtsRouteSummary('en').presenter, 'en-US-Chirp3-HD-Orus');
+      assert.equal(bayanTtsRouteSummary('si').presenter, 'si-LK-Standard-A');
+      assert.equal(bayanTtsRouteSummary('en').presenter, 'en-US-Chirp3-HD-Aoede');
       assert.equal(bayanTtsRouteSummary('en').narrator, 'en-US-Chirp3-HD-Charon');
     }
-    // Google fallback map remains gender-locked for when ElevenLabs is absent.
-    assert.equal(BAYAN_GOOGLE_VOICES.presenter.ta.primary, 'ta-IN-Wavenet-B');
+    // Presenter = female heading; narrator body stays male-locked.
+    assert.equal(BAYAN_GOOGLE_VOICES.presenter.ta.primary, 'ta-IN-Wavenet-A');
     assert.equal(BAYAN_GOOGLE_VOICES.narrator.ta.primary, 'ta-IN-Wavenet-D');
-    assert.equal(BAYAN_GOOGLE_VOICES.presenter.si.primary, 'si-LK-Standard-B');
-    assert.equal(BAYAN_GOOGLE_VOICES.presenter.en.primary, 'en-US-Chirp3-HD-Orus');
+    assert.equal(BAYAN_GOOGLE_VOICES.presenter.si.primary, 'si-LK-Standard-A');
+    assert.equal(BAYAN_GOOGLE_VOICES.presenter.en.primary, 'en-US-Chirp3-HD-Aoede');
     assert.equal(BAYAN_GOOGLE_VOICES.narrator.en.primary, 'en-US-Chirp3-HD-Charon');
-    const ssml = toGoogleCloudSsml('Pause here... then — ask yourself? Next.');
+    // Chunk path preps once, then toGoogleCloudSsml converts only (no second inject).
+    const prepped = prepSpokenBroadcastProsody('Pause here... then — ask yourself? Next.');
+    const ssml = toGoogleCloudSsml(prepped);
     assert.match(ssml, /^<speak>/);
     assert.match(ssml, /<break time="450ms"\/>/);
-    assert.match(ssml, /<break time="280ms"\/>/);
+    assert.match(ssml, /<break time="800ms"\/>/);
+    assert.equal(/[—–]/.test(ssml), false);
     assert.match(ssml, /\?<break time="320ms"\/>/);
+    // Idempotent: second prep must keep long `....` holds (not collapse to short).
+    const again = prepSpokenBroadcastProsody(prepped);
+    assert.match(again, /\.\.\.\./);
+    const ssml2 = toGoogleCloudSsml(again);
+    assert.match(ssml2, /<break time="800ms"\/>/);
+    assert.doesNotMatch(ssml2, /\.{2,}/);
     const voices = readFileSync(
       path.join(process.cwd(), 'src/server/audio/bayanVoices.ts'),
       'utf8',
@@ -153,6 +166,8 @@ describe('Classic roundtable voice cast', () => {
     );
     assert.match(withArabic, /\[reverent\]/);
     assert.match(withArabic, /وَلَا تَعَاوَنُوا/);
+    assert.equal(/[—–]/.test(withArabic), false);
+    assert.match(withArabic, /\[short pause\]/);
     assert.equal(cleanSpeakableBayanText('[reverent] Trust Allah'), 'Trust Allah');
     // eleven_v3 / eleven_v4 paths must keep delivery tags; other metadata still stripped.
     const kept = cleanHadithTextForSpeech(
@@ -188,11 +203,16 @@ describe('Classic roundtable voice cast', () => {
         modernForesightNaseehah: '[earnestly] Act with dignity in modern stress.',
       },
     });
+    const heading = segments.find(s => s.id === 'bayan:opening:heading');
     const opening = segments.find(s => s.id === 'bayan:opening:narration');
     const naseehah = segments.find(s => s.id === 'bayan:naseehah:narration');
+    assert.ok(heading);
     assert.ok(opening);
     assert.ok(naseehah);
+    assert.equal(heading!.role, 'presenter');
     assert.match(opening!.text, /\[thoughtful\]/);
+    assert.match(opening!.text, /\[short pause\]/);
+    assert.equal(/[—–]/.test(opening!.text), false);
     assert.equal(/\[thoughtful\]/.test(opening!.displayText), false);
     assert.match(naseehah!.text, /\[earnestly\]/);
     assert.equal(/\[earnestly\]/.test(naseehah!.displayText), false);
@@ -324,7 +344,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     assert.match(bayanVoices, /assertMaleOnlyBayanVoice|BAYAN_GOOGLE_VOICES/);
     assert.match(bayanVoices, /synthesizeBayanGoogleCloud/);
     assert.match(bayanVoices, /toGoogleCloudSsml|piecePitchBias/);
-    assert.match(bayanVoices, /en-US-Chirp3-HD-Orus|en-US-Chirp3-HD-Charon/);
+    assert.match(bayanVoices, /en-US-Chirp3-HD-Aoede|en-US-Chirp3-HD-Charon/);
     assert.match(bayanVoices, /pitch:\s*-1\.6/);
     assert.match(bayanVoices, /ta-IN-Wavenet-D/);
     const episodeAudio = readFileSync(

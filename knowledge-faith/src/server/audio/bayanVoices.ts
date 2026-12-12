@@ -45,9 +45,10 @@ import { stitchMonoWavBase64 } from '../wav.ts';
 
 export type BayanTtsProvider = 'elevenlabs' | 'google' | 'offline-synth';
 
-/** Live Play Bayan is single-voice Yusuf — Download must match that identity. */
+/** Live Play Bayan body = Shaykh Yusuf (Agent 07). Chapter headings use a cute female EL voice. */
 export const BAYAN_ELEVENLABS_NARRATOR_VOICE_ID = AGENT_REGISTRY['07'].elevenLabsVoiceId;
-export const BAYAN_ELEVENLABS_PRESENTER_VOICE_ID = AGENT_REGISTRY['07'].elevenLabsVoiceId;
+/** Anika (Agent 01 / Dr. Layla) — warm cute female chapter-heading Presenter. */
+export const BAYAN_ELEVENLABS_PRESENTER_VOICE_ID = AGENT_REGISTRY['01'].elevenLabsVoiceId;
 
 export interface BayanVoiceClip {
   audioBase64: string;
@@ -70,8 +71,8 @@ export interface BayanGoogleRoleVoice {
 }
 
 /**
- * Card A Google voice map — warmer Neural2/Chirp3 where available; male-only.
- * Presenter = chapter heading; Narrator = deep meditative Bayan body.
+ * Card A Google voice map — Presenter = cute female chapter heading;
+ * Narrator = deep meditative male Bayan body (gender-locked).
  * EN prefers Chirp3-HD for natural presence (Neural2 keeps rate/pitch fallback).
  * TA/SI use Classic + SSML breath breaks (no Chirp catalog).
  */
@@ -81,24 +82,24 @@ export const BAYAN_GOOGLE_VOICES: Record<
 > = {
   presenter: {
     ta: {
-      primary: 'ta-IN-Wavenet-B',
-      fallback: 'ta-IN-Standard-B',
+      primary: 'ta-IN-Wavenet-A',
+      fallback: 'ta-IN-Standard-A',
       languageCode: 'ta-IN',
       rate: 0.97,
-      pitch: -0.6,
+      pitch: 0.4,
     },
     si: {
-      primary: 'si-LK-Standard-B',
+      primary: 'si-LK-Standard-A',
       languageCode: 'si-LK',
       rate: 0.96,
-      pitch: -0.8,
+      pitch: 0.3,
     },
     en: {
-      primary: 'en-US-Chirp3-HD-Orus',
-      fallback: 'en-US-Neural2-D',
+      primary: 'en-US-Chirp3-HD-Aoede',
+      fallback: 'en-US-Neural2-C',
       languageCode: 'en-US',
       rate: 0.97,
-      pitch: -0.8,
+      pitch: 0.5,
     },
   },
   narrator: {
@@ -124,6 +125,12 @@ export const BAYAN_GOOGLE_VOICES: Record<
     },
   },
 };
+
+/** Narrator (body) stays male-only; Presenter (heading) may be female. */
+function assertBayanVoiceForRole(role: BayanVoiceRole, voiceName: string | null | undefined): void {
+  if (role === 'presenter') return;
+  assertMaleOnlyBayanVoice(voiceName);
+}
 
 /** @deprecated ElevenLabs no longer serves Card A speech — kept for test/import compatibility. */
 export const BAYAN_ELEVENLABS_TIMEOUT_MS = 0;
@@ -180,7 +187,11 @@ function readCache(hash: string): BayanVoiceClip | null {
     if (!existsSync(file)) return null;
     const parsed = JSON.parse(readFileSync(file, 'utf8')) as BayanVoiceClip;
     if (parsed?.audioBase64 && parsed.audioBase64.length > 32) {
-      if (isFemaleBannedBayanVoice(parsed.voiceId) || isFemaleBannedBayanVoice(parsed.modelId)) {
+      // Female voices are allowed only on presenter (chapter heading) clips.
+      if (
+        parsed.role !== 'presenter'
+        && (isFemaleBannedBayanVoice(parsed.voiceId) || isFemaleBannedBayanVoice(parsed.modelId))
+      ) {
         return null;
       }
       return { ...parsed, cached: true };
@@ -292,8 +303,8 @@ async function synthesizeBayanGoogleCloud(input: {
   );
   if (!spoken) return null;
   const profile = bayanGoogleProfile(input.role, input.lang);
-  assertMaleOnlyBayanVoice(profile.primary);
-  if (profile.fallback) assertMaleOnlyBayanVoice(profile.fallback);
+  assertBayanVoiceForRole(input.role, profile.primary);
+  if (profile.fallback) assertBayanVoiceForRole(input.role, profile.fallback);
   const speakRate = input.speakRate;
 
   const budget =
@@ -310,7 +321,7 @@ async function synthesizeBayanGoogleCloud(input: {
     if (input.signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
-    assertMaleOnlyBayanVoice(voiceName);
+    assertBayanVoiceForRole(input.role, voiceName);
     const chirp = isChirpVoice(voiceName);
     try {
       const mp3Parts: Buffer[] = [];
@@ -396,7 +407,8 @@ async function synthesizeBayanGoogleCloud(input: {
 
 /**
  * Last-resort Gemini AI narrate when Classic Google voices are unavailable
- * (e.g. si-LK Classic catalog missing on a key). Male-only prebuilts only.
+ * (e.g. si-LK Classic catalog missing on a key).
+ * Presenter may use a female prebuilt; narrator stays male-only.
  */
 async function synthesizeBayanGeminiAiRescue(input: {
   text: string;
@@ -409,9 +421,9 @@ async function synthesizeBayanGeminiAiRescue(input: {
   if (input.signal?.aborted) {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
-  // Male-only Gemini prebuilts — never Leda/Kore/Aoede/Zephyr on Card A.
-  const voiceName = input.role === 'presenter' ? 'Orus' : 'Charon';
-  assertMaleOnlyBayanVoice(voiceName);
+  // Presenter = cute female heading (Aoede); narrator = male Bayan body (Charon).
+  const voiceName = input.role === 'presenter' ? 'Aoede' : 'Charon';
+  assertBayanVoiceForRole(input.role, voiceName);
   const profile = bayanGoogleProfile(input.role, input.lang);
   const speakRate = input.speakRate;
   const pieces = chunkSpeechForGoogleTts(
@@ -420,12 +432,16 @@ async function synthesizeBayanGeminiAiRescue(input: {
     GEMINI_CLOUD_TTS_MAX_INPUT_BYTES,
   );
   if (!pieces.length) return null;
+  const warmth =
+    input.role === 'presenter'
+      ? 'Warm, clear female chapter-heading presence'
+      : 'Male scholarly warmth';
   const style =
     input.lang === 'si'
-      ? `Speak a warm, living Sinhala Bayan (Kathā Sinhala) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. Male scholarly warmth, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
+      ? `Speak a warm, living Sinhala Bayan (Kathā Sinhala) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. ${warmth}, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
       : input.lang === 'ta'
-        ? `Speak a warm, living Tamil Bayan (Pechu Tamizh) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. Male scholarly warmth, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
-        : `Speak a warm, living Islamic Bayan with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. Male scholarly warmth, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`;
+        ? `Speak a warm, living Tamil Bayan (Pechu Tamizh) with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. ${warmth}, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`
+        : `Speak a warm, living Islamic Bayan with natural rise and fall — emotional energy, soft emphasis on key words, breath between thoughts. ${warmth}, not a flat lecture. Relative pace ${speakRate}, pitch bias ${profile.pitch}.`;
   try {
     const wavParts: string[] = [];
     let modelUsed = 'gemini-ai-tts';
@@ -484,7 +500,7 @@ export async function synthesizeBayanVoice(input: {
   if (!forEleven && !forGoogle) {
     throw new Error('Bayan text is required for voice synthesis.');
   }
-  assertMaleOnlyBayanVoice(profile.primary);
+  assertBayanVoiceForRole(role, profile.primary);
 
   const speakRate =
     typeof input.speakRate === 'number' && Number.isFinite(input.speakRate) && input.speakRate > 0
@@ -496,7 +512,7 @@ export async function synthesizeBayanVoice(input: {
   const googleVoiceKey = `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
   // Fingerprint by actual provider slot — never store Google under an ElevenLabs key.
   const elHash = cacheHash([
-    'bayan-v10-el-delivery-tags',
+    'bayan-v11-pause-tags-female-heading',
     role,
     lang,
     String(speakRate),
@@ -505,7 +521,7 @@ export async function synthesizeBayanVoice(input: {
     forEleven,
   ]);
   const googleHash = cacheHash([
-    'bayan-v10-el-delivery-tags',
+    'bayan-v11-pause-tags-female-heading',
     role,
     lang,
     String(speakRate),
@@ -516,13 +532,13 @@ export async function synthesizeBayanVoice(input: {
   if (elevenlabsConfigured()) {
     const cachedEl = readCache(elHash);
     if (cachedEl?.provider === 'elevenlabs') {
-      assertMaleOnlyBayanVoice(cachedEl.voiceId);
+      assertBayanVoiceForRole(role, cachedEl.voiceId);
       return cachedEl;
     }
   } else {
     const cachedGoogle = readCache(googleHash);
     if (cachedGoogle && cachedGoogle.provider !== 'offline-synth') {
-      assertMaleOnlyBayanVoice(cachedGoogle.voiceId);
+      assertBayanVoiceForRole(role, cachedGoogle.voiceId);
       return cachedGoogle;
     }
   }
@@ -575,7 +591,7 @@ export async function synthesizeBayanVoice(input: {
     signal: input.signal,
   });
   if (google) {
-    assertMaleOnlyBayanVoice(google.voiceId);
+    assertBayanVoiceForRole(role, google.voiceId);
     writeCache(googleHash, google);
     return google;
   }
@@ -592,7 +608,7 @@ export async function synthesizeBayanVoice(input: {
     signal: input.signal,
   });
   if (rescue) {
-    assertMaleOnlyBayanVoice(rescue.voiceId);
+    assertBayanVoiceForRole(role, rescue.voiceId);
     if (input.signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     }
@@ -648,11 +664,12 @@ export function bayanTtsRouteSummary(lang: Lang): {
   };
 }
 
-/** Runtime gender lock — used by package builders + tests. */
+/**
+ * Runtime gender lock for Card A Bayan body (narrator).
+ * Chapter-heading Presenter is intentionally female and is not checked here.
+ */
 export function assertBayanCastIsMaleOnly(lang: Lang = 'en'): void {
-  for (const role of ['presenter', 'narrator'] as const) {
-    const profile = bayanGoogleProfile(role, lang);
-    assertMaleOnlyBayanVoice(profile.primary);
-    if (profile.fallback) assertMaleOnlyBayanVoice(profile.fallback);
-  }
+  const profile = bayanGoogleProfile('narrator', lang);
+  assertMaleOnlyBayanVoice(profile.primary);
+  if (profile.fallback) assertMaleOnlyBayanVoice(profile.fallback);
 }

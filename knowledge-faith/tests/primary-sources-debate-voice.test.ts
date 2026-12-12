@@ -266,7 +266,7 @@ describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => 
     assert.match(elSrc, /signal\?: AbortSignal/);
     assert.match(elSrc, /Only rethrow on caller cancel/);
     assert.match(premix, /elevenlabs-parallel-premix/);
-    assert.match(premix, /rt-premix-v16-el-tags-closing-hum/);
+    assert.match(premix, /rt-premix-v17-pause-tags-no-dashes/);
     assert.match(premix, /ELEVENLABS_STUDIO_MODEL_ID|elModel=/);
     assert.match(premix, /allStudioElevenLabs/);
     assert.match(premix, /mixedStudioFallback/);

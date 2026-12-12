@@ -78,8 +78,12 @@ function toLblSpeed(speed: number): HadithPlaybackSpeed {
   return 1;
 }
 
-/** Single-voice Bayan — always Shaykh Yusuf (Agent 07 registry), never Host dual-voice. */
-function bayanNarratorSpeaker(_role?: BayanVoiceRole): string {
+/**
+ * Card A speakers: chapter headings use cute female Anika (Dr. Layla / Agent 01);
+ * Bayan body stays Shaykh Yusuf (Agent 07). Never Host dual-cast.
+ */
+function bayanNarratorSpeaker(role?: BayanVoiceRole): string {
+  if (role === 'presenter') return 'Dr. Layla al-Kasimi';
   return 'Shaykh Yusuf al-Azhari';
 }
 

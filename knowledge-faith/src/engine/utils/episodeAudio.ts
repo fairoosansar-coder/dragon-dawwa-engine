@@ -51,15 +51,16 @@ export function isFemaleBannedBayanVoice(voiceName: string | null | undefined): 
 }
 
 /**
- * Runtime assertion — Card A Bayan must never synthesize with a female voice.
- * Throws when the voice name matches the banned set.
+ * Runtime assertion — Card A Bayan *narrator* (body) must stay male.
+ * Chapter-heading Presenter may use a cute female voice; callers skip this
+ * assert for `role === 'presenter'`.
  */
 export function assertMaleOnlyBayanVoice(voiceName: string | null | undefined): void {
   const v = String(voiceName || '').trim();
   if (!v) return;
   if (isFemaleBannedBayanVoice(v)) {
     throw new Error(
-      `Card A Bayan forbids female voice "${v}" (*-A/*-C/*-E/*-F, Lily, Alice, Sarah, or female Gemini prebuilts).`,
+      `Card A Bayan narrator forbids female voice "${v}" (*-A/*-C/*-E/*-F, Lily, Alice, Sarah, or female Gemini prebuilts).`,
     );
   }
 }
