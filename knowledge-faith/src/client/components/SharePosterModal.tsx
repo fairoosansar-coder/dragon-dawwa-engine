@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Download, Share2, X } from 'lucide-react';
+import { Check, Copy, Download, Dices, Share2, X } from 'lucide-react';
 import {
   canSharePosterFiles,
   formatPosterCitationText,
   formatPosterShareTitle,
   generateIslamicPosterFile,
   generateIslamicPosterPng,
+  loadStoredPosterThemeChoice,
   POSTER_HEIGHT,
+  POSTER_THEMES,
   POSTER_WIDTH,
   posterFilename,
+  resolvePosterTheme,
+  storePosterThemeChoice,
   type IslamicPosterInput,
+  type PosterThemeChoice,
+  type PosterThemeId,
 } from '../lib/posterGenerator.ts';
 
 export type SharePosterPayload = IslamicPosterInput & {
@@ -32,6 +38,7 @@ function blobToObjectUrl(blob: Blob): string {
 
 /**
  * Preview + native image share for Open Passage calligraphic posters.
+ * Theme picker: 7 named palettes + Random (persisted in localStorage).
  * Primary actions: Share Image (navigator.share files) and Download PNG.
  * Secondary: copy clean citation text (no query-param URLs).
  */
@@ -51,6 +58,10 @@ export function SharePosterModal({
   const [toast, setToast] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [fileShareOk, setFileShareOk] = useState(false);
+  const [themeChoice, setThemeChoice] = useState<PosterThemeChoice>('random');
+  const [resolvedThemeId, setResolvedThemeId] = useState<PosterThemeId | null>(null);
+  /** Bumps when Random is re-rolled so a new palette is resolved. */
+  const [randomRoll, setRandomRoll] = useState(0);
 
   const renderKey = useMemo(() => {
     if (!payload) return '';
@@ -62,8 +73,11 @@ export function SharePosterModal({
       payload.lang,
       payload.shareTitle ?? '',
       payload.filename ?? '',
+      payload.themeId ?? '',
+      themeChoice,
+      String(randomRoll),
     ].join('\u0001');
-  }, [payload]);
+  }, [payload, themeChoice, randomRoll]);
 
   const citationText = useMemo(
     () => (payload ? formatPosterCitationText(payload) : ''),
@@ -72,7 +86,21 @@ export function SharePosterModal({
   );
   // PNG file shares must use citation · Dragon Dawwa — never Arabic/translation as the title.
   const title = payload ? formatPosterShareTitle(payload.citation) : 'Open Passage · Dragon Dawwa';
-  const downloadName = payload?.filename || (payload ? posterFilename(payload.citation) : 'open-passage-poster.png');
+  const downloadName =
+    payload?.filename ||
+    (payload
+      ? posterFilename(payload.citation, resolvedThemeId ?? payload.themeId)
+      : 'open-passage-poster.png');
+
+  // Restore last theme choice when the modal opens (default: random).
+  useEffect(() => {
+    if (!open) return;
+    const stored = loadStoredPosterThemeChoice();
+    setThemeChoice(stored);
+    if (stored === 'random') {
+      setRandomRoll(n => n + 1);
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open || !payload || !renderKey) return;
@@ -80,6 +108,7 @@ export function SharePosterModal({
     let cancelled = false;
     let objectUrl: string | null = null;
     const snapshot = payload;
+    const choice = themeChoice;
 
     const run = async () => {
       setDrawing(true);
@@ -90,11 +119,16 @@ export function SharePosterModal({
       setFile(null);
       setFileShareOk(false);
       try {
-        const result = await generateIslamicPosterPng(snapshot);
+        const palette =
+          snapshot.themeId != null
+            ? resolvePosterTheme(snapshot.themeId)
+            : resolvePosterTheme(choice);
+        const result = await generateIslamicPosterPng({ ...snapshot, themeId: palette.id });
         if (cancelled) return;
         objectUrl = blobToObjectUrl(result.blob);
         setPreviewUrl(objectUrl);
-        const name = snapshot.filename || posterFilename(snapshot.citation);
+        setResolvedThemeId(result.themeId);
+        const name = snapshot.filename || posterFilename(snapshot.citation, result.themeId);
         const pngFile = new File([result.blob], name, { type: 'image/png' });
         setFile(pngFile);
         setFileShareOk(canSharePosterFiles(pngFile));
@@ -113,7 +147,7 @@ export function SharePosterModal({
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
     // Depend on content fingerprint so parent re-renders with a fresh object do not redraw.
-  }, [open, renderKey]);
+  }, [open, renderKey, themeChoice]);
 
   useEffect(() => {
     if (!open) return;
@@ -131,6 +165,14 @@ export function SharePosterModal({
   const flash = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(null), 2600);
+  };
+
+  const selectTheme = (choice: PosterThemeChoice) => {
+    setThemeChoice(choice);
+    storePosterThemeChoice(choice);
+    if (choice === 'random') {
+      setRandomRoll(n => n + 1);
+    }
   };
 
   const shareImage = async () => {
@@ -168,6 +210,13 @@ export function SharePosterModal({
     flash(ok ? 'Citation copied (no query links).' : 'Could not copy citation.');
     window.setTimeout(() => setCopied(false), 2000);
   };
+
+  const activeThemeLabel =
+    themeChoice === 'random'
+      ? resolvedThemeId
+        ? `Random · ${POSTER_THEMES.find(t => t.id === resolvedThemeId)?.name ?? resolvedThemeId}`
+        : 'Random'
+      : POSTER_THEMES.find(t => t.id === themeChoice)?.name ?? themeChoice;
 
   return (
     <div
@@ -212,6 +261,62 @@ export function SharePosterModal({
             </div>
           )}
 
+          <div
+            data-testid="share-poster-theme-picker"
+            className="rounded-2xl border border-[#D4AF37]/25 bg-[#031812]/80 px-3 py-3"
+          >
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <p className="font-['Plus_Jakarta_Sans',sans-serif] text-[10px] font-semibold uppercase tracking-[0.18em] text-[#D4AF37]/90">
+                Poster theme
+              </p>
+              <p
+                data-testid="share-poster-theme-label"
+                className="truncate font-['Plus_Jakarta_Sans',sans-serif] text-[11px] font-medium text-[#F3E8C8]/70"
+              >
+                {activeThemeLabel}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="share-poster-theme-random"
+                aria-label="Random poster theme"
+                aria-pressed={themeChoice === 'random'}
+                onClick={() => selectTheme('random')}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 font-['Plus_Jakarta_Sans',sans-serif] text-[11px] font-semibold transition ${
+                  themeChoice === 'random'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#F6E7C1]'
+                    : 'border-[#D4AF37]/30 bg-white/5 text-[#F3E8C8]/85 hover:border-[#D4AF37]/60'
+                }`}
+              >
+                <Dices className="h-3.5 w-3.5" aria-hidden />
+                Random
+              </button>
+              {POSTER_THEMES.map(theme => {
+                const selected = themeChoice === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    data-testid={`share-poster-theme-${theme.id}`}
+                    aria-label={`${theme.name} theme`}
+                    aria-pressed={selected}
+                    title={theme.name}
+                    onClick={() => selectTheme(theme.id)}
+                    className={`group relative inline-flex h-9 w-9 items-center justify-center rounded-full border-2 transition ${
+                      selected
+                        ? 'border-[#F6E7C1] ring-2 ring-[#D4AF37]/50'
+                        : 'border-white/15 hover:border-[#D4AF37]/55'
+                    }`}
+                    style={{ background: `linear-gradient(145deg, ${theme.swatch} 55%, ${theme.swatchAccent} 100%)` }}
+                  >
+                    <span className="sr-only">{theme.shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="overflow-hidden rounded-2xl border border-[#D4AF37]/35 bg-[#03130e]">
             {drawing && (
               <div className="flex aspect-[1080/1350] items-center justify-center font-['Plus_Jakarta_Sans',sans-serif] text-xs text-[#D4AF37]/80">
@@ -223,6 +328,7 @@ export function SharePosterModal({
                 src={previewUrl}
                 alt={`${payload.citation} calligraphic poster`}
                 data-testid="share-poster-preview"
+                data-poster-theme={resolvedThemeId ?? undefined}
                 className="block h-auto w-full"
               />
             )}
@@ -278,5 +384,8 @@ export function SharePosterModal({
 
 /** Hook-friendly helper to open a poster from ayah / hadith / research payloads. */
 export async function preparePosterFile(payload: SharePosterPayload): Promise<File> {
-  return generateIslamicPosterFile(payload, payload.filename);
+  const palette = payload.themeId
+    ? resolvePosterTheme(payload.themeId)
+    : resolvePosterTheme(loadStoredPosterThemeChoice());
+  return generateIslamicPosterFile({ ...payload, themeId: palette.id }, payload.filename);
 }
