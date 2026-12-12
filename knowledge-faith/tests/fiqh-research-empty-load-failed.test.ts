@@ -48,6 +48,14 @@ describe('Fiqh canonical anchors — house fire + adhan', () => {
     assert.equal(match!.id, 'hifz-al-nafs-emergency');
   });
 
+  it('matches Tamil தீ (ASCII \\b does not) with adhan', () => {
+    const match = matchFiqhCanonicalAnchors(
+      'வீட்டில் தீ, அதான் முஸ்லிமை பள்ளிவாசலுக்கு அழைக்கிறது, அவன் முதலில் என்ன செய்வான்?',
+    );
+    assert.ok(match);
+    assert.equal(match!.id, 'hifz-al-nafs-emergency');
+  });
+
   it('does not match unrelated zakat asks', () => {
     assert.equal(matchFiqhCanonicalAnchors('How is zakat calculated on gold?'), null);
   });
@@ -63,11 +71,24 @@ describe('Fiqh canonical anchors — house fire + adhan', () => {
     );
   });
 
+  it('does not match incense / ordinary burning before prayer', () => {
+    assert.equal(
+      matchFiqhCanonicalAnchors('Can a Muslim burn incense before prayer?'),
+      null,
+    );
+    assert.equal(
+      matchFiqhCanonicalAnchors('Is burning incense allowed before salah?'),
+      null,
+    );
+  });
+
   it('builds EN/AR search seeds and evidence lines for empty keyword recovery', () => {
     const match = matchFiqhCanonicalAnchors(houseFireEn)!;
-    const seeds = fiqhAnchorSearchQueries(match, 8);
+    const seeds = fiqhAnchorSearchQueries(match, 5);
     assert.ok(seeds.length >= 4);
-    assert.ok(seeds.some(s => /hifz|darurah|تهلكة|عذر/i.test(s)));
+    // Early budget reserved for hadith anchors + Arabic before thematic EN.
+    assert.ok(seeds.some(s => /bukhari\s*668|abi\s*dawud\s*551|abu\s*dawud\s*551/i.test(s)));
+    assert.ok(seeds.some(s => /حفظ|ضرورة|عذر|تهلكة|أنفسكم/i.test(s)));
     const lines = formatFiqhAnchorEvidenceLines(match);
     assert.ok(lines.some(l => /Canonical Fiqh anchors/i.test(l)));
     assert.ok(lines.some(l => /2:195/i.test(l)));
@@ -84,6 +105,14 @@ describe('Fiqh canonical anchors — house fire + adhan', () => {
         'Do not throw yourselves into destruction with your own hands. Necessity and fear excuse leaving the congregation.',
       ),
       true,
+    );
+    assert.equal(
+      passageMatchesFiqhConcepts(match, 'The necessity of washing the hands is emphasized'),
+      false,
+    );
+    assert.equal(
+      passageMatchesFiqhConcepts(match, 'fear and excuse leave'),
+      false,
     );
   });
 });
@@ -138,11 +167,16 @@ describe('Wiring — SSE heartbeats, network retry, Supporting sources, Agent 02
     assert.match(api, /isIdempotentMethod/);
     assert.match(api, /allowNonIdempotent/);
     assert.match(api, /load failed/i);
+    assert.match(api, /isResearchUrl/);
     assert.match(api, /Connection interrupted while research was still running/);
     const desk = readFileSync(path.join(root, 'src/views/ResearchDesk.tsx'), 'utf8');
     assert.match(desk, /fetchWithNetworkRetry/);
     assert.match(desk, /\/stream/);
     assert.match(desk, /hardDeadlineMs/);
+    // Hung SSE socket: race reader.read() against remaining hard deadline (not only between reads).
+    assert.match(desk, /Promise\.race/);
+    assert.match(desk, /kind: 'deadline'/);
+    assert.match(desk, /clearSoftTimer|softTimer/);
     assert.match(desk, /Never auto-retry POST/);
     assert.match(desk, /Load failed|Connection interrupted/i);
   });
@@ -170,6 +204,7 @@ describe('Wiring — SSE heartbeats, network retry, Supporting sources, Agent 02
     assert.match(primary, /Never hard-abort/);
     const seven = readFileSync(path.join(root, 'src/server/sevenAgentService.ts'), 'utf8');
     assert.match(seven, /fiqhAnchors/);
+    assert.match(seven, /fiqhAnchored/);
     assert.match(seven, /parallelRequestForDesk\('fiqh'/);
   });
 
@@ -177,6 +212,13 @@ describe('Wiring — SSE heartbeats, network retry, Supporting sources, Agent 02
     const engine = readFileSync(path.join(root, 'src/server/research/engine.ts'), 'utf8');
     assert.match(engine, /keptPrimaryDespiteMissingTranslation/);
     assert.match(engine, /passageMatchesFiqhConcepts/);
+    assert.match(engine, /hadithSourceLanguage/);
     assert.match(engine, /Never discard primary evidence/);
+  });
+
+  it('SSE streams clear timers on req and res close', () => {
+    const server = readFileSync(path.join(root, 'server.ts'), 'utf8');
+    assert.match(server, /res\.on\('close', stopStream\)/);
+    assert.match(server, /req\.on\('close', stopStream\)/);
   });
 });

@@ -799,11 +799,15 @@ export async function executeResearch(input: {
             continue;
           }
           const hash = remember('HadeethEnc', localized.id, contentHash(localized.text), localized.text);
-          const passage = hadithPassage(localized, input.language, clock().toISOString(), hash, 'source_text');
+          // Provenance must reflect the opened edition language when we keep ar/en for a ta/si ask.
+          const provenanceLang = keptPrimaryDespiteMissingTranslation
+            ? hadithSourceLanguage(localized.text, record.arabic)
+            : input.language;
+          const passage = hadithPassage(localized, provenanceLang, clock().toISOString(), hash, 'source_text');
           if (keptPrimaryDespiteMissingTranslation) {
             passage.context = [
               passage.context,
-              `Primary ${record.id} kept in source language; ${input.language} open-text was missing and will be synthesized.`,
+              `Primary ${record.id} kept in ${provenanceLang}; ${input.language} open-text was missing and will be synthesized.`,
             ].filter(Boolean).join(' ');
           }
           passages.push(passage);
@@ -1997,6 +2001,15 @@ async function localizeHadithRecordForLanguage(
     if (isAbort(err, signal)) throw err;
     return null;
   }
+}
+
+/** Detect opened HadeethEnc prose language for honest provenance when ta/si localization failed. */
+function hadithSourceLanguage(text: string, arabic: string | null | undefined): Lang {
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
+  if (/[\u0D80-\u0DFF]/.test(text)) return 'si';
+  if (/[A-Za-z]/.test(text)) return 'en';
+  if (arabic && /[\u0600-\u06FF]/.test(arabic)) return 'en'; // Arabic body kept; catalogue row treated as EN bridge
+  return 'en';
 }
 
 function hadithPassage(

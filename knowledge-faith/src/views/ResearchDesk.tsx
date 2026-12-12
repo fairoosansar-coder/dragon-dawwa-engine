@@ -834,24 +834,43 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           const decoder = new TextDecoder();
           let buffer = '';
           let streamDone = false;
+          // Soft notice must fire even while blocked inside a hung reader.read().
+          const softTimer = window.setTimeout(() => {
+            if (softNoticeShown || SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) return;
+            softNoticeShown = true;
+            setError(
+              `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
+            );
+          }, Math.max(0, softDeadlineMs - (performance.now() - waitStartedAt)));
+          const clearSoftTimer = () => {
+            window.clearTimeout(softTimer);
+          };
+          try {
           while (!streamDone) {
             if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
               cancelServerAsyncJob(asyncJobId);
               try { await reader.cancel(); } catch { /* ignore */ }
+              clearSoftTimer();
               return;
             }
-            const elapsed = performance.now() - waitStartedAt;
-            if (elapsed >= hardDeadlineMs) {
+            const remainingHardMs = hardDeadlineMs - (performance.now() - waitStartedAt);
+            if (remainingHardMs <= 0) {
               try { await reader.cancel(); } catch { /* ignore */ }
               break;
             }
-            if (!softNoticeShown && elapsed >= softDeadlineMs && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) {
-              softNoticeShown = true;
-              setError(
-                `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
-              );
+            // Race the stalled read against the hard deadline — a hung SSE socket must not
+            // block forever past the six-minute client cap (Bugbot: deadline only before read).
+            const raced = await Promise.race([
+              reader.read().then(result => ({ kind: 'chunk' as const, result })),
+              new Promise<{ kind: 'deadline' }>(resolve => {
+                window.setTimeout(() => resolve({ kind: 'deadline' }), remainingHardMs);
+              }),
+            ]);
+            if (raced.kind === 'deadline') {
+              try { await reader.cancel(); } catch { /* ignore */ }
+              break;
             }
-            const { done, value } = await reader.read();
+            const { done, value } = raced.result;
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const chunks = buffer.split('\n\n');
@@ -930,6 +949,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                 break;
               }
             }
+          }
+          } finally {
+            clearSoftTimer();
           }
         }
       } catch (streamErr) {

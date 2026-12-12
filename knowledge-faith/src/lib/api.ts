@@ -88,6 +88,10 @@ export async function fetchWithNetworkRetry(
  * retry once with the healed token, otherwise clear the ghost UI session and open sign-in.
  * Transient network errors (WebKit "Load failed") get one backoff retry.
  */
+function isResearchUrl(url: string): boolean {
+  return /\/api\/research\//i.test(url);
+}
+
 async function fetchJson<T>(url: string, init: RequestInit, retried = false): Promise<T> {
   let res: Response;
   try {
@@ -96,7 +100,9 @@ async function fetchJson<T>(url: string, init: RequestInit, retried = false): Pr
   } catch (err) {
     if (isTransientNetworkError(err)) {
       throw new Error(
-        'Connection interrupted while research was still running. Tap Retry — the server may already have results.',
+        isResearchUrl(url)
+          ? 'Connection interrupted while research was still running. Tap Retry — the server may already have results.'
+          : 'Connection interrupted. Tap Retry.',
       );
     }
     throw err;
