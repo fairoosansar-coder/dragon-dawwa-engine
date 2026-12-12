@@ -5,8 +5,17 @@ import { ContentText } from '../components/ContentText.tsx';
 import { materialPartLabel } from '../shared/research/materialCoverage.ts';
 import { researchOutcome } from '../shared/research/outcomes.ts';
 import { toLang, type Lang } from '../shared/sources.ts';
-import { useRemote } from '../lib/api.ts';
-import { beginResearch, noticeText, readResearchHistory, rememberResearch, researchDeskHref, researchHref, type StoredResearch } from '../lib/researchDesk.ts';
+import { postJson, useRemote } from '../lib/api.ts';
+import {
+  beginResearch,
+  noticeText,
+  readResearchHistory,
+  rememberResearch,
+  researchDeskHref,
+  researchHref,
+  researchRoot,
+  type StoredResearch,
+} from '../lib/researchDesk.ts';
 import type { ResearchDeskName } from '../lib/route.ts';
 import { PodcastHostChip } from '../components/PodcastHostChip.tsx';
 import { IlluminatedFolioCard } from '../components/research/IlluminatedFolioCard.tsx';
@@ -160,12 +169,19 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   /** Bumped to ignore late Islamic Deep Research async polls after newer Ask / retry. */
   const sevenAgentAsyncGenerationRef = useRef(0);
   const sevenAgentAsyncAbortRef = useRef<AbortController | null>(null);
+  /** Latest known async synthesis job id (sync) — Cancel can abort even before React state commits. */
+  const sevenAgentAsyncJobIdRef = useRef<string | null>(null);
+  /** Bumped to ignore late beginResearch continuations after Cancel. */
+  const askSubmitGenerationRef = useRef(0);
   const [sevenAgentAsyncBusy, setSevenAgentAsyncBusy] = useState(false);
   const [sevenAgentAsyncStage, setSevenAgentAsyncStage] = useState<SevenAgentAsyncStage | null>(null);
   const [sevenAgentAsyncJobId, setSevenAgentAsyncJobId] = useState<string | null>(null);
   /** Bumped to (re)start question-based async 7-agent synthesis (Ask / retry / evidence hydrate). */
   const [sevenAgentAsyncStartToken, setSevenAgentAsyncStartToken] = useState(0);
   const sevenAgentAsyncStartKeyRef = useRef<string | null>(null);
+  /** Blocks sticky in-flight re-arm while Cancel clears the route + server jobs. */
+  const cancelGuardRef = useRef(false);
+  const [cancelPending, setCancelPending] = useState(false);
   // Comparative mode must not poll leftover Islamic research jobs from a stale ?job= URL.
   const remote = useRemote<ResearchJobResponse>(
     researchMode === 'comparative' ? null : jobId ? `/api/research/jobs/${jobId}` : null,
@@ -265,8 +281,17 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setComparativeTraditions(suggested.includes('islam') ? suggested : ['islam', ...suggested]);
   }, [comparativeEnabled, researchMode, question, traditionsTouched]);
 
+  // After Cancel navigates to an idle desk hash, drop the guard so a new Ask can arm again.
+  useEffect(() => {
+    if (!cancelGuardRef.current) return;
+    if (jobParam || askedParam?.trim() || reportIdParam) return;
+    cancelGuardRef.current = false;
+    setCancelPending(false);
+  }, [jobParam, askedParam, reportIdParam]);
+
   // Enter sticky flight when a run is clearly underway (Ask, reload into live job, or 7-agent fetch).
   useEffect(() => {
+    if (cancelGuardRef.current) return;
     if (researchMode === 'comparative') {
       if (comparativeBusy) setResearchInFlight(true);
       return;
@@ -607,6 +632,81 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setSevenAgentAsyncBusy(false);
     setSevenAgentAsyncStage(null);
     setSevenAgentAsyncJobId(null);
+    sevenAgentAsyncJobIdRef.current = null;
+  }
+
+  function idleResearchHash(): string {
+    const next = new URLSearchParams({ lang });
+    const bookId = bookForRequest();
+    if (desk === 'books' && bookId) next.set('book', String(bookId));
+    if (desk === 'fiqh' || desk === 'seerah') return `#/hub/${desk}?${next.toString()}`;
+    return `#/${researchRoot(entry)}/research?${next.toString()}`;
+  }
+
+  function cancelServerAsyncJob(asyncId: string | null | undefined) {
+    if (!asyncId) return;
+    void postJson(`/api/research/status/${encodeURIComponent(asyncId)}/cancel`, {}).catch(() => null);
+  }
+
+  /**
+   * Mid-search Cancel: stop client polling, abort Islamic async + shared research jobs when
+   * ids exist, and return the desk to idle chrome with the question kept in the form.
+   */
+  async function cancelInFlightResearch() {
+    if (cancelPending || cancelGuardRef.current) return;
+    cancelGuardRef.current = true;
+    setCancelPending(true);
+    // Prefer the sync ref so Cancel during create still knows the server job id once learned.
+    const asyncId = sevenAgentAsyncJobIdRef.current || sevenAgentAsyncJobId;
+    const researchId = jobId;
+    const comparative = researchMode === 'comparative';
+    const keptQuestion =
+      question.trim() ||
+      comparativePendingQuestion?.trim() ||
+      activeResearchQuery.trim() ||
+      '';
+
+    // Invalidate late Ask / beginResearch continuations and async polls first.
+    askSubmitGenerationRef.current += 1;
+    askStartedRouteRef.current = null;
+
+    if (comparative) {
+      invalidateComparativeSubmit();
+      setComparativeResult(null);
+      setComparativeError(null);
+    } else {
+      invalidateSevenAgentAsyncSubmit();
+      // Sentinel blocks the Islamic start effect from re-arming on the still-live q/job route.
+      sevenAgentAsyncStartKeyRef.current = '__cancelled__';
+    }
+    setAskPending(false);
+    setPendingQuestion(null);
+    setResearchInFlight(false);
+    setError(null);
+    setInstantDossier(null);
+    setJobId(null);
+    if (keptQuestion) setQuestion(keptQuestion);
+
+    const cancels: Promise<unknown>[] = [];
+    if (asyncId) {
+      cancels.push(
+        postJson(`/api/research/status/${encodeURIComponent(asyncId)}/cancel`, {}).catch(() => null),
+      );
+    }
+    if (researchId && !comparative) {
+      cancels.push(
+        postJson(`/api/research/jobs/${encodeURIComponent(researchId)}/cancel`, {}).catch(() => null),
+      );
+    }
+    void Promise.all(cancels);
+
+    const hash = idleResearchHash();
+    if (window.location.hash !== hash) {
+      window.location.hash = hash;
+    } else {
+      cancelGuardRef.current = false;
+      setCancelPending(false);
+    }
   }
 
   /**
@@ -616,6 +716,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   async function runSevenAgentAsync(asked: string, opts?: { researchJobId?: string | null; keepBoard?: boolean }) {
     const trimmed = asked.trim();
     if (trimmed.length < 3) return;
+    if (cancelGuardRef.current) return;
     if (!opts?.keepBoard) setInstantDossier(null);
     setError(null);
     setResearchInFlight(true);
@@ -626,11 +727,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     const controller = new AbortController();
     sevenAgentAsyncAbortRef.current = controller;
     try {
+      // Do not abort the create POST — Cancel must still learn the server jobId to stop synthesis.
       const res = await fetch('/api/research/seven-agents', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        signal: controller.signal,
         body: JSON.stringify({
           question: trimmed,
           lang: researchLang,
@@ -638,40 +739,60 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           async: true,
         }),
       });
-      if (generation !== sevenAgentAsyncGenerationRef.current) return;
       const body = (await res.json()) as {
         jobId?: string;
         asyncStage?: SevenAgentAsyncStage;
         dossier?: SevenAgentResearchDossier | null;
         error?: string;
       };
-      if (generation !== sevenAgentAsyncGenerationRef.current) return;
       if (!res.ok && res.status !== 202) {
+        if (generation !== sevenAgentAsyncGenerationRef.current) return;
         throw new Error(body.error || 'Islamic Deep Research failed to start');
       }
       const asyncJobId = String(body.jobId ?? '');
-      if (!asyncJobId) throw new Error('Islamic Deep Research did not return a job id');
+      if (!asyncJobId) {
+        if (generation !== sevenAgentAsyncGenerationRef.current) return;
+        throw new Error('Islamic Deep Research did not return a job id');
+      }
+      sevenAgentAsyncJobIdRef.current = asyncJobId;
+      // Cancel (or a newer Ask) raced the create — abandon client work and abort the server job.
+      if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
+        cancelServerAsyncJob(asyncJobId);
+        return;
+      }
       setSevenAgentAsyncJobId(asyncJobId);
       let stage = (body.asyncStage ?? 'opening_quran_tafsir') as SevenAgentAsyncStage;
       setSevenAgentAsyncStage(stage);
 
       let polls = 0;
       while (!SEVEN_AGENT_ASYNC_TERMINAL.has(stage) && polls < SEVEN_AGENT_ASYNC_MAX_POLLS) {
-        if (generation !== sevenAgentAsyncGenerationRef.current) return;
+        if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
+          cancelServerAsyncJob(asyncJobId);
+          return;
+        }
         await new Promise(r => setTimeout(r, SEVEN_AGENT_ASYNC_POLL_MS));
-        if (generation !== sevenAgentAsyncGenerationRef.current) return;
+        if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
+          cancelServerAsyncJob(asyncJobId);
+          return;
+        }
         const poll = await fetch(`/api/research/status/${encodeURIComponent(asyncJobId)}`, {
           credentials: 'include',
           signal: controller.signal,
         });
-        if (generation !== sevenAgentAsyncGenerationRef.current) return;
+        if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
+          cancelServerAsyncJob(asyncJobId);
+          return;
+        }
         const polled = (await poll.json()) as {
           asyncStage?: SevenAgentAsyncStage;
           dossier?: SevenAgentResearchDossier | null;
           error?: string;
           synthesisFailCode?: string | null;
         };
-        if (generation !== sevenAgentAsyncGenerationRef.current) return;
+        if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
+          cancelServerAsyncJob(asyncJobId);
+          return;
+        }
         if (!poll.ok) throw new Error(polled.error || 'Islamic Deep Research poll failed');
         stage = (polled.asyncStage ?? stage) as SevenAgentAsyncStage;
         setSevenAgentAsyncStage(stage);
@@ -689,6 +810,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           );
         }
         if (SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) {
+          if (stage === 'cancelled') {
+            setError(null);
+            break;
+          }
           if (stage === 'failed') {
             const failCode =
               polled.dossier?.synthesisFailCode
@@ -711,7 +836,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         );
       }
     } catch (err) {
-      if (generation !== sevenAgentAsyncGenerationRef.current) return;
+      if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) return;
       if (controller.signal.aborted) return;
       setError(err instanceof Error ? err.message : 'Islamic Deep Research failed');
     } finally {
@@ -727,22 +852,29 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   useEffect(() => {
     if (researchMode === 'comparative' || reportIdParam) {
       // Leave Islamic async work when Comparative is armed or an archived reportId is open.
-      if (sevenAgentAsyncAbortRef.current || sevenAgentAsyncJobId) {
+      if (sevenAgentAsyncAbortRef.current || sevenAgentAsyncJobId || sevenAgentAsyncJobIdRef.current) {
         sevenAgentAsyncGenerationRef.current += 1;
         sevenAgentAsyncAbortRef.current?.abort();
         sevenAgentAsyncAbortRef.current = null;
         setSevenAgentAsyncBusy(false);
         setSevenAgentAsyncStage(null);
         setSevenAgentAsyncJobId(null);
+        sevenAgentAsyncJobIdRef.current = null;
       }
       sevenAgentAsyncStartKeyRef.current = null;
       return;
     }
+    // Mid-search Cancel holds this until the idle hash lands — do not restart synthesis.
+    if (cancelGuardRef.current) return;
     if (askPending) return;
     const asked = activeResearchQuery.trim();
     if (asked.length < 3) return;
     const startKey = `${asked}|${researchLang}|${jobParam ?? ''}|${sevenAgentAsyncStartToken}`;
     if (sevenAgentAsyncStartKeyRef.current === startKey) return;
+    if (sevenAgentAsyncStartKeyRef.current === '__cancelled__') {
+      // Stay idle after Cancel until the seeker starts a new Ask (token bump / new submit).
+      return;
+    }
     sevenAgentAsyncStartKeyRef.current = startKey;
     const keepBoard = Boolean(
       sevenAgentDossier && isSourcesOnlyOrUnavailable(sevenAgentDossier),
@@ -885,16 +1017,31 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setInstantDossier(null);
     setPendingQuestion(pieces[0] ?? field);
     setResearchInFlight(true);
+    // A fresh Ask clears Cancel sentinel / guard so synthesis may start again.
+    cancelGuardRef.current = false;
+    setCancelPending(false);
+    if (sevenAgentAsyncStartKeyRef.current === '__cancelled__') {
+      sevenAgentAsyncStartKeyRef.current = null;
+    }
     askStartedRouteRef.current = researchRouteKey(jobParam, askedParam, reportIdParam);
+    const submitGeneration = ++askSubmitGenerationRef.current;
     setAskPending(true);
     try {
       const startedChapters: { id: string; scope: ResearchScope; question: string; forwarded: boolean }[] = [];
       for (const piece of pieces) {
+        if (submitGeneration !== askSubmitGenerationRef.current) return;
         const started = await researchOne(piece, extra).catch(() => ({
           action: 'research' as const,
           id: `7agent-${Date.now()}`,
           scope: entry,
         }));
+        if (submitGeneration !== askSubmitGenerationRef.current) {
+          // Cancel raced beginResearch — stop the shared job if we already have an id.
+          if (started.id) {
+            void postJson(`/api/research/jobs/${encodeURIComponent(started.id)}/cancel`, {}).catch(() => null);
+          }
+          return;
+        }
         const resolvedId = started.id || `7agent-${Date.now()}`;
         const resolvedScope = started.scope || entry;
         startedChapters.push({
@@ -904,6 +1051,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           forwarded: started.action === 'forward',
         });
       }
+      if (submitGeneration !== askSubmitGenerationRef.current) return;
       setClarify(false);
       setQuestion(startedChapters[0].question);
       if (startedChapters.length > 1) {
@@ -924,6 +1072,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       setAskPending(false);
       setPendingQuestion(null);
     } catch (err) {
+      if (submitGeneration !== askSubmitGenerationRef.current) return;
       askStartedRouteRef.current = null;
       setAskPending(false);
       setPendingQuestion(null);
@@ -935,8 +1084,20 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   async function researchSeparate(piece: string) {
     dismissRestoredWorkbench();
     setError(null);
+    const submitGeneration = ++askSubmitGenerationRef.current;
+    cancelGuardRef.current = false;
+    setCancelPending(false);
+    if (sevenAgentAsyncStartKeyRef.current === '__cancelled__') {
+      sevenAgentAsyncStartKeyRef.current = null;
+    }
     try {
       const started = await researchOne(piece, { force: true });
+      if (submitGeneration !== askSubmitGenerationRef.current) {
+        if (started.id) {
+          void postJson(`/api/research/jobs/${encodeURIComponent(started.id)}/cancel`, {}).catch(() => null);
+        }
+        return;
+      }
       if (started.action === 'clarify' || !started.id || !started.scope) {
         setClarify(true);
         setQuestion(piece);
@@ -952,6 +1113,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       setJobId(started.id);
       remote.reload();
     } catch (err) {
+      if (submitGeneration !== askSubmitGenerationRef.current) return;
       setError(err instanceof Error ? err.message : 'The research job could not be started.');
     }
   }
@@ -1220,6 +1382,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           }
           asyncStage={researchMode === 'comparative' ? null : sevenAgentAsyncStage}
           totalSeconds={researchMode === 'comparative' ? 12 : 120}
+          onCancel={() => void cancelInFlightResearch()}
+          cancelDisabled={cancelPending}
         />
       )}
 

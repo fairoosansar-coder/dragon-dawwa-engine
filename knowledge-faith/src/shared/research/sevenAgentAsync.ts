@@ -11,7 +11,8 @@ export type SevenAgentAsyncStage =
   | 'classical_fiqh_kalam'
   | 'composing_spoken_bayan'
   | 'ready'
-  | 'failed';
+  | 'failed'
+  | 'cancelled';
 
 export const SEVEN_AGENT_ASYNC_STAGES: readonly SevenAgentAsyncStage[] = [
   'opening_quran_tafsir',
@@ -21,7 +22,11 @@ export const SEVEN_AGENT_ASYNC_STAGES: readonly SevenAgentAsyncStage[] = [
   'ready',
 ] as const;
 
-export const SEVEN_AGENT_ASYNC_TERMINAL = new Set<SevenAgentAsyncStage>(['ready', 'failed']);
+export const SEVEN_AGENT_ASYNC_TERMINAL = new Set<SevenAgentAsyncStage>([
+  'ready',
+  'failed',
+  'cancelled',
+]);
 
 /** Soft client poll cadence — Comparative uses 1s; Islamic Deep Research uses 2s. */
 export const SEVEN_AGENT_ASYNC_POLL_MS = 2_000;
@@ -54,7 +59,7 @@ export type SevenAgentAsyncStageCopy = {
 
 /** Product-facing stage copy for the live elapsed timer / countdown card. */
 export const SEVEN_AGENT_ASYNC_STAGE_COPY: Record<
-  Exclude<SevenAgentAsyncStage, 'failed'>,
+  Exclude<SevenAgentAsyncStage, 'failed' | 'cancelled'>,
   SevenAgentAsyncStageCopy
 > = {
   opening_quran_tafsir: {
@@ -120,7 +125,7 @@ export const SEVEN_AGENT_ASYNC_STAGE_COPY: Record<
 };
 
 export function sevenAgentAsyncStageIndex(stage: SevenAgentAsyncStage | null | undefined): number {
-  if (!stage || stage === 'failed') return 0;
+  if (!stage || stage === 'failed' || stage === 'cancelled') return 0;
   const idx = SEVEN_AGENT_ASYNC_STAGES.indexOf(stage);
   return idx >= 0 ? idx : 0;
 }

@@ -11,7 +11,10 @@ import {
   type SevenAgentAsyncStage,
 } from '../../shared/research/sevenAgentAsync.ts';
 import { scheduleRoundtablePremix } from '../audio/roundtablePremix.ts';
-import { runSevenAgentResearch } from '../sevenAgentService.ts';
+import {
+  isSevenAgentResearchCancelled,
+  runSevenAgentResearch,
+} from '../sevenAgentService.ts';
 
 const MAX_JOBS = 40;
 const TTL_MS = 15 * 60 * 1000;
@@ -26,6 +29,7 @@ export type SevenAgentAsyncJobRecord = {
   updatedAt: number;
   dossier: SevenAgentResearchDossier | null;
   error: string | null;
+  controller: AbortController;
 };
 
 const jobs = new Map<string, SevenAgentAsyncJobRecord>();
@@ -52,13 +56,24 @@ function publish(jobId: string, patch: Partial<SevenAgentAsyncJobRecord>): Seven
   if (!current) {
     throw new Error(`Seven-agent async job missing: ${jobId}`);
   }
+  // Never overwrite a seeker cancel with a late stage / ready publish.
+  if (current.asyncStage === 'cancelled' && patch.asyncStage && patch.asyncStage !== 'cancelled') {
+    return current;
+  }
   const next: SevenAgentAsyncJobRecord = {
     ...current,
     ...patch,
+    // Preserve the abort controller unless an explicit replacement is passed.
+    controller: patch.controller ?? current.controller,
     updatedAt: Date.now(),
   };
   jobs.set(jobId, next);
   return next;
+}
+
+function isCancelled(jobId: string): boolean {
+  const current = jobs.get(jobId);
+  return !current || current.asyncStage === 'cancelled' || current.controller.signal.aborted;
 }
 
 export function readSevenAgentAsyncJob(jobId: string): SevenAgentAsyncJobRecord | undefined {
@@ -87,22 +102,48 @@ export function publicSevenAgentAsyncPayload(job: SevenAgentAsyncJobRecord) {
   };
 }
 
+/**
+ * Abort an in-flight Islamic Deep Research async job and mark it cancelled.
+ * Idempotent for already-terminal jobs.
+ */
+export function cancelSevenAgentAsyncJob(jobId: string): SevenAgentAsyncJobRecord | undefined {
+  prune();
+  const job = jobs.get(jobId);
+  if (!job) return undefined;
+  // Already terminal (ready / failed / cancelled) — leave status as-is.
+  if (SEVEN_AGENT_ASYNC_TERMINAL.has(job.asyncStage)) return job;
+  if (!job.controller.signal.aborted) {
+    job.controller.abort();
+  }
+  return publish(jobId, {
+    asyncStage: 'cancelled',
+    error: 'Cancelled by seeker.',
+    dossier: null,
+  });
+}
+
 async function advanceStages(
   jobId: string,
   run: () => Promise<SevenAgentResearchDossier>,
-): Promise<SevenAgentResearchDossier> {
+): Promise<SevenAgentResearchDossier | null> {
+  if (isCancelled(jobId)) return null;
   publish(jobId, { asyncStage: 'opening_quran_tafsir', error: null });
   // Yield so the first poll can observe Opening Qur'an & Tafsir before retrieval work.
   await new Promise<void>(resolve => setImmediate(resolve));
+  if (isCancelled(jobId)) return null;
 
   publish(jobId, { asyncStage: 'verifying_hadith_isnad' });
   await new Promise<void>(resolve => setImmediate(resolve));
+  if (isCancelled(jobId)) return null;
 
   publish(jobId, { asyncStage: 'classical_fiqh_kalam' });
   await new Promise<void>(resolve => setImmediate(resolve));
+  if (isCancelled(jobId)) return null;
 
   publish(jobId, { asyncStage: 'composing_spoken_bayan' });
+  if (isCancelled(jobId)) return null;
   const dossier = await run();
+  if (isCancelled(jobId)) return null;
   return dossier;
 }
 
@@ -114,6 +155,7 @@ export function startSevenAgentAsyncJob(input: {
   prune();
   const jobId = randomUUID();
   const startedAt = Date.now();
+  const controller = new AbortController();
   const seed: SevenAgentAsyncJobRecord = {
     jobId,
     question: input.question,
@@ -124,6 +166,7 @@ export function startSevenAgentAsyncJob(input: {
     updatedAt: startedAt,
     dossier: null,
     error: null,
+    controller,
   };
   jobs.set(jobId, seed);
 
@@ -132,12 +175,15 @@ export function startSevenAgentAsyncJob(input: {
       const dossier = await advanceStages(jobId, () =>
         runSevenAgentResearch(input.question, input.lang, {
           jobId: input.researchJobId?.trim() || null,
+          signal: controller.signal,
           onAsyncStage: stage => {
+            if (isCancelled(jobId)) return;
             if (SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) return;
             publish(jobId, { asyncStage: stage });
           },
         }),
       );
+      if (!dossier || isCancelled(jobId)) return;
       publish(jobId, {
         asyncStage: 'ready',
         dossier,
@@ -158,6 +204,16 @@ export function startSevenAgentAsyncJob(input: {
         });
       }
     } catch (err) {
+      if (isCancelled(jobId) || isSevenAgentResearchCancelled(err, jobs.get(jobId)?.controller.signal)) {
+        if (!isCancelled(jobId)) {
+          publish(jobId, {
+            asyncStage: 'cancelled',
+            error: 'Cancelled by seeker.',
+            dossier: null,
+          });
+        }
+        return;
+      }
       const message = err instanceof Error ? err.message : String(err);
       console.error('[seven-agent-async-failed]', { jobId, error: message });
       publish(jobId, {

@@ -2,7 +2,8 @@
  * Shared research contract v1 for Dragon Dawwa Studio.
  *
  * Studio should start work with POST /api/research/jobs and read GET /api/research/jobs/:id.
- * Cancel with POST /api/research/jobs/:id/cancel.
+ * Cancel shared research with POST /api/research/jobs/:id/cancel.
+ * Cancel Islamic Deep Research async synthesis with POST /api/research/status/:jobId/cancel.
  * Playback stays in Studio. This contract does not start audio.
  * Do not send the raw question to one literal search box. The job returns the subquestions and queries it actually ran.
  */

@@ -2643,6 +2643,22 @@ function cacheAcceptableForQuestion(
   return true;
 }
 
+export class SevenAgentResearchCancelledError extends Error {
+  constructor(message = 'Islamic Deep Research cancelled by seeker.') {
+    super(message);
+    this.name = 'SevenAgentResearchCancelledError';
+  }
+}
+
+export function isSevenAgentResearchCancelled(
+  err: unknown,
+  signal?: AbortSignal | null,
+): boolean {
+  if (signal?.aborted) return true;
+  if (err instanceof SevenAgentResearchCancelledError) return true;
+  return err instanceof Error && (err.name === 'AbortError' || /cancelled by seeker/i.test(err.message));
+}
+
 export async function runSevenAgentResearch(
   question: string,
   lang: Lang,
@@ -2650,6 +2666,8 @@ export async function runSevenAgentResearch(
     jobId?: string | null;
     /** Progressive async-job stages (Islamic Deep Research poll UI). */
     onAsyncStage?: (stage: SevenAgentAsyncStage) => void;
+    /** When aborted, skip disk cache + history so Cancel does not leave a finished dossier. */
+    signal?: AbortSignal | null;
   },
 ): Promise<SevenAgentResearchDossier> {
   const notify = (stage: SevenAgentAsyncStage) => {
@@ -2658,6 +2676,9 @@ export async function runSevenAgentResearch(
     } catch {
       /* stage publish must never break synthesis */
     }
+  };
+  const assertNotCancelled = () => {
+    if (options?.signal?.aborted) throw new SevenAgentResearchCancelledError();
   };
   const cleanQ = userFacingResearchQuestion(question.trim().slice(0, 1200));
   const modernMatch = matchModernWorldBenchmark(cleanQ) ?? matchModernWorldBenchmark(question);
@@ -2676,6 +2697,7 @@ export async function runSevenAgentResearch(
     ? `7agent-modern-${modernMatch.id}`
     : `7agent-${hash.slice(0, 16)}`;
 
+  assertNotCancelled();
   notify('opening_quran_tafsir');
   const retrievedPassages = hydrateRetrievedPassagesFromResearchJobs({
     question: cleanQ,
@@ -2685,6 +2707,7 @@ export async function runSevenAgentResearch(
 
   const cached = readDiskDossier(hash);
   if (cached && cacheAcceptableForQuestion(cached, cleanQ, lang)) {
+    assertNotCancelled();
     const hydrated = withSevenAgentStudioAudio(
       withProvenance(
         { ...cached, id: stableId, question: cleanQ },
@@ -2698,6 +2721,7 @@ export async function runSevenAgentResearch(
         },
       ),
     );
+    assertNotCancelled();
     recordInHistory(hydrated);
     notify('ready');
     return hydrated;
@@ -2711,7 +2735,9 @@ export async function runSevenAgentResearch(
     notify('verifying_hadith_isnad');
     notify('classical_fiqh_kalam');
     notify('composing_spoken_bayan');
+    assertNotCancelled();
     const built = await buildDynamicDossier(cleanQ, lang, retrievedPassages);
+    assertNotCancelled();
     // Synthesis can outlive job retrieval — re-hydrate so a finished job's passages stick.
     const freshPassages = hydrateRetrievedPassagesFromResearchJobs({
       question: cleanQ,
@@ -2738,6 +2764,7 @@ export async function runSevenAgentResearch(
     const localized = dossierNeedsLocalization(afterJob, lang)
       ? await localizeDossierToLanguage({ ...afterJob, lang: 'en' }, lang)
       : afterJob;
+    assertNotCancelled();
     const live = {
       ...localized,
       id: stableId,
@@ -2756,6 +2783,7 @@ export async function runSevenAgentResearch(
             : undefined),
     };
     const liveAudio = withSevenAgentStudioAudio(live);
+    assertNotCancelled();
     // Do not persist sources_only / unavailable stubs as if they were finished verdicts.
     if (liveAudio.status === 'live_synthesis' || liveAudio.status === 'authored') {
       writeDiskDossier(hash, liveAudio);
@@ -2768,6 +2796,7 @@ export async function runSevenAgentResearch(
   notify('verifying_hadith_isnad');
   notify('classical_fiqh_kalam');
   notify('composing_spoken_bayan');
+  assertNotCancelled();
   const baseEn = modernMatch
     ? resolveModernWorldDossierByQuestion(cleanQ) ??
       resolveModernWorldDossierByQuestion(question) ??
@@ -2788,6 +2817,7 @@ export async function runSevenAgentResearch(
       },
     ),
   );
+  assertNotCancelled();
   // Persist only when the board actually matches the requested language script.
   if (!dossierNeedsLocalization(localized, lang)) {
     writeDiskDossier(hash, localized);
