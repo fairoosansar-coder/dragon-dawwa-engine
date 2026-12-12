@@ -5,8 +5,17 @@ import { ContentText } from '../components/ContentText.tsx';
 import { materialPartLabel } from '../shared/research/materialCoverage.ts';
 import { researchOutcome } from '../shared/research/outcomes.ts';
 import { toLang, type Lang } from '../shared/sources.ts';
-import { useRemote } from '../lib/api.ts';
-import { beginResearch, noticeText, readResearchHistory, rememberResearch, researchDeskHref, researchHref, type StoredResearch } from '../lib/researchDesk.ts';
+import { postJson, useRemote } from '../lib/api.ts';
+import {
+  beginResearch,
+  noticeText,
+  readResearchHistory,
+  rememberResearch,
+  researchDeskHref,
+  researchHref,
+  researchRoot,
+  type StoredResearch,
+} from '../lib/researchDesk.ts';
 import type { ResearchDeskName } from '../lib/route.ts';
 import { PodcastHostChip } from '../components/PodcastHostChip.tsx';
 import { IlluminatedFolioCard } from '../components/research/IlluminatedFolioCard.tsx';
@@ -166,6 +175,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   /** Bumped to (re)start question-based async 7-agent synthesis (Ask / retry / evidence hydrate). */
   const [sevenAgentAsyncStartToken, setSevenAgentAsyncStartToken] = useState(0);
   const sevenAgentAsyncStartKeyRef = useRef<string | null>(null);
+  /** Blocks sticky in-flight re-arm while Cancel clears the route + server jobs. */
+  const cancelGuardRef = useRef(false);
+  const [cancelPending, setCancelPending] = useState(false);
   // Comparative mode must not poll leftover Islamic research jobs from a stale ?job= URL.
   const remote = useRemote<ResearchJobResponse>(
     researchMode === 'comparative' ? null : jobId ? `/api/research/jobs/${jobId}` : null,
@@ -265,8 +277,17 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setComparativeTraditions(suggested.includes('islam') ? suggested : ['islam', ...suggested]);
   }, [comparativeEnabled, researchMode, question, traditionsTouched]);
 
+  // After Cancel navigates to an idle desk hash, drop the guard so a new Ask can arm again.
+  useEffect(() => {
+    if (!cancelGuardRef.current) return;
+    if (jobParam || askedParam?.trim() || reportIdParam) return;
+    cancelGuardRef.current = false;
+    setCancelPending(false);
+  }, [jobParam, askedParam, reportIdParam]);
+
   // Enter sticky flight when a run is clearly underway (Ask, reload into live job, or 7-agent fetch).
   useEffect(() => {
+    if (cancelGuardRef.current) return;
     if (researchMode === 'comparative') {
       if (comparativeBusy) setResearchInFlight(true);
       return;
@@ -607,6 +628,70 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setSevenAgentAsyncBusy(false);
     setSevenAgentAsyncStage(null);
     setSevenAgentAsyncJobId(null);
+  }
+
+  function idleResearchHash(): string {
+    const next = new URLSearchParams({ lang });
+    const bookId = bookForRequest();
+    if (desk === 'books' && bookId) next.set('book', String(bookId));
+    if (desk === 'fiqh' || desk === 'seerah') return `#/hub/${desk}?${next.toString()}`;
+    return `#/${researchRoot(entry)}/research?${next.toString()}`;
+  }
+
+  /**
+   * Mid-search Cancel: stop client polling, abort Islamic async + shared research jobs when
+   * ids exist, and return the desk to idle chrome with the question kept in the form.
+   */
+  async function cancelInFlightResearch() {
+    if (cancelPending || cancelGuardRef.current) return;
+    cancelGuardRef.current = true;
+    setCancelPending(true);
+    const asyncId = sevenAgentAsyncJobId;
+    const researchId = jobId;
+    const comparative = researchMode === 'comparative';
+    const keptQuestion =
+      question.trim() ||
+      comparativePendingQuestion?.trim() ||
+      activeResearchQuery.trim() ||
+      '';
+
+    if (comparative) {
+      invalidateComparativeSubmit();
+      setComparativeResult(null);
+      setComparativeError(null);
+    } else {
+      invalidateSevenAgentAsyncSubmit();
+      sevenAgentAsyncStartKeyRef.current = null;
+    }
+    askStartedRouteRef.current = null;
+    setAskPending(false);
+    setPendingQuestion(null);
+    setResearchInFlight(false);
+    setError(null);
+    setInstantDossier(null);
+    setJobId(null);
+    if (keptQuestion) setQuestion(keptQuestion);
+
+    const cancels: Promise<unknown>[] = [];
+    if (asyncId) {
+      cancels.push(
+        postJson(`/api/research/status/${encodeURIComponent(asyncId)}/cancel`, {}).catch(() => null),
+      );
+    }
+    if (researchId && !comparative) {
+      cancels.push(
+        postJson(`/api/research/jobs/${encodeURIComponent(researchId)}/cancel`, {}).catch(() => null),
+      );
+    }
+    void Promise.all(cancels);
+
+    const hash = idleResearchHash();
+    if (window.location.hash !== hash) {
+      window.location.hash = hash;
+    } else {
+      cancelGuardRef.current = false;
+      setCancelPending(false);
+    }
   }
 
   /**
@@ -1220,6 +1305,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           }
           asyncStage={researchMode === 'comparative' ? null : sevenAgentAsyncStage}
           totalSeconds={researchMode === 'comparative' ? 12 : 120}
+          onCancel={() => void cancelInFlightResearch()}
+          cancelDisabled={cancelPending}
         />
       )}
 

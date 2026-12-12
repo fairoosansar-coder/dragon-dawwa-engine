@@ -602,6 +602,12 @@ function AgentProgressBar({
   );
 }
 
+const CANCEL_LABEL: Record<Lang, string> = {
+  en: 'Cancel',
+  ta: 'ரத்து செய்',
+  si: 'අවලංගු කරන්න',
+};
+
 export function SevenAgentCountdownCard({
   question,
   lang,
@@ -611,6 +617,8 @@ export function SevenAgentCountdownCard({
   backendStep = null,
   complete = false,
   asyncStage = null,
+  onCancel,
+  cancelDisabled = false,
 }: {
   question?: string;
   lang: Lang;
@@ -623,11 +631,16 @@ export function SevenAgentCountdownCard({
   complete?: boolean;
   /** Islamic Deep Research async poll stage — composed with timeline elapsed clock. */
   asyncStage?: SevenAgentAsyncStage | null;
+  /** Mid-search cancel — stops polling / asks the desk to abort the job. */
+  onCancel?: () => void;
+  cancelDisabled?: boolean;
 }) {
   const comparative = researchMode === 'comparative';
   // Prefer async synthesis stage over coarse job.progress.step when both are present.
   const effectiveBackendStep =
-    !comparative && asyncStage && asyncStage !== 'failed' ? asyncStage : backendStep;
+    !comparative && asyncStage && asyncStage !== 'failed' && asyncStage !== 'cancelled'
+      ? asyncStage
+      : backendStep;
   const countdown = useResearchCountdown(true, totalSeconds, {
     complete,
     backendStep: effectiveBackendStep,
@@ -661,9 +674,11 @@ export function SevenAgentCountdownCard({
     : countdown.activeStageNumber;
 
   const asyncCopy =
-    !comparative && asyncStage && asyncStage !== 'failed'
+    !comparative && asyncStage && asyncStage !== 'failed' && asyncStage !== 'cancelled'
       ? SEVEN_AGENT_ASYNC_STAGE_COPY[asyncStage]
       : null;
+  const cancelLabel = CANCEL_LABEL[lang] ?? CANCEL_LABEL.en;
+  const showCancel = Boolean(onCancel) && !complete;
   const bannerStage = asyncCopy
     ? asyncCopy.label[lang]
     : resolveBannerStage(elapsedSeconds, effectiveBackendStep, complete, lang);
@@ -813,18 +828,37 @@ export function SevenAgentCountdownCard({
           </div>
         </div>
 
-        {/* Right: Active Stage Pill */}
-        <div
-          style={{
-            backgroundColor: '#FFFFFF',
-            borderColor: '#D6C8A9',
-            color: '#073C30',
-          }}
-          className="flex shrink-0 items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-extrabold shadow-2xs"
-        >
-          {!complete && <AudioLoadingSpinner size={16} className="text-[#0F5132]" />}
-          {complete && <Check className="h-4 w-4 text-[#059669]" aria-hidden />}
-          <span>{complete ? (comparative ? 'Roles complete' : 'Agents complete') : activePill}</span>
+        {/* Right: Active Stage Pill + Cancel (near green timer chrome) */}
+        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderColor: '#D6C8A9',
+              color: '#073C30',
+            }}
+            className="flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-xs font-extrabold shadow-2xs"
+          >
+            {!complete && <AudioLoadingSpinner size={16} className="text-[#0F5132]" />}
+            {complete && <Check className="h-4 w-4 text-[#059669]" aria-hidden />}
+            <span>{complete ? (comparative ? 'Roles complete' : 'Agents complete') : activePill}</span>
+          </div>
+          {showCancel && (
+            <button
+              type="button"
+              data-testid="research-countdown-cancel"
+              aria-label={cancelLabel}
+              disabled={cancelDisabled}
+              onClick={() => onCancel?.()}
+              style={{
+                backgroundColor: '#FFFFFF',
+                borderColor: '#0F5132',
+                color: '#073C30',
+              }}
+              className="inline-flex items-center justify-center rounded-2xl border px-4 py-2 text-xs font-extrabold shadow-2xs transition-colors hover:bg-[#ECFDF5] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {cancelLabel}
+            </button>
+          )}
         </div>
       </div>
 

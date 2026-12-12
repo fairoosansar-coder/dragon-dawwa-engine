@@ -110,6 +110,7 @@ import {
   toggleServerSavedDossier,
 } from './src/server/sevenAgentService.ts';
 import {
+  cancelSevenAgentAsyncJob,
   publicSevenAgentAsyncPayload,
   readSevenAgentAsyncJob,
   startSevenAgentAsyncJob,
@@ -589,6 +590,19 @@ app.get(
     const id = String(req.params.jobId ?? '').trim();
     if (!id) throw new UpstreamError('jobId is required', 400);
     const found = readSevenAgentAsyncJob(id);
+    if (!found) throw new UpstreamError('Research job not found.', 404);
+    res.json(publicSevenAgentAsyncPayload(found));
+  }),
+);
+
+/** Seeker cancel for Islamic Deep Research async synthesis (stops stage publish + marks cancelled). */
+app.post(
+  '/api/research/status/:jobId/cancel',
+  requireSeekerAuth,
+  route(async (req, res) => {
+    const id = String(req.params.jobId ?? '').trim();
+    if (!id) throw new UpstreamError('jobId is required', 400);
+    const found = cancelSevenAgentAsyncJob(id);
     if (!found) throw new UpstreamError('Research job not found.', 404);
     res.json(publicSevenAgentAsyncPayload(found));
   }),

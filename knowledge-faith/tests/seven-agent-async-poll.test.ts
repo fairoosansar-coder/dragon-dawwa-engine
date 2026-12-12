@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, it, before, after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  cancelSevenAgentAsyncJob,
   clearSevenAgentAsyncJobsForTests,
   publicSevenAgentAsyncPayload,
   readSevenAgentAsyncJob,
@@ -117,6 +118,36 @@ describe('seven-agent async poll — Islamic Deep Research', () => {
       ),
       false,
     );
+  });
+
+  it('cancels an in-flight async job and exposes POST /status/:jobId/cancel', async () => {
+    clearSevenAgentAsyncJobsForTests();
+    const { job } = startSevenAgentAsyncJob({
+      question: 'Cancel mid-search fixture',
+      lang: 'en',
+      researchJobId: null,
+    });
+    assert.equal(job.asyncStage, 'opening_quran_tafsir');
+    // Cancel synchronously before setImmediate stage ticks can finish.
+    const cancelled = cancelSevenAgentAsyncJob(job.jobId);
+    assert.ok(cancelled);
+    assert.equal(cancelled.asyncStage, 'cancelled');
+    assert.match(String(cancelled.error ?? ''), /Cancelled by seeker/);
+    // Late work must not flip cancelled → ready.
+    await new Promise(r => setTimeout(r, 100));
+    const again = readSevenAgentAsyncJob(job.jobId);
+    assert.equal(again?.asyncStage, 'cancelled');
+    assert.equal(again?.dossier, null);
+    // Idempotent cancel on terminal cancelled job.
+    assert.equal(cancelSevenAgentAsyncJob(job.jobId)?.asyncStage, 'cancelled');
+
+    assert.match(serverSource, /\/api\/research\/status\/:jobId\/cancel/);
+    assert.match(serverSource, /cancelSevenAgentAsyncJob/);
+    assert.match(deskSource, /cancelInFlightResearch/);
+    assert.match(deskSource, /\/api\/research\/status\/\$\{encodeURIComponent\(asyncId\)\}\/cancel/);
+    assert.match(deskSource, /\/api\/research\/jobs\/\$\{encodeURIComponent\(researchId\)\}\/cancel/);
+    assert.match(countdownSource, /research-countdown-cancel/);
+    assert.match(countdownSource, /onCancel/);
   });
 
   it('surfaces product stage copy on the countdown elapsed timer', () => {

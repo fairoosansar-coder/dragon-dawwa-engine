@@ -52,6 +52,14 @@ describe('seven-agent real-time progress timeline', () => {
     assert.match(countdown, /complete \? 100/);
   });
 
+  it('exposes a mid-search Cancel control next to the live timeline chrome', () => {
+    assert.match(countdown, /research-countdown-cancel/);
+    assert.match(countdown, /onCancel/);
+    assert.match(countdown, /CANCEL_LABEL/);
+    assert.match(countdown, /ரத்து செய்/);
+    assert.match(countdown, /අවලංගු කරන්න/);
+  });
+
   it('wires live backend / job stage telemetry into the Research Desk countdown', () => {
     assert.match(desk, /backendStep=\{/);
     assert.match(desk, /comparativeResult\?\.asyncStage/);
