@@ -1512,13 +1512,14 @@ function IslamicSevenAgentResearchBoard({
         : null;
     // Only dossier-owned Arabic; never invent a verse. Do not treat agent findings as a literal translation.
     const arabic = (quoteAgent?.arabicQuote || '').trim();
-    const citation = quoteAgent?.arabicReference?.trim()
-      ? `7-Agent Research · ${quoteAgent.arabicReference.trim()}`
-      : '7-Agent Research Desk';
+    // Keep crest short — long arabicReference goes in subtitle so paintCitationCrest does not overflow.
+    const citation = '7-Agent Research Desk';
+    const ref = quoteAgent?.arabicReference?.trim() || '';
+    const subtitle = (ref || dossier.question).slice(0, 72);
     const translation = (dossier.executiveSummary || dossier.question || dossier.verdictHeadline || '').slice(0, 420);
     return {
       citation,
-      subtitle: dossier.question.slice(0, 80),
+      subtitle,
       arabic,
       translation,
       lang,

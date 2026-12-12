@@ -454,7 +454,18 @@ export function DossierProvider({ children }: { children: ReactNode }) {
   const pickArabicText = (value?: string | null): string => {
     const text = (value || '').trim();
     if (!text || !/[\u0600-\u06FF]/.test(text)) return '';
-    return text;
+    // Prefer contiguous Arabic runs so mixed English+quote fields are not painted as matn.
+    const arabicRun = text.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿]+/g)
+      ?.sort((a, b) => b.length - a.length)[0]
+      ?.trim() || '';
+    if (!arabicRun) return '';
+    const letters = text.replace(/[^\p{L}\p{N}]/gu, '');
+    const arabicLetters = (letters.match(/[\u0600-\u06FF]/g) || []).join('');
+    // Require Arabic to dominate the field (or the extracted run to be substantial).
+    if (letters.length > 0 && arabicLetters.length / letters.length < 0.55 && arabicRun.length < 24) {
+      return '';
+    }
+    return arabicRun.length >= 8 ? arabicRun : (arabicLetters.length / Math.max(letters.length, 1) >= 0.7 ? text : '');
   };
 
   const dossierPosterPayload: SharePosterPayload | null = useMemo(() => {
@@ -473,11 +484,10 @@ export function DossierProvider({ children }: { children: ReactNode }) {
       pickArabicText(primarySource?.exact_wording_arabic) ||
       pickArabicText(primarySource?.exact_wording);
     const primaryVariationArabic = pickArabicText(report.historical_variations_trend?.[0]?.exact_wording_arabic);
-    const directAgent7Arabic = pickArabicText(
-      report.agent_7_source_research?.retrieved_records?.find(
-        record => record.match_status === 'Direct Hadith Match',
-      )?.arabic,
-    );
+    const directAgent7Arabic = (report.agent_7_source_research?.retrieved_records || [])
+      .filter(record => record.match_status === 'Direct Hadith Match')
+      .map(record => pickArabicText(record.arabic))
+      .find(Boolean) || '';
     const arabic = hasArabicScript
       ? (arabicFromQuery || query)
       : (primaryTakhrijArabic || primaryVariationArabic || directAgent7Arabic || '');
@@ -505,10 +515,8 @@ export function DossierProvider({ children }: { children: ReactNode }) {
   }, [displayed, posterOpen]);
 
   const share = useCallback(async () => {
-    if (!displayed) {
-      setError('Finish a research report before sharing a poster.');
-      return;
-    }
+    // Refuse quietly — do not overwrite research System Notices with a share guard.
+    if (!displayed) return;
     setPosterOpen(true);
   }, [displayed]);
 

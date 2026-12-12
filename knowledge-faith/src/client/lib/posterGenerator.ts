@@ -228,7 +228,11 @@ function paintCitationCrest(ctx: CanvasRenderingContext2D, citation: string, sub
 
   ctx.fillStyle = GOLD;
   ctx.font = '600 22px "Plus Jakarta Sans", "Outfit", system-ui, sans-serif';
-  const label = citation.trim().toUpperCase();
+  const maxCrestWidth = CONTENT_WIDTH * 0.92;
+  let label = citation.trim().toUpperCase();
+  while (label.length > 12 && ctx.measureText(label).width > maxCrestWidth) {
+    label = `${label.slice(0, Math.max(12, label.length - 4)).trimEnd()}…`;
+  }
   ctx.fillText(label, POSTER_WIDTH / 2, crestY);
 
   // Hairline under crest
@@ -243,7 +247,11 @@ function paintCitationCrest(ctx: CanvasRenderingContext2D, citation: string, sub
   if (subtitle?.trim()) {
     ctx.fillStyle = 'rgba(244, 241, 234, 0.55)';
     ctx.font = '500 16px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(subtitle.trim(), POSTER_WIDTH / 2, crestY + 46);
+    let sub = subtitle.trim();
+    while (sub.length > 12 && ctx.measureText(sub).width > maxCrestWidth) {
+      sub = `${sub.slice(0, Math.max(12, sub.length - 4)).trimEnd()}…`;
+    }
+    ctx.fillText(sub, POSTER_WIDTH / 2, crestY + 46);
   }
   ctx.restore();
 }
