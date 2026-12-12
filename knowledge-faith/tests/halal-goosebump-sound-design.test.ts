@@ -104,6 +104,40 @@ describe('halal goosebump sound design', () => {
     assert.notEqual(a.equals(b), true);
   });
 
+  it('preferProcedural never poisons the shared named-stem cache', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'halal-stem-ephemeral-'));
+    const prev = process.env.DD_PERSIST_DIR;
+    const prevKey = process.env.ELEVENLABS_API_KEY;
+    const prevAlias = process.env.LEVENLABS_API_KEY;
+    process.env.DD_PERSIST_DIR = dir;
+    delete process.env.ELEVENLABS_API_KEY;
+    delete process.env.LEVENLABS_API_KEY;
+    try {
+      const ephemeral = await ensureHalalStem('agent_03_stinger', {
+        forceRefresh: true,
+        preferProcedural: true,
+      });
+      assert.equal(ephemeral.engine, 'procedural-fallback');
+      assert.equal(ephemeral.absolutePath, null);
+      assert.equal(ephemeral.cached, false);
+      // Mixer path can still populate the shared cache afterward.
+      const mixed = await ensureHalalStem('agent_03_stinger', { forceRefresh: true });
+      assert.ok(mixed.absolutePath);
+      assert.ok(existsSync(mixed.absolutePath!));
+      const reused = await ensureHalalStem('agent_03_stinger', { preferProcedural: true });
+      assert.equal(reused.cached, true);
+      assert.equal(reused.engine, 'disk-cache');
+    } finally {
+      if (prev === undefined) delete process.env.DD_PERSIST_DIR;
+      else process.env.DD_PERSIST_DIR = prev;
+      if (prevKey === undefined) delete process.env.ELEVENLABS_API_KEY;
+      else process.env.ELEVENLABS_API_KEY = prevKey;
+      if (prevAlias === undefined) delete process.env.LEVENLABS_API_KEY;
+      else process.env.LEVENLABS_API_KEY = prevAlias;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('caches stems on disk under DD_PERSIST_DIR (procedural when unpaid)', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'dd-halal-stems-'));
     const prev = process.env.DD_PERSIST_DIR;

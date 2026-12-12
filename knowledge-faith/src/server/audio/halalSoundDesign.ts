@@ -371,77 +371,123 @@ async function maybeEncodeMp3(wavBase64: string, outFile: string): Promise<{ mim
   }
 }
 
-/** In-flight stem generation — coalesce concurrent ensureHalalStem calls per id. */
+/** In-flight ElevenLabs/named-cache generation — coalesce concurrent mixer calls per id. */
 const halalStemInFlight = new Map<string, Promise<HalalStemResult>>();
+
+function readHalalStemDiskCache(id: HalalStemId): HalalStemResult | null {
+  const spec = halalStemSpec(id);
+  const file = halalStemCachePath(id);
+  const metaFile = metaPath(id);
+  const wavFile = file.replace(/\.mp3$/i, '.wav');
+  const wavMeta = metaFile.replace(/\.mp3\.meta\.json$/i, '.wav.meta.json');
+  const cachedPath = existsSync(file) ? file : existsSync(wavFile) ? wavFile : null;
+  if (!cachedPath) return null;
+  try {
+    const buf = readFileSync(cachedPath);
+    if (buf.length <= 64) return null;
+    const isWav = cachedPath.endsWith('.wav');
+    let mimeType = isWav ? 'audio/wav' : 'audio/mpeg';
+    const tryMeta = isWav ? wavMeta : metaFile;
+    try {
+      const meta = JSON.parse(readFileSync(tryMeta, 'utf8')) as { mimeType?: string };
+      if (meta.mimeType) mimeType = meta.mimeType;
+    } catch {
+      /* keep extension default */
+    }
+    return {
+      id,
+      fileName: isWav ? spec.fileName.replace(/\.mp3$/i, '.wav') : spec.fileName,
+      audioBase64: buf.toString('base64'),
+      mimeType,
+      durationSeconds: spec.durationSeconds,
+      cached: true,
+      engine: 'disk-cache',
+      absolutePath: cachedPath,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Ephemeral procedural audio — never writes the shared named-stem cache. */
+function ephemeralProceduralStem(id: HalalStemId): HalalStemResult {
+  const spec = halalStemSpec(id);
+  const wavB64 = proceduralHalalStemWavBase64(spec);
+  return {
+    id,
+    fileName: spec.fileName.replace(/\.mp3$/i, '.wav'),
+    audioBase64: wavB64,
+    mimeType: 'audio/wav',
+    durationSeconds: spec.durationSeconds,
+    cached: false,
+    engine: 'procedural-fallback',
+    absolutePath: null,
+  };
+}
 
 /**
  * Ensure a named stem exists on disk (generate once, then reuse).
  * Prefer ElevenLabs; fall back to procedural DSP. Never invent paid API keys.
- * `preferProcedural` skips paid generation (HTTP stem route / CI smoke).
+ *
+ * `preferProcedural` (HTTP stem route): serve disk cache when present, otherwise
+ * return ephemeral procedural audio and never poison the shared ElevenLabs cache.
+ *
+ * Coalesced mixer generation ignores per-caller AbortSignals so one cancelled
+ * mix cannot return procedural fallback to other waiters or skip the cache write.
  */
 export async function ensureHalalStem(
   id: HalalStemId,
   options?: { signal?: AbortSignal; forceRefresh?: boolean; preferProcedural?: boolean },
 ): Promise<HalalStemResult> {
-  const inflightKey = `${id}|${options?.forceRefresh ? '1' : '0'}|${options?.preferProcedural ? 'p' : 'e'}`;
-  if (!options?.forceRefresh) {
-    const pending = halalStemInFlight.get(inflightKey);
-    if (pending) return pending;
+  if (options?.signal?.aborted) {
+    const err = new Error('Aborted');
+    err.name = 'AbortError';
+    throw err;
   }
 
-  const run = ensureHalalStemUncached(id, options).finally(() => {
-    if (halalStemInFlight.get(inflightKey) === run) {
-      halalStemInFlight.delete(inflightKey);
+  // HTTP / smoke path: reuse real cache if mixers already filled it; never write procedural.
+  if (options?.preferProcedural) {
+    if (!options.forceRefresh) {
+      const cached = readHalalStemDiskCache(id);
+      if (cached) return cached;
     }
-  });
-  if (!options?.forceRefresh) {
-    halalStemInFlight.set(inflightKey, run);
+    return ephemeralProceduralStem(id);
   }
-  return run;
+
+  if (!options?.forceRefresh) {
+    const cached = readHalalStemDiskCache(id);
+    if (cached) return cached;
+  }
+
+  const inflightKey = String(id);
+  let pending = options?.forceRefresh ? undefined : halalStemInFlight.get(inflightKey);
+  if (!pending) {
+    // Shared generation must not take a caller AbortSignal — aborting one waiter
+    // must not poison siblings with uncached procedural audio.
+    pending = ensureHalalStemGenerateAndCache(id).finally(() => {
+      if (halalStemInFlight.get(inflightKey) === pending) {
+        halalStemInFlight.delete(inflightKey);
+      }
+    });
+    if (!options?.forceRefresh) {
+      halalStemInFlight.set(inflightKey, pending);
+    }
+  }
+
+  const result = await pending;
+  if (options?.signal?.aborted) {
+    const err = new Error('Aborted');
+    err.name = 'AbortError';
+    throw err;
+  }
+  return result;
 }
 
-async function ensureHalalStemUncached(
-  id: HalalStemId,
-  options?: { signal?: AbortSignal; forceRefresh?: boolean; preferProcedural?: boolean },
-): Promise<HalalStemResult> {
+/** Generate stem and persist to the shared named-stem cache (mixer path only). */
+async function ensureHalalStemGenerateAndCache(id: HalalStemId): Promise<HalalStemResult> {
   const spec = halalStemSpec(id);
   const file = halalStemCachePath(id);
   const metaFile = metaPath(id);
-  const aborted = () => Boolean(options?.signal?.aborted);
-
-  if (!options?.forceRefresh) {
-    const wavFile = file.replace(/\.mp3$/i, '.wav');
-    const wavMeta = metaFile.replace(/\.mp3\.meta\.json$/i, '.wav.meta.json');
-    const cachedPath = existsSync(file) ? file : existsSync(wavFile) ? wavFile : null;
-    if (cachedPath) {
-      try {
-        const buf = readFileSync(cachedPath);
-        if (buf.length > 64) {
-          const isWav = cachedPath.endsWith('.wav');
-          let mimeType = isWav ? 'audio/wav' : 'audio/mpeg';
-          const tryMeta = isWav ? wavMeta : metaFile;
-          try {
-            const meta = JSON.parse(readFileSync(tryMeta, 'utf8')) as { mimeType?: string };
-            if (meta.mimeType) mimeType = meta.mimeType;
-          } catch {
-            /* keep extension default */
-          }
-          return {
-            id,
-            fileName: isWav ? spec.fileName.replace(/\.mp3$/i, '.wav') : spec.fileName,
-            audioBase64: buf.toString('base64'),
-            mimeType,
-            durationSeconds: spec.durationSeconds,
-            cached: true,
-            engine: 'disk-cache',
-            absolutePath: cachedPath,
-          };
-        }
-      } catch {
-        /* regenerate */
-      }
-    }
-  }
 
   const prompt = enforceHalalGoosebumpPrompt(spec.prompt);
   const promptHash = createHash('sha256')
@@ -449,28 +495,12 @@ async function ensureHalalStemUncached(
     .digest('hex')
     .slice(0, 16);
 
-  // Prefer shared ElevenLabs sound-gen (also disk-caches by prompt hash).
-  if (!options?.preferProcedural && elevenlabsConfigured(apiKey())) {
+  if (elevenlabsConfigured(apiKey())) {
     const generated = await generateStudioSound({
       kind: spec.kind,
       prompt,
       durationSeconds: spec.durationSeconds,
-      signal: options?.signal,
     });
-    if (aborted()) {
-      // Do not persist aborted/fallback audio into the named-stem cache.
-      const wavB64 = proceduralHalalStemWavBase64(spec);
-      return {
-        id,
-        fileName: spec.fileName.replace(/\.mp3$/i, '.wav'),
-        audioBase64: wavB64,
-        mimeType: 'audio/wav',
-        durationSeconds: spec.durationSeconds,
-        cached: false,
-        engine: 'procedural-fallback',
-        absolutePath: null,
-      };
-    }
     if (generated.engine === 'elevenlabs-sound' && generated.audioBase64.length > 64) {
       const buf = Buffer.from(generated.audioBase64, 'base64');
       try {
@@ -502,38 +532,9 @@ async function ensureHalalStemUncached(
     }
   }
 
-  // Procedural fallback — prefer MP3 on disk when ffmpeg is present.
+  // Mixer procedural fallback — persist so later HTTP preferProcedural can reuse.
   const wavB64 = proceduralHalalStemWavBase64(spec);
-  if (aborted()) {
-    return {
-      id,
-      fileName: spec.fileName.replace(/\.mp3$/i, '.wav'),
-      audioBase64: wavB64,
-      mimeType: 'audio/wav',
-      durationSeconds: spec.durationSeconds,
-      cached: false,
-      engine: 'procedural-fallback',
-      absolutePath: null,
-    };
-  }
   const encoded = await maybeEncodeMp3(wavB64, file);
-  if (aborted()) {
-    try {
-      if (existsSync(file)) unlinkSync(file);
-    } catch {
-      /* ignore */
-    }
-    return {
-      id,
-      fileName: spec.fileName.replace(/\.mp3$/i, '.wav'),
-      audioBase64: wavB64,
-      mimeType: 'audio/wav',
-      durationSeconds: spec.durationSeconds,
-      cached: false,
-      engine: 'procedural-fallback',
-      absolutePath: null,
-    };
-  }
   if (encoded) {
     try {
       writeFileSync(
@@ -562,7 +563,6 @@ async function ensureHalalStemUncached(
     };
   }
 
-  // Raw WAV cache when ffmpeg cannot encode.
   const wavFile = file.replace(/\.mp3$/i, '.wav');
   try {
     writeFileSync(wavFile, Buffer.from(wavB64, 'base64'));
