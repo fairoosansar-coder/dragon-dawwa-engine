@@ -296,8 +296,9 @@ export function resolvePosterTheme(choice: PosterThemeChoice = 'random'): Poster
 }
 
 export function loadStoredPosterThemeChoice(): PosterThemeChoice {
-  if (typeof localStorage === 'undefined') return 'random';
   try {
+    // Accessing localStorage can throw SecurityError when storage is blocked.
+    if (typeof localStorage === 'undefined') return 'random';
     const raw = localStorage.getItem(POSTER_THEME_STORAGE_KEY);
     if (isPosterThemeChoice(raw)) return raw;
   } catch {
@@ -307,11 +308,11 @@ export function loadStoredPosterThemeChoice(): PosterThemeChoice {
 }
 
 export function storePosterThemeChoice(choice: PosterThemeChoice): void {
-  if (typeof localStorage === 'undefined') return;
   try {
+    if (typeof localStorage === 'undefined') return;
     localStorage.setItem(POSTER_THEME_STORAGE_KEY, choice);
   } catch {
-    // ignore quota / private mode
+    // ignore quota / private mode / blocked storage
   }
 }
 
