@@ -14,6 +14,7 @@ const API_KEY = String(import.meta.env.VITE_AMPLITUDE_API_KEY ?? '').trim();
 const PRIVACY_MODE = String(import.meta.env.VITE_AMPLITUDE_PRIVACY_MODE ?? '1') !== '0';
 
 let initialized = false;
+/** Raw seeker id currently being applied (sync); Amplitude may still hold a prior hashed id until hash resolves. */
 let identifiedUserKey: string | null = null;
 
 export type StudioCardId = 'card_a_bayan' | 'card_b_podcast';
@@ -92,6 +93,11 @@ async function hashInternalUserId(userId: string): Promise<string> {
   return `op_${hex.slice(0, 32)}`;
 }
 
+function clearAmplitudeUserId(): void {
+  amplitude.setUserId(undefined);
+  identifiedUserKey = null;
+}
+
 /**
  * Initialize Amplitude once when an API key is present.
  * Safe to call repeatedly; no-ops without a key.
@@ -114,7 +120,7 @@ export function initAnalytics(): void {
 
 /**
  * Identify an authenticated seeker via hashed/internal id (never email/phone).
- * Clears Amplitude user id on sign-out.
+ * Clears Amplitude user id on sign-out — including stale ids restored from Amplitude cookies.
  */
 export function identifyUser(userId: string | null | undefined): void {
   try {
@@ -124,14 +130,17 @@ export function identifyUser(userId: string | null | undefined): void {
 
     const raw = typeof userId === 'string' ? userId.trim() : '';
     if (!raw) {
-      if (identifiedUserKey !== null) {
-        amplitude.setUserId(undefined);
-        identifiedUserKey = null;
-      }
+      // Always clear: Amplitude may still hold a prior userId from cookie storage
+      // even when this module's identifiedUserKey is still null (fresh page load).
+      clearAmplitudeUserId();
       return;
     }
 
     if (identifiedUserKey === raw) return;
+
+    // Drop any previous identity immediately so events during hashing are anonymous,
+    // not attributed to the previous seeker.
+    clearAmplitudeUserId();
     identifiedUserKey = raw;
 
     if (!PRIVACY_MODE) {
@@ -146,8 +155,9 @@ export function identifyUser(userId: string | null | undefined): void {
         amplitude.setUserId(hashed);
       })
       .catch(() => {
-        // Fall back to a non-PII opaque prefix if SubtleCrypto fails.
-        amplitude.setUserId(`op_${raw.slice(0, 24)}`);
+        // Privacy mode: never fall back to a prefix of the raw id. Stay anonymous.
+        if (identifiedUserKey !== raw) return;
+        clearAmplitudeUserId();
       });
   } catch {
     // ignore

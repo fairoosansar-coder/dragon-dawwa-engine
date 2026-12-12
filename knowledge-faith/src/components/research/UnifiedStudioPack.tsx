@@ -255,13 +255,18 @@ export function UnifiedStudioPack({
   const [podcastFocused, setPodcastFocused] = useState(false);
   /** Which transport owns audible output — prevents LBL ↔ premix fights. */
   const audioOwnerRef = useRef<'lbl' | 'mix' | null>(null);
-  /** Studio analytics: one completed event per card play session at ≥85%. */
+  /** Studio analytics: one completed event per card play session at ≥85% *listened* lines. */
   const cardPlayStartedAtRef = useRef<Partial<Record<PackCard, number>>>({});
   const cardCompletedFiredRef = useRef<Partial<Record<PackCard, boolean>>>({});
+  /** Line indices actually heard this session (sequential play). Seeks do not credit skipped lines. */
+  const cardHeardLinesRef = useRef<Partial<Record<PackCard, Set<number>>>>({});
+  const cardLastHeardIndexRef = useRef<Partial<Record<PackCard, number>>>({});
 
   const markStudioCardPlayed = (card: PackCard, playbackRate: number) => {
     cardPlayStartedAtRef.current[card] = performance.now();
     cardCompletedFiredRef.current[card] = false;
+    cardHeardLinesRef.current[card] = new Set();
+    cardLastHeardIndexRef.current[card] = -1;
     trackEvent('studio_card_played', {
       card: studioCardId(card),
       language: lang,
@@ -269,8 +274,36 @@ export function UnifiedStudioPack({
     });
   };
 
-  const maybeCompleteStudioCard = (card: PackCard, progress: number) => {
-    if (progress < 0.85 || cardCompletedFiredRef.current[card]) return;
+  const noteStudioCardLineHeard = (card: PackCard, lineIndex: number, totalLines: number) => {
+    if (lineIndex < 0 || totalLines <= 0 || cardCompletedFiredRef.current[card]) return;
+    const heard = cardHeardLinesRef.current[card] ?? new Set<number>();
+    cardHeardLinesRef.current[card] = heard;
+    const last = cardLastHeardIndexRef.current[card] ?? -1;
+    // Credit only sequential advance (or first line). Chapter seeks land mid-card without
+    // backfilling skipped indices, so jumping to the end cannot fake ≥85%.
+    if (last < 0 || lineIndex === last || lineIndex === last + 1) {
+      heard.add(lineIndex);
+      cardLastHeardIndexRef.current[card] = lineIndex;
+    } else {
+      // Seek jump (forward or back): credit only this line; never backfill skipped indices.
+      heard.add(lineIndex);
+      cardLastHeardIndexRef.current[card] = lineIndex;
+    }
+    const progress = heard.size / totalLines;
+    if (progress < 0.85) return;
+    cardCompletedFiredRef.current[card] = true;
+    const startedAt = cardPlayStartedAtRef.current[card];
+    const durationSec =
+      startedAt == null ? 0 : Math.max(0, Math.round((performance.now() - startedAt) / 1000));
+    trackEvent('studio_card_completed', {
+      card: studioCardId(card),
+      language: lang,
+      duration_sec: durationSec,
+    });
+  };
+
+  const completeStudioCardFully = (card: PackCard) => {
+    if (cardCompletedFiredRef.current[card]) return;
     cardCompletedFiredRef.current[card] = true;
     const startedAt = cardPlayStartedAtRef.current[card];
     const durationSec =
@@ -362,20 +395,22 @@ export function UnifiedStudioPack({
   );
   const bayanActiveChapterId = bayanActiveSeg?.movementId || 'opening';
 
-  // Fire studio_card_completed once when LBL playback crosses ≥85%.
+  // Credit listened LBL lines (not seek position) toward ≥85% studio_card_completed.
   useEffect(() => {
     const total = lineTts.lines.length;
     if (total <= 0 || lineTts.currentIndex < 0) return;
-    const progress = (lineTts.currentIndex + 1) / total;
+    // Only count while audio is actually playing/loading the current line — not idle seeks.
+    if (lineTts.status !== 'playing' && lineTts.status !== 'loading') return;
     if (lineTts.sessionId === bayanSessionId) {
-      maybeCompleteStudioCard('bayan', progress);
+      noteStudioCardLineHeard('bayan', lineTts.currentIndex, total);
     } else if (lineTts.sessionId === roundtableLblSessionId) {
-      maybeCompleteStudioCard('roundtable', progress);
+      noteStudioCardLineHeard('roundtable', lineTts.currentIndex, total);
     }
   }, [
     lineTts.sessionId,
     lineTts.currentIndex,
     lineTts.lines.length,
+    lineTts.status,
     bayanSessionId,
     roundtableLblSessionId,
   ]);
@@ -860,7 +895,7 @@ export function UnifiedStudioPack({
       lang,
       voiceProfile: 'tariq',
       speed: 1,
-      onComplete: () => maybeCompleteStudioCard('bayan', 1),
+      onComplete: () => completeStudioCardFully('bayan'),
     });
   };
 
@@ -894,7 +929,7 @@ export function UnifiedStudioPack({
       lang,
       voiceProfile: 'tariq',
       speed: 1,
-      onComplete: () => maybeCompleteStudioCard('roundtable', 1),
+      onComplete: () => completeStudioCardFully('roundtable'),
     });
   };
 
