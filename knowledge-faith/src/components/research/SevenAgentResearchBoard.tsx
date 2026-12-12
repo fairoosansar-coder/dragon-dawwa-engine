@@ -1183,12 +1183,58 @@ function IslamicSevenAgentResearchBoard({
         language: labelLang,
       });
     }
-    // One speaker for every line of this agent card → distinct Gemini voice.
-    playLines(
-      sid,
-      lines,
-      lines.map(() => agent.personaName),
-    );
+    const startVoice = () => {
+      // One speaker for every line of this agent card → distinct Gemini voice.
+      playLines(
+        sid,
+        lines,
+        lines.map(() => agent.personaName),
+      );
+    };
+    // Fresh solo-card starts prepend the 1.2s halal signature stinger (Agents 01–07).
+    if (resumingOrPausing || !agent.agentNumber) {
+      startVoice();
+      return;
+    }
+    const seat = String(agent.agentNumber).padStart(2, '0');
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/research/seven-agents/halal-stem/agent_${seat}_stinger`,
+          { credentials: 'include' },
+        );
+        if (!res.ok) {
+          startVoice();
+          return;
+        }
+        const json = (await res.json()) as {
+          audioBase64?: string;
+          mimeType?: string;
+        };
+        if (!json.audioBase64) {
+          startVoice();
+          return;
+        }
+        await new Promise<void>(resolve => {
+          const audio = new Audio(
+            `data:${json.mimeType || 'audio/mpeg'};base64,${json.audioBase64}`,
+          );
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            resolve();
+          };
+          audio.addEventListener('ended', done);
+          audio.addEventListener('error', done);
+          void audio.play().catch(done);
+          window.setTimeout(done, 1600);
+        });
+      } catch {
+        /* stinger is best-effort — never block agent voice */
+      }
+      startVoice();
+    })();
   };
 
   const verdictSessionId = `${sessionPrefix}verdict`;

@@ -96,6 +96,11 @@ import { synthesizeRoundtableVoice } from './src/engine/server/geminiTtsService.
 import { loadLocalizedAyahStudy } from './src/server/ayahStudyService.ts';
 import { getHadithTtsStatus, synthesizeHadithVoice } from './src/server/elevenlabsTts.ts';
 import { buildMeditativeBayanPackage } from './src/server/audio/bayanPackage.ts';
+import {
+  ensureHalalStem,
+  type HalalStemId,
+  HALAL_STEM_SPECS,
+} from './src/server/audio/halalSoundDesign.ts';
 import { buildClassicRoundtablePremix } from './src/server/audio/roundtablePremix.ts';
 import { RoundtableMixCancelledError } from './src/server/audio/roundtableVoices.ts';
 import {
@@ -830,6 +835,32 @@ app.post(
       req.off('aborted', onClientGone);
       res.off('close', onResponseClose);
     }
+  }),
+);
+
+/**
+ * Halal goosebump stem fetch (once-per-stem disk cache). Used by solo agent
+ * signature stingers and mixer diagnostics — never invents API keys.
+ */
+app.get(
+  '/api/research/seven-agents/halal-stem/:stemId',
+  route(async (req, res) => {
+    const raw = String(req.params.stemId || '').trim();
+    const allowed = new Set(HALAL_STEM_SPECS.map(s => s.id));
+    if (!allowed.has(raw as HalalStemId)) {
+      throw new UpstreamError(`Unknown halal stem "${raw}".`, 404);
+    }
+    const stem = await ensureHalalStem(raw as HalalStemId);
+    res.json({
+      id: stem.id,
+      fileName: stem.fileName,
+      mimeType: stem.mimeType,
+      durationSeconds: stem.durationSeconds,
+      cached: stem.cached,
+      engine: stem.engine,
+      audioBase64: stem.audioBase64,
+      cueMarkers: ['hook', 'arabic_recitation', 'climax', 'dua'],
+    });
   }),
 );
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { StudioCueMarkerKind } from '../../shared/research/comparative.ts';
 import { getStudioLblAnalyser, peekStudioLblAnalyser } from './studioLblAnalyser.ts';
 
 export type StudioAcousticMode = 'mandala' | 'ribbon';
@@ -8,6 +9,11 @@ export interface StudioAcousticVisualizerProps {
   active: boolean;
   /** Amber-gold palette + slower halo for ar-XA / Arabic scripture. */
   gold?: boolean;
+  /**
+   * Active goosebump cue marker — pulses the Astrolabe Mandala / Silk Ribbon.
+   * `arabic_recitation` also implies gold resonance.
+   */
+  cuePulse?: StudioCueMarkerKind | null;
   /**
    * Card B speaker beam target in degrees (CSS math: 0° = east, -90° = 12:00).
    * Omit / null to hide the beam (Card A Bayan).
@@ -87,6 +93,7 @@ export function StudioAcousticVisualizer({
   mode,
   active,
   gold = false,
+  cuePulse = null,
   beamAngleDeg = null,
   className = '',
   testId = mode === 'mandala' ? 'studio-acoustic-mandala' : 'studio-acoustic-ribbon',
@@ -96,9 +103,12 @@ export function StudioAcousticVisualizer({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const activeRef = useRef(active);
   const goldRef = useRef(gold);
+  const cuePulseRef = useRef(cuePulse);
   const beamRef = useRef(beamAngleDeg);
   activeRef.current = active;
-  goldRef.current = gold;
+  // Arabic recitation cue forces gold resonance even when parent gold flag lags.
+  goldRef.current = gold || cuePulse === 'arabic_recitation';
+  cuePulseRef.current = cuePulse;
   beamRef.current = beamAngleDeg;
 
   const cssW = width ?? (mode === 'mandala' ? 280 : 640);
@@ -376,7 +386,20 @@ export function StudioAcousticVisualizer({
 
       const analyser = peekStudioLblAnalyser();
       const { levels } = sampleLevels(bins, analyser, motionActive, phase);
-      const useGold = goldRef.current;
+      const pulse = cuePulseRef.current;
+      const useGold = goldRef.current || pulse === 'arabic_recitation';
+      // Cue-driven presence: amplify organic/analyser levels for goosebump beats.
+      const pulseGain =
+        pulse === 'hook' ? 1.18
+          : pulse === 'climax' ? 1.35
+            : pulse === 'dua' ? 1.12
+              : pulse === 'arabic_recitation' ? 1.08
+                : 1;
+      if (pulseGain !== 1) {
+        for (let i = 0; i < levels.length; i++) {
+          levels[i] = Math.min(1, (levels[i] ?? 0) * pulseGain);
+        }
+      }
 
       if (mode === 'mandala') {
         drawMandala(displayW, displayH, levels, motionActive, useGold);
@@ -385,7 +408,8 @@ export function StudioAcousticVisualizer({
       }
 
       if (!prefersReduce) {
-        phase += motionActive ? (useGold ? 0.08 : 0.12) : 0.025;
+        const cuePhaseBoost = pulse === 'climax' ? 0.04 : pulse === 'hook' ? 0.02 : 0;
+        phase += motionActive ? (useGold ? 0.08 : 0.12) + cuePhaseBoost : 0.025;
       }
       raf = requestAnimationFrame(draw);
     };
@@ -403,7 +427,8 @@ export function StudioAcousticVisualizer({
       data-testid={testId}
       data-mode={mode}
       data-active={active ? 'true' : 'false'}
-      data-gold={gold ? 'true' : 'false'}
+      data-gold={gold || cuePulse === 'arabic_recitation' ? 'true' : 'false'}
+      data-cue-pulse={cuePulse || 'none'}
       data-bezier={BEZIER}
       data-analyser="studio-lbl-mirror"
       data-beam={typeof beamAngleDeg === 'number' ? String(Math.round(beamAngleDeg)) : 'none'}

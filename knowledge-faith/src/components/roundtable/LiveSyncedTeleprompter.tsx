@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { StudioCueMarkerKind } from '../../shared/research/comparative.ts';
 import { StudioAcousticVisualizer } from './StudioAcousticVisualizer.tsx';
 import {
   containsArabicScript,
@@ -37,6 +38,8 @@ export interface LiveSyncedTeleprompterProps {
   onChapterClick?: (id: string) => void;
   /** Optional icon slot (speaker glyph). */
   icon?: ReactNode;
+  /** Goosebump cue pulse for Harmonic Silk Ribbon. */
+  cuePulse?: StudioCueMarkerKind | null;
   className?: string;
   testId?: string;
 }
@@ -62,11 +65,12 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
     activeChapterId,
     onChapterClick,
     icon,
+    cuePulse = null,
     className = '',
     testId = mode === 'bayan' ? 'bayan-live-teleprompter' : 'podcast-live-teleprompter',
   } = props;
 
-  const arabic = containsArabicScript(lineText);
+  const arabic = containsArabicScript(lineText) || cuePulse === 'arabic_recitation';
   const spans = splitArabicSpans(lineText);
   const mixedScripts = spans.some(s => s.arabic) && spans.some(s => !s.arabic);
   const segments = Math.max(12, 1);
@@ -117,6 +121,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
         mode="ribbon"
         active={isPlaying}
         gold={arabic && isPlaying}
+        cuePulse={isPlaying ? cuePulse : null}
         testId={`${testId}-eq`}
       />
 

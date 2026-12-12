@@ -102,6 +102,16 @@ export type ComparativeBroadcastActId =
   | 'common_seat'
   | 'closing';
 
+/** UI / mixer cue marker kinds for Astrolabe Mandala + Silk Ribbon pulses. */
+export type StudioCueMarkerKind = 'hook' | 'arabic_recitation' | 'climax' | 'dua';
+
+export interface StudioCueMarker {
+  id: StudioCueMarkerKind;
+  offsetSec: number;
+  durationSec: number;
+  label: string;
+}
+
 /** Non-speech studio cue — never fed to TTS as spoken text. */
 export interface ComparativeStudioCue {
   id: string;
@@ -114,6 +124,8 @@ export interface ComparativeStudioCue {
   actId?: ComparativeBroadcastActId;
   /** Insert before this spoken line id when mixing (optional). */
   beforeLineId?: string | null;
+  /** Optional goosebump marker this cue represents (hook / climax / …). */
+  markerKind?: StudioCueMarkerKind;
 }
 
 export interface SourceRightsMeta {

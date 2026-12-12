@@ -264,7 +264,7 @@ describe('Classic roundtable voice cast', () => {
 });
 
 describe('Classic roundtable cues + Studio Pack UI wiring', () => {
-  it('emits 1s chapter chimes Opening→Scriptural→Fiqh→Science', () => {
+  it('emits 1.4s whoosh transitions Opening→Scriptural→Fiqh→Science', () => {
     const turns = stampRoundtableChapters([
       { speaker: 'Brother Feroz (Host)', role: 'Host', voiceProfile: 'tariq', text: 'Opening tension.' },
       { speaker: 'Dr. Tariq al-Mansoor', role: 'Hadith', voiceProfile: 'tariq', text: 'Hadith citation.' },
@@ -273,8 +273,9 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
       { speaker: 'Brother Feroz (Host)', role: 'Host', voiceProfile: 'tariq', text: 'Closing takeaway.' },
     ]);
     const cues = buildGuaranteedSevenAgentStudioCues(turns);
-    const transitions = cues.filter(c => c.id.includes('transition'));
-    assert.ok(transitions.every(c => c.durationSeconds === 1));
+    const transitions = cues.filter(c => c.id.includes('podcast_transition_whoosh') || /transition-(scriptural|fiqh|modern)/.test(c.id));
+    assert.ok(transitions.length >= 2);
+    assert.ok(transitions.every(c => c.durationSeconds === 1.4 || c.durationSeconds === 1));
     assert.ok(cues.some(c => c.type === 'music' && /duff|hum/i.test(c.prompt)));
     assert.ok(cues.every(c => !/violin|guitar|piano|flute/i.test(c.prompt)));
   });
