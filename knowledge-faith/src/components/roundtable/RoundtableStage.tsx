@@ -17,6 +17,7 @@ import { LiveSyncedTeleprompter } from './LiveSyncedTeleprompter.tsx';
 import { RoundtableOrb } from './RoundtableOrb.tsx';
 import { SeatMoreButton } from './SeatPopover.tsx';
 import { containsArabicScript } from './scriptDisplay.ts';
+import type { StudioCueMarkerKind } from '../../shared/research/comparative.ts';
 import { StudioAcousticVisualizer } from './StudioAcousticVisualizer.tsx';
 import { StudioIcon } from './icons.tsx';
 import type { CastKey, IconKey, OrbState, ScriptLine } from './types.ts';
@@ -62,6 +63,8 @@ export interface RoundtableStageProps {
   onChapterSeek?: (turnIndex: number) => void;
   /** Seek by absolute speech/source index (12-segment timeline). */
   onSeekIndex?: (index: number) => void;
+  /** Goosebump cue pulse for Astrolabe Mandala / Silk Ribbon. */
+  cuePulse?: StudioCueMarkerKind | null;
 }
 
 function stripCues(text: string): string {
@@ -90,6 +93,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
     activeChapterId,
     onChapterSeek,
     onSeekIndex,
+    cuePulse = null,
   } = props;
 
   const pack = variant === 'pack';
@@ -196,6 +200,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
           <StudioIcon name={panelMeta.icon} size={20} />
         ) : undefined
       }
+      cuePulse={isPlaying || orbState === 'speaking' ? cuePulse : null}
     />
   );
 
@@ -252,7 +257,8 @@ export function RoundtableStage(props: RoundtableStageProps) {
   const packBeamAngle =
     activeSeat >= 0 ? packOrbitAngleDeg(activeSeat) : null;
   const packGold =
-    containsArabicInLine(lineText) && (isPlaying || orbState === 'speaking');
+    (containsArabicInLine(lineText) || cuePulse === 'arabic_recitation')
+    && (isPlaying || orbState === 'speaking');
 
   /** Card B desktop: 5/7 split — orbs left, live TTS teleprompter right. */
   const packDesktop = pack ? (
@@ -267,6 +273,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
           orbState={orbState}
           isPlaying={isPlaying || orbState === 'speaking'}
           gold={packGold}
+          cuePulse={isPlaying ? cuePulse : null}
           beamAngleDeg={packBeamAngle}
           onJumpToSpeaker={onJumpToSpeaker}
           lang={lang}
@@ -288,6 +295,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
           orbState={orbState}
           isPlaying={isPlaying || orbState === 'speaking'}
           gold={packGold}
+          cuePulse={isPlaying ? cuePulse : null}
           beamAngleDeg={packBeamAngle}
           onJumpToSpeaker={onJumpToSpeaker}
           lang={lang}
@@ -427,6 +435,7 @@ function PackPrecisionOrbStage(props: {
   orbState: OrbState;
   isPlaying: boolean;
   gold: boolean;
+  cuePulse?: StudioCueMarkerKind | null;
   beamAngleDeg: number | null;
   onJumpToSpeaker: (speaker: CastKey) => void;
   lang: Lang;
@@ -437,6 +446,7 @@ function PackPrecisionOrbStage(props: {
     activeSeat,
     isPlaying,
     gold,
+    cuePulse = null,
     beamAngleDeg,
     onJumpToSpeaker,
     lang,
@@ -467,6 +477,7 @@ function PackPrecisionOrbStage(props: {
           mode="mandala"
           active={isPlaying}
           gold={gold}
+          cuePulse={cuePulse}
           beamAngleDeg={beamAngleDeg}
           testId="pack-astrolabe-mandala"
           className="max-w-full"

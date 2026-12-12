@@ -1,7 +1,8 @@
 /**
- * Meditative Bayan master mix:
- * intro 0–3.5s fade+chime · under-speech bed −20.5 dB · heading breath 0.6s + chime −15 dB ·
- * 1.2s chime between movements · 4s outro fade · −16 LUFS speech with soft loudnorm/dynaudnorm (#163).
+ * Meditative Bayan master mix (halal goosebump):
+ * bayan_intro_swell (3s) · bayan_vocal_pad_loop bed (−20.5 dB) · Qur’an/Hadith reverence duck
+ * to −48 dB 400ms before ar-XA (+ masjid aura) · bed back 500ms after · climax +4.5 dB pad
+ * in last 15% with bayan_climax_choir_swell + 2.5s fade-out · −16 LUFS soft loudnorm (#163).
  */
 
 import {
@@ -15,14 +16,22 @@ import {
 import path from 'node:path';
 import os from 'node:os';
 import {
-  BAYAN_BED_PROMPT,
   BAYAN_HEADING_CHIME_PROMPT,
   BAYAN_MOVEMENT_CHIME_PROMPT,
   type BayanScriptSegment,
   type BayanVoiceRole,
 } from '../../shared/research/bayanAudio.ts';
+import type { StudioCueMarker } from '../../shared/research/comparative.ts';
 import { persistRoot } from '../persist.ts';
-import { generateStudioSound } from './elevenlabsSound.ts';
+import {
+  buildClimaxPadVolumeExpression,
+  buildHalalCueMarkers,
+  buildReverenceVolumeExpression,
+  containsArabicScript,
+  ensureHalalStem,
+  isArabicBayanSegmentId,
+  type ReverenceWindow,
+} from './halalSoundDesign.ts';
 import {
   MIX_SAMPLE_RATE as SAMPLE_RATE,
   type MixFailCode,
@@ -39,6 +48,8 @@ export interface BayanMixClip {
   movementId: string;
   audioBase64: string;
   mimeType?: string;
+  /** ar-XA revelation clip — triggers reverence duck + masjid aura. */
+  kind?: 'arabic' | 'vernacular';
 }
 
 export interface BayanMixTiming {
@@ -47,6 +58,7 @@ export interface BayanMixTiming {
   movementId: string;
   offsetSec: number;
   durationSec: number;
+  kind?: 'arabic' | 'vernacular';
 }
 
 export interface BayanMixReport {
@@ -59,6 +71,8 @@ export interface BayanMixReport {
   headingChimeDb: number;
   speechTimings: BayanMixTiming[];
   cuesUsed: Array<{ id: string; type: string; engine: string; cached: boolean }>;
+  /** Hook / arabic_recitation / climax / dua markers for UI visualizers. */
+  cueMarkers: StudioCueMarker[];
   detail: string;
   failCode?: MixFailCode;
 }
@@ -67,10 +81,10 @@ const LOUDNESS_TARGET = -16;
 const BED_DB = -20.5;
 const HEADING_CHIME_DB = -15;
 const MOVEMENT_CHIME_DB = -15;
-const INTRO_SEC = 3.5;
+const INTRO_SEC = 3;
 const HEADING_BREATH_SEC = 0.6;
 const MOVEMENT_GAP_CHIME_SEC = 1.2;
-const OUTRO_FADE_SEC = 4;
+const OUTRO_FADE_SEC = 2.5;
 
 function dbToLinear(db: number): number {
   return Math.pow(10, db / 20);
@@ -213,6 +227,8 @@ async function materializeCueWav(
   signal?: AbortSignal,
 ): Promise<{ wav: string; engine: string; cached: boolean } | null> {
   assertMixNotCancelled(signal);
+  // Lazy import keeps heading/movement chimes on the shared ElevenLabs path.
+  const { generateStudioSound } = await import('./elevenlabsSound.ts');
   const generated = await generateStudioSound({
     kind,
     prompt,
@@ -226,6 +242,23 @@ async function materializeCueWav(
   writeB64(raw, generated.audioBase64);
   if (!(await toPcmWav(raw, wav, signal))) return null;
   return { wav, engine: generated.engine, cached: generated.cached };
+}
+
+async function materializeHalalStemWav(
+  work: string,
+  token: string,
+  stemId: Parameters<typeof ensureHalalStem>[0],
+  signal?: AbortSignal,
+): Promise<{ wav: string; engine: string; cached: boolean } | null> {
+  assertMixNotCancelled(signal);
+  const stem = await ensureHalalStem(stemId, { signal });
+  assertMixNotCancelled(signal);
+  const rawExt = stem.mimeType.includes('wav') ? 'wav' : 'mp3';
+  const raw = path.join(work, `stem-raw-${token}.${rawExt}`);
+  const wav = path.join(work, `stem-${token}.wav`);
+  writeB64(raw, stem.audioBase64);
+  if (!(await toPcmWav(raw, wav, signal))) return null;
+  return { wav, engine: stem.engine, cached: stem.cached };
 }
 
 /**
@@ -247,6 +280,7 @@ export async function mixMeditativeBayanEpisode(input: {
     headingChimeDb: HEADING_CHIME_DB,
     speechTimings: [],
     cuesUsed,
+    cueMarkers: [],
     detail,
     failCode,
   });
@@ -335,12 +369,16 @@ export async function mixMeditativeBayanEpisode(input: {
       const dur = await runFfprobeDurationSeconds(speechClip, input.signal);
       if (!(dur > 0.1)) continue;
 
+      const clipKind: 'arabic' | 'vernacular' =
+        clip.kind
+        || (isArabicBayanSegmentId(seg.id) || containsArabicScript(seg.text) ? 'arabic' : 'vernacular');
       speechTimings.push({
         segmentId: seg.id,
         role: seg.role,
         movementId: seg.movementId,
         offsetSec: cursor,
         durationSec: dur,
+        kind: clipKind,
       });
       timelineParts.push(speechClip);
       cursor += dur;
@@ -415,25 +453,39 @@ export async function mixMeditativeBayanEpisode(input: {
     const loudness = await softNormalize(speechOut, speechNorm, LOUDNESS_TARGET, input.signal);
     const speechForMix = loudness.ok ? speechNorm : speechOut;
 
-    const bedSeed = await materializeCueWav(
+    const arabicWindows: ReverenceWindow[] = speechTimings
+      .filter(t => t.kind === 'arabic')
+      .map(t => ({ startSec: t.offsetSec, endSec: t.offsetSec + t.durationSec }));
+
+    const bedSeed = await materializeHalalStemWav(
       work,
-      'vocal-duff-bed',
-      BAYAN_BED_PROMPT,
-      Math.min(22, Math.max(8, totalDuration)),
-      'music',
+      'vocal-pad-loop',
+      'bayan_vocal_pad_loop',
       input.signal,
     );
     let bedForMix: string | null = null;
     if (bedSeed) {
       cuesUsed.push({
-        id: 'bayan:music:vocal-duff-bed',
+        id: 'bayan:music:bayan_vocal_pad_loop',
         type: 'music',
         engine: bedSeed.engine,
         cached: bedSeed.cached,
       });
-      // Extend / loop bed across the full episode (sound-gen clips max ~22s).
-      const bedFull = path.join(work, 'bed-full.wav');
-      const bedExtend = await runFfmpeg([
+      // Opening hook duck is the *outside* level; reverence (−48 dB) always wins on ar-XA.
+      const hookDuck = dbToLinear(BED_DB - 3).toFixed(6);
+      const bedLin = dbToLinear(BED_DB).toFixed(6);
+      const outsideHook = `if(lt(t\\,${INTRO_SEC.toFixed(2)})\\,${hookDuck}\\,${bedLin})`;
+      const reverenceExpr = buildReverenceVolumeExpression(
+        arabicWindows,
+        BED_DB,
+        -48,
+        0.4,
+        0.5,
+        outsideHook,
+      );
+      const climax = buildClimaxPadVolumeExpression(totalDuration, 0, 4.5, OUTRO_FADE_SEC, 0.15);
+      const bedRev = path.join(work, 'bed-reverence.wav');
+      const bedPass1 = await runFfmpeg([
         '-stream_loop',
         '-1',
         '-i',
@@ -441,38 +493,94 @@ export async function mixMeditativeBayanEpisode(input: {
         '-t',
         String(totalDuration),
         '-af',
-        `volume=${dbToLinear(BED_DB).toFixed(4)},afade=t=in:st=0:d=${INTRO_SEC.toFixed(2)},afade=t=out:st=${Math.max(0, totalDuration - OUTRO_FADE_SEC).toFixed(2)}:d=${OUTRO_FADE_SEC.toFixed(2)}`,
+        `volume='${reverenceExpr}':eval=frame,afade=t=in:st=0:d=${INTRO_SEC.toFixed(2)}`,
         '-ac',
         '2',
         '-ar',
         String(SAMPLE_RATE),
         '-c:a',
         'pcm_s16le',
-        bedFull,
+        bedRev,
       ], input.signal);
-      if (bedExtend.code === 0 && existsSync(bedFull)) {
-        bedForMix = bedFull;
+      if (bedPass1.code === 0 && existsSync(bedRev)) {
+        // Pass 2: climax +4.5 dB pad boost over last 15% + 2.5s fade-out (relative to unity).
+        const bedFull = path.join(work, 'bed-full.wav');
+        const bedPass2 = await runFfmpeg([
+          '-i',
+          bedRev,
+          '-af',
+          `volume='${climax.expr}':eval=frame`,
+          '-ac',
+          '2',
+          '-ar',
+          String(SAMPLE_RATE),
+          '-c:a',
+          'pcm_s16le',
+          bedFull,
+        ], input.signal);
+        bedForMix = bedPass2.code === 0 && existsSync(bedFull) ? bedFull : bedRev;
       } else {
-        bedForMix = bedSeed.wav;
+        // Fallback: static bed level if complex volume expr fails.
+        const bedSimple = path.join(work, 'bed-simple.wav');
+        const simple = await runFfmpeg([
+          '-stream_loop', '-1', '-i', bedSeed.wav, '-t', String(totalDuration),
+          '-af', `volume=${bedLin},afade=t=in:st=0:d=${INTRO_SEC.toFixed(2)},afade=t=out:st=${Math.max(0, totalDuration - OUTRO_FADE_SEC).toFixed(2)}:d=${OUTRO_FADE_SEC.toFixed(2)}`,
+          '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', bedSimple,
+        ], input.signal);
+        bedForMix = simple.code === 0 && existsSync(bedSimple) ? bedSimple : bedSeed.wav;
       }
     }
 
-    const introChime = await materializeCueWav(
+    const introSwell = await materializeHalalStemWav(
       work,
-      'intro-chime',
-      BAYAN_HEADING_CHIME_PROMPT,
-      2.2,
-      'sfx',
+      'intro-swell',
+      'bayan_intro_swell',
       input.signal,
     );
-    if (introChime) {
+    if (introSwell) {
       cuesUsed.push({
-        id: 'bayan:sfx:intro-chime',
+        id: 'bayan:sfx:bayan_intro_swell',
         type: 'sfx',
-        engine: introChime.engine,
-        cached: introChime.cached,
+        engine: introSwell.engine,
+        cached: introSwell.cached,
       });
     }
+
+    const climaxChoir = await materializeHalalStemWav(
+      work,
+      'climax-choir',
+      'bayan_climax_choir_swell',
+      input.signal,
+    );
+    if (climaxChoir) {
+      cuesUsed.push({
+        id: 'bayan:music:bayan_climax_choir_swell',
+        type: 'music',
+        engine: climaxChoir.engine,
+        cached: climaxChoir.cached,
+      });
+    }
+
+    const revelationAura = arabicWindows.length
+      ? await materializeHalalStemWav(work, 'revelation-aura', 'arabic_revelation_aura', input.signal)
+      : null;
+    if (revelationAura) {
+      cuesUsed.push({
+        id: 'bayan:sfx:arabic_revelation_aura',
+        type: 'sfx',
+        engine: revelationAura.engine,
+        cached: revelationAura.cached,
+      });
+    }
+
+    const duaTiming = speechTimings.find(t => t.movementId === 'naseehah' && t.role === 'narrator');
+    const cueMarkers = buildHalalCueMarkers({
+      totalDurationSec: totalDuration,
+      hookDurationSec: INTRO_SEC,
+      arabicWindows,
+      duaOffsetSec: duaTiming?.offsetSec ?? null,
+      duaDurationSec: duaTiming?.durationSec,
+    });
 
     const mastered = path.join(work, 'bayan-master.mp3');
     const inputs: string[] = ['-i', speechForMix];
@@ -485,18 +593,58 @@ export async function mixMeditativeBayanEpisode(input: {
 
     if (bedForMix) {
       inputs.push('-i', bedForMix);
-      // Bed already volume-ducked + faded to full episode length.
       filterParts.push(`[${nextInput}:a]anull[bed]`);
       mixLabels.push('[bed]');
       nextInput += 1;
     }
 
-    if (introChime) {
-      inputs.push('-i', introChime.wav);
+    if (introSwell) {
+      inputs.push('-i', introSwell.wav);
       filterParts.push(
-        `[${nextInput}:a]volume=${dbToLinear(HEADING_CHIME_DB).toFixed(4)},afade=t=in:st=0:d=0.4,afade=t=out:st=1.4:d=0.7,adelay=200|200[inchime]`,
+        `[${nextInput}:a]volume=${dbToLinear(HEADING_CHIME_DB).toFixed(4)},afade=t=in:st=0:d=0.35,afade=t=out:st=2.2:d=0.7,adelay=120|120[introswell]`,
       );
-      mixLabels.push('[inchime]');
+      mixLabels.push('[introswell]');
+      nextInput += 1;
+    }
+
+    if (climaxChoir) {
+      const climaxStart = Math.max(0, totalDuration * 0.85);
+      const climaxDelayMs = Math.round(climaxStart * 1000);
+      // Cap choir to remaining episode so a 6s stem never overruns the master.
+      const playDur = Math.min(6, Math.max(0.5, totalDuration - climaxStart));
+      const fadeOut = Math.min(OUTRO_FADE_SEC, Math.max(0.4, playDur * 0.4));
+      const fadeOutStart = Math.max(0.5, playDur - fadeOut);
+      // Same absolute reverence duck as the bed — Arabic overlapping climax stays −48 dB.
+      const choirDb = BED_DB + 4.5;
+      const choirVolExpr = buildReverenceVolumeExpression(
+        arabicWindows,
+        choirDb,
+        -48,
+        0.4,
+        0.5,
+      );
+      inputs.push('-i', climaxChoir.wav);
+      filterParts.push(
+        `[${nextInput}:a]atrim=0:${playDur.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=${Math.min(0.8, playDur * 0.2).toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${climaxDelayMs}|${climaxDelayMs},volume='${choirVolExpr}':eval=frame[climax]`,
+      );
+      mixLabels.push('[climax]');
+      nextInput += 1;
+    }
+
+    // Masjid room aura on every Arabic window (cap 6 to keep filter graphs bounded).
+    if (revelationAura) {
+      const auraWindows = arabicWindows.slice(0, 6);
+      for (let ai = 0; ai < auraWindows.length; ai++) {
+        const w = auraWindows[ai]!;
+        const delayMs = Math.round(Math.max(0, w.startSec - 0.15) * 1000);
+        const volDb = ai === 0 ? -22 : -26;
+        inputs.push('-i', revelationAura.wav);
+        filterParts.push(
+          `[${nextInput}:a]volume=${dbToLinear(volDb).toFixed(4)},afade=t=in:st=0:d=0.25,afade=t=out:st=1.3:d=0.6,adelay=${delayMs}|${delayMs}[aura${ai}]`,
+        );
+        mixLabels.push(`[aura${ai}]`);
+        nextInput += 1;
+      }
     }
 
     let mapLabel = '[speech]';
@@ -531,6 +679,7 @@ export async function mixMeditativeBayanEpisode(input: {
         headingChimeDb: HEADING_CHIME_DB,
         speechTimings,
         cuesUsed,
+        cueMarkers,
         detail: `Master encode skipped; returned ${loudness.filter}-normalized speech. ${mix.stderr.slice(0, 160)}`,
       };
     }
@@ -545,7 +694,8 @@ export async function mixMeditativeBayanEpisode(input: {
       headingChimeDb: HEADING_CHIME_DB,
       speechTimings,
       cuesUsed,
-      detail: `Meditative Bayan mix: ${speechTimings.length} segment(s), bed ${BED_DB} dB, heading chime ${HEADING_CHIME_DB} dB, loudness=${loudness.filter} @ ${LOUDNESS_TARGET} LUFS.`,
+      cueMarkers,
+      detail: `Meditative Bayan goosebump mix: ${speechTimings.length} segment(s), bed ${BED_DB} dB w/ reverence duck + climax +4.5 dB, loudness=${loudness.filter} @ ${LOUDNESS_TARGET} LUFS, markers=${cueMarkers.map(m => m.id).join(',')}.`,
     };
   } catch (err) {
     if (input.signal?.aborted || (err instanceof Error && /cancelled/i.test(err.message))) {

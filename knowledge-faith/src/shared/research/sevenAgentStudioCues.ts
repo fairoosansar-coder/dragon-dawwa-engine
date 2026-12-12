@@ -87,28 +87,29 @@ export function buildGuaranteedSevenAgentStudioCues(
       ),
   );
 
-  if (!has('opening-chime')) {
+  if (!has('opening-chime') && !has('podcast_hook_pulse')) {
     out.unshift(
       makeCue(
-        'seven:sfx:opening-chime',
+        'seven:sfx:podcast_hook_pulse',
         'sfx',
-        'soft reverent acoustic studio intro chime, warm wooden room tone, subtle natural resonance, no string instruments, no wind instruments, no melodic instruments',
-        2.2,
+        'eight-second opening podcast hook pulse of soft human vocal hum pulses and single-sided duff frame-drum heartbeats building curiosity, natural room tone, spatial reverb only, no strings, no winds, no electronic instruments',
+        8,
         firstId,
-        '🎙️ Ambience · Studio intro chime',
+        '🎙️ Ambience · Podcast hook pulse',
         'opening_scene',
       ),
     );
   }
-  if (!has('opening-hum')) {
+  if (!has('opening-hum') && !has('bayan_vocal_pad') && !has('podcast_vocal_pad')) {
     out.push(
       makeCue(
         'seven:music:opening-hum',
         'music',
         // Seed clip (~12–22s) is stream_loop'd across the full episode in mixComparativeEpisode
         // so the a cappella hum stays audible under every act (halal duff + vocal hum only).
+        // Prefer cached `bayan_vocal_pad_loop` / procedural goosebump bed when mixer resolves stems.
         'soft clearly present a cappella human vocal humming drone with gentle slow heart-like frame drum duff pulse under scholarly dialogue across all acts, continuous full-episode radio-channel atmosphere under speech at about minus nineteen decibels, strictly no strings no winds no melodic instruments',
-        12,
+        16,
         firstId,
         '🕌 Vocal & Duff Bed',
         'opening_scene',
@@ -128,43 +129,57 @@ export function buildGuaranteedSevenAgentStudioCues(
       ),
     );
   }
-  // Classic pack: 1.0s chimes between Opening → Scriptural → Fiqh → Science → Close.
-  if (!has('transition-scriptural') && turns[scripturalIdx]) {
+  // Classic pack: 1.4s cloth/air whoosh between Opening → Scriptural → Fiqh → Science → Close.
+  if (!has('transition-scriptural') && !has('podcast_transition_whoosh:scriptural') && turns[scripturalIdx]) {
     out.push(
       makeCue(
-        'seven:sfx:transition-scriptural',
+        'seven:sfx:podcast_transition_whoosh:scriptural',
         'sfx',
-        'one-second warm acoustic chapter chime Opening to Scriptural Evidence, gentle studio transition breath, soft room tone, no string or wind instruments',
-        1.0,
+        'one point four second soft cloth-and-air transition whoosh of natural environmental texture with faint human breath and tiny duff brush, Opening to Scriptural Evidence, no string instruments, no wind instruments, no electronic swoosh synth',
+        1.4,
         turnId(turns[scripturalIdx]!, scripturalIdx),
         '🎙️ Ambience · Scriptural Evidence',
         'tradition_seat',
       ),
     );
   }
-  if (!has('transition-fiqh') && turns[fiqhIdx] && fiqhIdx !== scripturalIdx) {
+  if (!has('transition-fiqh') && !has('podcast_transition_whoosh:fiqh') && turns[fiqhIdx] && fiqhIdx !== scripturalIdx) {
     out.push(
       makeCue(
-        'seven:sfx:transition-fiqh',
+        'seven:sfx:podcast_transition_whoosh:fiqh',
         'sfx',
-        'one-second warm acoustic chapter chime Scriptural Evidence to Fiqh Usul and Mantiq, gentle studio transition breath, no melodic instruments',
-        1.0,
+        'one point four second soft cloth-and-air transition whoosh, Scriptural Evidence to Fiqh Usul and Mantiq, natural environmental texture only, no melodic instruments',
+        1.4,
         turnId(turns[fiqhIdx]!, fiqhIdx),
         '🎙️ Ambience · Jurisprudence & Hikmah',
         'islamic_seat',
       ),
     );
   }
-  if (!has('transition-modern') && turns[modernIdx] && modernIdx !== fiqhIdx) {
+  if (!has('transition-modern') && !has('podcast_transition_whoosh:modern') && turns[modernIdx] && modernIdx !== fiqhIdx) {
     out.push(
       makeCue(
-        'seven:sfx:transition-modern',
+        'seven:sfx:podcast_transition_whoosh:modern',
         'sfx',
-        'one-second warm acoustic chapter chime Fiqh to 1-Step-Ahead Science, soft breath pause, no string or wind instruments',
-        1.0,
+        'one point four second soft cloth-and-air transition whoosh, Fiqh to 1-Step-Ahead Science, natural environmental texture only, no string or wind instruments',
+        1.4,
         turnId(turns[modernIdx]!, modernIdx),
         '🎙️ Ambience · Modern Application',
         'common_seat',
+      ),
+    );
+  }
+  // Arabic revelation aura — first scriptural/hadith evidence beat.
+  if (!has('arabic_revelation_aura') && turns[scripturalIdx]) {
+    out.push(
+      makeCue(
+        'seven:sfx:arabic_revelation_aura',
+        'sfx',
+        'two-second sacred Arabic revelation aura of soft a cappella vocal air and distant masjid room resonance, extremely gentle, reverence only, no string or wind or electronic instruments',
+        2,
+        turnId(turns[scripturalIdx]!, scripturalIdx),
+        '🕌 Revelation aura',
+        'tradition_seat',
       ),
     );
   }
