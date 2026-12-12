@@ -67,6 +67,8 @@ export const PENDING_ROUTE_STORAGE_KEY = 'dd-seeker-pending-route';
 
 export function isPublicHomeHash(rawHash: string): boolean {
   const clean = rawHash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '').trim();
+  // DEV-only Astrolabe layout harness — never public in production builds.
+  if (import.meta.env.DEV && clean === 'studio-visual-preview') return true;
   return clean === '' || clean === 'hub' || clean === 'screen-13' || clean === 'about';
 }
 

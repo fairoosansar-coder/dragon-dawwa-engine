@@ -165,6 +165,18 @@ export const PACK_SEATED_CAST: CastKey[] = [
   'Shaykh Yusuf al-Azhari',
 ];
 
+/** Precision 8-orb radial: Brother Feroz / Host at 12:00, then +45° per agent. */
+export const PACK_ORBIT_START_DEG = -90;
+export const PACK_ORBIT_STEP_DEG = 45;
+/** Orbit radius as % of the square stage container. */
+export const PACK_ORBIT_RADIUS_PCT = 39;
+export const PACK_ORB_DISC_DEFAULT = 44;
+export const PACK_ORB_DISC_ACTIVE = 52;
+
+export function packOrbitAngleDeg(index: number): number {
+  return PACK_ORBIT_START_DEG + index * PACK_ORBIT_STEP_DEG;
+}
+
 export function seatPosition(
   index: number,
   center: number,
@@ -172,6 +184,6 @@ export function seatPosition(
   seatCount = 6,
 ) {
   const step = 360 / Math.max(1, seatCount);
-  const a = ((-90 + index * step) * Math.PI) / 180;
+  const a = ((PACK_ORBIT_START_DEG + index * step) * Math.PI) / 180;
   return { x: center + radius * Math.cos(a), y: center + radius * Math.sin(a), angle: a };
 }
