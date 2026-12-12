@@ -27,6 +27,10 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  studioCardId,
+  trackEvent,
+} from '../../client/lib/analytics.ts';
+import {
   bindExternalStop,
   bindPlaybackOwnershipLost,
   claimPlayback,
@@ -251,6 +255,32 @@ export function UnifiedStudioPack({
   const [podcastFocused, setPodcastFocused] = useState(false);
   /** Which transport owns audible output — prevents LBL ↔ premix fights. */
   const audioOwnerRef = useRef<'lbl' | 'mix' | null>(null);
+  /** Studio analytics: one completed event per card play session at ≥85%. */
+  const cardPlayStartedAtRef = useRef<Partial<Record<PackCard, number>>>({});
+  const cardCompletedFiredRef = useRef<Partial<Record<PackCard, boolean>>>({});
+
+  const markStudioCardPlayed = (card: PackCard, playbackRate: number) => {
+    cardPlayStartedAtRef.current[card] = performance.now();
+    cardCompletedFiredRef.current[card] = false;
+    trackEvent('studio_card_played', {
+      card: studioCardId(card),
+      language: lang,
+      playback_rate: playbackRate,
+    });
+  };
+
+  const maybeCompleteStudioCard = (card: PackCard, progress: number) => {
+    if (progress < 0.85 || cardCompletedFiredRef.current[card]) return;
+    cardCompletedFiredRef.current[card] = true;
+    const startedAt = cardPlayStartedAtRef.current[card];
+    const durationSec =
+      startedAt == null ? 0 : Math.max(0, Math.round((performance.now() - startedAt) / 1000));
+    trackEvent('studio_card_completed', {
+      card: studioCardId(card),
+      language: lang,
+      duration_sec: durationSec,
+    });
+  };
 
   const bayanLblActive =
     lineTts.sessionId === bayanSessionId && lineTts.status !== 'idle';
@@ -331,6 +361,24 @@ export function UnifiedStudioPack({
     [lang],
   );
   const bayanActiveChapterId = bayanActiveSeg?.movementId || 'opening';
+
+  // Fire studio_card_completed once when LBL playback crosses ≥85%.
+  useEffect(() => {
+    const total = lineTts.lines.length;
+    if (total <= 0 || lineTts.currentIndex < 0) return;
+    const progress = (lineTts.currentIndex + 1) / total;
+    if (lineTts.sessionId === bayanSessionId) {
+      maybeCompleteStudioCard('bayan', progress);
+    } else if (lineTts.sessionId === roundtableLblSessionId) {
+      maybeCompleteStudioCard('roundtable', progress);
+    }
+  }, [
+    lineTts.sessionId,
+    lineTts.currentIndex,
+    lineTts.lines.length,
+    bayanSessionId,
+    roundtableLblSessionId,
+  ]);
 
   const stopLocalElement = () => {
     if (audioRef.current) {
@@ -803,6 +851,7 @@ export function UnifiedStudioPack({
     claimLblOwnership(bayanSessionId);
     // Synth at 1.0; stretch with playbackRate only (no compound speed).
     setAudioPlaybackRate(toLblSpeed(bayanSpeed));
+    markStudioCardPlayed('bayan', bayanSpeed);
     void lineTts.start({
       sessionId: bayanSessionId,
       lines: segmentRows.map(r => r.text),
@@ -811,6 +860,7 @@ export function UnifiedStudioPack({
       lang,
       voiceProfile: 'tariq',
       speed: 1,
+      onComplete: () => maybeCompleteStudioCard('bayan', 1),
     });
   };
 
@@ -835,6 +885,7 @@ export function UnifiedStudioPack({
     claimLblOwnership(roundtableLblSessionId);
     // Synth at 1.0; stretch with playbackRate only (no compound speed).
     setAudioPlaybackRate(toLblSpeed(rtSpeed));
+    markStudioCardPlayed('roundtable', rtSpeed);
     void lineTts.start({
       sessionId: roundtableLblSessionId,
       lines,
@@ -843,6 +894,7 @@ export function UnifiedStudioPack({
       lang,
       voiceProfile: 'tariq',
       speed: 1,
+      onComplete: () => maybeCompleteStudioCard('roundtable', 1),
     });
   };
 
@@ -1464,6 +1516,10 @@ export function UnifiedStudioPack({
                     payload.mimeType,
                     `classic-roundtable-${dossier.id || 'episode'}.mp3`,
                   );
+                  trackEvent('studio_mp3_downloaded', {
+                    card: studioCardId('roundtable'),
+                    language: lang,
+                  });
                 }}
                 className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-emerald-950/40 px-2 py-1.5 text-[11px] font-bold text-amber-50 disabled:opacity-40"
               >
@@ -1798,6 +1854,10 @@ export function UnifiedStudioPack({
                     payload.mimeType,
                     `meditative-bayan-${dossier.id || 'episode'}.mp3`,
                   );
+                  trackEvent('studio_mp3_downloaded', {
+                    card: studioCardId('bayan'),
+                    language: lang,
+                  });
                 }}
                 className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-[11px] font-bold text-stone-800 disabled:opacity-40"
               >

@@ -7,6 +7,7 @@ import { Loading } from './components/ui.tsx';
 import { AppFrame } from './components/shell/Frame.tsx';
 import { buildStamp } from './buildStamp.ts';
 import { DossierProvider } from './engine/DossierContext.tsx';
+import { identifyUser } from './client/lib/analytics.ts';
 import {
   deskLabelForHash,
   isPublicHomeHash,
@@ -101,7 +102,7 @@ function useHashRoute(): Location {
 function Shell() {
   const { t, lang } = useApp();
   const { setQuery, setFocus, focus } = useShell();
-  const { isAuthenticated } = useSeekerAuth();
+  const { isAuthenticated, user } = useSeekerAuth();
   const location = useHashRoute();
   const route = ROUTES.find(item => item.path === location.path) ?? ROUTES[0];
   const View = route.view;
@@ -113,6 +114,10 @@ function Shell() {
   const studioVisualPreview =
     import.meta.env.DEV
     && rawHash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '') === 'studio-visual-preview';
+
+  useEffect(() => {
+    identifyUser(isAuthenticated ? user?.id : null);
+  }, [isAuthenticated, user?.id]);
 
   useEffect(() => {
     if (isAuthenticated && typeof window !== 'undefined') {

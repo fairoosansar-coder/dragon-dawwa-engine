@@ -5,6 +5,7 @@ import { ContentText } from '../components/ContentText.tsx';
 import { materialPartLabel } from '../shared/research/materialCoverage.ts';
 import { researchOutcome } from '../shared/research/outcomes.ts';
 import { toLang, type Lang } from '../shared/sources.ts';
+import { trackEvent } from '../client/lib/analytics.ts';
 import { postJson, useRemote } from '../lib/api.ts';
 import {
   beginResearch,
@@ -64,6 +65,14 @@ function withInlineIsnad(question: string, isnad: string): string {
   if (!notes) return asked;
   if (asked.toLowerCase().includes(notes.toLowerCase())) return asked;
   return `${asked} [Isnad: ${notes}]`;
+}
+
+function countProviderHits(
+  passages: Array<{ provider?: string | null }> | null | undefined,
+  needle: RegExp,
+): number {
+  if (!passages?.length) return 0;
+  return passages.filter(p => needle.test(String(p.provider ?? ''))).length;
 }
 
 function deskFrameCopy(
@@ -182,6 +191,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   /** Blocks sticky in-flight re-arm while Cancel clears the route + server jobs. */
   const cancelGuardRef = useRef(false);
   const [cancelPending, setCancelPending] = useState(false);
+  /** Wall-clock stamps for research_dossier_completed latency_ms (Islamic / comparative). */
+  const islamicResearchStartedAtRef = useRef<number | null>(null);
+  const comparativeResearchStartedAtRef = useRef<number | null>(null);
   // Comparative mode must not poll leftover Islamic research jobs from a stale ?job= URL.
   const remote = useRemote<ResearchJobResponse>(
     researchMode === 'comparative' ? null : jobId ? `/api/research/jobs/${jobId}` : null,
@@ -722,6 +734,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setResearchInFlight(true);
     setSevenAgentAsyncBusy(true);
     setSevenAgentAsyncStage('opening_quran_tafsir');
+    islamicResearchStartedAtRef.current = performance.now();
     const generation = ++sevenAgentAsyncGenerationRef.current;
     sevenAgentAsyncAbortRef.current?.abort();
     const controller = new AbortController();
@@ -826,7 +839,18 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             );
           }
           setError(null);
-          if (polled.dossier) setInstantDossier(polled.dossier);
+          if (polled.dossier) {
+            setInstantDossier(polled.dossier);
+            const startedAt = islamicResearchStartedAtRef.current;
+            islamicResearchStartedAtRef.current = null;
+            trackEvent('research_dossier_completed', {
+              language: researchLang,
+              research_scope: 'islamic',
+              pubmed_hits_count: countProviderHits(polled.dossier.retrievedPassages, /pubmed/i),
+              turath_hits_count: countProviderHits(polled.dossier.retrievedPassages, /turath/i),
+              latency_ms: startedAt == null ? 0 : Math.max(0, Math.round(performance.now() - startedAt)),
+            });
+          }
           break;
         }
       }
@@ -907,6 +931,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     setComparativePendingQuestion(trimmed);
     setResearchInFlight(true);
     setComparativeBusy(true);
+    comparativeResearchStartedAtRef.current = performance.now();
     // Generation token: dossier select / mode leave / newer submit bumps this so late success is ignored.
     const generation = ++comparativeSubmitGenerationRef.current;
     comparativeAbortRef.current?.abort();
@@ -959,6 +984,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       let stage = String(body.asyncStage ?? 'planning');
       let polls = 0;
       const maxPolls = 600; // 600 × 1s ≈ 10 minutes
+      let lastEvidence: Array<{ provider?: string }> = Array.isArray(body.evidence)
+        ? (body.evidence as Array<{ provider?: string }>)
+        : [];
       while (!terminal.has(stage) && polls < maxPolls) {
         if (generation !== comparativeSubmitGenerationRef.current) return;
         await new Promise(r => setTimeout(r, 1000));
@@ -972,9 +1000,23 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         if (generation !== comparativeSubmitGenerationRef.current) return;
         if (!poll.ok) throw new Error(polled.error || 'Comparative research poll failed');
         applyComparativeBody(polled, trimmed);
+        if (Array.isArray(polled.evidence)) {
+          lastEvidence = polled.evidence as Array<{ provider?: string }>;
+        }
         stage = String(polled.asyncStage ?? stage);
         polls += 1;
         if (terminal.has(stage)) break;
+      }
+      if (stage === 'ready') {
+        const startedAt = comparativeResearchStartedAtRef.current;
+        comparativeResearchStartedAtRef.current = null;
+        trackEvent('research_dossier_completed', {
+          language: lang,
+          research_scope: 'comparative',
+          pubmed_hits_count: countProviderHits(lastEvidence, /pubmed/i),
+          turath_hits_count: countProviderHits(lastEvidence, /turath/i),
+          latency_ms: startedAt == null ? 0 : Math.max(0, Math.round(performance.now() - startedAt)),
+        });
       }
       if (!terminal.has(stage)) {
         // Soft timeout: keep the runId/result so the desk can keep showing live stage or reopen later.
@@ -1004,6 +1046,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     const runComparative = researchMode === 'comparative' && comparativeEnabled;
     if (researchMode === 'comparative' && !comparativeEnabled) {
       setResearchMode('islamic');
+    }
+    const submittedQuery = field.trim();
+    if (submittedQuery.length >= 3) {
+      trackEvent('research_query_submitted', {
+        language: runComparative ? lang : researchLang,
+        research_scope: runComparative ? 'comparative' : 'islamic',
+        query_length: submittedQuery.length,
+      });
     }
     if (runComparative) {
       await submitComparative(field);
@@ -1630,6 +1680,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         }))}
         onOpenLocalSaved={record => {
           const asked = withInlineIsnad(record.question, record.isnad || '').slice(0, 4000);
+          trackEvent('archive_item_opened', {
+            language: record.language || lang,
+            research_scope: researchMode,
+          });
           setQuestion(asked);
           setRestoredWorkbench(null);
           // Restore the persisted Hadith workbench analysis/audio instead of re-running synthesis.
@@ -1659,6 +1713,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         onSelectDossier={selected => {
           // Archived Islamic dossiers must leave Comparative chrome so the board can render.
           // Also bump the submit generation / abort so a late comparative success cannot overwrite this dossier.
+          trackEvent('archive_item_opened', {
+            language: selected.lang || lang,
+            research_scope: 'islamic',
+          });
           dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);
@@ -1674,6 +1732,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           }, 60);
         }}
         onOpenRoundtable={selected => {
+          trackEvent('archive_item_opened', {
+            language: selected.lang || lang,
+            research_scope: 'islamic',
+          });
           dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);
