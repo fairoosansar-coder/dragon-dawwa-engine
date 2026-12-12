@@ -21,6 +21,7 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
   const stage = read('src/components/roundtable/RoundtableStage.tsx');
   const tele = read('src/components/roundtable/LiveSyncedTeleprompter.tsx');
   const bars = read('src/components/roundtable/LiveFrequencyBars.tsx');
+  const visualizer = read('src/components/roundtable/StudioAcousticVisualizer.tsx');
   const orb = read('src/components/roundtable/RoundtableOrb.tsx');
   const css = read('src/index.css');
   const models = read('src/server/synthesisModels.ts');
@@ -48,7 +49,10 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(pack, /bayan-reactive-emblem/);
     assert.match(pack, /bayan-pack-teleprompter/);
     assert.match(pack, /mode="bayan"/);
-    assert.match(pack, /goldResonance=\{bayanArabicLive && bayanIsPlaying\}/);
+    assert.match(pack, /gold=\{bayanArabicLive && bayanIsPlaying\}/);
+    assert.match(pack, /bayan-astrolabe-mandala/);
+    assert.match(pack, /StudioAcousticVisualizer/);
+    assert.match(visualizer, /mode === 'mandala'/);
     assert.match(orb, /goldResonance/);
     assert.match(orb, /orb--gold-resonance/);
     assert.match(css, /orb--gold-resonance/);
@@ -64,14 +68,21 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.equal(pack.includes('startBayanLineByLine(0);'), false);
   });
 
-  it('teleprompter includes EQ bars, timeline, chapter pills, Arabic gold styling', () => {
-    assert.match(tele, /LiveFrequencyBars/);
+  it('teleprompter includes silk ribbon EQ, timeline, chapter pills, Arabic gold styling', () => {
+    assert.match(tele, /StudioAcousticVisualizer/);
+    assert.match(tele, /mode="ribbon"/);
     assert.match(tele, /grid-cols-12/);
     assert.match(tele, /podcast-live-teleprompter|bayan-live-teleprompter/);
     assert.match(tele, /PhraseEmphasis/);
-    assert.match(bars, /getStudioLblAnalyser|peekStudioLblAnalyser/);
-    assert.match(bars, /studio-lbl-mirror/);
-    assert.equal(/\baudioBus\./.test(bars) || /from ['"].*audioBus/.test(bars), false);
+    assert.match(tele, /dir="rtl"/);
+    assert.match(tele, /dir="ltr"/);
+    assert.match(tele, /splitArabicSpans/);
+    assert.match(visualizer, /getStudioLblAnalyser|peekStudioLblAnalyser/);
+    assert.match(visualizer, /studio-lbl-mirror/);
+    assert.match(visualizer, /BANDS = 64/);
+    assert.match(visualizer, /cubic-bezier/);
+    assert.match(bars, /StudioAcousticVisualizer/);
+    assert.equal(/\baudioBus\./.test(visualizer) || /from ['"].*audioBus/.test(visualizer), false);
     const analyser = read('src/components/roundtable/studioLblAnalyser.ts');
     assert.match(analyser, /getSharedAudioElement/);
     assert.match(analyser, /createMediaElementSource/);
@@ -83,6 +94,23 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(analyser, /playbackRate/);
     assert.match(tele, /Math\.ceil\(\(i \* safeCount\) \/ segments\)/);
     assert.match(tele, /Math\.floor\(\(speechIndex \* segments\) \/ safeCount\)/);
+  });
+
+  it('Card B pack uses precision 8-orb radial (−90° start, 45° steps, 39% orbit)', () => {
+    assert.match(stage, /PackPrecisionOrbStage/);
+    assert.match(stage, /PACK_ORBIT_RADIUS_PCT/);
+    assert.match(stage, /PACK_ORB_DISC_DEFAULT/);
+    assert.match(stage, /PACK_ORB_DISC_ACTIVE/);
+    assert.match(stage, /max-w-\[92px\].*text-\[11px\].*leading-tight.*break-words/s);
+    assert.match(stage, /aspect-square w-full max-w-\[400px\]/);
+    assert.match(stage, /pack-astrolabe-mandala/);
+    assert.match(stage, /translate\(-50%, -\$\{disc \/ 2\}px\)/);
+    const cast = read('src/components/roundtable/cast.ts');
+    assert.match(cast, /PACK_ORBIT_START_DEG = -90/);
+    assert.match(cast, /PACK_ORBIT_STEP_DEG = 45/);
+    assert.match(cast, /PACK_ORBIT_RADIUS_PCT = 39/);
+    assert.match(cast, /PACK_ORB_DISC_DEFAULT = 44/);
+    assert.match(cast, /PACK_ORB_DISC_ACTIVE = 52/);
   });
 
   it('Bayan teleprompter tracks active LBL speech chunk (not whole movement)', () => {

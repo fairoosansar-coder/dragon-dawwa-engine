@@ -56,7 +56,10 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
     const stage = read('src/components/roundtable/RoundtableStage.tsx');
     const pack = read('src/components/research/UnifiedStudioPack.tsx');
     assert.match(stage, /PACK_SEATED_CAST/);
-    assert.match(stage, /seatMetaMode=\{pack \? 'registry' : 'dossier'\}/);
+    // Pack seats use PackPrecisionOrbStage + packSpeakerMeta (registry); dossier StageCanvas stays dossier.
+    assert.match(stage, /PackPrecisionOrbStage/);
+    assert.match(stage, /packSpeakerMeta\(key, lang\)/);
+    assert.match(stage, /seatMetaMode="dossier"/);
     assert.match(stage, /data-theme="night"/);
     assert.match(pack, /lang=\{lang\}/);
     assert.match(pack, /bayan-solo-orb-stage[\s\S]{0,480}data-theme="night"/);
@@ -123,7 +126,9 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
     assert.equal(hostSi.includes('සත්කාරක'), false);
     assert.equal(hostSi.includes('('), false);
     const stage = read('src/components/roundtable/RoundtableStage.tsx');
-    assert.match(stage, /truncate/);
+    // Pack seats: break-words 2-line captions (no ugly ellipsis). Dossier may still truncate.
+    assert.match(stage, /break-words/);
+    assert.match(stage, /max-w-\[92px\]/);
     // Active seat halo must not be clipped by the seat button.
     assert.match(stage, /overflow-visible/);
     assert.equal(

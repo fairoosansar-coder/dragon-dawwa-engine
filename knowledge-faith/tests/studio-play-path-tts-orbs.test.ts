@@ -62,7 +62,7 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /studioMode === 'agents'/);
     assert.match(pack, /studio-pack-card-agents/);
     assert.match(pack, /bayan-solo-orb-stage/);
-    assert.match(pack, /RoundtableOrb/);
+    assert.match(pack, /StudioAcousticVisualizer/);
     assert.match(pack, /data-orb-design="roundtable-v2"/);
     assert.equal(pack.includes('soloCastId="07"'), false);
     assert.equal(pack.includes('SevenAgentLiveStudioStage'), false);
@@ -122,18 +122,20 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /board-expand-detail-btn/);
   });
 
-  it('renders PR #190 Roundtable orb stage on Card B and solo RoundtableOrb on Bayan', () => {
+  it('renders precision pack stage on Card B and Astrolabe mandala on Bayan', () => {
     const rtStage = read('src/components/roundtable/RoundtableStage.tsx');
-    const rtOrb = read('src/components/roundtable/RoundtableOrb.tsx');
+    const viz = read('src/components/roundtable/StudioAcousticVisualizer.tsx');
     assert.match(pack, /RoundtableStage/);
     assert.match(pack, /variant="pack"/);
     assert.match(pack, /roundtableTurnsToScriptLines|studioOrbState/);
     assert.match(pack, /bayan-solo-orb-stage/);
-    assert.match(pack, /<RoundtableOrb/);
+    assert.match(pack, /StudioAcousticVisualizer/);
+    assert.match(pack, /bayan-astrolabe-mandala/);
     assert.match(rtStage, /variant\?: 'full' \| 'pack'/);
     assert.match(rtStage, /data-testid=\{pack \? 'roundtable-orb-stage'/);
-    assert.match(rtOrb, /orb--\$\{state\}/);
-    assert.match(rtOrb, /orb-star/);
+    assert.match(rtStage, /PackPrecisionOrbStage/);
+    assert.match(viz, /mode === 'mandala'/);
+    assert.match(viz, /BANDS = 64/);
     // Legacy glass multi-orb stage remains for comparative / archival paths only.
     assert.match(stage, /STUDIO_CAST_ORDER/);
     assert.match(stage, /seven-agent-orb-grid/);

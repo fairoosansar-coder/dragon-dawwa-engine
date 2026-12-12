@@ -25,6 +25,7 @@ const ResearchPodcasts = lazy(() => import('./views/ResearchPodcasts.tsx'));
 const UserProfileView = lazy(() => import('./views/UserProfileView.tsx'));
 const AdminDashboard = lazy(() => import('./views/AdminDashboard.tsx'));
 const AboutView = lazy(() => import('./views/AboutView.tsx'));
+const StudioVisualPreview = lazy(() => import('./views/StudioVisualPreview.tsx'));
 const ResearchDesk = lazy(() => import('./views/ResearchDesk.tsx').then(module => ({ default: module.ResearchDesk })));
 
 export interface ViewProps {
@@ -109,6 +110,9 @@ function Shell() {
   const routeKey = `${location.path}/${location.segments.join('/')}?${location.params.toString()}`;
   const rawHash = typeof window === 'undefined' ? '#/hub' : window.location.hash || '';
   const onPublicHome = isPublicHomeHash(rawHash);
+  const studioVisualPreview =
+    import.meta.env.DEV
+    && rawHash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '') === 'studio-visual-preview';
 
   useEffect(() => {
     if (isAuthenticated && typeof window !== 'undefined') {
@@ -148,7 +152,9 @@ function Shell() {
       segments={isAuthenticated ? location.segments : []}
     >
       <Suspense fallback={<Loading />}>
-        {location.path === 'about' ? (
+        {studioVisualPreview ? (
+          <StudioVisualPreview />
+        ) : location.path === 'about' ? (
           <AboutView />
         ) : !isAuthenticated ? (
           <PublicHomeOverview />

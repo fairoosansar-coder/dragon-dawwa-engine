@@ -67,6 +67,13 @@ export const PENDING_ROUTE_STORAGE_KEY = 'dd-seeker-pending-route';
 
 export function isPublicHomeHash(rawHash: string): boolean {
   const clean = rawHash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '').trim();
+  // DEV-only Astrolabe layout harness — never public in production builds.
+  // Guard env access: Node/tsx tests call this helper without Vite's import.meta.env.
+  const isViteDev = Boolean(
+    typeof import.meta !== 'undefined'
+    && (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV,
+  );
+  if (isViteDev && clean === 'studio-visual-preview') return true;
   return clean === '' || clean === 'hub' || clean === 'screen-13' || clean === 'about';
 }
 

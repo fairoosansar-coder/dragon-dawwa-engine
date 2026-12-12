@@ -1,8 +1,18 @@
 import type { ReactNode } from 'react';
-import { LiveFrequencyBars } from './LiveFrequencyBars.tsx';
-import { containsArabicScript, splitArabicSpans } from './scriptDisplay.ts';
+import { StudioAcousticVisualizer } from './StudioAcousticVisualizer.tsx';
+import {
+  containsArabicScript,
+  splitArabicSpans,
+  vernacularLang,
+} from './scriptDisplay.ts';
 
-export { containsArabicScript, splitArabicSpans } from './scriptDisplay.ts';
+export {
+  containsArabicScript,
+  containsSinhalaScript,
+  containsTamilScript,
+  splitArabicSpans,
+  vernacularLang,
+} from './scriptDisplay.ts';
 
 export interface TeleprompterChapterPill {
   id: string;
@@ -57,7 +67,8 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
   } = props;
 
   const arabic = containsArabicScript(lineText);
-  const spans = mode === 'bayan' ? splitArabicSpans(lineText) : null;
+  const spans = splitArabicSpans(lineText);
+  const mixedScripts = spans.some(s => s.arabic) && spans.some(s => !s.arabic);
   const segments = Math.max(12, 1);
   const safeCount = Math.max(speechCount, 1);
   // Highlight + seek must be inverses: seek(highlight(s)) lands on a line that
@@ -101,7 +112,9 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
         </div>
       </div>
 
-      <LiveFrequencyBars
+      {/* Harmonic Calligraphic Silk Ribbon — replaces blocky yellow EQ bars. */}
+      <StudioAcousticVisualizer
+        mode="ribbon"
         active={isPlaying}
         gold={arabic && isPlaying}
         testId={`${testId}-eq`}
@@ -115,46 +128,57 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
             : 'border-emerald-700/45 bg-emerald-950/55'
         }`}
       >
-        {mode === 'bayan' && spans && spans.some(s => s.arabic) ? (
-          <div className="space-y-3">
-            {spans.map((span, i) =>
-              span.arabic ? (
-                <p
-                  key={`ar-${i}`}
-                  data-testid={`${testId}-arabic-verse`}
-                  lang="ar"
-                  dir="rtl"
-                  className="font-islamic text-[22px] leading-relaxed text-amber-300 sm:text-[26px]"
-                >
-                  {span.text}
-                </p>
-              ) : (
-                <p
-                  key={`vr-${i}`}
-                  className={`text-[15px] leading-relaxed sm:text-[17px] ${
-                    arabic ? 'text-[#F7F2E4]' : 'text-amber-50'
-                  }`}
-                >
-                  <PhraseEmphasis text={span.text} active={isPlaying} />
-                </p>
-              ),
-            )}
-          </div>
+        {lineText ? (
+          spans.length > 1 || mixedScripts || spans.some(s => s.arabic) ? (
+            <div className="space-y-3" data-testid={`${testId}-script-blocks`}>
+              {spans.map((span, i) =>
+                span.arabic ? (
+                  <p
+                    key={`ar-${i}`}
+                    data-testid={`${testId}-arabic-verse`}
+                    lang="ar"
+                    dir="rtl"
+                    className="font-islamic text-[22px] leading-relaxed text-amber-300 sm:text-[26px]"
+                  >
+                    {span.text}
+                  </p>
+                ) : (
+                  <p
+                    key={`vr-${i}`}
+                    data-testid={`${testId}-ltr-block`}
+                    lang={vernacularLang(span.text)}
+                    dir="ltr"
+                    className={`text-[15px] leading-relaxed sm:text-[17px] ${
+                      arabic ? 'text-[#F7F2E4]' : 'text-amber-50'
+                    }`}
+                  >
+                    <PhraseEmphasis text={span.text} active={isPlaying} />
+                  </p>
+                ),
+              )}
+            </div>
+          ) : arabic ? (
+            <p
+              data-testid={`${testId}-arabic-verse`}
+              lang="ar"
+              dir="rtl"
+              className="font-islamic text-[22px] leading-relaxed text-amber-300 sm:text-[26px]"
+            >
+              {lineText}
+            </p>
+          ) : (
+            <p
+              data-testid={`${testId}-ltr-block`}
+              lang={vernacularLang(lineText)}
+              dir="ltr"
+              className="font-serif text-[18px] italic leading-snug text-[#F7F2E4] sm:text-[22px] sm:leading-relaxed"
+            >
+              “{lineText}”
+            </p>
+          )
         ) : (
-          <p
-            lang={arabic ? 'ar' : undefined}
-            dir={arabic ? 'rtl' : undefined}
-            className={`font-serif text-[18px] leading-snug sm:text-[22px] sm:leading-relaxed ${
-              arabic
-                ? 'font-islamic text-amber-300'
-                : 'italic text-[#F7F2E4]'
-            }`}
-          >
-            {lineText
-              ? arabic
-                ? lineText
-                : `“${lineText}”`
-              : '“Press Play to begin the live stage.”'}
+          <p dir="ltr" lang="en" className="font-serif text-[18px] italic leading-snug text-[#F7F2E4] sm:text-[22px]">
+            “Press Play to begin the live stage.”
           </p>
         )}
       </div>
@@ -163,6 +187,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
         <p
           data-testid={`${testId}-next`}
           className="line-clamp-2 text-[12px] leading-snug text-emerald-100/45"
+          dir="ltr"
         >
           <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">
             Next

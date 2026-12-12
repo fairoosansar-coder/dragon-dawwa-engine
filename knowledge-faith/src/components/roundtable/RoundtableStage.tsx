@@ -2,12 +2,28 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
 import { packSpeakerMeta } from '../research/studioStageAdapter.ts';
 import type { Lang } from '../../shared/sources.ts';
-import { CAST, PACK_SEATED_CAST, SEATED_CAST, seatPosition } from './cast.ts';
+import {
+  CAST,
+  PACK_ORB_DISC_ACTIVE,
+  PACK_ORB_DISC_DEFAULT,
+  PACK_ORBIT_RADIUS_PCT,
+  PACK_ORBIT_START_DEG,
+  PACK_SEATED_CAST,
+  SEATED_CAST,
+  packOrbitAngleDeg,
+  seatPosition,
+} from './cast.ts';
 import { LiveSyncedTeleprompter } from './LiveSyncedTeleprompter.tsx';
 import { RoundtableOrb } from './RoundtableOrb.tsx';
 import { SeatMoreButton } from './SeatPopover.tsx';
+import { containsArabicScript } from './scriptDisplay.ts';
+import { StudioAcousticVisualizer } from './StudioAcousticVisualizer.tsx';
 import { StudioIcon } from './icons.tsx';
 import type { CastKey, IconKey, OrbState, ScriptLine } from './types.ts';
+
+function containsArabicInLine(text: string): boolean {
+  return containsArabicScript(text);
+}
 
 export interface RoundtableChapterPill {
   id: string;
@@ -104,23 +120,12 @@ export function RoundtableStage(props: RoundtableStageProps) {
   }, [speechIndex, speechLines]);
 
   const phoneBox = useRef<HTMLDivElement>(null);
-  const packLeftBox = useRef<HTMLDivElement>(null);
   const [phoneK, setPhoneK] = useState(1);
-  const [packK, setPackK] = useState(1);
   useLayoutEffect(() => {
     const el = phoneBox.current;
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => {
       setPhoneK(Math.min(1, entry.contentRect.width / 358));
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  useLayoutEffect(() => {
-    const el = packLeftBox.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([entry]) => {
-      setPackK(Math.min(1, entry.contentRect.width / 400));
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -244,6 +249,11 @@ export function RoundtableStage(props: RoundtableStageProps) {
     </div>
   ) : null;
 
+  const packBeamAngle =
+    activeSeat >= 0 ? packOrbitAngleDeg(activeSeat) : null;
+  const packGold =
+    containsArabicInLine(lineText) && (isPlaying || orbState === 'speaking');
+
   /** Card B desktop: 5/7 split — orbs left, live TTS teleprompter right. */
   const packDesktop = pack ? (
     <div
@@ -251,48 +261,17 @@ export function RoundtableStage(props: RoundtableStageProps) {
       data-testid="roundtable-pack-split"
     >
       <div className="lg:col-span-5" data-testid="roundtable-pack-orbs">
-        <div
-          ref={packLeftBox}
-          className="mx-auto w-full overflow-visible"
-          style={{ height: 414 * packK }}
-        >
-          <div
-            style={{
-              width: 400,
-              height: 414,
-              transform: `scale(${packK})`,
-              transformOrigin: 'top left',
-            }}
-          >
-            <StageCanvas
-              size={400}
-              center={200}
-              ringOuter={154}
-              ringOuterSoft={160}
-              ringDashed={124}
-              orbSize={180}
-              orbOffset={110}
-              seatRadius={154}
-              disc={52}
-              icon={22}
-              showArabic={false}
-              beamR1={90}
-              beamR2={122}
-              seats={seatedKeys}
-              activeSeat={activeSeat}
-              orbState={orbState}
-              liveLevels={liveLevels}
-              imranVoiceLabel={imranVoiceLabel}
-              onJumpToSpeaker={onJumpToSpeaker}
-              onPauseBroadcast={onPauseBroadcast}
-              speakerLabel={speakerLabel}
-              compact
-              showHearVoice={false}
-              seatMetaMode="registry"
-              lang={lang}
-            />
-          </div>
-        </div>
+        <PackPrecisionOrbStage
+          seats={seatedKeys}
+          activeSeat={activeSeat}
+          orbState={orbState}
+          isPlaying={isPlaying || orbState === 'speaking'}
+          gold={packGold}
+          beamAngleDeg={packBeamAngle}
+          onJumpToSpeaker={onJumpToSpeaker}
+          lang={lang}
+          speakerLabel={speakerLabel}
+        />
       </div>
       <div className="lg:col-span-7" data-testid="roundtable-pack-teleprompter">
         {packTeleprompter}
@@ -302,44 +281,58 @@ export function RoundtableStage(props: RoundtableStageProps) {
 
   const phone = (
     <div className={`space-y-3.5 ${pack ? 'lg:hidden' : 'md:hidden'}`}>
-      <div ref={phoneBox} className="w-full" style={{ height: 372 * phoneK }}>
-        <div
-          style={{
-            width: 358,
-            height: 372,
-            transform: `scale(${phoneK})`,
-            transformOrigin: 'top left',
-          }}
-        >
-          <StageCanvas
-            size={358}
-            center={179}
-            ringOuter={138}
-            ringOuterSoft={143}
-            ringDashed={110}
-            orbSize={180}
-            orbOffset={89}
-            seatRadius={138}
-            disc={48}
-            icon={22}
-            showArabic={false}
-            beamR1={82}
-            beamR2={108}
-            seats={seatedKeys}
-            activeSeat={activeSeat}
-            orbState={orbState}
-            liveLevels={liveLevels}
-            imranVoiceLabel={imranVoiceLabel}
-            onJumpToSpeaker={onJumpToSpeaker}
-            onPauseBroadcast={onPauseBroadcast}
-            speakerLabel={speakerLabel}
-            compact
-            showHearVoice={!pack}
-            seatMetaMode={pack ? 'registry' : 'dossier'}
-            lang={lang}
-          />
+      {pack ? (
+        <PackPrecisionOrbStage
+          seats={seatedKeys}
+          activeSeat={activeSeat}
+          orbState={orbState}
+          isPlaying={isPlaying || orbState === 'speaking'}
+          gold={packGold}
+          beamAngleDeg={packBeamAngle}
+          onJumpToSpeaker={onJumpToSpeaker}
+          lang={lang}
+          speakerLabel={speakerLabel}
+        />
+      ) : (
+        <div ref={phoneBox} className="w-full" style={{ height: 372 * phoneK }}>
+          <div
+            style={{
+              width: 358,
+              height: 372,
+              transform: `scale(${phoneK})`,
+              transformOrigin: 'top left',
+            }}
+          >
+            <StageCanvas
+              size={358}
+              center={179}
+              ringOuter={138}
+              ringOuterSoft={143}
+              ringDashed={110}
+              orbSize={180}
+              orbOffset={89}
+              seatRadius={138}
+              disc={48}
+              icon={22}
+              showArabic={false}
+              beamR1={82}
+              beamR2={108}
+              seats={seatedKeys}
+              activeSeat={activeSeat}
+              orbState={orbState}
+              liveLevels={liveLevels}
+              imranVoiceLabel={imranVoiceLabel}
+              onJumpToSpeaker={onJumpToSpeaker}
+              onPauseBroadcast={onPauseBroadcast}
+              speakerLabel={speakerLabel}
+              compact
+              showHearVoice
+              seatMetaMode="dossier"
+              lang={lang}
+            />
+          </div>
         </div>
-      </div>
+      )}
       {pack ? (
         packTeleprompter
       ) : (
@@ -423,6 +416,118 @@ export function RoundtableStage(props: RoundtableStageProps) {
   );
 }
 
+/**
+ * Card B precision 8-orb radial stage:
+ * startAngle −90° (Host at 12:00), exact 45° steps, orbit ≈39% of square container.
+ * Center Astrolabe Resonance Mandala + readable 2-line seat captions (no ellipsis).
+ */
+function PackPrecisionOrbStage(props: {
+  seats: readonly CastKey[];
+  activeSeat: number;
+  orbState: OrbState;
+  isPlaying: boolean;
+  gold: boolean;
+  beamAngleDeg: number | null;
+  onJumpToSpeaker: (speaker: CastKey) => void;
+  lang: Lang;
+  speakerLabel: string;
+}) {
+  const {
+    seats,
+    activeSeat,
+    isPlaying,
+    gold,
+    beamAngleDeg,
+    onJumpToSpeaker,
+    lang,
+    speakerLabel,
+  } = props;
+
+  return (
+    <div
+      className="relative mx-auto aspect-square w-full max-w-[400px] overflow-visible"
+      data-testid="pack-precision-orb-stage"
+      data-orbit-radius-pct={PACK_ORBIT_RADIUS_PCT}
+      data-orbit-start={PACK_ORBIT_START_DEG}
+      data-seat-count={seats.length}
+      aria-label={speakerLabel}
+    >
+      {/* Soft radial stage wash */}
+      <div
+        className="pointer-events-none absolute inset-[8%] rounded-full opacity-80"
+        style={{
+          background:
+            'radial-gradient(ellipse at 50% 45%, rgba(16,185,129,0.16), transparent 62%), radial-gradient(ellipse at 70% 70%, rgba(245,158,11,0.08), transparent 55%)',
+        }}
+        aria-hidden
+      />
+
+      <div className="absolute inset-[18%] flex items-center justify-center">
+        <StudioAcousticVisualizer
+          mode="mandala"
+          active={isPlaying}
+          gold={gold}
+          beamAngleDeg={beamAngleDeg}
+          testId="pack-astrolabe-mandala"
+          className="max-w-full"
+        />
+      </div>
+
+      {seats.map((key, i) => {
+        const angleDeg = packOrbitAngleDeg(i);
+        const rad = (angleDeg * Math.PI) / 180;
+        const xPct = 50 + PACK_ORBIT_RADIUS_PCT * Math.cos(rad);
+        const yPct = 50 + PACK_ORBIT_RADIUS_PCT * Math.sin(rad);
+        const on = i === activeSeat;
+        const disc = on ? PACK_ORB_DISC_ACTIVE : PACK_ORB_DISC_DEFAULT;
+        const persona = CAST[key];
+        const registry = packSpeakerMeta(key, lang);
+        const seatName = registry.short;
+        return (
+          <div
+            key={key}
+            className={`rt-seat absolute flex flex-col items-center overflow-visible ${on ? 'is-on' : ''}`}
+            data-seat-key={key}
+            data-orbit-angle={angleDeg}
+            // Anchor the *disc* center on the 39% orbit — not the disc+caption block.
+            // translateY = −disc/2 so labels hang below the ray without pulling orbs inward.
+            style={{
+              left: `${xPct}%`,
+              top: `${yPct}%`,
+              width: 92,
+              transform: `translate(-50%, -${disc / 2}px)`,
+            }}
+          >
+            <button
+              type="button"
+              aria-label={`${registry.name}, ${registry.role}`}
+              onClick={() => onJumpToSpeaker(key)}
+              className="group flex w-full max-w-full flex-col items-center overflow-visible"
+            >
+              <span
+                className={`rt-disc flex items-center justify-center rounded-full border-[1.5px] border-slate-700 bg-[var(--surface-panel)] ${
+                  on ? 'border-amber-300' : ''
+                }`}
+                style={{ width: disc, height: disc }}
+              >
+                <StudioIcon name={registry.icon ?? persona.icon} size={on ? 22 : 18} />
+              </span>
+              <span
+                className={`rt-name mt-1 max-w-[92px] text-center text-[11px] leading-tight break-words font-semibold ${
+                  on ? 'text-amber-50' : 'text-slate-300'
+                }`}
+                title={registry.name}
+              >
+                {seatName}
+              </span>
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function StageCanvas(props: {
   size: number;
   center: number;
@@ -486,7 +591,7 @@ function StageCanvas(props: {
   const beam =
     activeSeat >= 0
       ? (() => {
-          const a = ((-90 + activeSeat * seatStep) * Math.PI) / 180;
+          const a = ((PACK_ORBIT_START_DEG + activeSeat * seatStep) * Math.PI) / 180;
           return {
             x1: center + beamR1 * Math.cos(a),
             y1: center + beamR1 * Math.sin(a),

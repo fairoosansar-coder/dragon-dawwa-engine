@@ -1,9 +1,9 @@
 /**
  * Studio Pack for Islamic Knowledge Hub — exclusive mode tabs:
  * Bayan | Podcast (7-Agent + Host) | 7 agent individual voice-over.
- * Only the selected mode’s stage/controls render. Bayan uses one RoundtableOrb
- * (PR #190 tick-ring / star). Podcast uses RoundtableStage pack embed (center
- * orb + seat ring + gold beam handoff).
+ * Only the selected mode’s stage/controls render. Bayan uses the shared
+ * Astrolabe Resonance Mandala (StudioAcousticVisualizer). Podcast uses
+ * RoundtableStage pack embed (precision 8-orb radial + mandala + silk ribbon).
  *
  * Live Play for Card A/B uses the same line-by-line ElevenLabs `eleven_v4`
  * pipeline as 7-agent Listen (`/api/tts/hadith` + registry voice ids). Download
@@ -56,7 +56,7 @@ import {
 import type { Lang } from '../../shared/sources.ts';
 import { LiveSyncedTeleprompter } from '../roundtable/LiveSyncedTeleprompter.tsx';
 import { containsArabicScript } from '../roundtable/scriptDisplay.ts';
-import { RoundtableOrb } from '../roundtable/RoundtableOrb.tsx';
+import { StudioAcousticVisualizer } from '../roundtable/StudioAcousticVisualizer.tsx';
 import { RoundtableStage } from '../roundtable/RoundtableStage.tsx';
 import type { CastKey } from '../roundtable/types.ts';
 import { AudioLoadingSpinner } from '../AudioLoadingSpinner.tsx';
@@ -1574,20 +1574,28 @@ export function UnifiedStudioPack({
                     className="flex flex-col items-center justify-center lg:col-span-5"
                     data-testid="bayan-reactive-emblem"
                   >
-                    <RoundtableOrb
-                      size={220}
-                      state={bayanOrbState}
-                      center="star"
-                      liveLevels={false}
-                      goldResonance={bayanArabicLive && bayanIsPlaying}
-                      label={
+                    <div
+                      className="mx-auto aspect-square w-full max-w-[280px]"
+                      role="img"
+                      aria-label={
                         label === 'ta'
                           ? 'பயான் குரல் ஆர்ப்'
                           : label === 'si'
                             ? 'බයාන් හඬ ඕර්බ්'
                             : 'Bayan voice orb'
                       }
-                    />
+                      data-orb-state={bayanOrbState}
+                      data-gold-resonance={
+                        bayanArabicLive && bayanIsPlaying ? 'true' : 'false'
+                      }
+                    >
+                      <StudioAcousticVisualizer
+                        mode="mandala"
+                        active={bayanIsPlaying || bayanOrbState === 'speaking'}
+                        gold={bayanArabicLive && bayanIsPlaying}
+                        testId="bayan-astrolabe-mandala"
+                      />
+                    </div>
                     <p className="mt-4 text-center text-[11px] font-semibold text-amber-100/90">
                       {label === 'ta'
                         ? 'ஒரே குரல் · உணர்ச்சி · அரபு'
