@@ -17,12 +17,14 @@ import {
   Radio,
   Scale,
   ScrollText,
+  Share2,
   ShieldCheck,
   SkipBack,
   SkipForward,
   Sparkles,
   Square,
 } from 'lucide-react';
+import { SharePosterModal, type SharePosterPayload } from '../../client/components/SharePosterModal.tsx';
 import { trackEvent } from '../../client/lib/analytics.ts';
 import {
   bindExternalStop,
@@ -985,6 +987,7 @@ function IslamicSevenAgentResearchBoard({
   );
   const [speed, setSpeed] = useStored<HadithPlaybackSpeed>('kf-hadith-voice-speed', 1);
   const [wallToast, setWallToast] = useState<string | null>(null);
+  const [posterOpen, setPosterOpen] = useState(false);
   const mixAudioRef = useRef<HTMLAudioElement | null>(null);
   const mixUrlRef = useRef<string | null>(null);
   const mixRequestGenRef = useRef(0);
@@ -1499,6 +1502,27 @@ function IslamicSevenAgentResearchBoard({
     window.setTimeout(() => setWallToast(null), 4000);
   };
 
+  const researchPosterPayload: SharePosterPayload = (() => {
+    const hadithAgent = dossier.agents.find(a => a.agentId === 'hadith_sunnah');
+    const quranAgent = dossier.agents.find(a => a.agentId === 'quran_tafsir');
+    const arabic =
+      hadithAgent?.arabicQuote ||
+      quranAgent?.arabicQuote ||
+      'وَمَآ ءَاتَىٰكُمُ ٱلرَّسُولُ فَخُذُوهُ وَمَا نَهَىٰكُمْ عَنْهُ فَٱنتَهُوا۟';
+    const translation =
+      (dossier.verdictHeadline || dossier.executiveSummary || '').slice(0, 420) ||
+      dossier.question;
+    return {
+      citation: '7-Agent Research Desk',
+      subtitle: dossier.question.slice(0, 80),
+      arabic,
+      translation,
+      lang,
+      shareTitle: dossier.verdictHeadline.slice(0, 120) || 'Open Passage Research',
+      filename: `open-passage-research-${dossier.id.slice(0, 12)}.png`,
+    };
+  })();
+
   const activeRoundtableIndex = mixPlaying
     ? mixActiveTurn
     : lineTts.sessionId === roundtableSessionId && lineTts.status !== 'idle'
@@ -1894,6 +1918,24 @@ function IslamicSevenAgentResearchBoard({
                     {viewSavedLabel}
                   </a>
                 )}
+                <button
+                  type="button"
+                  data-testid="board-share-poster-btn"
+                  onClick={() => {
+                    setPosterOpen(true);
+                    closeMorePanel(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#073C30] hover:bg-stone-50 cursor-pointer"
+                >
+                  <Share2 className="h-3.5 w-3.5 text-[#B45309]" aria-hidden />
+                  <span>
+                    {labelLang === 'ta'
+                      ? 'காலிகிராபி போஸ்டர் பகிர்'
+                      : labelLang === 'si'
+                        ? 'කැලිග්‍රැෆි පෝස්ටරය බෙදාගන්න'
+                        : 'Share Calligraphic Poster'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   data-testid="board-share-wall-btn"
@@ -2988,6 +3030,12 @@ function IslamicSevenAgentResearchBoard({
 
       </div>
       )}
+
+      <SharePosterModal
+        open={posterOpen}
+        onClose={() => setPosterOpen(false)}
+        payload={researchPosterPayload}
+      />
     </div>
   );
 }

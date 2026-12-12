@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Check, Send, Share2, Sparkles } from 'lucide-react';
+import { SharePosterModal, type SharePosterPayload } from '../client/components/SharePosterModal.tsx';
 import { useApp } from '../lib/store.tsx';
 import { renderVerseImage } from '../lib/verseImage.ts';
 import {
   absoluteReadingUrl,
   publishFaithWallPost,
-   type ShareVerse,
+  type ShareVerse,
   type WallPostTheme,
 } from '../lib/verseShare.ts';
 import type { Lang } from '../shared/sources.ts';
@@ -45,6 +46,7 @@ export function RecordShare({
   const [reflection, setReflection] = useState('');
   const [theme, setTheme] = useState<WallPostTheme>('emerald');
   const [isAnonymous, setIsAnonymous] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
 
   const url = absoluteReadingUrl(hash);
   const origin =
@@ -77,18 +79,18 @@ export function RecordShare({
     setNote(ok ? t.shareLinkCopied : t.shareFailed);
   };
 
-  const shareLink = async () => {
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title, url: shortShareUrl });
-        setNote(null);
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-      }
-    }
-    const ok = await writeClipboard(shortShareUrl);
-    setNote(ok ? t.shareLinkCopied : t.shareFailed);
+  const posterPayload: SharePosterPayload = {
+    citation: asciiBadge,
+    arabic: verse.arabic,
+    translation: verse.translation || text,
+    lang,
+    shareTitle: title,
+    filename,
+  };
+
+  const shareLink = () => {
+    setPosterOpen(true);
+    setNote(null);
   };
 
   const openPreview = async () => {
@@ -138,6 +140,17 @@ export function RecordShare({
   return (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          data-testid="share-record-poster-btn"
+          onClick={() => setPosterOpen(true)}
+          style={{ backgroundColor: '#073C30', color: '#F9E7B9' }}
+          className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#073C30] px-4 py-2 text-xs font-bold text-[#F9E7B9] shadow-sm transition hover:bg-[#0A2E23] cursor-pointer"
+        >
+          <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+          <span>Share Poster</span>
+        </button>
+
         <button
           type="button"
           data-testid="share-hadith-to-wall-btn"
@@ -282,6 +295,8 @@ export function RecordShare({
           </div>
         </div>
       )}
+
+      <SharePosterModal open={posterOpen} onClose={() => setPosterOpen(false)} payload={posterPayload} />
     </div>
   );
 }

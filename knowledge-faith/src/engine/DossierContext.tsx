@@ -14,6 +14,7 @@ import { readSavedResearch, upsertSavedResearch, writeSavedResearch, type SavedR
 import type { AgentStep } from './components/AgentStatusTracker.tsx';
 import { ShareModal } from './components/ShareModal.tsx';
 import { PrintDossierReport } from './components/PrintDossierReport.tsx';
+import { SharePosterModal, type SharePosterPayload } from '../client/components/SharePosterModal.tsx';
 import { useApp } from '../lib/store.tsx';
 import type { Lang } from '../shared/sources.ts';
 
@@ -169,6 +170,7 @@ export function DossierProvider({ children }: { children: ReactNode }) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [reportOrigin, setReportOrigin] = useState<'idle' | 'example' | 'live' | 'saved' | 'researching' | 'failed'>('idle');
@@ -449,28 +451,30 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     setReportOrigin('idle');
   }, []);
 
-  const share = useCallback(async () => {
-    const url = new URL(window.location.href);
-    url.hash = '#/screen-15';
-    if (isPresetMatn(preset, matn)) url.searchParams.set('preset', preset.id);
-    else url.searchParams.set('q', matn.slice(0, 80));
-    const s = analysis.agent_6_synthesis;
-    const quote = analysis.query_hadith.length > 140 ? `${analysis.query_hadith.slice(0, 140)}…` : analysis.query_hadith;
-    const data = {
-      title: `DRAGON DAWWA: ${s.final_status}`,
-      text: `Hadith research report\nSynthesis status: ${s.final_status}\nA numerical purity percentage is not included. No documented purity calculation is attached.\n\n"${quote}"`,
-      url: url.toString(),
+  const dossierPosterPayload: SharePosterPayload = useMemo(() => {
+    const status = analysis.agent_6_synthesis?.final_status || 'Research';
+    const query = analysis.query_hadith || matn || '';
+    const hasArabicScript = /[\u0600-\u06FF]/.test(query);
+    const arabicMatch = query.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿]+/g);
+    const arabicFromQuery = arabicMatch?.sort((a, b) => b.length - a.length)[0]?.trim();
+    return {
+      citation: `Hadith Research · ${status}`,
+      subtitle: preset.title?.slice(0, 72),
+      arabic: hasArabicScript
+        ? (arabicFromQuery || query)
+        : 'إِنَّمَا ٱلْأَعْمَالُ بِٱلنِّيَّاتِ',
+      translation: hasArabicScript
+        ? (analysis.agent_6_synthesis?.consensus_and_disagreements || status).slice(0, 420)
+        : query.slice(0, 420),
+      lang,
+      shareTitle: `DRAGON DAWWA: ${status}`,
+      filename: `open-passage-dossier-${preset.id || 'research'}.png`,
     };
-    if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare(data))) {
-      try {
-        await navigator.share(data);
-        return;
-      } catch (err) {
-        if ((err as Error).name === 'AbortError') return;
-      }
-    }
-    setShareOpen(true);
-  }, [analysis, matn, preset]);
+  }, [analysis, lang, matn, preset.id, preset.title]);
+
+  const share = useCallback(async () => {
+    setPosterOpen(true);
+  }, []);
 
   const copyReport = useCallback(async () => {
     if (!displayed) return;
@@ -570,6 +574,11 @@ export function DossierProvider({ children }: { children: ReactNode }) {
           analysis={analysis}
           presetId={isPresetMatn(preset, matn) ? preset.id : undefined}
           presetTitle={preset.title}
+        />
+        <SharePosterModal
+          open={posterOpen}
+          onClose={() => setPosterOpen(false)}
+          payload={dossierPosterPayload}
         />
       </div>
       {printing && displayed &&
