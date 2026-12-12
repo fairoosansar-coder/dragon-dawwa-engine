@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { openUnifiedResearchDeskHref } from '../src/lib/researchDesk.ts';
 import { openedResearchDesk, parseHash, resolveHashPath } from '../src/lib/route.ts';
 import {
   agentReportBody,
   bayanNarrationText,
   type SpecialistAgentFinding,
 } from '../src/shared/sevenAgentTypes.ts';
+import { researchStudioHref } from '../src/views/hadithEncyclopediaCopy.ts';
 
 const root = new URL('..', import.meta.url).pathname;
 
@@ -151,6 +153,24 @@ describe('per-agent full report + Bayan narration helpers', () => {
     assert.doesNotMatch(board, /dossier\.agents\.find\(agent => agent\.agentId === 'executive_synthesis'\)/);
     const panel = readFileSync(`${root}/src/components/research/ComparativeResearchPanel.tsx`, 'utf8');
     assert.match(panel, /disabled=\{!comparativeAvailable\}/);
+  });
+
+  it('seeds the canonical Unified Research Desk from Hub CTA and scripture Ask links', () => {
+    assert.equal(openUnifiedResearchDeskHref(), '#/hub/research');
+    assert.equal(
+      openUnifiedResearchDeskHref('Can a man wear gold?', 'ta'),
+      '#/hub/research?lang=ta&q=Can+a+man+wear+gold%3F',
+    );
+    assert.match(researchStudioHref('Actions are by intentions'), /^#\/hub\/research\?q=/);
+    const hub = readFileSync(`${root}/src/views/KnowledgeHub.tsx`, 'utf8');
+    assert.match(hub, /data-testid="hub-open-unified-research-desk"/);
+    assert.doesNotMatch(hub, /DomainResearchForm/);
+    assert.doesNotMatch(hub, /AskPanel|id="ask-input"/);
+    const quran = readFileSync(`${root}/src/views/QuranReader.tsx`, 'utf8');
+    assert.match(quran, /href="#\/hub\/research"/);
+    const frame = readFileSync(`${root}/src/components/shell/Frame.tsx`, 'utf8');
+    assert.match(frame, /t\.unifiedResearchDesk/);
+    assert.match(frame, /Boolean\(onResearchDesk\)/);
   });
 
   it('keeps isnad inline so question splitting cannot fork Research Again', () => {

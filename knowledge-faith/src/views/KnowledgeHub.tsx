@@ -1,28 +1,26 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ArrowLeft, Check, Copy, Search, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Check, Copy, Sparkles } from 'lucide-react';
 import { StudioMark } from '../components/shell/studioMarks.tsx';
 import type { ViewProps } from '../App.tsx';
 import { TOPICS, verseOfTheDay } from '../shared/topics.ts';
-import type { AskResult, Hadith, SurahInfo, Verse } from '../shared/types.ts';
-import { postJson, useRemote } from '../lib/api.ts';
-import { beginResearch, researchHref } from '../lib/researchDesk.ts';
+import type { SurahInfo, Verse } from '../shared/types.ts';
+import { useRemote } from '../lib/api.ts';
 import { useShell } from '../lib/shell.tsx';
 import { displayAyah, displaySurah, useReadingPlace } from '../lib/readingPlace.ts';
 import { useQuranEdition } from '../lib/quranEdition.ts';
 import { usePronunciation, withPronunciation } from '../lib/pronunciation.ts';
 import { shownVerses, translationRequest } from '../shared/quranenc.ts';
 import { useApp, useStored } from '../lib/store.tsx';
-import { CitationChips, EvidenceList, HadithCard, VerseCard } from '../components/cards.tsx';
+import { VerseCard } from '../components/cards.tsx';
 import { FaithWallFeed } from '../components/FaithWallFeed.tsx';
 import { ADMIN_SETTINGS_EVENT, readAdminSettings, submitScholarQuestion } from '../lib/verseShare.ts';
 import { KnowledgeShelf } from './KnowledgePaths.tsx';
 import { LibraryReader } from './LibraryReader.tsx';
 import { SavedLibraryView } from './SavedLibraryView.tsx';
 import { LibrarySearchBar } from '../components/hub/LibrarySearchBar.tsx';
+import { openUnifiedResearchDeskHref } from '../lib/researchDesk.ts';
 import { EmptyState, FeatureCard, PrayerStrip } from '../components/shell/widgets.tsx';
-import { Button, Card, ErrorNote, Loading, Notice, SectionTitle } from '../components/ui.tsx';
-import { DomainResearchForm } from './DomainResearchForm.tsx';
-import { readerQuestion } from './domainQuestion.ts';
+import { Button, Card, ErrorNote, Loading, SectionTitle } from '../components/ui.tsx';
 
 function VerseList({ refs }: { refs: string[] }) {
   const { lang, t } = useApp();
@@ -43,94 +41,6 @@ function VerseList({ refs }: { refs: string[] }) {
   if (error) return <ErrorNote message={error} onRetry={reload} />;
   if (request && data && !verses) return <p className="text-sm text-muted">{t.quranEncUnread}</p>;
   return <div>{verses?.map(v => <VerseCard key={v.key} verse={v} compact />)}</div>;
-}
-
-function SavedHadith({ collection, number }: { collection: string; number: number }) {
-  const { lang } = useApp();
-  const { data, error, loading, reload } = useRemote<Hadith>(`/api/hadith/${collection}/${number}?lang=${lang}`);
-  if (loading) return <Loading />;
-  if (error) return <ErrorNote message={error} onRetry={reload} />;
-  return data ? <HadithCard hadith={data} /> : null;
-}
-
-function AskPanel() {
-  const { t, lang, config } = useApp();
-  const [question, setQuestion] = useState('');
-  const [result, setResult] = useState<AskResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!question.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    setResult(null);
-    try {
-      setResult(await postJson<AskResult>('/api/ask', { question, lang }));
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const cited = useMemo(() => new Set(result?.paragraphs.flatMap(p => p.citations) ?? []), [result]);
-  const disabled = config ? !config.ai : false;
-
-  return (
-    <Card>
-      <SectionTitle sub={t.askHint}>{t.askTitle}</SectionTitle>
-      {disabled && <Notice>{t.aiOff}</Notice>}
-      <form onSubmit={submit} className="mt-3 flex flex-col gap-3 sm:flex-row">
-        <label className="sr-only" htmlFor="ask-input">
-          {t.askTitle}
-        </label>
-        <input
-          id="ask-input"
-          value={question}
-          maxLength={500}
-          onChange={e => setQuestion(e.target.value)}
-          placeholder={t.askPlaceholder}
-          disabled={disabled}
-          className="flex-1 rounded-full border border-pine/20 bg-white px-5 py-3 text-sm"
-        />
-        <Button type="submit" disabled={disabled || busy || !question.trim()} className="py-3">
-          <Search className="h-4 w-4" aria-hidden /> {busy ? t.asking : t.ask}
-        </Button>
-      </form>
-      {busy && <Loading label={t.asking} />}
-      {error && (
-        <div className="mt-4">
-          <ErrorNote message={error} />
-        </div>
-      )}
-      {result && (
-        <div className="mt-6 grid gap-6 lg:grid-cols-[3fr_2fr]">
-          <div aria-live="polite">
-            <p className="mb-3 flex items-center gap-2 text-xs font-medium text-pine">
-              <Sparkles className="h-4 w-4" aria-hidden /> {t.aiGenerated}
-            </p>
-            {result.insufficientEvidence && <Notice>{t.insufficient}</Notice>}
-            <div className="mt-3 space-y-3 leading-relaxed">
-              {result.paragraphs.map((p, i) => (
-                <p key={i} lang={result.lang}>
-                  {p.text}
-                  <CitationChips ids={p.citations} />
-                </p>
-              ))}
-            </div>
-          </div>
-          {result.evidence.length > 0 && (
-            <div>
-              <h3 className="mb-3 font-display text-lg font-bold text-pine">{t.sourcesRetrieved}</h3>
-              <EvidenceList evidence={result.evidence} cited={cited} />
-            </div>
-          )}
-        </div>
-      )}
-    </Card>
-  );
 }
 
 function ScholarDraft({ focus }: { focus: boolean }) {
@@ -191,8 +101,8 @@ function ScholarDraft({ focus }: { focus: boolean }) {
           <a href="#/quran/study" className="font-medium text-pine hover:underline">
             {t.quranStudy}
           </a>
-          <a href="#/hadith/research" className="font-medium text-pine hover:underline">
-            {t.researchHadith}
+          <a href="#/hub/research" className="font-medium text-pine hover:underline">
+            {t.unifiedResearchDesk}
           </a>
         </span>
       </div>
@@ -201,16 +111,12 @@ function ScholarDraft({ focus }: { focus: boolean }) {
 }
 
 export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
-  const { t, lang, saved } = useApp();
+  const { t, lang } = useApp();
   const { query } = useShell();
   const [place] = useReadingPlace();
   const surah = place.surah;
   const surahs = useRemote<SurahInfo[]>('/api/quran/surahs');
   const [topicId, setTopicId] = useState<string | null>(null);
-  const [asked, setAsked] = useState('');
-  const [askError, setAskError] = useState<string | null>(null);
-  const [clarify, setClarify] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [adminBannerUrl, setAdminBannerUrl] = useState(() => readAdminSettings().heroBannerUrl || '/assets/geometric-emerald.jpg');
 
   useEffect(() => {
@@ -248,26 +154,6 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
     { href: '#/podcast', title: t.cardPodcast, body: t.cardPodcastBody, icon: <StudioMark name="podcast" className="h-11 w-11 rounded-xl" /> },
   ].filter(card => !q || card.title.toLowerCase().includes(q) || card.body.toLowerCase().includes(q));
 
-  async function research(event: FormEvent, clarified = false) {
-    event.preventDefault();
-    const question = readerQuestion(asked);
-    if (asked.trim().length < 3 || busy) return;
-    setBusy(true);
-    setAskError(null);
-    try {
-      const started = await beginResearch({ question, entry: 'knowledge', desk: 'knowledge', lang, clarified });
-      if (started.action === 'clarify' || !started.id || !started.scope) {
-        window.location.hash = `#/hub/research?lang=${encodeURIComponent(lang)}&q=${encodeURIComponent(question)}`;
-        return;
-      }
-      window.location.hash = researchHref(started.scope, started.id, lang, started.action === 'forward', null, question);
-    } catch {
-      window.location.hash = `#/hub/research?lang=${encodeURIComponent(lang)}&q=${encodeURIComponent(question)}`;
-    } finally {
-      setBusy(false);
-    }
-  }
-
   if (sub === 'saved') return <SavedLibraryView />;
   if (sub === 'item' && /^\d{1,12}$/.test(segments[1] ?? '')) {
     return <LibraryReader itemId={Number(segments[1])} backHref="#/hub" />;
@@ -296,10 +182,10 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
               ✦ Knowledge Hub
             </p>
             <h1 style={{ color: '#FFFFFF' }} className="mt-1 font-serif text-lg font-bold tracking-tight text-[#FFFFFF] sm:text-xl">
-              Ask a question. Read the verdict.
+              Discover, deepen, and explore the Prophet’s path.
             </h1>
             <p style={{ color: '#D6D3D1' }} className="mt-0.5 text-xs leading-snug text-stone-300">
-              Expand for full 7-agent detail when you want the evidence matrix.
+              Research questions open in the Unified Research Desk — one studio for Host Seeker, Isnad, and 7-agent synthesis.
             </p>
           </div>
           <div className="flex shrink-0 flex-col items-start sm:items-end sm:text-right">
@@ -317,21 +203,21 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
           </div>
         </div>
       </section>
-      <div data-research-frame>
-        <div data-research-inputs>
-          <DomainResearchForm
-            desk="knowledge"
-            variant="omni"
-            question={asked}
-            running={busy}
-            clarify={clarify}
-            clarifyText={t.clarifyMeaning}
-            onQuestion={setAsked}
-            onSubmit={event => void research(event, clarify)}
-          />
-          {askError && <div className="mt-2"><ErrorNote message={askError} /></div>}
+
+      <a
+        href={openUnifiedResearchDeskHref(null, lang)}
+        data-testid="hub-open-unified-research-desk"
+        className="flex flex-col gap-3 rounded-3xl border border-[#D4AF37]/45 bg-gradient-to-br from-[#041B14] via-[#0A2E23] to-[#073C30] p-5 text-[#F9E7B9] shadow-sm transition hover:border-[#E6C665] sm:flex-row sm:items-center sm:justify-between sm:p-6"
+      >
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#E6C665]">{t.unifiedResearchDesk}</p>
+          <p className="mt-1 font-display text-xl font-bold text-[#FFFFFF] sm:text-2xl">{t.openUnifiedResearchDesk}</p>
+          <p className="mt-1 text-sm leading-relaxed text-[#C8D6CE]">{t.openUnifiedResearchDeskBody}</p>
         </div>
-      </div>
+        <span className="inline-flex shrink-0 items-center justify-center rounded-full bg-[#D4AF37] px-5 py-2.5 text-sm font-bold text-[#041B14]">
+          {t.openUnifiedResearchDeskCta}
+        </span>
+      </a>
 
       <PrayerStrip />
 
@@ -341,7 +227,7 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
         <SectionTitle>{t.shortcuts}</SectionTitle>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {cards.map(card => (
-            <FeatureCard key={card.href} href={card.href} title={card.title} body={card.body} icon={card.icon} />
+            <FeatureCard key={card.href} title={card.title} body={card.body} href={card.href} icon={card.icon} />
           ))}
         </div>
       </section>
@@ -377,7 +263,6 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
 
       <FaithWallFeed compact />
 
-      <AskPanel />
       <ScholarDraft focus={sub === 'scholar'} />
 
       <Card>

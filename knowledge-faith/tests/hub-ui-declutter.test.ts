@@ -106,8 +106,13 @@ describe('DD-146 Hub research UI declutter', () => {
     assert.equal(captureSource.includes('Ask →'), false);
   });
 
-  it('keeps Hub copy oriented to ask → verdict → expand (no third-party attributions)', () => {
-    assert.match(hubSource, /Ask a question\. Read the verdict\./);
+  it('routes Hub research entry to Unified Research Desk without a duplicate ask form (no third-party attributions)', () => {
+    assert.match(hubSource, /hub-open-unified-research-desk/);
+    assert.match(hubSource, /openUnifiedResearchDeskHref/);
+    assert.equal(hubSource.includes('Ask a question. Read the verdict.'), false);
+    assert.equal(hubSource.includes('DomainResearchForm'), false);
+    assert.equal(hubSource.includes('AskPanel'), false);
+    assert.equal(hubSource.includes("id=\"ask-input\""), false);
     assert.equal(hubSource.includes('AlQuran Cloud'), false);
     assert.equal(hubSource.includes('QuranEnc'), false);
     assert.equal(hubSource.includes('HadeethEnc'), false);

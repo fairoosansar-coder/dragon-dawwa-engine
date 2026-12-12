@@ -107,7 +107,7 @@ describe('desk context-only header nav', () => {
     assert.match(frameSource, /Study & Research Desks/);
     assert.match(frameSource, /href="#\/hub\/research"/);
     assert.match(frameSource, /data-testid="sidebar-research-command-center"/);
-    assert.match(frameSource, /Research Command Center/);
+    assert.match(frameSource, /t\.unifiedResearchDesk/);
     assert.match(frameSource, /href="#\/quran"/);
     assert.match(frameSource, /href="#\/hadith"/);
     assert.match(frameSource, /href="#\/books"/);
@@ -123,7 +123,7 @@ describe('desk context-only header nav', () => {
     assert.match(hubSource, /href: '#\/books'/);
     assert.match(hubSource, /t\.cardBooks/);
     assert.match(hubSource, /cards\.map/);
-    assert.match(i18nSource, /cardResearch: 'Research Command Center'/);
+    assert.match(i18nSource, /cardResearch: 'Unified Research Desk'/);
     assert.match(i18nSource, /cardBooks: 'Islamic Books'/);
   });
 

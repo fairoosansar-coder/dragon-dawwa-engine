@@ -128,5 +128,6 @@ export function confirmedCount(count: unknown): number | null {
 
 export function researchStudioHref(text: string): string {
   const q = text.replace(/\s+/g, ' ').trim().slice(0, 500);
-  return `#/hadith/research?q=${encodeURIComponent(q)}`;
+  // Canonical Unified Research Desk entry; `q` auto-populates the ask box.
+  return `#/hub/research?q=${encodeURIComponent(q)}`;
 }

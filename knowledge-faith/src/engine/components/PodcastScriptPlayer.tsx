@@ -133,7 +133,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         translation: firstSpeech,
       },
       lang: language,
-      url: '#/hadith/research',
+      url: '#/hub/research',
       reflection: firstSpeech.slice(0, 260),
       theme: 'emerald',
     });
