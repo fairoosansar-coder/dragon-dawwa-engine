@@ -1,4 +1,8 @@
 import { ContentText } from '../components/ContentText.tsx';
+import {
+  fiqhAnchorSourceSummaries,
+  matchFiqhCanonicalAnchors,
+} from '../shared/research/fiqhCanonicalAnchors.ts';
 import type { ReportModel } from '../shared/research/report.ts';
 
 export function FullReport({ model }: { model: ReportModel }) {
@@ -8,6 +12,9 @@ export function FullReport({ model }: { model: ReportModel }) {
     ...model.unresolved,
     ...(!model.chain && hadithOpened ? ['No narrator chain was printed on the opened records, so no chain map is drawn.'] : []),
   ];
+  const fiqhAnchors = model.passages.length === 0 ? matchFiqhCanonicalAnchors(model.question) : null;
+  const anchorRows = fiqhAnchors ? fiqhAnchorSourceSummaries(fiqhAnchors) : [];
+  const showSupportingSources = model.passages.length > 0 || anchorRows.length > 0;
   return (
     <article className="space-y-4" lang="en" aria-label="Full report" data-full-report>
       <header className="rounded-3xl bg-pine px-5 py-6 text-sand sm:px-7">
@@ -31,28 +38,39 @@ export function FullReport({ model }: { model: ReportModel }) {
         </section>
       )}
 
-      <section className="rounded-3xl border-l-4 border-lapis bg-white p-5">
-        <h3 className="font-display text-xl font-bold text-pine">Supporting sources</h3>
-        <div className="mt-3 space-y-4">
-          {model.passages.map(passage => (
-            <article key={passage.id} className="rounded-2xl bg-sand px-4 py-3">
-              <h4 className="font-semibold text-pine">{passage.locator}</h4>
-              <p className="text-xs text-muted">
-                {passage.source.provider} · {passage.source.title}
-                {passage.publishedGrade ? ` · ${passage.publishedGrade}` : ''}
-              </p>
-              {passage.arabic && (
-                <p className="mt-2 font-arabic text-2xl leading-loose" dir="rtl" lang="ar">
-                  {passage.arabic}
+      {showSupportingSources ? (
+        <section className="rounded-3xl border-l-4 border-lapis bg-white p-5" data-supporting-sources>
+          <h3 className="font-display text-xl font-bold text-pine">Supporting sources</h3>
+          <div className="mt-3 space-y-4">
+            {model.passages.map(passage => (
+              <article key={passage.id} className="rounded-2xl bg-sand px-4 py-3">
+                <h4 className="font-semibold text-pine">{passage.locator}</h4>
+                <p className="text-xs text-muted">
+                  {passage.source.provider} · {passage.source.title}
+                  {passage.publishedGrade ? ` · ${passage.publishedGrade}` : ''}
                 </p>
-              )}
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed"><ContentText text={passage.text} /></p>
-              {passage.context && <p className="mt-2 whitespace-pre-wrap text-sm text-muted"><ContentText text={passage.context} /></p>}
-              <p className="mt-2 break-all text-xs text-muted">{passage.source.canonicalUrl}</p>
-            </article>
-          ))}
-        </div>
-      </section>
+                {passage.arabic && (
+                  <p className="mt-2 font-arabic text-2xl leading-loose" dir="rtl" lang="ar">
+                    {passage.arabic}
+                  </p>
+                )}
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed"><ContentText text={passage.text} /></p>
+                {passage.context && <p className="mt-2 whitespace-pre-wrap text-sm text-muted"><ContentText text={passage.context} /></p>}
+                <p className="mt-2 break-all text-xs text-muted">{passage.source.canonicalUrl}</p>
+              </article>
+            ))}
+            {model.passages.length === 0 && anchorRows.map(row => (
+              <article key={row.locator} className="rounded-2xl bg-sand px-4 py-3" data-fiqh-anchor-row>
+                <h4 className="font-semibold text-pine">{row.locator}</h4>
+                <p className="mt-1 text-sm leading-relaxed text-muted"><ContentText text={row.detail} /></p>
+              </article>
+            ))}
+            {model.passages.length === 0 && anchorRows.length === 0 && (
+              <p className="text-sm text-muted">No passage was kept.</p>
+            )}
+          </div>
+        </section>
+      ) : null}
 
       <section className="rounded-3xl bg-parchment p-5">
         <h3 className="font-display text-xl font-bold text-pine">Claims</h3>

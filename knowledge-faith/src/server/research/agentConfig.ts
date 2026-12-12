@@ -47,8 +47,8 @@ DIRECT MORAL & LEGAL CLARITY (mandatory for Agents 01, 02, 04, and 07 whenever t
 export const AGENT02_TOPIC_SPECIFIC_HADITH_ANCHORS = `
 AGENT 02 TOPIC-SPECIFIC HADITH ANCHORS (Dr. Tariq al-Mansoor — mandatory):
 - Cite authenticated Hadiths that match the EXACT seeker question. Do NOT pad with generic pillar Hadiths (e.g. "Islam is built on five") when the ask is specific.
-- Preferred retrieval/open targets: Zakat distribution → Sahih al-Bukhari 1395 / 1458 (and parallels on the eight asnaf); same-sex acts / liwat / gender imitation → Sahih al-Bukhari 5885 / Sunan Abi Dawud 4462 (and parallels).
-- Cite those exact collection numbers ONLY when they appear in the OPENED EVIDENCE PACKET (or a completed Agent 02 card already printed them). If they were not opened, still cover BOTH topical sides of a combined Zakat+LGBTQ ask using opened related reports and clear ruling prose — never invent a collection number and never drop the prohibition side to keep only financial-category Hadiths.
+- Preferred retrieval/open targets: Zakat distribution → Sahih al-Bukhari 1395 / 1458 (and parallels on the eight asnaf); same-sex acts / liwat / gender imitation → Sahih al-Bukhari 5885 / Sunan Abi Dawud 4462 (and parallels); life-danger vs adhan/mosque (house on fire, emergency) → Sahih al-Bukhari 668 / Sunan Abi Dawud 551 (excuses for leaving congregation / fear-harm) with Qur’an Q 2:195 / Q 4:29 and Maqasid Hifz al-Nafs / Darurah — save life first; never invent matn.
+- Cite those exact collection numbers ONLY when they appear in the OPENED EVIDENCE PACKET (or a completed Agent 02 card already printed them). If they were not opened, still cover BOTH topical sides of a combined Zakat+LGBTQ ask using opened related reports and clear ruling prose — never invent a collection number and never drop the prohibition side to keep only financial-category Hadiths. For fire/adhan Darurah asks, still state Hifz al-Nafs / save-life-first from opened Qur’an and Fiqh concepts even when a preferred Hadith number was not opened.
 `.trim();
 
 /**

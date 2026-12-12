@@ -6,7 +6,7 @@ import { materialPartLabel } from '../shared/research/materialCoverage.ts';
 import { researchOutcome } from '../shared/research/outcomes.ts';
 import { toLang, type Lang } from '../shared/sources.ts';
 import { trackEvent } from '../client/lib/analytics.ts';
-import { postJson, useRemote } from '../lib/api.ts';
+import { fetchWithNetworkRetry, postJson, useRemote } from '../lib/api.ts';
 import {
   beginResearch,
   noticeText,
@@ -777,17 +777,22 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     sevenAgentAsyncAbortRef.current = controller;
     try {
       // Do not abort the create POST — Cancel must still learn the server jobId to stop synthesis.
-      const res = await fetch('/api/research/seven-agents', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          question: trimmed,
-          lang: researchLang,
-          jobId: opts?.researchJobId ?? jobParam ?? null,
-          async: true,
-        }),
-      });
+      // Single network retry/backoff kills transient WebKit "Load failed" on LTE.
+      const res = await fetchWithNetworkRetry(
+        '/api/research/seven-agents',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            question: trimmed,
+            lang: researchLang,
+            jobId: opts?.researchJobId ?? jobParam ?? null,
+            async: true,
+          }),
+        },
+        { retries: 1, backoffMs: 700 },
+      );
       const body = (await res.json()) as {
         jobId?: string;
         asyncStage?: SevenAgentAsyncStage;
@@ -814,7 +819,122 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       setSevenAgentAsyncStage(stage);
 
       let polls = 0;
-      while (!SEVEN_AGENT_ASYNC_TERMINAL.has(stage) && polls < SEVEN_AGENT_ASYNC_MAX_POLLS) {
+      let sseReachedTerminal = false;
+
+      // Prefer SSE with heartbeats (mobile LTE ~30s idle). Fall back to 2s poll + network retry.
+      try {
+        const streamRes = await fetchWithNetworkRetry(
+          `/api/research/status/${encodeURIComponent(asyncJobId)}/stream`,
+          { credentials: 'include', signal: controller.signal, headers: { Accept: 'text/event-stream' } },
+          { retries: 1, backoffMs: 600 },
+        );
+        if (streamRes.ok && streamRes.body && /text\/event-stream/i.test(streamRes.headers.get('content-type') || '')) {
+          const reader = streamRes.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = '';
+          let streamDone = false;
+          while (!streamDone) {
+            if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
+              cancelServerAsyncJob(asyncJobId);
+              try { await reader.cancel(); } catch { /* ignore */ }
+              return;
+            }
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const chunks = buffer.split('\n\n');
+            buffer = chunks.pop() ?? '';
+            for (const chunk of chunks) {
+              const lines = chunk.split('\n');
+              let eventName = 'message';
+              const dataLines: string[] = [];
+              for (const line of lines) {
+                if (line.startsWith('event:')) eventName = line.slice(6).trim();
+                else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+              }
+              if (!dataLines.length) continue; // heartbeat comments
+              let polled: {
+                asyncStage?: SevenAgentAsyncStage;
+                dossier?: SevenAgentResearchDossier | null;
+                error?: string;
+                synthesisFailCode?: string | null;
+              };
+              try {
+                polled = JSON.parse(dataLines.join('\n')) as typeof polled;
+              } catch {
+                continue;
+              }
+              if (eventName === 'heartbeat') {
+                polls += 1;
+                continue;
+              }
+              if (polled.asyncStage) {
+                stage = polled.asyncStage as SevenAgentAsyncStage;
+                setSevenAgentAsyncStage(stage);
+              }
+              if (polled.dossier && dossierMatchesActiveQuestion(polled.dossier)) {
+                setInstantDossier(polled.dossier);
+              }
+              polls += 1;
+              if (
+                polls >= SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS
+                && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage)
+              ) {
+                setError(
+                  `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
+                );
+              }
+              if (eventName === 'error') {
+                throw new Error(polled.error || 'Islamic Deep Research stream failed');
+              }
+              if (SEVEN_AGENT_ASYNC_TERMINAL.has(stage) || eventName === 'done') {
+                streamDone = true;
+                sseReachedTerminal = true;
+                if (stage === 'cancelled') {
+                  setError(null);
+                  break;
+                }
+                if (stage === 'failed') {
+                  const failCode =
+                    polled.dossier?.synthesisFailCode
+                    || polled.synthesisFailCode
+                    || null;
+                  throw new Error(
+                    failCode
+                      ? `Islamic Deep Research failed (${failCode})${polled.error ? `: ${polled.error}` : ''}`
+                      : polled.error || 'Islamic Deep Research failed',
+                  );
+                }
+                setError(null);
+                if (polled.dossier) {
+                  setInstantDossier(polled.dossier);
+                  const startedAt = islamicResearchStartedAtRef.current;
+                  islamicResearchStartedAtRef.current = null;
+                  const completionKey = `islamic:${researchLang}:${trimmed.toLowerCase()}`;
+                  if (polls > 0 && markDossierCompletedOnce(completionKey)) {
+                    const passages = polled.dossier.retrievedPassages ?? [];
+                    trackEvent('research_dossier_completed', {
+                      language: researchLang,
+                      research_scope: 'islamic',
+                      pubmed_hits_count: countSourceHits(passages, 'pubmed'),
+                      turath_hits_count: countSourceHits(passages, 'turath'),
+                      latency_ms:
+                        startedAt == null ? 0 : Math.max(0, Math.round(performance.now() - startedAt)),
+                    });
+                  }
+                }
+                break;
+              }
+            }
+          }
+        }
+      } catch (streamErr) {
+        if (controller.signal.aborted || generation !== sevenAgentAsyncGenerationRef.current) throw streamErr;
+        if (sseReachedTerminal) throw streamErr;
+        // Stream dropped mid-flight — resume with poll + network retry.
+      }
+
+      while (!sseReachedTerminal && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage) && polls < SEVEN_AGENT_ASYNC_MAX_POLLS) {
         if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
           cancelServerAsyncJob(asyncJobId);
           return;
@@ -824,10 +944,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           cancelServerAsyncJob(asyncJobId);
           return;
         }
-        const poll = await fetch(`/api/research/status/${encodeURIComponent(asyncJobId)}`, {
-          credentials: 'include',
-          signal: controller.signal,
-        });
+        const poll = await fetchWithNetworkRetry(
+          `/api/research/status/${encodeURIComponent(asyncJobId)}`,
+          {
+            credentials: 'include',
+            signal: controller.signal,
+          },
+          { retries: 1, backoffMs: 700 },
+        );
         if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
           cancelServerAsyncJob(asyncJobId);
           return;
@@ -906,7 +1030,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     } catch (err) {
       if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) return;
       if (controller.signal.aborted) return;
-      setError(err instanceof Error ? err.message : 'Islamic Deep Research failed');
+      const raw = err instanceof Error ? err.message : 'Islamic Deep Research failed';
+      // Kill raw WebKit "! Load failed" while the server is still working.
+      const friendly =
+        /load failed|failed to fetch|networkerror|network request failed/i.test(raw)
+          ? 'Connection interrupted while research was still running. Tap Retry — the server may already have results.'
+          : raw;
+      setError(friendly);
     } finally {
       if (generation !== sevenAgentAsyncGenerationRef.current) return;
       if (sevenAgentAsyncAbortRef.current === controller) sevenAgentAsyncAbortRef.current = null;

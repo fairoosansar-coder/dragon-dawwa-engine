@@ -53,6 +53,10 @@ import {
   parallelBillingFallbackWarning,
   type ParallelConsult,
 } from './parallelTask.ts';
+import {
+  matchFiqhCanonicalAnchors,
+  passageMatchesFiqhConcepts,
+} from '../../shared/research/fiqhCanonicalAnchors.ts';
 import { expandSemanticQuery, mergeExpansionQueries } from './semanticExpansion.ts';
 import { parseRefs } from '../../shared/refs.ts';
 import type { ScienceWork } from './science.ts';
@@ -284,7 +288,10 @@ function supportsNarration(question: string, text: string): boolean {
   const torah = /\b(?:torah|tawrah|taurat|tawrat)\b/i.test(question);
   const hebrew = /\bhebrew\b/i.test(question);
   if (torah && hebrew) return /torah|tawrah|taurat|tawrat/i.test(text) && /hebrew/i.test(text);
-  return passageSupportsTopic(question, text);
+  if (passageSupportsTopic(question, text)) return true;
+  // Tamil/Sinhala seeker tokens often miss EN catalogue matn — fall back to Fiqh concept keywords.
+  const fiqh = matchFiqhCanonicalAnchors(question);
+  return Boolean(fiqh && passageMatchesFiqhConcepts(fiqh, text));
 }
 
 function refFromJudgement(value: string): string | null {
@@ -619,11 +626,13 @@ export async function executeResearch(input: {
         });
       }
     }
-    // Pre-retrieval semantic expansion (Gemini Flash) before HadeethEnc / Parallel catalogue opens.
+    // Pre-retrieval semantic expansion (Gemini Flash + deterministic Fiqh anchors)
+    // before HadeethEnc / Parallel catalogue opens. Fiqh house-fire/adhan asks must
+    // still get Q 2:195 / 4:29 seeds when Gemini is offline or local keyword hits are 0.
     try {
       const expansion = await expandSemanticQuery(input.question, input.language, signal);
       if (host && expansion.available) {
-        const merged = mergeExpansionQueries(host.queries, expansion, input.language, 10);
+        const merged = mergeExpansionQueries(host.queries, expansion, input.language, 12);
         host.queries.splice(0, host.queries.length, ...merged);
         for (const phrase of expansion.thematicPhrases) {
           if (phrase && !suggestedPhrases.includes(phrase)) suggestedPhrases.push(phrase);
@@ -632,6 +641,34 @@ export async function executeResearch(input: {
         if (!blockThematicAyahFallback) {
           for (const hint of expansion.ayahHints) {
             for (const ayah of parseRefs(hint)) suggestedAyahs.push(ayah);
+          }
+        }
+      } else if (host) {
+        // Gemini skipped/failed — still inject deterministic Fiqh EN/AR seeds for ta/si desks.
+        const fiqhOnly = matchFiqhCanonicalAnchors(input.question);
+        if (fiqhOnly) {
+          const merged = mergeExpansionQueries(
+            host.queries,
+            {
+              arabicRoots: [...fiqhOnly.arabicRoots],
+              keywordsEn: [...fiqhOnly.keywordsEn],
+              keywordsTa: [...fiqhOnly.keywordsTa],
+              keywordsSi: [...fiqhOnly.keywordsSi],
+              thematicPhrases: [...fiqhOnly.thematicPhrases],
+              ayahHints: fiqhOnly.ayahs.map(a => `${a.surah}:${a.ayah}`),
+              model: null,
+              available: true,
+              fiqhMatch: fiqhOnly,
+            },
+            input.language,
+            12,
+          );
+          host.queries.splice(0, host.queries.length, ...merged);
+          for (const phrase of fiqhOnly.thematicPhrases) {
+            if (phrase && !suggestedPhrases.includes(phrase)) suggestedPhrases.push(phrase);
+          }
+          if (!blockThematicAyahFallback) {
+            for (const ayah of fiqhOnly.ayahs) suggestedAyahs.push({ surah: ayah.surah, ayah: ayah.ayah });
           }
         }
       }
@@ -730,8 +767,10 @@ export async function executeResearch(input: {
             detail: `A source could not be reached. ${failure.message} This is not a finding that the subject is absent.`,
           });
         }
+        const fiqhKeep = matchFiqhCanonicalAnchors(input.question);
         for (const record of opened.records) {
           let localized = record;
+          let keptPrimaryDespiteMissingTranslation = false;
           if (!passageMatchesLanguage({ text: localized.text, role: 'source_text' }, input.language)) {
             const next = await localizeHadithRecordForLanguage(localized, input.language, input.ports, signal);
             if (!next || !passageMatchesLanguage({ text: next.text, role: 'source_text' }, input.language)) {
@@ -740,9 +779,13 @@ export async function executeResearch(input: {
                 provider: 'HadeethEnc',
                 detail: `HadeethEnc ${record.id} was opened in another language. The ${input.language} translation is missing. That is not a finding that the subject is absent.`,
               });
-              continue;
+              // Keep ar/en primary when ta/si row/MT is missing — Stage-1/2 synthesize into ta/si.
+              // Never discard primary evidence for Fiqh Darurah / Hifz al-Nafs asks.
+              if (!fiqhKeep && input.language !== 'ta' && input.language !== 'si') continue;
+              keptPrimaryDespiteMissingTranslation = true;
+            } else {
+              localized = { ...record, ...next };
             }
-            localized = { ...record, ...next };
           }
           // Relevance uses original + localized wording so EN seeker phrasing still matches after ta/si MT.
           const blob = `${localized.text}\n${record.text}\n${localized.arabic ?? ''}`;
@@ -756,7 +799,14 @@ export async function executeResearch(input: {
             continue;
           }
           const hash = remember('HadeethEnc', localized.id, contentHash(localized.text), localized.text);
-          passages.push(hadithPassage(localized, input.language, clock().toISOString(), hash, 'source_text'));
+          const passage = hadithPassage(localized, input.language, clock().toISOString(), hash, 'source_text');
+          if (keptPrimaryDespiteMissingTranslation) {
+            passage.context = [
+              passage.context,
+              `Primary ${record.id} kept in source language; ${input.language} open-text was missing and will be synthesized.`,
+            ].filter(Boolean).join(' ');
+          }
+          passages.push(passage);
         }
         if (!opened.records.length && !opened.providerFailed) {
           pushCoverage({
@@ -1446,8 +1496,16 @@ export async function executeResearch(input: {
       parallelConsult = { status: 'failed', liveCallMade: true, runId: null, findings: [], setup: err instanceof Error ? err.message : 'Parallel failed.', processor: null, durationMs: 0 };
     }
     const reviewedPassages = [...passages];
+    const fiqhForKeep = matchFiqhCanonicalAnchors(input.question);
     const keptForLanguage = (passage: EvidencePassage, pool: readonly EvidencePassage[] = reviewedPassages) =>
-      passageMatchesLanguage(passage, input.language) || commentaryAccompaniesOpenedAyah(passage, input.language, pool);
+      passageMatchesLanguage(passage, input.language)
+      || commentaryAccompaniesOpenedAyah(passage, input.language, pool)
+      // ta/si: keep ar/en primary for Fiqh concept matches so Supporting sources + Stage-1/2 are not empty.
+      || (
+        Boolean(fiqhForKeep)
+        && (input.language === 'ta' || input.language === 'si')
+        && passageMatchesFiqhConcepts(fiqhForKeep!, `${passage.text}\n${passage.arabic ?? ''}\n${passage.locator}`)
+      );
     const sameLanguage = reviewedPassages.filter(passage => keptForLanguage(passage));
     if (reviewedPassages.length && sameLanguage.length !== reviewedPassages.length) {
       pushCoverage({

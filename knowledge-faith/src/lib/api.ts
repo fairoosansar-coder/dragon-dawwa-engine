@@ -31,12 +31,61 @@ function headersForAuthRetry(init?: RequestInit): Record<string, string> {
   return authHeaders(merged);
 }
 
+/** Network / WebKit "Load failed" / LTE blips — one backoff retry, then surface. */
+function isTransientNetworkError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const msg = err.message || '';
+  return (
+    err.name === 'TypeError'
+    || /load failed|failed to fetch|networkerror|network request failed|fetch failed|aborted|timeout/i.test(msg)
+  );
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/**
+ * fetch with a single backoff retry on transient network failures (mobile LTE ~30s drops).
+ * Does not retry HTTP 4xx/5xx bodies — only transport failures before a response.
+ */
+export async function fetchWithNetworkRetry(
+  url: string,
+  init?: RequestInit,
+  opts?: { retries?: number; backoffMs?: number },
+): Promise<Response> {
+  const retries = opts?.retries ?? 1;
+  const backoffMs = opts?.backoffMs ?? 800;
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      return await fetch(url, init);
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= retries || !isTransientNetworkError(err) || init?.signal?.aborted) throw err;
+      await sleep(backoffMs * (attempt + 1));
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Load failed');
+}
+
 /**
  * On 401 requiresAuth: refresh session (cookie may still be valid while Bearer is stale),
  * retry once with the healed token, otherwise clear the ghost UI session and open sign-in.
+ * Transient network errors (WebKit "Load failed") get one backoff retry.
  */
 async function fetchJson<T>(url: string, init: RequestInit, retried = false): Promise<T> {
-  const res = await fetch(url, init);
+  let res: Response;
+  try {
+    res = await fetchWithNetworkRetry(url, init, { retries: retried ? 0 : 1, backoffMs: 700 });
+  } catch (err) {
+    if (isTransientNetworkError(err)) {
+      throw new Error(
+        'Connection interrupted while research was still running. Tap Retry — the server may already have results.',
+      );
+    }
+    throw err;
+  }
   const body = await readJsonBody(res);
   if (res.status === 401 && body.requiresAuth) {
     if (!retried) {

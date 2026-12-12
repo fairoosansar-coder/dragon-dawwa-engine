@@ -3,6 +3,11 @@
  * Never calls usul.ai. Failures degrade to empty lines (synthesis continues).
  */
 
+import {
+  fiqhAnchorSearchQueries,
+  formatFiqhAnchorEvidenceLines,
+  matchFiqhCanonicalAnchors,
+} from '../../../shared/research/fiqhCanonicalAnchors.ts';
 import { detectFabricatedCitationWarnings, formatDorarEvidenceLines, searchDorarHadith } from './dorarClient.ts';
 import { formatTurathEvidenceLines, searchTurath } from './turathClient.ts';
 import { formatPubMedEvidenceLines, searchPubMed } from './pubmedClient.ts';
@@ -13,6 +18,7 @@ export interface PrimaryEvidencePacket {
   turathOk: boolean;
   pubmedOk: boolean;
   fabricatedCitationWarnings: string[];
+  fiqhAnchorsInjected?: boolean;
 }
 
 /** Build English-biased science query from seeker ask (keeps Arabic/TA/SI terms). */
@@ -38,25 +44,39 @@ export async function collectPrimarySourceEvidence(
   signal?: AbortSignal,
 ): Promise<PrimaryEvidencePacket> {
   const fabricatedCitationWarnings = detectFabricatedCitationWarnings(question);
+  const fiqhMatch = matchFiqhCanonicalAnchors(question);
+  const dorarQuery =
+    fiqhMatch
+      ? fiqhAnchorSearchQueries(fiqhMatch, 4)[0] ?? question
+      : question;
+  const turathQuery =
+    fiqhMatch
+      ? (fiqhMatch.arabicRoots[0] ?? fiqhAnchorSearchQueries(fiqhMatch, 3)[0] ?? question)
+      : question;
   const lines: string[] = [
     'PRIMARY CONNECTORS (Dorar Hadith · Turath classical Fiqh · PubMed empirical) — cite only what opens below; flag fabricated/weak before answering:',
   ];
   for (const warn of fabricatedCitationWarnings) {
     lines.push(`SEEKER CITATION FLAG (check before answering): ${warn}`);
   }
+  if (fiqhMatch) {
+    lines.push(...formatFiqhAnchorEvidenceLines(fiqhMatch));
+  }
 
+  // Never hard-abort when the raw seeker string yields 0 local keyword hits —
+  // run Dorar/Turath (concept-expanded when Fiqh match) + PubMed, then synthesis.
   const [dorar, turath, pubmed] = await Promise.all([
-    searchDorarHadith(question, signal).catch(err => ({
+    searchDorarHadith(dorarQuery, signal).catch(err => ({
       ok: false as const,
-      query: question,
+      query: dorarQuery,
       hits: [],
       detail: err instanceof Error ? err.message : 'Dorar error',
       liveCallMade: false,
       fabricatedCitationWarnings,
     })),
-    searchTurath(question, signal).catch(err => ({
+    searchTurath(turathQuery, signal).catch(err => ({
       ok: false as const,
-      query: question,
+      query: turathQuery,
       passages: [],
       detail: err instanceof Error ? err.message : 'Turath error',
       liveCallMade: false,
@@ -71,7 +91,20 @@ export async function collectPrimarySourceEvidence(
     })),
   ]);
 
-  const dorarLines = formatDorarEvidenceLines(dorar);
+  // Second Dorar pass with alternate Fiqh seeds when first query returned empty.
+  let dorarMerged = dorar;
+  if (fiqhMatch && !(dorar.ok && dorar.hits.length > 0)) {
+    for (const seed of fiqhAnchorSearchQueries(fiqhMatch, 5).slice(1, 3)) {
+      if (signal?.aborted) break;
+      const alt = await searchDorarHadith(seed, signal).catch(() => null);
+      if (alt && alt.ok && alt.hits.length > 0) {
+        dorarMerged = alt;
+        break;
+      }
+    }
+  }
+
+  const dorarLines = formatDorarEvidenceLines(dorarMerged);
   const turathLines = formatTurathEvidenceLines(turath);
   const pubmedLines = formatPubMedEvidenceLines(pubmed);
 
@@ -88,15 +121,20 @@ export async function collectPrimarySourceEvidence(
     lines.push(...pubmedLines);
   }
 
+  const fiqhAnchorsInjected = Boolean(fiqhMatch);
+  // Keep concept-anchor lines even when every connector returned empty so Stage-1 synthesizes.
+  const keepLines = lines.length > 1 || fiqhAnchorsInjected;
+
   return {
-    lines: lines.length > 1 ? lines : [],
-    dorarOk: dorar.ok && dorar.hits.length > 0,
+    lines: keepLines ? lines : [],
+    dorarOk: dorarMerged.ok && dorarMerged.hits.length > 0,
     turathOk: turath.ok && turath.passages.length > 0,
     pubmedOk: pubmed.ok && pubmed.articles.length > 0,
+    fiqhAnchorsInjected,
     fabricatedCitationWarnings: [
       ...fabricatedCitationWarnings,
-      ...(('fabricatedCitationWarnings' in dorar && Array.isArray(dorar.fabricatedCitationWarnings))
-        ? dorar.fabricatedCitationWarnings
+      ...(('fabricatedCitationWarnings' in dorarMerged && Array.isArray(dorarMerged.fabricatedCitationWarnings))
+        ? dorarMerged.fabricatedCitationWarnings
         : []),
     ].filter((v, i, a) => a.indexOf(v) === i),
   };

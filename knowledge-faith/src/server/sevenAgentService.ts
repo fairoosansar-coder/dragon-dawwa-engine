@@ -849,21 +849,24 @@ async function retrieveSevenAgentEvidencePacket(question: string, language: Lang
   const lines: string[] = [];
 
   // Direct primary connectors (Dorar / Turath / PubMed) — never usul.ai.
+  // Empty local keyword hits must NOT abort Stage-1: connectors + Fiqh anchors still run,
+  // then LLM grounded synthesis completes Agents 01–07 + Card A/B.
   try {
     const primary = await collectPrimarySourceEvidence(question);
     if (primary.lines.length) {
       lines.push(...primary.lines);
       console.info(
-        `Seven-agent retrieval: primary connectors dorar=${primary.dorarOk} turath=${primary.turathOk} pubmed=${primary.pubmedOk} flags=${primary.fabricatedCitationWarnings.length}`,
+        `Seven-agent retrieval: primary connectors dorar=${primary.dorarOk} turath=${primary.turathOk} pubmed=${primary.pubmedOk} fiqhAnchors=${primary.fiqhAnchorsInjected === true} flags=${primary.fabricatedCitationWarnings.length}`,
       );
     }
   } catch (err) {
     console.error('Seven-agent primary connectors failed (continuing):', (err as Error)?.message ?? err);
   }
 
-  const request = parallelRequestForDesk('knowledge', question, language);
+  const request = parallelRequestForDesk('knowledge', question, language)
+    ?? parallelRequestForDesk('fiqh', question, language);
   if (!request) {
-    console.info('Seven-agent retrieval: no Parallel desk request for knowledge; continuing with synthesis.');
+    console.info('Seven-agent retrieval: no Parallel desk request for knowledge/fiqh; continuing with synthesis.');
     return lines.join('\n');
   }
   try {
