@@ -37,6 +37,7 @@ export function AyahStudyPanel({
   const [storedTafsir, setStoredTafsir] = useStored<unknown>('kf-mcp-tafsir', '');
   const [showArabicReference, setShowArabicReference] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
+  const [posterPayload, setPosterPayload] = useState<SharePosterPayload | null>(null);
 
   const editions = useRemote<McpEdition[]>('/api/quran/mcp/editions?type=tafsir');
   const catalogue = editions.data ?? [];
@@ -88,16 +89,19 @@ export function AyahStudyPanel({
     });
   };
 
-  const posterPayload: SharePosterPayload | null = verse
-    ? {
-        citation: `${info.englishName} · ${info.number}:${ayah}`,
-        arabic: verse.arabic,
-        translation: verse.translation,
-        lang,
-        shareTitle: `Surah ${info.englishName} ${info.number}:${ayah}`,
-        filename: `open-passage-ayah-${info.number}-${ayah}.png`,
-      }
-    : null;
+  const openArtPoster = () => {
+    if (!verse) return;
+    // Snapshot the ayah at open so navigation/reload cannot swap the open modal payload.
+    setPosterPayload({
+      citation: `${info.englishName} · ${info.number}:${ayah}`,
+      arabic: verse.arabic,
+      translation: verse.translation,
+      lang,
+      shareTitle: `Surah ${info.englishName} ${info.number}:${ayah}`,
+      filename: `open-passage-ayah-${info.number}-${ayah}.png`,
+    });
+    setPosterOpen(true);
+  };
 
   return (
     <section className="mx-auto w-full max-w-[44rem] space-y-8" data-ayah-study>
@@ -126,7 +130,7 @@ export function AyahStudyPanel({
             <button
               type="button"
               data-testid="ayah-study-share-art-poster-btn"
-              onClick={() => setPosterOpen(true)}
+              onClick={openArtPoster}
               className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#073C30] px-3 py-1 text-xs font-bold text-[#F9E7B9] shadow-2xs transition hover:bg-[#0A2E23]"
             >
               <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
@@ -155,7 +159,14 @@ export function AyahStudyPanel({
         </div>
       )}
 
-      <SharePosterModal open={posterOpen} onClose={() => setPosterOpen(false)} payload={posterPayload} />
+      <SharePosterModal
+        open={posterOpen}
+        onClose={() => {
+          setPosterOpen(false);
+          setPosterPayload(null);
+        }}
+        payload={posterPayload}
+      />
 
       {/* Dragon Dawwa Tafsir & Commentary in Selected Language */}
       <div className="space-y-4" data-testid="dragon-dawwa-tafsir-section">
