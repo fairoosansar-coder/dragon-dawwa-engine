@@ -456,13 +456,24 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     const query = analysis.query_hadith || matn || '';
     const hasArabicScript = /[\u0600-\u06FF]/.test(query);
     const arabicMatch = query.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿]+/g);
-    const arabicFromQuery = arabicMatch?.sort((a, b) => b.length - a.length)[0]?.trim();
+    const arabicFromQuery = arabicMatch?.sort((a, b) => b.length - a.length)[0]?.trim() || '';
+    const arabicCandidates = [
+      ...(analysis.historical_variations_trend ?? []).map(point => point.exact_wording_arabic?.trim() || ''),
+      ...(analysis.agent_1_takhrij?.sources ?? []).map(source => source.exact_wording_arabic?.trim() || ''),
+      ...(analysis.agent_7_source_research?.retrieved_records ?? []).map(record =>
+        typeof record.arabic === 'string' ? record.arabic.trim() : '',
+      ),
+    ]
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    // Prefer wording that belongs to this report; never substitute an unrelated hadith.
+    const arabic = hasArabicScript
+      ? (arabicFromQuery || query)
+      : (arabicCandidates[0] || '');
     return {
       citation: `Hadith Research · ${status}`,
       subtitle: preset.title?.slice(0, 72),
-      arabic: hasArabicScript
-        ? (arabicFromQuery || query)
-        : 'إِنَّمَا ٱلْأَعْمَالُ بِٱلنِّيَّاتِ',
+      arabic,
       translation: hasArabicScript
         ? (analysis.agent_6_synthesis?.consensus_and_disagreements || status).slice(0, 420)
         : query.slice(0, 420),

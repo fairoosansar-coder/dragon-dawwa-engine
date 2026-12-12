@@ -532,9 +532,9 @@ export const ShareAyahSheet: React.FC = () => {
   const flash = (x: string) => { setDone(x); setTimeout(() => setDone(null), 1500); };
   const copy = async (t: string, label: string) => { try { await navigator.clipboard.writeText(t); } catch {} flash(label); };
   const posterPayload: SharePosterPayload = {
-    citation: `Surah ${m.tr} · ${k}`,
-    arabic: `${v?.[0] ?? ''} ﴿${toArabicDigits(a)}﴾`,
-    translation: te || '',
+    citation: withRef ? `Surah ${m.tr} · ${k}` : 'Qur’an',
+    arabic: `${v?.[0] ?? ''}${withRef ? ` ﴿${toArabicDigits(a)}﴾` : ''}`.trim(),
+    translation: withTr ? (te || '') : '',
     lang: q.lang === 'ta' || q.lang === 'si' ? q.lang : 'en',
     shareTitle: `Surah ${m.tr} ${k}`,
     filename: `open-passage-ayah-${s}-${a}.png`,

@@ -471,17 +471,19 @@ export async function generateIslamicPosterPng(input: IslamicPosterInput): Promi
     chosen = candidate;
   }
 
-  // If still too tall, trim lines with ellipsis rather than clip harakah / glyphs
+  // If still too tall, trim with an explicit ellipsis so excerpts are never silent cuts
+  const markOmission = (lines: string[]): string[] => {
+    if (!lines.length) return lines;
+    const kept = lines.slice(0, -1);
+    const last = (kept[kept.length - 1] ?? lines[0] ?? '').replace(/…$/, '').trimEnd();
+    if (!kept.length) return [`${last}…`];
+    return [...kept.slice(0, -1), `${last}…`];
+  };
   while (layoutHeight(chosen) > available && chosen.meaningLines.length > 3) {
-    const kept = chosen.meaningLines.slice(0, -1);
-    const last = (kept[kept.length - 1] ?? '').replace(/…$/, '');
-    chosen = {
-      ...chosen,
-      meaningLines: kept.length ? [...kept.slice(0, -1), `${last}…`] : chosen.meaningLines.slice(0, 3),
-    };
+    chosen = { ...chosen, meaningLines: markOmission(chosen.meaningLines) };
   }
   while (layoutHeight(chosen) > available && chosen.arabicLines.length > 4) {
-    chosen = { ...chosen, arabicLines: chosen.arabicLines.slice(0, -1) };
+    chosen = { ...chosen, arabicLines: markOmission(chosen.arabicLines) };
   }
 
   const total = layoutHeight(chosen);
