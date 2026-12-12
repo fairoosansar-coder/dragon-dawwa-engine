@@ -1,8 +1,9 @@
 /**
- * Agent 07 dual-male Bayan audio — shared script parsing + movement labels.
- * Chapter-heading Presenter (male Google voice) + deep meditative Narrator
- * (distinct male Google voice). Content remains Shaykh Yusuf’s Bayan — never
- * a Host+Yusuf dual-cast split. Cue tags / markdown are never spoken on-screen.
+ * Agent 07 Bayan audio — shared script parsing + movement labels.
+ * Chapter-heading Presenter (cute female ElevenLabs voice + heading bed/SFX)
+ * + deep meditative Narrator (male Shaykh Yusuf). Content remains Shaykh
+ * Yusuf’s Bayan — never a Host+Yusuf dual-cast split. Cue tags / markdown
+ * are never spoken on-screen.
  */
 
 import type { Lang } from '../sources.ts';
@@ -42,7 +43,7 @@ export const BAYAN_BED_PROMPT =
   'Soft meditative Islamic vocal humming drone and gentle slow heart-like frame drum duff pulse, sparse contemplative atmosphere under speech, no melody, no string instruments, no wind instruments, no melodic instruments';
 
 export const BAYAN_HEADING_CHIME_PROMPT =
-  'warm soft acoustic meditation chime with gentle wooden resonance and short natural decay, quiet reverent studio tone, no string instruments, no wind instruments, no melodic instruments';
+  'warm soft acoustic meditation chime with gentle wooden resonance and short natural decay, quiet reverent studio tone under a light female chapter-heading bed, subtle airy room tone, no string instruments, no wind instruments, no melodic instruments';
 
 export const BAYAN_MOVEMENT_CHIME_PROMPT =
   'subtle 1.2-second warm acoustic chapter transition chime and gentle studio breath, soft room tone, no string instruments, no wind instruments';
@@ -63,6 +64,8 @@ export const ELEVEN_AUDIO_DELIVERY_TAGS = [
   'gently',
   'calmly',
   'sighs',
+  'short pause',
+  'long pause',
 ] as const;
 
 /** @deprecated Prefer ELEVEN_AUDIO_DELIVERY_TAGS — kept for older imports/tests. */
@@ -95,14 +98,15 @@ export function isElevenAudioDeliveryTag(label: string): boolean {
 /** Prompt craft block for Bayan + Roundtable script writers (Agents 01–07 + Host). */
 export const EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT = `
 EXPRESSIVE ELEVENLABS TTS DELIVERY TAGS (mandatory for Bayan sections + Roundtable spoken turns — Agents 01–07 + Host):
-Embed sparse Latin bracket audio tags that ElevenLabs v3/v4 understand. Tags condition delivery; UI captions strip them; Google/non-tag models strip them.
-Allowed ONLY: [warmly] [thoughtful] [reverent] [earnestly] [clears throat] [softly] [firmly] [gently] [calmly] [sighs]
+Embed Latin bracket audio tags that ElevenLabs v3/v4 understand. Tags condition delivery; UI captions strip them; Google/non-tag models strip them.
+Allowed ONLY: [warmly] [thoughtful] [reverent] [earnestly] [clears throat] [softly] [firmly] [gently] [calmly] [sighs] [short pause] [long pause]
 Rules:
-- 1–3 tags per turn/movement; never denser than every few sentences.
-- Before Arabic Qur’an/Hadith handoffs use [reverent] (optionally [clears throat] then the Arabic).
+- Use [short pause] and [long pause] liberally across the full Bayan and Roundtable turns — between clauses, after rhetorical questions, before/after Arabic handoffs, and between section beats. Prefer pause tags over any dash punctuation.
+- NEVER write em dashes (—), en dashes (–), or spaced hyphen asides (" - ") in speakable lines. ElevenLabs reads those as “dashhhhh”. Break with [short pause] / [long pause] instead.
+- Before Arabic Qur’an/Hadith handoffs use [reverent] (optionally [clears throat] then the Arabic) plus a [short pause] or [long pause].
 - Host/opening hooks: [thoughtful] or [warmly]; pushback: [firmly]; seal/du’a: [earnestly] or [softly].
 - Keep tags in Latin brackets even when spoken vernacular is Tamil or Sinhala.
-- FORBIDDEN in spoken text: [SFX] [MUSIC] [PAUSE] [CUE] [BED] [CHIME], atmosphere prompts, or any bracket tag outside the allowlist.
+- FORBIDDEN in spoken text: [whispering] / whisper* delivery tags, [SFX] [MUSIC] [PAUSE] [CUE] [BED] [CHIME], atmosphere prompts, or any bracket tag outside the allowlist.
 `.trim();
 
 /** Strip markdown / studio cue tags so on-screen reading never shows markup. */
@@ -115,7 +119,7 @@ export function cleanSpeakableBayanText(raw: string): string {
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*|__/g, '')
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
-    .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME)[^\]]*\]/gi, ' ')
+    .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME|whispering|whisper)[^\]]*\]/gi, ' ')
     .replace(BAYAN_EXPRESSIVE_CUE_RE, ' ')
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/\s+/g, ' ')
@@ -141,7 +145,7 @@ export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*|__/g, '')
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
-    .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME)[^\]]*\]/gi, ' ')
+    .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME|whispering|whisper)[^\]]*\]/gi, ' ')
     // Normalize allowlisted tags; drop unknown bare brackets (stage junk).
     .replace(/\[([^\]]+)\]/g, (full, label: string) => {
       if (isElevenAudioDeliveryTag(label)) {
@@ -154,14 +158,69 @@ export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
     .trim();
 }
 
-function applyBreathProsody(text: string): string {
+export type BreathProsodyMode = 'eleven' | 'google';
+
+const SHORT_PAUSE_TAG = '[short pause]';
+const LONG_PAUSE_TAG = '[long pause]';
+
+/** True when the next speakable token is already a pause tag or ellipsis breath. */
+function alreadyHasBreathMarker(after: string): boolean {
+  return /^\s*(?:\[(?:short|long)\s+pause\]|\.{2,}|…)/i.test(after);
+}
+
+/**
+ * Strip em/en dashes and spaced hyphen asides (ElevenLabs reads them as “dashhhhh”),
+ * then place audible breaths. Eleven path uses allowlisted pause tags; Google path
+ * uses ellipses that SSML / Chirp treat as breaks.
+ */
+function applyBreathProsody(text: string, mode: BreathProsodyMode = 'eleven'): string {
   let out = text;
-  // Normalize spaced hyphens / en-dashes used as asides into em dashes.
-  out = out.replace(/\s+[–-]\s+/g, ' — ');
-  // Collapse runaway dots into a single breath ellipsis.
+  // Em dash / en dash / spaced hyphen asides → short pause (never leave dash glyphs).
+  out = out.replace(/\s*[—–]\s*/g, mode === 'eleven' ? ` ${SHORT_PAUSE_TAG} ` : ' ... ');
+  out = out.replace(/\s+-\s+/g, mode === 'eleven' ? ` ${SHORT_PAUSE_TAG} ` : ' ... ');
+  // Collapse runaway dots into a single breath ellipsis first.
   out = out.replace(/\.{4,}/g, '...');
-  // Keep ellipsis + dash spacing readable for TTS.
-  out = out.replace(/\s*\.\.\.\s*/g, '... ').replace(/\s*—\s*/g, ' — ');
+  out = out.replace(/…+/g, '...');
+
+  if (mode === 'eleven') {
+    // Prefer pause tags over bare ellipses so EL does not invent dash-like holds.
+    out = out.replace(/\s*\.\.\.\s*/g, ` ${SHORT_PAUSE_TAG} `);
+    // Liberally breathe between sentences / strong clause breaks.
+    out = out.replace(/([.!?؟।])(\s+)(?!\s*$)/g, (full, punct: string, space: string, offset: number, source: string) => {
+      const after = source.slice(offset + full.length);
+      if (alreadyHasBreathMarker(after)) return `${punct}${space}`;
+      // Questions and section-like beats get a longer hold.
+      if (punct === '?' || punct === '؟') return `${punct} ${LONG_PAUSE_TAG} `;
+      return `${punct} ${SHORT_PAUSE_TAG} `;
+    });
+    out = out.replace(/([;:])(\s+)(?!\s*$)/g, (full, punct: string, space: string, offset: number, source: string) => {
+      const after = source.slice(offset + full.length);
+      if (alreadyHasBreathMarker(after)) return `${punct}${space}`;
+      return `${punct} ${SHORT_PAUSE_TAG} `;
+    });
+    // Collapse duplicate pause tags.
+    out = out.replace(/(?:\[short pause\]\s*){2,}/gi, `${SHORT_PAUSE_TAG} `);
+    out = out.replace(/(?:\[long pause\]\s*){2,}/gi, `${LONG_PAUSE_TAG} `);
+    out = out.replace(/\[short pause\]\s*\[long pause\]/gi, LONG_PAUSE_TAG);
+    out = out.replace(/\[long pause\]\s*\[short pause\]/gi, LONG_PAUSE_TAG);
+  } else {
+    // Google: `...` = short break, `....` = long break (see toGoogleCloudSsml).
+    out = out.replace(/\s*\.\.\.\.\s*/g, '.... ');
+    out = out.replace(/\s*\.\.\.\s*/g, '... ');
+    // Liberally breathe between sentences for Google (ellipsis → SSML break).
+    out = out.replace(/([.!?؟।])(\s+)(?!\s*$)/g, (full, punct: string, space: string, offset: number, source: string) => {
+      const after = source.slice(offset + full.length);
+      if (alreadyHasBreathMarker(after)) return `${punct}${space}`;
+      if (punct === '?' || punct === '؟') return `${punct} .... `;
+      return `${punct} ... `;
+    });
+    out = out.replace(/([;:])(\s+)(?!\s*$)/g, (full, punct: string, _space: string, offset: number, source: string) => {
+      const after = source.slice(offset + full.length);
+      if (alreadyHasBreathMarker(after)) return `${punct} `;
+      return `${punct} ... `;
+    });
+  }
+
   return out.replace(/\s+/g, ' ').trim();
 }
 
@@ -172,7 +231,7 @@ function applyBreathProsody(text: string): string {
 export function prepSpokenBroadcastProsody(raw: string): string {
   const text = cleanSpeakableBayanText(raw);
   if (!text) return '';
-  return applyBreathProsody(text);
+  return applyBreathProsody(text, 'google');
 }
 
 function escapeXmlForSsml(raw: string): string {
@@ -187,14 +246,17 @@ function escapeXmlForSsml(raw: string): string {
 /**
  * Convert breath-marked plain speech into Google Cloud Classic SSML.
  * Chirp3-HD rejects SSML — callers must keep plain `text` for Chirp voices.
- * Ellipses / em dashes become audible breaks; question marks get a short tail pause.
+ * Ellipses / leftover dash glyphs become audible breaks; question marks get a short tail pause.
  */
 export function toGoogleCloudSsml(raw: string): string {
   const plain = prepSpokenBroadcastProsody(raw);
   if (!plain) return '';
   let body = escapeXmlForSsml(plain);
+  // Long hold first (`....`), then short (`...`) — order matters.
+  body = body.replace(/\.\.\.\./g, '<break time="800ms"/>');
   body = body.replace(/\.\.\./g, '<break time="450ms"/>');
-  body = body.replace(/\s*—\s*/g, ' <break time="280ms"/> ');
+  // Safety net — never leave speakable dash glyphs for Classic voices.
+  body = body.replace(/\s*[—–]\s*/g, ' <break time="280ms"/> ');
   body = body.replace(/\?\s+/g, '?<break time="320ms"/> ');
   body = body.replace(/!\s+/g, '!<break time="220ms"/> ');
   body = body.replace(/\s+/g, ' ').trim();
@@ -219,7 +281,7 @@ export function prepElevenLabsDeliverySpeech(
 ): string {
   let text = cleanBayanTextKeepingExpressiveCues(raw);
   if (!text) return '';
-  text = applyBreathProsody(text);
+  text = applyBreathProsody(text, 'eleven');
   const hasArabic = /[\u0600-\u06FF]/.test(text);
 
   // Prefer [reverent] immediately before the first Arabic span when absent.
@@ -236,9 +298,12 @@ export function prepElevenLabsDeliverySpeech(
     }
   }
 
-  const hasAnyTag = ELEVEN_AUDIO_DELIVERY_TAG_RE.test(text);
-  ELEVEN_AUDIO_DELIVERY_TAG_RE.lastIndex = 0;
-  if (!hasAnyTag) {
+  // Pause tags alone do not count as performance cues — still inject a role default.
+  const hasPerformanceTag =
+    /\[(?:warmly|thoughtful|reverent|earnestly|clears\s+throat|softly|firmly|gently|calmly|sighs)\]/i.test(
+      text,
+    );
+  if (!hasPerformanceTag) {
     const cue =
       role === 'presenter' || role === 'host'
         ? '[warmly]'
@@ -267,7 +332,7 @@ export function prepElevenLabsDeliverySpeech(
 }
 
 /**
- * Card A Bayan eleven_v3/v4 conditioning: warm pauses, emphasis dashes, expressive cues.
+ * Card A Bayan eleven_v3/v4 conditioning: pause tags, expressive cues (never dash asides).
  * Cues are injected when missing so delivery stays emotional without showing on-screen.
  * Arabic scripture spans stay intact for native-language Bayan with Arabic reads.
  */
@@ -283,7 +348,7 @@ export function prepBayanElevenV3Speech(raw: string, role: BayanVoiceRole = 'nar
 export function prepBayanSpeechKeepingExistingTags(raw: string): string {
   const text = cleanBayanTextKeepingExpressiveCues(raw);
   if (!text) return '';
-  return applyBreathProsody(text);
+  return applyBreathProsody(text, 'eleven');
 }
 
 /** True when speech is only allowlisted EL delivery tags (no speakable prose). */
@@ -379,9 +444,9 @@ export function bayanSpeakerBadge(
   lang: Lang = 'en',
 ): string {
   if (role === 'presenter') {
-    if (lang === 'ta') return 'அத்தியாயத் தலைப்பு · ஆண் குரல்';
-    if (lang === 'si') return 'පරිච්ඡේද ශීර්ෂය · පුරුෂ හඬ';
-    return 'Chapter heading · Male voice';
+    if (lang === 'ta') return 'அத்தியாயத் தலைப்பு · பெண் குரல் + SFX';
+    if (lang === 'si') return 'පරිච්ඡේද ශීර්ෂය · ස්ත්‍රී හඬ + SFX';
+    return 'Chapter heading · Female voice + SFX';
   }
   if (lang === 'ta') return 'ஷெய்க் யூசுப் · தியான பயான்';
   if (lang === 'si') return 'ෂෙයික් යූසුෆ් · භාවනා බයාන්';
@@ -409,8 +474,9 @@ export function bayanSegmentSpeakRate(role: BayanVoiceRole, lang: Lang = 'en'): 
 }
 
 /**
- * Parse 4-movement Bayan into dual-male TTS segments:
- * Presenter speaks each chapter heading; Narrator speaks the Bayan body.
+ * Parse 4-movement Bayan into dual-voice TTS segments:
+ * Presenter (female heading + bed/SFX) speaks each chapter heading;
+ * Narrator (male Yusuf) speaks the Bayan body.
  * Content remains one scholarly Bayan (never Host+Yusuf dual cast).
  */
 export function parseBayanDualVoiceScript(input: {
@@ -426,7 +492,8 @@ export function parseBayanDualVoiceScript(input: {
   for (const movement of movements) {
     const chapterLabel =
       cleanSpeakableBayanText(movement.heading) || bayanMovementHeading(movement.id, lang);
-    const headingSpeak = prepSpokenBroadcastProsody(chapterLabel);
+    // Keep EL pause tags on heading speech; Google strip happens at synth time.
+    const headingSpeak = prepBayanElevenV3Speech(chapterLabel, 'presenter');
     if (headingSpeak) {
       segments.push({
         id: `bayan:${movement.id}:heading`,
@@ -457,7 +524,7 @@ export function parseBayanDualVoiceScript(input: {
   return segments;
 }
 
-/** @deprecated Prefer parseBayanDualVoiceScript — dual male Presenter + Narrator. */
+/** @deprecated Prefer parseBayanDualVoiceScript — female Presenter + male Narrator. */
 export function parseBayanSingleVoiceScript(input: {
   lang?: Lang;
   islamicBayan?: IslamicBayanDiscourse | null;

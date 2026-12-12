@@ -28,12 +28,18 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 
 describe('Expressive ElevenLabs delivery tags', () => {
-  it('allowlists creative performance tags including clears throat', () => {
+  it('allowlists creative performance tags including clears throat and pause tags', () => {
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('clears throat'));
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('warmly'));
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('reverent'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('short pause'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('long pause'));
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /clears throat/);
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /reverent/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /short pause/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /long pause/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /whispering/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /dashhhhh|em dashes/i);
   });
 
   it('injects reverent + clears throat around Arabic Bayan handoffs', () => {
@@ -44,6 +50,8 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(spoken, /\[reverent\]/);
     assert.match(spoken, /\[clears throat\]/);
     assert.match(spoken, /إِنَّ الْمُسْلِمِينَ/);
+    assert.equal(/[—–]/.test(spoken), false);
+    assert.match(spoken, /\[short pause\]|\[long pause\]/);
     assert.equal(/\[reverent\]/.test(cleanSpeakableBayanText(spoken)), false);
     assert.equal(/\[clears throat\]/.test(prepSpokenBroadcastProsody(spoken)), false);
   });
@@ -107,13 +115,16 @@ describe('Expressive ElevenLabs delivery tags', () => {
     const native = read('src/server/nativeRoundtable.ts');
     assert.match(agentConfig, /EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT/);
     assert.match(seven, /clears throat/);
-    assert.match(seven, /allowlisted ElevenLabs delivery tags/);
+    assert.match(seven, /short pause/);
+    assert.match(native, /short pause/);
     assert.match(native, /allowlisted ElevenLabs delivery tags/);
     const host = prepElevenLabsDeliverySpeech(
       'Wait — that citation cannot be right. Let us open the ayah carefully.',
       'host',
     );
     assert.match(host, /\[[a-z ]+\]/i);
+    assert.equal(/[—–]/.test(host), false);
+    assert.match(host, /\[short pause\]/);
   });
 
   it('strips delivery tags from Bayan reading view while TTS keeps tagged originals', () => {
@@ -122,17 +133,22 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(board, /islamic-bayan-sections/);
     assert.match(board, /Strip EL delivery tags for reading view/);
     assert.equal(
-      cleanSpeakableBayanText('[thoughtful] [clears throat] Bismillah — a seeker asks.'),
-      'Bismillah — a seeker asks.',
+      cleanSpeakableBayanText('[thoughtful] [clears throat] [short pause] Bismillah a seeker asks.'),
+      'Bismillah a seeker asks.',
+    );
+    assert.equal(
+      /whispering/i.test(cleanSpeakableBayanText('[whispering] Soft aside.')),
+      false,
     );
   });
 
   it('allows allowlisted tags through speakableTurn and merge helpers', () => {
     assert.equal(
-      speakableTurn('[thoughtful] Wait — is that in the ayah itself, or your reading of it?', 'en'),
+      speakableTurn('[thoughtful] [short pause] Wait. Is that in the ayah itself, or your reading of it?', 'en'),
       true,
     );
     assert.equal(speakableTurn('[SFX bed] Wait.', 'en'), false);
+    assert.equal(speakableTurn('[whispering] Soft aside here now.', 'en'), false);
     const base: RoundtableTurn[] = [
       {
         speaker: 'Brother Feroz (Host)',

@@ -1731,8 +1731,8 @@ async function generateRoundtableAfterSynthesis(
     DIRECT_MORAL_AND_LEGAL_CLARITY,
     'Stage-2 Roundtable: Agents 01, 02, 04, and 07 must keep the classical Halal/Haram ruling audible and unsoftened when DIRECT MORAL & LEGAL CLARITY applies; never omit the prohibition of same-sex acts or assisting in sin when that is the seeker’s ask. Speak the ruling from the completed synthesis cards; cite only locators already printed there — never invent a new collection number to satisfy clarity.',
     'Atmosphere [SFX]/[MUSIC]/[PAUSE]/[CUE] stay separate metadata — NEVER put those or stage directions inside spoken turn text.',
-    'DO embed sparse ElevenLabs delivery tags from the allowlist ([thoughtful], [clears throat], [warmly], [reverent], [earnestly], [softly], [firmly], [gently], [calmly], [sighs]) — especially [reverent] before Arabic ayah/hadith. UI strips them; Google strips them; eleven_v4 keeps them.',
-    'Spoken prosody: short clauses, audible energy, breath pauses as ellipses (...) and em dashes (—) for conversational asides — never flat encyclopedia monologues, never SSML.',
+    'DO embed ElevenLabs delivery tags from the allowlist ([thoughtful], [clears throat], [warmly], [reverent], [earnestly], [softly], [firmly], [gently], [calmly], [sighs], [short pause], [long pause]) — especially [reverent] before Arabic ayah/hadith. Use [short pause]/[long pause] liberally. UI strips them; Google strips them; eleven_v4 keeps them.',
+    'Spoken prosody: short clauses, audible energy, [short pause]/[long pause] between clauses and sections — NEVER em dashes (—), en dashes (–), or spaced hyphen asides (ElevenLabs reads them as “dashhhhh”); NEVER [whispering]/whisper* tags; never flat encyclopedia monologues, never SSML.',
     'Use a brief locator from the evidence when it matters. Keep citations and full quotations in the report rather than reciting a bibliography.',
     dossierLanguageInstruction(language),
     'Never invent citations absent from the synthesis. Never use generic placeholders like "awaiting live synthesis" or "opened sources only".',
@@ -1747,7 +1747,7 @@ async function generateRoundtableAfterSynthesis(
     ...fallback.map(turn=>`${turn.speaker}: ${turn.text}`),
     '',
     `Return JSON { "turns": [ { "speaker": "...", "text": "..." }, ... ] }. Follow Adversarial Debate Defense + Paradox → hardest critic objection (Feroz) → Turning Point (Arabic + Isnad) → Deeper Logic (Jam‘/Takhsis/Asbab) → PubMed Mind-Opening Climax. Prefer guest-to-guest handoffs; each turn cross-links the previous. Never invent a study. Never emit a committee roll-call that restates Agents 01–06 bullets or re-says section titles/headers.`,
-    'Every turn text MUST be written natively in the active UI language (keep Arabic quotes in Arabic). Warm broadcast punctuation (… / —) plus sparse allowlisted ElevenLabs delivery tags — no [SFX]/[MUSIC] or atmosphere prompts in speech.',
+    'Every turn text MUST be written natively in the active UI language (keep Arabic quotes in Arabic). Prefer [short pause]/[long pause] liberally plus allowlisted ElevenLabs delivery tags — no em/en dashes in speakable lines, no [whispering], no [SFX]/[MUSIC] or atmosphere prompts in speech.',
   ].join('\n');
 
   async function finalizeTurns(turns: RoundtableTurn[]): Promise<RoundtableTurn[]> {

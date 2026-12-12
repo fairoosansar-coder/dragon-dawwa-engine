@@ -85,10 +85,11 @@ describe('Roundtable Google Cloud TTS + parallel premix', () => {
     assert.match(premix, /offline-synth|skipping durable cache/);
     assert.match(pack, /roundtablePremixRef/);
     assert.match(pack, /Invalidate any previous episode|roundtablePremixRef\.current = null/);
-    // Card A is 100% Google Cloud TTS (male-only map).
+    // Card A: Google fallback map — female Presenter heading + male Narrator body.
     assert.match(bayan, /synthesizeBayanGoogleCloud|BAYAN_GOOGLE_VOICES/);
     assert.match(bayan, /assertMaleOnlyBayanVoice/);
     assert.match(bayan, /ta-IN-Wavenet-D|en-US-Chirp3-HD-Charon|si-LK-Standard-B/);
+    assert.match(bayan, /en-US-Chirp3-HD-Aoede|ta-IN-Wavenet-A/);
     // Chirp3 attempts must omit speakingRate/pitch so fallback EN voices are not rejected.
     assert.match(rtVoices, /Chirp3-HD rejects speakingRate\/pitch|buildGoogleAttempts/);
     assert.match(rtVoices, /RoundtableMixCancelledError/);

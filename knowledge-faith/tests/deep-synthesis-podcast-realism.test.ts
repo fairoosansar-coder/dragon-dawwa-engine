@@ -10,7 +10,10 @@ import {
   dossierLanguageInstruction,
 } from '../src/server/research/agentConfig.ts';
 import { citedRoundtableFromAgents } from '../src/server/sevenAgentService.ts';
-import { prepSpokenBroadcastProsody } from '../src/shared/research/bayanAudio.ts';
+import {
+  prepElevenLabsDeliverySpeech,
+  prepSpokenBroadcastProsody,
+} from '../src/shared/research/bayanAudio.ts';
 import { seekerSubQuestionOutline } from '../src/shared/research/questions.ts';
 import { speakableTurn, studioDirection } from '../src/shared/research/studioDialogue.ts';
 import { AGENT_REGISTRY, STUDIO_CAST_ORDER } from '../src/shared/agentRegistry.ts';
@@ -243,20 +246,26 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(imranReal.text, /chain Dr\. Tariq just opened|continuous/i);
   });
 
-  it('requires breath-pause / em-dash spoken prosody in studio direction + TTS prep', () => {
-    assert.match(studioDirection('en'), /\.\.\./);
-    assert.match(studioDirection('en'), /—/);
+  it('requires pause-tag spoken prosody (no em dashes) in studio direction + TTS prep', () => {
+    assert.match(studioDirection('en'), /short pause/);
+    assert.match(studioDirection('en'), /long pause/);
     assert.match(studioDirection('en'), /8-voice|Brother Feroz/);
-    assert.match(dossierLanguageInstruction('en'), /\.\.\.|—/);
-    assert.match(dossierLanguageInstruction('ta'), /8-Voice|breath pauses/);
-    assert.match(dossierLanguageInstruction('si'), /breath pauses/);
+    assert.match(dossierLanguageInstruction('en'), /short pause|long pause/);
+    assert.match(dossierLanguageInstruction('ta'), /8-Voice|short pause/);
+    assert.match(dossierLanguageInstruction('si'), /short pause|long pause/);
     const prepped = prepSpokenBroadcastProsody(
       'Wait a second - the ayah itself says trust... then act. [SFX: chime]',
     );
-    assert.match(prepped, /—/);
+    assert.equal(/[—–]/.test(prepped), false);
     assert.match(prepped, /\.\.\./);
     assert.doesNotMatch(prepped, /\[SFX/i);
-    // Breath ellipses must not inflate sentence count / reject merger.
+    const elPrepped = prepElevenLabsDeliverySpeech(
+      'Wait a second - the ayah itself says trust. Then we act.',
+      'host',
+    );
+    assert.match(elPrepped, /\[short pause\]/);
+    assert.equal(/[—–]/.test(elPrepped), false);
+    // Breath ellipses / pause tags must not inflate sentence count / reject merger.
     const withBreath =
       'Wait a second... the ayah itself says trust. Then we act with dignity. That is the takeaway.';
     assert.equal(speakableTurn(withBreath, 'en'), true);
