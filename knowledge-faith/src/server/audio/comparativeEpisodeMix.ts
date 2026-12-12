@@ -777,6 +777,7 @@ export async function mixComparativeEpisode(input: {
         const isClosingChoir =
           cue.type === 'music'
           && (cue.id.includes('seven:music:closing-hum') || cue.id.includes('bayan_climax'));
+        const isAura = cue.id.includes('arabic_revelation_aura');
         const playDur = isClosingChoir
           ? Math.min(cue.durationSec, Math.max(0.4, speechDuration - cue.delayMs / 1000))
           : cue.durationSec;
@@ -786,9 +787,24 @@ export async function mixComparativeEpisode(input: {
         const trimPrefix = isClosingChoir && playDur + 0.05 < cue.durationSec
           ? `atrim=0:${playDur.toFixed(3)},asetpts=PTS-STARTPTS,`
           : '';
-        filterParts.push(
-          `[${inputIdx}:a]${trimPrefix}volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs}[${label}]`,
-        );
+        // Duck non-aura beds/hook under Arabic (adelay keeps t on the episode timeline).
+        const shouldReverenceDuck =
+          !isAura
+          && (cue.type === 'music' || cue.id.includes('podcast_hook_pulse'));
+        const cueBedDb = 20 * Math.log10(Math.max(1e-6, cue.volume));
+        const cueVolExpr = shouldReverenceDuck
+          ? buildReverenceVolumeExpression(arabicWindows, cueBedDb, -48, 0.4, 0.5)
+          : cue.volume.toFixed(6);
+        // Fade dry cue, adelay onto the episode timeline, then reverence-duck by wall-clock t.
+        if (shouldReverenceDuck) {
+          filterParts.push(
+            `[${inputIdx}:a]${trimPrefix}afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs},volume='${cueVolExpr}':eval=frame[${label}]`,
+          );
+        } else {
+          filterParts.push(
+            `[${inputIdx}:a]${trimPrefix}volume=${cue.volume},afade=t=in:st=0:d=${fadeIn.toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${cue.delayMs}|${cue.delayMs}[${label}]`,
+          );
+        }
       }
       mixLabels.push(`[${label}]`);
     }

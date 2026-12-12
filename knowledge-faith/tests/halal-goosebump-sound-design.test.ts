@@ -68,6 +68,18 @@ describe('halal goosebump sound design', () => {
     assert.match(cleaned, /halal|vocal|duff/i);
   });
 
+  it('seamless loop stems skip baked edge fades', () => {
+    const loopSpec = HALAL_STEM_SPECS.find(s => s.id === 'bayan_vocal_pad_loop')!;
+    assert.equal(loopSpec.seamlessLoop, true);
+    const wav = Buffer.from(proceduralHalalStemWavBase64(loopSpec), 'base64');
+    // First/last PCM frames should not be near-silent (no 250ms edge fade).
+    const first = wav.readInt16LE(44);
+    const mid = wav.readInt16LE(44 + Math.floor((wav.length - 44) / 4) * 2);
+    const last = wav.readInt16LE(wav.length - 2);
+    assert.ok(Math.abs(mid) > 20);
+    assert.ok(Math.abs(first) > 5 || Math.abs(last) > 5);
+  });
+
   it('builds procedural stems with RIFF headers and distinct seeds', () => {
     const a = Buffer.from(
       proceduralHalalStemWavBase64({

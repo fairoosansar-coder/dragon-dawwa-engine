@@ -309,7 +309,10 @@ export function proceduralHalalStemWavBase64(
 
   for (let i = 0; i < samples; i++) {
     const t = i / sampleRate;
-    const fadeIn = Math.min(1, t / Math.min(0.25, duration * 0.12));
+    // Seamless loops must not bake edge fades — mixers afade the episode bed once.
+    const fadeIn = spec.seamlessLoop
+      ? 1
+      : Math.min(1, t / Math.min(0.25, duration * 0.12));
     const fadeOut = spec.seamlessLoop
       ? 1 // phase-closed loop — keep level; endpoints match via integer cycles
       : Math.min(1, (duration - t) / Math.min(0.35, duration * 0.2));
@@ -406,30 +409,37 @@ async function ensureHalalStemUncached(
   const metaFile = metaPath(id);
   const aborted = () => Boolean(options?.signal?.aborted);
 
-  if (!options?.forceRefresh && existsSync(file)) {
-    try {
-      const buf = readFileSync(file);
-      if (buf.length > 64) {
-        let mimeType = 'audio/mpeg';
-        try {
-          const meta = JSON.parse(readFileSync(metaFile, 'utf8')) as { mimeType?: string };
-          if (meta.mimeType) mimeType = meta.mimeType;
-        } catch {
-          mimeType = file.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg';
+  if (!options?.forceRefresh) {
+    const wavFile = file.replace(/\.mp3$/i, '.wav');
+    const wavMeta = metaFile.replace(/\.mp3\.meta\.json$/i, '.wav.meta.json');
+    const cachedPath = existsSync(file) ? file : existsSync(wavFile) ? wavFile : null;
+    if (cachedPath) {
+      try {
+        const buf = readFileSync(cachedPath);
+        if (buf.length > 64) {
+          const isWav = cachedPath.endsWith('.wav');
+          let mimeType = isWav ? 'audio/wav' : 'audio/mpeg';
+          const tryMeta = isWav ? wavMeta : metaFile;
+          try {
+            const meta = JSON.parse(readFileSync(tryMeta, 'utf8')) as { mimeType?: string };
+            if (meta.mimeType) mimeType = meta.mimeType;
+          } catch {
+            /* keep extension default */
+          }
+          return {
+            id,
+            fileName: isWav ? spec.fileName.replace(/\.mp3$/i, '.wav') : spec.fileName,
+            audioBase64: buf.toString('base64'),
+            mimeType,
+            durationSeconds: spec.durationSeconds,
+            cached: true,
+            engine: 'disk-cache',
+            absolutePath: cachedPath,
+          };
         }
-        return {
-          id,
-          fileName: spec.fileName,
-          audioBase64: buf.toString('base64'),
-          mimeType,
-          durationSeconds: spec.durationSeconds,
-          cached: true,
-          engine: 'disk-cache',
-          absolutePath: file,
-        };
+      } catch {
+        /* regenerate */
       }
-    } catch {
-      /* regenerate */
     }
   }
 

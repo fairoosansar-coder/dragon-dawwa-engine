@@ -614,9 +614,18 @@ export async function mixMeditativeBayanEpisode(input: {
       const playDur = Math.min(6, Math.max(0.5, totalDuration - climaxStart));
       const fadeOut = Math.min(OUTRO_FADE_SEC, Math.max(0.4, playDur * 0.4));
       const fadeOutStart = Math.max(0.5, playDur - fadeOut);
+      // Same absolute reverence duck as the bed — Arabic overlapping climax stays −48 dB.
+      const choirDb = BED_DB + 4.5;
+      const choirVolExpr = buildReverenceVolumeExpression(
+        arabicWindows,
+        choirDb,
+        -48,
+        0.4,
+        0.5,
+      );
       inputs.push('-i', climaxChoir.wav);
       filterParts.push(
-        `[${nextInput}:a]atrim=0:${playDur.toFixed(3)},asetpts=PTS-STARTPTS,volume=${dbToLinear(BED_DB + 4.5).toFixed(4)},afade=t=in:st=0:d=${Math.min(0.8, playDur * 0.2).toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${climaxDelayMs}|${climaxDelayMs}[climax]`,
+        `[${nextInput}:a]atrim=0:${playDur.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=${Math.min(0.8, playDur * 0.2).toFixed(2)},afade=t=out:st=${fadeOutStart.toFixed(2)}:d=${fadeOut.toFixed(2)},adelay=${climaxDelayMs}|${climaxDelayMs},volume='${choirVolExpr}':eval=frame[climax]`,
       );
       mixLabels.push('[climax]');
       nextInput += 1;
