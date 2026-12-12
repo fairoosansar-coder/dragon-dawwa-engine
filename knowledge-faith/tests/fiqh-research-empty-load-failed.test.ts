@@ -173,9 +173,11 @@ describe('Wiring — SSE heartbeats, network retry, Supporting sources, Agent 02
     assert.match(desk, /fetchWithNetworkRetry/);
     assert.match(desk, /\/stream/);
     assert.match(desk, /hardDeadlineMs/);
-    // Hung SSE socket: race reader.read() against remaining hard deadline (not only between reads).
-    assert.match(desk, /Promise\.race/);
-    assert.match(desk, /kind: 'deadline'/);
+    // Hung SSE socket: race reader.read() against idle/cancel (not only between reads).
+    assert.match(desk, /SSE_IDLE_MS/);
+    assert.match(desk, /kind: 'idle'/);
+    assert.match(desk, /kind: 'cancel'/);
+    assert.match(desk, /finalStatusReserved/);
     assert.match(desk, /clearSoftTimer|softTimer/);
     assert.match(desk, /Never auto-retry POST/);
     assert.match(desk, /Load failed|Connection interrupted/i);
