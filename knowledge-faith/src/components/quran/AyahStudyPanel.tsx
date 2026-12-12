@@ -91,11 +91,14 @@ export function AyahStudyPanel({
 
   const openArtPoster = () => {
     if (!verse) return;
+    const translation = verse.translation.trim();
+    // Wait for meaning — do not freeze an empty translation into the PNG share.
+    if (!translation) return;
     // Snapshot the ayah at open so navigation/reload cannot swap the open modal payload.
     setPosterPayload({
       citation: `${info.englishName} · ${info.number}:${ayah}`,
       arabic: verse.arabic,
-      translation: verse.translation,
+      translation,
       lang,
       shareTitle: `Surah ${info.englishName} ${info.number}:${ayah}`,
       filename: `open-passage-ayah-${info.number}-${ayah}.png`,
@@ -130,8 +133,9 @@ export function AyahStudyPanel({
             <button
               type="button"
               data-testid="ayah-study-share-art-poster-btn"
+              disabled={!verse.translation.trim()}
               onClick={openArtPoster}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#073C30] px-3 py-1 text-xs font-bold text-[#F9E7B9] shadow-2xs transition hover:bg-[#0A2E23]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#073C30] px-3 py-1 text-xs font-bold text-[#F9E7B9] shadow-2xs transition hover:bg-[#0A2E23] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
               <span>{t.menuShareArtPoster}</span>
