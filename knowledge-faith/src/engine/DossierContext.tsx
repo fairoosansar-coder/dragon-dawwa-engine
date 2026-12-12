@@ -451,6 +451,12 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     setReportOrigin('idle');
   }, []);
 
+  const pickArabicText = (value?: string | null): string => {
+    const text = (value || '').trim();
+    if (!text || !/[\u0600-\u06FF]/.test(text)) return '';
+    return text;
+  };
+
   const dossierPosterPayload: SharePosterPayload | null = useMemo(() => {
     // Only share a finished, language-matched report — never an in-flight or stale preset.
     if (!displayed) return null;
@@ -461,19 +467,27 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     const arabicFromQuery = query.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿]+/g)
       ?.sort((a, b) => b.length - a.length)[0]
       ?.trim() || '';
-    // Prefer the primary takhrij source Arabic for this report (first source), not the longest corroboration.
-    const primaryTakhrijArabic = report.agent_1_takhrij?.sources?.[0]?.exact_wording_arabic?.trim() || '';
-    const primaryVariationArabic = report.historical_variations_trend?.[0]?.exact_wording_arabic?.trim() || '';
-    const directAgent7Arabic =
+    const primarySource = report.agent_1_takhrij?.sources?.[0];
+    // Prefer dedicated Arabic fields, then exact_wording when it is actually Arabic matn.
+    const primaryTakhrijArabic =
+      pickArabicText(primarySource?.exact_wording_arabic) ||
+      pickArabicText(primarySource?.exact_wording);
+    const primaryVariationArabic = pickArabicText(report.historical_variations_trend?.[0]?.exact_wording_arabic);
+    const directAgent7Arabic = pickArabicText(
       report.agent_7_source_research?.retrieved_records?.find(
-        record => record.match_status === 'Direct Hadith Match' && typeof record.arabic === 'string' && record.arabic.trim(),
-      )?.arabic?.trim() || '';
+        record => record.match_status === 'Direct Hadith Match',
+      )?.arabic,
+    );
     const arabic = hasArabicScript
       ? (arabicFromQuery || query)
       : (primaryTakhrijArabic || primaryVariationArabic || directAgent7Arabic || '');
-    const translation = hasArabicScript
-      ? (report.agent_1_takhrij?.sources?.[0]?.exact_wording_english || query).slice(0, 420)
-      : query.slice(0, 420);
+    const nonArabicQuery = query.replace(/[\u0600-\u06FF\u064B-\u065F\u0670﴾﴿]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const sourceMeaning =
+      primarySource?.exact_wording_english?.trim() ||
+      (primarySource?.exact_wording && !/[\u0600-\u06FF]/.test(primarySource.exact_wording)
+        ? primarySource.exact_wording.trim()
+        : '');
+    const translation = (hasArabicScript ? (sourceMeaning || nonArabicQuery) : query).slice(0, 420);
     const usingPreset = isPresetMatn(preset, matn);
     return {
       citation: `Hadith Research · ${status}`,
@@ -486,9 +500,13 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     };
   }, [displayed, lang, matn, preset.id, preset.title]);
 
+  useEffect(() => {
+    if (!displayed && posterOpen) setPosterOpen(false);
+  }, [displayed, posterOpen]);
+
   const share = useCallback(async () => {
     if (!displayed) {
-      setShareOpen(true);
+      setError('Finish a research report before sharing a poster.');
       return;
     }
     setPosterOpen(true);

@@ -1505,25 +1505,19 @@ function IslamicSevenAgentResearchBoard({
   const researchPosterPayload: SharePosterPayload = (() => {
     const hadithAgent = dossier.agents.find(a => a.agentId === 'hadith_sunnah');
     const quranAgent = dossier.agents.find(a => a.agentId === 'quran_tafsir');
-    // Only use Arabic that belongs to this dossier; never a canned verse fallback.
-    const arabic = (hadithAgent?.arabicQuote || quranAgent?.arabicQuote || '').trim();
-    const pairedMeaning =
-      (hadithAgent?.arabicQuote
-        ? hadithAgent.summary || hadithAgent.detailedAnalysis || hadithAgent.executiveHeadline || ''
-        : '') ||
-      (quranAgent?.arabicQuote
-        ? quranAgent.summary || quranAgent.detailedAnalysis || quranAgent.executiveHeadline || ''
-        : '') ||
-      '';
-    const translation = (
-      pairedMeaning ||
-      dossier.executiveSummary ||
-      dossier.question ||
-      dossier.verdictHeadline ||
-      ''
-    ).slice(0, 420);
+    const quoteAgent = hadithAgent?.arabicQuote?.trim()
+      ? hadithAgent
+      : quranAgent?.arabicQuote?.trim()
+        ? quranAgent
+        : null;
+    // Only dossier-owned Arabic; never invent a verse. Do not treat agent findings as a literal translation.
+    const arabic = (quoteAgent?.arabicQuote || '').trim();
+    const citation = quoteAgent?.arabicReference?.trim()
+      ? `7-Agent Research · ${quoteAgent.arabicReference.trim()}`
+      : '7-Agent Research Desk';
+    const translation = (dossier.executiveSummary || dossier.question || dossier.verdictHeadline || '').slice(0, 420);
     return {
-      citation: '7-Agent Research Desk',
+      citation,
       subtitle: dossier.question.slice(0, 80),
       arabic,
       translation,
