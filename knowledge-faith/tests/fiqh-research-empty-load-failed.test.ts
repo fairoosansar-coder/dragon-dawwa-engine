@@ -52,6 +52,17 @@ describe('Fiqh canonical anchors — house fire + adhan', () => {
     assert.equal(matchFiqhCanonicalAnchors('How is zakat calculated on gold?'), null);
   });
 
+  it('does not match afterlife burn-in-hell prayer questions', () => {
+    assert.equal(
+      matchFiqhCanonicalAnchors('Will I burn in hell if I miss prayer?'),
+      null,
+    );
+    assert.equal(
+      matchFiqhCanonicalAnchors('Does missing salah mean hellfire forever?'),
+      null,
+    );
+  });
+
   it('builds EN/AR search seeds and evidence lines for empty keyword recovery', () => {
     const match = matchFiqhCanonicalAnchors(houseFireEn)!;
     const seeds = fiqhAnchorSearchQueries(match, 8);
@@ -124,11 +135,15 @@ describe('Wiring — SSE heartbeats, network retry, Supporting sources, Agent 02
   it('client uses fetchWithNetworkRetry and maps Load failed', () => {
     const api = readFileSync(path.join(root, 'src/lib/api.ts'), 'utf8');
     assert.match(api, /export async function fetchWithNetworkRetry/);
+    assert.match(api, /isIdempotentMethod/);
+    assert.match(api, /allowNonIdempotent/);
     assert.match(api, /load failed/i);
     assert.match(api, /Connection interrupted while research was still running/);
     const desk = readFileSync(path.join(root, 'src/views/ResearchDesk.tsx'), 'utf8');
     assert.match(desk, /fetchWithNetworkRetry/);
     assert.match(desk, /\/stream/);
+    assert.match(desk, /hardDeadlineMs/);
+    assert.match(desk, /Never auto-retry POST/);
     assert.match(desk, /Load failed|Connection interrupted/i);
   });
 

@@ -116,9 +116,16 @@ const HIFZ_AL_NAFS_EMERGENCY: FiqhCanonicalMatch = {
     'Classical Fiqh / Maqasid: Hifz al-Nafs and Darurah — preserve life first when a house is on fire even if the adhan calls; congregation admits excuses of fear/harm (A\'dhar Tark al-Jama\'ah). Ground in opened Q 2:195 / 4:29 and preferred Hadith anchors Bukhari 668 / Abi Dawud 551 when retrieved; never invent matn or grades.',
 };
 
-/** Emergency / fire / life-risk cues (Latin + common TA/SI/AR). */
-const EMERGENCY_RE =
-  /\b(?:fire|burning|burn(?:ing|ed)?|blaze|danger|emergency|necessity|darurah|darura|hifz\s*al[-\s]?nafs|save\s+life|lives?\s+first|house\s+on\s+fire|on\s+fire)\b|حريق|نار|تهلكة|ضرورة|حفظ\s*النفس|நெருப்பு|தீ\b|உயிர்|காப்பாற்று|அவசரம்|தருரா|ගින්න|ජීවිත|හදිසි|දරූරා/i;
+/**
+ * Literal worldly emergency / life-risk (not afterlife “burn in hell”).
+ * Prefer concrete scene words (house fire, drowning, collapse) over bare “burn”.
+ */
+const LITERAL_EMERGENCY_RE =
+  /\b(?:house\s+on\s+fire|on\s+fire|building\s+(?:on\s+)?fire|fire\s+in\s+(?:the\s+)?(?:house|home|building)|blaze|conflagration|drowning|earthquake|collapse|accident|ambulance|bleeding|heart\s+attack|emergency|danger(?:ous)?|life[-\s]?threat(?:ening)?|save\s+(?:a\s+|his\s+|her\s+|their\s+)?life|lives?\s+first|hifz\s*al[-\s]?nafs|darurah|darura)\b|حريق|تهلكة|ضرورة|حفظ\s*النفس|நெருப்பு|தீ\b|உயிர்\s*காப்பாற்று|அவசரம்|தருரா|ගින්න|ජීවිතය\s*රැක|හදිසි|දරූරා/i;
+
+/** Afterlife / eschatology fire — must NOT trigger house-fire Darurah expansion. */
+const AFTERLIFE_FIRE_RE =
+  /\b(?:hell|jahannam|hereafter|afterlife|akhira|akhirah|burn\s+in\s+hell|hellfire|fire\s+of\s+hell| brimstone)\b|جهنم|نار\s*جهنم|நரகம்|ஜஹன்னம்|නිරය/i;
 
 /** Prayer / adhan / mosque / congregation cues. */
 const PRAYER_CALL_RE =
@@ -134,16 +141,19 @@ function normalizeQuestion(question: string): string {
 
 /**
  * Detect Fiqh scenarios that need canonical Maqasid / Darurah anchors before retrieval.
- * House-on-fire + adhan is the primary live failure case; broader emergency-vs-prayer also matches.
+ * House-on-fire + adhan is the primary live failure case. Requires a *literal* emergency —
+ * eschatological “burn in hell if I miss prayer” must not match.
  */
 export function matchFiqhCanonicalAnchors(question: string): FiqhCanonicalMatch | null {
   const q = normalizeQuestion(question);
   if (q.length < 8) return null;
-  const emergency = EMERGENCY_RE.test(q);
+  if (AFTERLIFE_FIRE_RE.test(q) && !LITERAL_EMERGENCY_RE.test(q)) return null;
+  const emergency = LITERAL_EMERGENCY_RE.test(q);
+  if (!emergency) return null;
   const prayer = PRAYER_CALL_RE.test(q);
   const priority = PRIORITY_RE.test(q);
-  if (emergency && (prayer || priority)) return HIFZ_AL_NAFS_EMERGENCY;
-  if (emergency && /\b(?:muslim|islam|fiqh|shariah|sharia)\b|முஸ்லிம்|ඉස්ලාම්/i.test(q)) {
+  if (prayer || priority) return HIFZ_AL_NAFS_EMERGENCY;
+  if (/\b(?:muslim|islam|fiqh|shariah|sharia|adhan|mosque)\b|முஸ்லிம்|ඉස්ලාම්|அதான்|பள்ளிவாசல்/i.test(q)) {
     return HIFZ_AL_NAFS_EMERGENCY;
   }
   return null;

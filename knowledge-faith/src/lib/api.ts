@@ -45,16 +45,30 @@ async function sleep(ms: number): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function requestMethod(init?: RequestInit): string {
+  return String(init?.method ?? 'GET').toUpperCase();
+}
+
+/** Safe to auto-retry on transport blips — never POST/PUT/PATCH/DELETE (duplicate side effects). */
+function isIdempotentMethod(method: string): boolean {
+  return method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+}
+
 /**
  * fetch with a single backoff retry on transient network failures (mobile LTE ~30s drops).
+ * Retries only idempotent methods by default (GET/HEAD/OPTIONS) so a lost POST response
+ * cannot spawn a second paid research job. Pass `allowNonIdempotent: true` only when the
+ * caller enforces its own idempotency key / dedupe.
  * Does not retry HTTP 4xx/5xx bodies — only transport failures before a response.
  */
 export async function fetchWithNetworkRetry(
   url: string,
   init?: RequestInit,
-  opts?: { retries?: number; backoffMs?: number },
+  opts?: { retries?: number; backoffMs?: number; allowNonIdempotent?: boolean },
 ): Promise<Response> {
-  const retries = opts?.retries ?? 1;
+  const method = requestMethod(init);
+  const canRetry = opts?.allowNonIdempotent === true || isIdempotentMethod(method);
+  const retries = canRetry ? (opts?.retries ?? 1) : 0;
   const backoffMs = opts?.backoffMs ?? 800;
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt += 1) {
@@ -77,6 +91,7 @@ export async function fetchWithNetworkRetry(
 async function fetchJson<T>(url: string, init: RequestInit, retried = false): Promise<T> {
   let res: Response;
   try {
+    // Auth heal may re-enter with retried=true (0 network retries). Otherwise GET-only transport retry.
     res = await fetchWithNetworkRetry(url, init, { retries: retried ? 0 : 1, backoffMs: 700 });
   } catch (err) {
     if (isTransientNetworkError(err)) {

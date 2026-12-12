@@ -777,22 +777,18 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     sevenAgentAsyncAbortRef.current = controller;
     try {
       // Do not abort the create POST — Cancel must still learn the server jobId to stop synthesis.
-      // Single network retry/backoff kills transient WebKit "Load failed" on LTE.
-      const res = await fetchWithNetworkRetry(
-        '/api/research/seven-agents',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            question: trimmed,
-            lang: researchLang,
-            jobId: opts?.researchJobId ?? jobParam ?? null,
-            async: true,
-          }),
-        },
-        { retries: 1, backoffMs: 700 },
-      );
+      // Never auto-retry POST: a lost response can already have started a paid job (Codex P2).
+      const res = await fetch('/api/research/seven-agents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          question: trimmed,
+          lang: researchLang,
+          jobId: opts?.researchJobId ?? jobParam ?? null,
+          async: true,
+        }),
+      });
       const body = (await res.json()) as {
         jobId?: string;
         asyncStage?: SevenAgentAsyncStage;
@@ -820,6 +816,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
 
       let polls = 0;
       let sseReachedTerminal = false;
+      // Wall-clock deadlines match the poll path (soft ~3 min / hard ~6 min at 2s cadence).
+      const softDeadlineMs = SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS * SEVEN_AGENT_ASYNC_POLL_MS;
+      const hardDeadlineMs = SEVEN_AGENT_ASYNC_MAX_POLLS * SEVEN_AGENT_ASYNC_POLL_MS;
+      const waitStartedAt = performance.now();
+      let softNoticeShown = false;
 
       // Prefer SSE with heartbeats (mobile LTE ~30s idle). Fall back to 2s poll + network retry.
       try {
@@ -838,6 +839,17 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
               cancelServerAsyncJob(asyncJobId);
               try { await reader.cancel(); } catch { /* ignore */ }
               return;
+            }
+            const elapsed = performance.now() - waitStartedAt;
+            if (elapsed >= hardDeadlineMs) {
+              try { await reader.cancel(); } catch { /* ignore */ }
+              break;
+            }
+            if (!softNoticeShown && elapsed >= softDeadlineMs && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) {
+              softNoticeShown = true;
+              setError(
+                `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
+              );
             }
             const { done, value } = await reader.read();
             if (done) break;
@@ -876,14 +888,6 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                 setInstantDossier(polled.dossier);
               }
               polls += 1;
-              if (
-                polls >= SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS
-                && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage)
-              ) {
-                setError(
-                  `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
-                );
-              }
               if (eventName === 'error') {
                 throw new Error(polled.error || 'Islamic Deep Research stream failed');
               }
@@ -934,7 +938,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         // Stream dropped mid-flight — resume with poll + network retry.
       }
 
-      while (!sseReachedTerminal && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage) && polls < SEVEN_AGENT_ASYNC_MAX_POLLS) {
+      while (
+        !sseReachedTerminal
+        && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage)
+        && (performance.now() - waitStartedAt) < hardDeadlineMs
+        && polls < SEVEN_AGENT_ASYNC_MAX_POLLS
+      ) {
         if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
           cancelServerAsyncJob(asyncJobId);
           return;
@@ -975,9 +984,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         polls += 1;
         // Soft notice only — keep polling through Anthropic→Gemini failover + Stage-2 roundtable.
         if (
-          polls === SEVEN_AGENT_ASYNC_SOFT_MESSAGE_POLLS
+          !softNoticeShown
+          && (performance.now() - waitStartedAt) >= softDeadlineMs
           && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage)
         ) {
+          softNoticeShown = true;
           setError(
             `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
           );
