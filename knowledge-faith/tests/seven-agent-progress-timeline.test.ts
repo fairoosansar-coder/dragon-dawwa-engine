@@ -7,6 +7,7 @@ import {
   agentTimelineCardIconKind,
   asymptoticProgressPercent,
   formatElapsedClock,
+  resolveActiveStageIndex,
 } from '../src/components/research/SevenAgentCountdownCard.tsx';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,5 +75,23 @@ describe('seven-agent real-time progress timeline', () => {
       countdown,
       /iconKind === 'check' \?[\s\S]*?agent-timeline-complete-check[\s\S]*?iconKind === 'spinner' \?[\s\S]*?AudioLoadingSpinner/,
     );
+  });
+
+  it('keeps Stage 7 when every phase is completed but the job is still running', () => {
+    const allCompleted = Array.from({ length: 7 }, () => ({ status: 'completed' as const }));
+    assert.equal(resolveActiveStageIndex(allCompleted, false), 6);
+    assert.equal(resolveActiveStageIndex(allCompleted, true), 6);
+
+    const midRun = [
+      { status: 'completed' as const },
+      { status: 'completed' as const },
+      { status: 'holding' as const },
+      { status: 'active' as const },
+      { status: 'pending' as const },
+      { status: 'pending' as const },
+      { status: 'pending' as const },
+    ];
+    assert.equal(resolveActiveStageIndex(midRun, false), 3);
+    assert.match(countdown, /resolveActiveStageIndex/);
   });
 });

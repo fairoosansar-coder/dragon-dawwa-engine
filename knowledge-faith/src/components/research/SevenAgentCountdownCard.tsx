@@ -424,6 +424,24 @@ export function agentTimelineCardIconKind(
   return 'role';
 }
 
+/** Prefer the latest live card; if every phase is done but the job is not, keep the latest completed stage. */
+export function resolveActiveStageIndex(
+  timeline: ReadonlyArray<Pick<AgentTimelineState, 'status'>>,
+  complete: boolean,
+): number {
+  if (complete) return Math.max(0, timeline.length - 1);
+  let latestLive = -1;
+  let latestCompleted = -1;
+  for (let i = 0; i < timeline.length; i += 1) {
+    const status = timeline[i]?.status;
+    if (status === 'active' || status === 'holding') latestLive = i;
+    else if (status === 'completed') latestCompleted = i;
+  }
+  if (latestLive >= 0) return latestLive;
+  if (latestCompleted >= 0) return latestCompleted;
+  return 0;
+}
+
 function resolveBannerStage(
   elapsedSeconds: number,
   backendStep: string | null | undefined,
@@ -557,15 +575,7 @@ export function useResearchCountdown(
 
   // Proportional stage index from the staggered timeline (prefer the latest active/holding card).
   const timeline = buildAgentTimeline(elapsedSeconds, complete, 'en');
-  let activeStageIndex = 0;
-  if (complete) {
-    activeStageIndex = 6;
-  } else {
-    for (let i = 0; i < timeline.length; i += 1) {
-      const status = timeline[i]?.status;
-      if (status === 'active' || status === 'holding') activeStageIndex = i;
-    }
-  }
+  const activeStageIndex = resolveActiveStageIndex(timeline, complete);
 
   return {
     /** @deprecated Prefer elapsedSeconds / elapsedLabel — remaining countdown was the freeze bug. */
