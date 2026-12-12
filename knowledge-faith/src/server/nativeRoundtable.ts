@@ -70,6 +70,7 @@ function systemPrompt(lang: Lang): string {
     'Keep the same speakers/order; deepen craft inside each beat into a REAL conversation — agents must cross-link replies/questions to the prior turn; never separate TTS readings of headings + monologues; never re-say role titles/headers.',
     ADVERSARIAL_DEBATE_DEFENSE,
     LOGICAL_DISCOVERY_ARC,
+    'NAMED NATURAL HANDOFFS: every turn after the first must name the prior speaker and react to one concrete word/doubt/citation they said; prefer guest↔guest handoffs + Host interruptions; after Arabic, the next vernacular turn reacts to the revelation before expanding.',
     'UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — spoken craft MUST follow the Logical Discovery Arc + Adversarial Debate Defense above.',
     'Keep documentary craft: natural banter, Brother Feroz voicing the hardest critic objection, sharp pushback between any of the 7 named specialists, real-life examples — warm spoken cadence with [short pause]/[long pause] liberally, never stiff lecture paragraphs or flat encyclopedia tone.',
     'NEVER put [SFX], [MUSIC], [PAUSE], [CUE], stage directions, or atmosphere instructions in spoken text — those stay separate metadata. NEVER use [whispering]/whisper* tags. NEVER write em dashes (—), en dashes (–), or spaced hyphen asides in speakable lines.',

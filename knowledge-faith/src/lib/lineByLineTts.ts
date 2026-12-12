@@ -16,6 +16,32 @@ import {
   type HadithTtsResponse,
   type HadithVoiceProfileId,
 } from '../shared/hadithVoices.ts';
+import {
+  detectTtsLangKind,
+  fractionsFromCharacterAlignment,
+  groupSegmentsIntoBatches,
+  TTS_BATCH_SOFT_MAX_CHARS,
+  type SpeechBatch,
+} from '../shared/research/ttsBatching.ts';
+
+export {
+  groupSegmentsIntoBatches,
+  detectTtsLangKind,
+  TTS_BATCH_MIN_SENTENCES,
+  TTS_BATCH_MAX_SENTENCES,
+  TTS_BATCH_SOFT_MAX_CHARS,
+  TURN_GAP_SAME_SPEAKER_MS,
+  TURN_GAP_SPEAKER_CHANGE_MS,
+  TURN_GAP_AFTER_QURAN_MS,
+  resolveTurnGapMs,
+  computeProportionalEndFractions,
+  fractionsFromCharacterAlignment,
+} from '../shared/research/ttsBatching.ts';
+export type {
+  BatchableSegment,
+  SpeechBatch,
+  TtsLangKind,
+} from '../shared/research/ttsBatching.ts';
 
 /** Soft target for one TTS request; keep under API / client caps. */
 export const SPEECH_LINE_SOFT_MAX = 220;
@@ -23,6 +49,8 @@ export const SPEECH_LINE_SOFT_MAX = 220;
 export const SPEECH_LINE_HARD_MAX = 240;
 /** Client fetch safety ceiling — must match server `text(..., 3000)` on `/api/tts/hadith`. */
 export const TTS_FETCH_CHAR_LIMIT = 3000;
+/** Batched TTS block budget (3–4 sentences) — still under TTS_FETCH_CHAR_LIMIT. */
+export const TTS_BATCH_FETCH_SOFT_MAX = TTS_BATCH_SOFT_MAX_CHARS;
 
 /**
  * Force-wrap oversized chunks that lack sentence/clause punctuation (common in long ta/si prose).
@@ -187,6 +215,10 @@ export function resolveSpeechStartChunkIndex(
 
 export interface LineByLineSessionState {
   sessionId: string | null;
+  /**
+   * TTS batch texts (3–4 sentences joined). Teleprompter line perception uses
+   * `batchMembers` + proportional / timestamp fractions — not one full-page synth.
+   */
   lines: string[];
   /** Parallel speaker labels for multi-voice roundtables; null = use session voiceProfile. */
   lineSpeakers: Array<string | null>;
@@ -197,6 +229,12 @@ export interface LineByLineSessionState {
   lineSourceIndices: number[];
   /** First speech-chunk index for each original caller item (−1 if empty). */
   sourceStartLineIndices: number[];
+  /** Member sentences inside each TTS batch (teleprompter highlights). */
+  batchMembers: string[][];
+  /** Source index per member sentence (parallel to batchMembers). */
+  batchMemberSourceIndices: number[][];
+  /** End fractions [0..1] per member inside each batch (timestamps or proportional). */
+  batchEndFractions: number[][];
   /** Speech-chunk index currently loading/playing. */
   currentIndex: number;
   status: 'idle' | 'loading' | 'playing' | 'paused';
@@ -238,14 +276,13 @@ async function defaultFetchLineAudio(
   speed: HadithPlaybackSpeed,
   speaker?: string | null,
 ): Promise<string | null> {
-  // Lines should already be ≤ SPEECH_LINE_HARD_MAX via split/expand; never silently
-  // truncate below the server limit (was 800 — that cut long Roundtable turns mid-sentence).
+  // Batches are ≤ TTS_BATCH_SOFT_MAX_CHARS; never silently truncate under the server 3000 cap.
   const clean = lineText.trim().slice(0, TTS_FETCH_CHAR_LIMIT);
   if (!clean) return null;
   const speakerKey = speaker?.trim() || '';
   const key = speakerKey
-    ? `speaker:${speakerKey}|${lang}|${speed}|${clean}`
-    : `${voiceProfile}|${lang}|${speed}|${clean}`;
+    ? `speaker:${speakerKey}|${lang}|${speed}|ts|${clean}`
+    : `${voiceProfile}|${lang}|${speed}|ts|${clean}`;
   const cached = audioUrlMemoryCache.get(key);
   if (cached) return cached;
 
@@ -266,6 +303,8 @@ async function defaultFetchLineAudio(
         lang,
         voiceProfile,
         speed,
+        // Prefer ElevenLabs with-timestamps so teleprompter can highlight member lines.
+        withTimestamps: true,
         // Card A/B / 7-agent Listen: registry eleven_v4 (same cast as studio-mix).
         // Comparative desks still resolve via server comparative cast → multilingual_v2 fallback chain.
         modelId: ELEVENLABS_STUDIO_MODEL_ID,
@@ -285,11 +324,36 @@ async function defaultFetchLineAudio(
     if (!payload?.audioBase64) return null;
     const url = base64ToObjectUrl(payload.audioBase64, payload.mimeType || 'audio/mpeg');
     audioUrlMemoryCache.set(key, url);
+    // Stash optional alignment fractions keyed by URL for the controller.
+    let fractions = Array.isArray(payload.lineEndFractions)
+      ? payload.lineEndFractions.filter((n): n is number => typeof n === 'number')
+      : null;
+    if ((!fractions || !fractions.length) && payload.alignment?.characters?.length) {
+      // Deferred: controller maps alignment → member fractions when batch members are known.
+      alignmentRawMemoryCache.set(url, {
+        characters: payload.alignment.characters,
+        characterStartTimesSeconds: payload.alignment.character_start_times_seconds,
+        characterEndTimesSeconds: payload.alignment.character_end_times_seconds,
+      });
+    } else if (fractions && fractions.length) {
+      alignmentFractionMemoryCache.set(url, fractions);
+    }
     return url;
   } catch {
     return null;
   }
 }
+
+/** Optional EL with-timestamps → member end fractions, keyed by object URL. */
+const alignmentFractionMemoryCache = new Map<string, number[]>();
+const alignmentRawMemoryCache = new Map<
+  string,
+  {
+    characters: string[];
+    characterStartTimesSeconds: number[];
+    characterEndTimesSeconds: number[];
+  }
+>();
 
 async function defaultPlayAudioLine(
   audioId: string,
@@ -303,11 +367,10 @@ async function defaultPlayAudioLine(
 
 /**
  * Pure state machine controller for Line-by-Line Sequential Prefetch TTS:
- * - When starting at line `i` (default 0):
- *   1. Requests TTS ONLY for line `i`.
- *   2. Starts playing line `i`.
- *   3. As soon as line `i` starts playing (`onStarted`), triggers background prefetch for line `i + 1` ONLY and waits until line `i` completes (`onEnded`).
- *   4. When line `i` completes (`onEnded`), immediately plays the prefetched line `i + 1` (which in turn prefetches `i + 2`), continuing until all lines finish.
+ * - Sentences are grouped into 3–4 sentence batches (same speaker / lang) via
+ *   `groupSegmentsIntoBatches`; Arabic ar-XA enter/exit forces a batch boundary.
+ * - When Batch `N` plays: prefetch synthesize `N+1` and `N+2` (rolling lookahead).
+ * - Teleprompter keeps line perception via member timestamps / proportional offsets.
  */
 export class LineByLineTtsController {
   private state: LineByLineSessionState = {
@@ -316,6 +379,9 @@ export class LineByLineTtsController {
     lineSpeakers: [],
     lineSourceIndices: [],
     sourceStartLineIndices: [],
+    batchMembers: [],
+    batchMemberSourceIndices: [],
+    batchEndFractions: [],
     currentIndex: -1,
     status: 'idle',
     lang: 'en',
@@ -324,6 +390,16 @@ export class LineByLineTtsController {
     prefetchedIndices: [],
     requestedIndices: [],
   };
+
+  /** Prefetch the next two batches while `index` is playing (zero dead-air). */
+  private prefetchLookahead(index: number, token: number): void {
+    if (index + 1 < this.state.lines.length) {
+      void this.ensureLineFetch(index + 1, token);
+    }
+    if (index + 2 < this.state.lines.length) {
+      void this.ensureLineFetch(index + 2, token);
+    }
+  }
 
   private runToken = 0;
   private prefetchPromises = new Map<number, Promise<string | null>>();
@@ -439,27 +515,54 @@ export class LineByLineTtsController {
     if (rawItems.length === 0) return;
 
     const expanded = expandSpeakerTurnsToSpeechLines(rawItems);
-    const lines = expanded.lines;
-    if (lines.length === 0) return;
+    if (expanded.lines.length === 0) return;
+
+    // Rolling 3–4 sentence batches (same speaker/lang); split on speaker or ar-XA enter/exit.
+    const batches: SpeechBatch[] = groupSegmentsIntoBatches(
+      expanded.lines.map((text, i) => ({
+        text,
+        speaker: expanded.lineSpeakers[i],
+        langKind: detectTtsLangKind(text),
+        sourceIndex: expanded.lineTurnIndices[i] ?? i,
+      })),
+    );
+    if (!batches.length) return;
+
+    const lines = batches.map(b => b.text);
+    const lineSpeakers = batches.map(b => b.speaker);
+    const lineSourceIndices = batches.map(b => b.sourceIndex);
+    const batchMembers = batches.map(b => b.memberTexts);
+    const batchMemberSourceIndices = batches.map(b => b.memberSourceIndices);
+    const batchEndFractions = batches.map(b => b.proportionalEndFractions);
+
+    // Map original turn start → first batch whose sourceIndex matches that turn.
+    const sourceStartLineIndices = expanded.turnStartLineIndices.map(chunkStart => {
+      if (chunkStart < 0) return -1;
+      const src = expanded.lineTurnIndices[chunkStart];
+      if (typeof src !== 'number') return -1;
+      const batchIdx = lineSourceIndices.findIndex(s => s === src);
+      return batchIdx >= 0 ? batchIdx : -1;
+    });
 
     const token = ++this.runToken;
     this.prefetchPromises.clear();
     this.resolvedUrls.clear();
 
-    // Map caller's startIndex (pre-expand turn/line) onto the first speakable chunk.
-    // Never fall back to using the source index as a flattened chunk index.
+    // Map caller's startIndex (pre-expand turn/line) onto the first speakable batch.
     const startIndex = resolveSpeechStartChunkIndex(
-      expanded.turnStartLineIndices,
+      sourceStartLineIndices,
       input.startIndex ?? 0,
       lines.length,
     );
-    const lineSpeakers = expanded.lineSpeakers;
     this.emit({
       sessionId: input.sessionId,
       lines,
       lineSpeakers,
-      lineSourceIndices: expanded.lineTurnIndices,
-      sourceStartLineIndices: expanded.turnStartLineIndices,
+      lineSourceIndices,
+      sourceStartLineIndices,
+      batchMembers,
+      batchMemberSourceIndices,
+      batchEndFractions,
       currentIndex: startIndex,
       status: 'loading',
       lang: input.lang,
@@ -489,6 +592,9 @@ export class LineByLineTtsController {
         lineSpeakers: [],
         lineSourceIndices: [],
         sourceStartLineIndices: [],
+        batchMembers: [],
+        batchMemberSourceIndices: [],
+        batchEndFractions: [],
         prefetchedIndices: [],
         requestedIndices: [],
       });
@@ -501,12 +607,12 @@ export class LineByLineTtsController {
       status: 'loading',
     });
 
-    // Step 1: Load ONLY the current line `index` (if not already prefetched)
+    // Step 1: Load ONLY the current batch `index` (if not already prefetched)
     const src = await this.ensureLineFetch(index, token);
     if (token !== this.runToken) return;
 
     if (!src) {
-      // Fallback to browser SpeechSynthesis for this line if audio URL is unavailable.
+      // Fallback to browser SpeechSynthesis for this batch if audio URL is unavailable.
       // Settle shared HTMLAudio first — ended-handoff leaves it on `loading`, and
       // useLineByLineTts treats playing+loading as loading (mini-player / 12s watchdog).
       // Track speechFallbackActive so pause()/stop() cancel the utterance and bump
@@ -527,10 +633,8 @@ export class LineByLineTtsController {
           u.rate = this.state.speed;
           this.speechFallbackActive = true;
           this.emit({ currentIndex: index, status: 'playing' });
-          // Prefetch next line `index + 1` as soon as current line starts reading
-          if (index + 1 < this.state.lines.length) {
-            void this.ensureLineFetch(index + 1, token);
-          }
+          // Rolling lookahead: prefetch N+1 and N+2 as soon as batch N starts.
+          this.prefetchLookahead(index, token);
           u.onend = () => {
             if (token !== this.runToken) return;
             this.speechFallbackActive = false;
@@ -548,7 +652,7 @@ export class LineByLineTtsController {
           /* continue */
         }
       }
-      // No audio for this line — settle shared transport and end the session.
+      // No audio for this batch — settle shared transport and end the session.
       this.deps.stopCurrent();
       this.emit({
         status: 'idle',
@@ -558,16 +662,38 @@ export class LineByLineTtsController {
         lineSpeakers: [],
         lineSourceIndices: [],
         sourceStartLineIndices: [],
+        batchMembers: [],
+        batchMemberSourceIndices: [],
+        batchEndFractions: [],
         prefetchedIndices: [],
         requestedIndices: [],
       });
       return;
     }
 
+    // Prefer EL with-timestamps fractions when the fetch stashed them for this URL.
+    const members = this.state.batchMembers[index] ?? [];
+    let aligned = alignmentFractionMemoryCache.get(src);
+    if ((!aligned || aligned.length !== members.length) && members.length) {
+      const raw = alignmentRawMemoryCache.get(src);
+      if (raw) {
+        const mapped = fractionsFromCharacterAlignment(this.state.lines[index] || '', members, raw);
+        if (mapped && mapped.length === members.length) {
+          aligned = mapped;
+          alignmentFractionMemoryCache.set(src, mapped);
+        }
+      }
+    }
+    if (aligned && aligned.length === members.length) {
+      const nextFractions = this.state.batchEndFractions.slice();
+      nextFractions[index] = aligned;
+      this.emit({ batchEndFractions: nextFractions });
+    }
+
     this.speechFallbackActive = false;
     const audioId = `line-tts:${this.state.sessionId}:${index}`;
 
-    // Step 2: Start playing line `index`. Inside `onStarted`, prefetch ONLY line `index + 1` and wait until `onEnded`.
+    // Step 2: Play batch N; onStarted prefetches N+1 and N+2 (zero dead-air).
     await this.deps.playAudioLine(
       audioId,
       src,
@@ -577,9 +703,7 @@ export class LineByLineTtsController {
           currentIndex: index,
           status: 'playing',
         });
-        if (index + 1 < this.state.lines.length) {
-          void this.ensureLineFetch(index + 1, token);
-        }
+        this.prefetchLookahead(index, token);
       },
       () => {
         if (token !== this.runToken) return;
@@ -621,9 +745,9 @@ export class LineByLineTtsController {
       prefetchedIndices: this.state.prefetchedIndices.filter(i => i <= keep),
       requestedIndices: this.state.requestedIndices.filter(i => i <= keep),
     });
-    // Prefetch the immediate next line at the new rate while current finishes.
-    if (keep >= 0 && keep + 1 < this.state.lines.length) {
-      void this.ensureLineFetch(keep + 1, this.runToken);
+    // Prefetch the next two batches at the new rate while current finishes.
+    if (keep >= 0) {
+      this.prefetchLookahead(keep, this.runToken);
     }
   }
 
@@ -669,6 +793,9 @@ export class LineByLineTtsController {
       lineSpeakers: [],
       lineSourceIndices: [],
       sourceStartLineIndices: [],
+      batchMembers: [],
+      batchMemberSourceIndices: [],
+      batchEndFractions: [],
       currentIndex: -1,
       status: 'idle',
       prefetchedIndices: [],
@@ -710,6 +837,47 @@ export function useLineByLineTts(sessionPrefix?: string) {
       ? (snapshot.lineSourceIndices[snapshot.currentIndex] ?? -1)
       : -1;
 
+  // Line perception inside the playing batch (timestamps or proportional offsets).
+  const members =
+    isMatchingSession && snapshot.currentIndex >= 0
+      ? snapshot.batchMembers[snapshot.currentIndex] ?? []
+      : [];
+  const fractions =
+    isMatchingSession && snapshot.currentIndex >= 0
+      ? snapshot.batchEndFractions[snapshot.currentIndex] ?? []
+      : [];
+  const memberSources =
+    isMatchingSession && snapshot.currentIndex >= 0
+      ? snapshot.batchMemberSourceIndices[snapshot.currentIndex] ?? []
+      : [];
+  let memberIndex = 0;
+  if (members.length > 1 && audio.duration > 0 && fractions.length === members.length) {
+    const progress = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+    memberIndex = fractions.findIndex(f => progress <= f);
+    if (memberIndex < 0) memberIndex = members.length - 1;
+  }
+  const currentMemberText =
+    isMatchingSession && members.length
+      ? members[memberIndex] ?? snapshot.lines[snapshot.currentIndex] ?? null
+      : isMatchingSession && snapshot.currentIndex >= 0
+        ? snapshot.lines[snapshot.currentIndex] ?? null
+        : null;
+  const memberSourceIndex =
+    memberSources[memberIndex] ?? currentSourceIndex;
+
+  // Global member-line count for teleprompter "Line X of Y" perception.
+  const totalMemberLines = isMatchingSession
+    ? snapshot.batchMembers.reduce((n, m) => n + (m?.length || 0), 0)
+    : 0;
+  let globalMemberIndex = -1;
+  if (isMatchingSession && snapshot.currentIndex >= 0) {
+    let acc = 0;
+    for (let i = 0; i < snapshot.currentIndex; i++) {
+      acc += snapshot.batchMembers[i]?.length || 0;
+    }
+    globalMemberIndex = acc + memberIndex;
+  }
+
   return {
     ...snapshot,
     active: isMatchingSession && snapshot.status !== 'idle',
@@ -719,15 +887,27 @@ export function useLineByLineTts(sessionPrefix?: string) {
     isLoadingSession,
     isPlayingSession,
     /** Original caller item (paragraph / lesson / turn) for the active speech chunk. */
-    currentSourceIndex,
-    currentLineText:
+    currentSourceIndex: memberSourceIndex >= 0 ? memberSourceIndex : currentSourceIndex,
+    /** Active member sentence inside the current TTS batch (line perception). */
+    currentLineText: currentMemberText,
+    /** Full batch text currently synthesizing / playing. */
+    currentBatchText:
       isMatchingSession && snapshot.currentIndex >= 0
         ? snapshot.lines[snapshot.currentIndex] ?? null
         : null,
+    currentMemberIndex: isMatchingSession ? memberIndex : -1,
+    globalMemberIndex,
+    totalMemberLines,
     nextLineReady:
       isMatchingSession &&
       snapshot.currentIndex >= 0 &&
       snapshot.prefetchedIndices.includes(snapshot.currentIndex + 1),
+    nextBatchReady:
+      isMatchingSession &&
+      snapshot.currentIndex >= 0 &&
+      snapshot.prefetchedIndices.includes(snapshot.currentIndex + 1) &&
+      (snapshot.currentIndex + 2 >= snapshot.lines.length
+        || snapshot.prefetchedIndices.includes(snapshot.currentIndex + 2)),
     start: (opts: Parameters<LineByLineTtsController['startSession']>[0]) =>
       sharedLineTts.startSession(opts),
     pause: () => sharedLineTts.pause(),

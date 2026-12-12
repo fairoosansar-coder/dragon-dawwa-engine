@@ -86,6 +86,12 @@ export function resolveHadithVoiceProfile(id?: string | null): HadithVoiceProfil
   );
 }
 
+export interface HadithTtsAlignment {
+  characters: string[];
+  character_start_times_seconds: number[];
+  character_end_times_seconds: number[];
+}
+
 export interface HadithTtsResponse {
   audioBase64: string;
   mimeType: string;
@@ -95,6 +101,10 @@ export interface HadithTtsResponse {
   engine: 'elevenlabs-v4' | 'elevenlabs' | 'gemini-tts' | 'neural-stream';
   lang: HadithSpeechLang;
   cached: boolean;
+  /** ElevenLabs with-timestamps character alignment (teleprompter line sync). */
+  alignment?: HadithTtsAlignment | null;
+  /** Optional precomputed member-line end fractions [0..1] when batching. */
+  lineEndFractions?: number[] | null;
 }
 
 export interface HadithTtsStatusResponse {

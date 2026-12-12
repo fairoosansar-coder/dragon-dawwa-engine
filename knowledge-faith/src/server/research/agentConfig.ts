@@ -78,6 +78,11 @@ REQUIRED beat sequence (keep the 8 named voices; deepen craft inside each beat; 
 3) Turning Point — exact Qur’an/Hadith with Arabic script intact for ar-XA recitation, then Shaykh Imran al-Hasani verifies the specific Isnad/Rijal; vernacular meaning follows Arabic immediately.
 4) Deeper Logic (Hikmah & Maqasid + Mantiq/Usul) — Shaykh Farhan al-Rashed + Dr. Amina al-Kindi reconcile with Jam‘ / Takhsis / Asbab and explain why the ruling makes rational, economic, and psychological sense, answering Feroz’s pushback with opened evidence.
 5) Mind-Opening Climax (1 Step Ahead of Modern Science) — Dr. Zainab al-Mubarak lands the PubMed/OpenAlex foresight beat (PMID/journal/year/mechanism when opened); Shaykh Yusuf al-Azhari seals the heart; Brother Feroz closes with one memorable takeaway / Du’a the seeker can carry.
+NAMED NATURAL HANDOFFS & REACTIONS (Stage-2 mandatory — every turn after the first):
+- Open by naming the prior speaker and reacting to one concrete word, doubt, citation, or image they just said (e.g. “Dr. Layla, that Surah Al-Ma’idah edge cuts deep —” / “Shaykh Imran, if the isnad holds, then —”).
+- Prefer guest↔guest handoffs and Host interruptions over isolated monologues; ask one short follow-up or finish the prior thought before adding new evidence.
+- After Arabic Qur’an/Hadith recitation, the NEXT vernacular turn must acknowledge the revelation just heard before expanding (reaction → meaning → claim).
+- Keep 2–4 short spoken sentences per turn so the 4-line TTS batcher can group same-speaker lines without dead air.
 UI chapter labels may still read Cold Open / Welcome / Scriptural / Climax / Closing — the spoken craft MUST follow this Logical Discovery Arc as a real cross-linked conversation.
 ${EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT}
 `.trim();

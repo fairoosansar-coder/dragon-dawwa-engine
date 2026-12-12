@@ -106,7 +106,8 @@ test('LineByLineTtsController plays every chunk of a long Tamil turn before the 
   const controller = new LineByLineTtsController({
     fetchLineAudio: async (lineText, _lang, _voice, _speed, speaker) => {
       assert.ok(lineText.length <= TTS_FETCH_CHAR_LIMIT);
-      assert.ok(lineText.length <= SPEECH_LINE_HARD_MAX, 'controller must not request oversized lines');
+      // Batches may join 3–4 sentences (≤ soft batch budget), not SPEECH_LINE_HARD_MAX.
+      assert.ok(lineText.length <= 900, 'controller must not request oversized batches');
       fetched.push({ text: lineText, speaker });
       return `blob:mock-${fetched.length}`;
     },
@@ -131,36 +132,45 @@ test('LineByLineTtsController plays every chunk of a long Tamil turn before the 
   assert.equal(played.length, 1);
   assert.equal(fetched[0]?.speaker, 'Dr. Layla al-Kasimi');
 
-  // Drain all Layla chunks; Feroz must not appear until Layla is done.
-  const expectedLayla = splitTextIntoSpeechLines(LONG_TAMIL_TURN).length;
-  for (let i = 0; i < expectedLayla - 1; i++) {
+  // Drain all Layla TTS batches; Feroz must not play until Layla is done.
+  const snap = controller.getSnapshot();
+  const expectedLaylaBatches = snap.lineSpeakers.filter(s => s === 'Dr. Layla al-Kasimi').length;
+  assert.ok(expectedLaylaBatches >= 1);
+  assert.ok(
+    expectedLaylaBatches < splitTextIntoSpeechLines(LONG_TAMIL_TURN).length,
+    'batching must collapse many sentences into fewer TTS blocks',
+  );
+  for (let i = 0; i < expectedLaylaBatches - 1; i++) {
     finishCurrent();
     await new Promise(r => setTimeout(r, 15));
   }
-  assert.equal(played.length, expectedLayla);
+  assert.equal(played.length, expectedLaylaBatches);
   assert.equal(
-    fetched.slice(0, expectedLayla).every(f => f.speaker === 'Dr. Layla al-Kasimi'),
+    fetched.slice(0, expectedLaylaBatches).every(f => f.speaker === 'Dr. Layla al-Kasimi'),
     true,
   );
   assert.equal(
     fetched.some(f => f.speaker === 'Brother Feroz'),
     true,
-    'next speaker should already be prefetched by the last Layla onStarted',
+    'next speaker should already be prefetched by a Layla onStarted lookahead',
   );
 
   // Advance onto Feroz, then finish.
   finishCurrent();
   await new Promise(r => setTimeout(r, 15));
-  assert.equal(controller.getSnapshot().currentIndex, expectedLayla);
-  assert.equal(fetched[expectedLayla]?.speaker, 'Brother Feroz');
-  assert.equal(lettersOnly(fetched.slice(0, expectedLayla).map(f => f.text).join('')), lettersOnly(LONG_TAMIL_TURN.trim()));
+  assert.equal(controller.getSnapshot().currentIndex, expectedLaylaBatches);
+  assert.equal(fetched[expectedLaylaBatches]?.speaker, 'Brother Feroz');
+  assert.equal(
+    lettersOnly(fetched.slice(0, expectedLaylaBatches).map(f => f.text).join('')),
+    lettersOnly(LONG_TAMIL_TURN.trim()),
+  );
 
   finishCurrent();
   await new Promise(r => setTimeout(r, 15));
   assert.equal(controller.getSnapshot().status, 'idle');
 });
 
-test('startSession maps startIndex to the first chunk of that original turn', async () => {
+test('startSession maps startIndex to the first batch of that original turn', async () => {
   const fetched: string[] = [];
   let finishCurrent: () => void = () => {};
   const controller = new LineByLineTtsController({
@@ -185,11 +195,12 @@ test('startSession maps startIndex to the first chunk of that original turn', as
   });
   await new Promise(r => setTimeout(r, 15));
 
-  const firstTariq = splitTextIntoSpeechLines(LONG_ENGLISH_TURN)[0];
-  assert.equal(fetched[0], firstTariq);
-  // After expansion, turn 1's first chunk is at index = length of turn 0 chunks (=1).
+  const firstTariqSentence = splitTextIntoSpeechLines(LONG_ENGLISH_TURN)[0]!;
+  assert.match(fetched[0]!, new RegExp(firstTariqSentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  // Host intro is batch 0; Tariq starts at batch 1.
   assert.equal(controller.getSnapshot().currentIndex, 1);
   assert.equal(controller.getSnapshot().lineSourceIndices[1], 1);
+  assert.equal(controller.getSnapshot().lineSpeakers[1], 'Dr. Tariq al-Mansoor');
   finishCurrent();
   await new Promise(r => setTimeout(r, 15));
   assert.ok(controller.getSnapshot().currentIndex >= 2);
@@ -246,7 +257,7 @@ test('startSession click-to-play on empty turn starts the next speakable speaker
   assert.equal(fetched[0]?.speaker, 'Shaykh Yusuf al-Azhari');
 });
 
-test('currentSourceIndex stays on the original paragraph while multi-sentence chunks play', async () => {
+test('currentSourceIndex stays on the original paragraph while a multi-sentence batch plays', async () => {
   const multiSentencePara =
     'First sentence of the paragraph. Second sentence keeps reading. Third sentence finishes the block.';
   const shortNext = 'Next paragraph only.';
@@ -274,16 +285,12 @@ test('currentSourceIndex stays on the original paragraph while multi-sentence ch
 
   const paraChunks = splitTextIntoSpeechLines(multiSentencePara).length;
   assert.ok(paraChunks >= 2);
+  // 3 sentences batch into one TTS block; teleprompter still tracks member lines.
+  assert.ok(controller.getSnapshot().lines.length >= 2);
+  assert.equal(controller.getSnapshot().batchMembers[0]!.length, paraChunks);
   assert.equal(controller.getSnapshot().lineSourceIndices[0], 0);
-  assert.equal(controller.getSnapshot().sourceStartLineIndices[1], paraChunks);
-
-  for (let i = 0; i < paraChunks - 1; i++) {
-    finishCurrent();
-    await new Promise(r => setTimeout(r, 15));
-  }
-  assert.deepEqual(sourceTrail, Array(paraChunks).fill(0));
-  assert.equal(controller.getSnapshot().currentIndex, paraChunks - 1);
-  assert.equal(controller.getSnapshot().lineSourceIndices[controller.getSnapshot().currentIndex], 0);
+  assert.equal(controller.getSnapshot().sourceStartLineIndices[1], 1);
+  assert.deepEqual(sourceTrail, [0]);
 
   finishCurrent();
   await new Promise(r => setTimeout(r, 15));

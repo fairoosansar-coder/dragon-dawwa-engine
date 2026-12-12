@@ -370,9 +370,17 @@ export function UnifiedStudioPack({
     (activeCard === 'bayan' || bayanLblActive) && activeTurn >= 0
       ? bayanSegments[activeTurn]
       : bayanSegments[0];
-  // Teleprompter shows the active LBL speech chunk (not the whole movement body).
+  // Teleprompter shows the active member sentence inside the TTS batch (line perception).
   const bayanSpeechLines = bayanLblActive ? lineTts.lines : [];
   const bayanSpeechIndex = bayanLblActive ? lineTts.currentIndex : -1;
+  const bayanMemberIndex =
+    bayanLblActive && typeof lineTts.globalMemberIndex === 'number'
+      ? lineTts.globalMemberIndex
+      : bayanSpeechIndex;
+  const bayanMemberCount =
+    bayanLblActive && (lineTts.totalMemberLines || 0) > 0
+      ? lineTts.totalMemberLines
+      : bayanSpeechLines.length;
   const bayanChunkText = cleanSpeakableBayanText(
     bayanLblActive && bayanSpeechIndex >= 0
       ? (lineTts.currentLineText || bayanSpeechLines[bayanSpeechIndex] || '')
@@ -382,9 +390,16 @@ export function UnifiedStudioPack({
     bayanChunkText
     || bayanActiveSeg?.displayText
     || '';
+  const bayanNextMember =
+    bayanLblActive && bayanSpeechIndex >= 0
+      ? (lineTts.batchMembers?.[bayanSpeechIndex]?.[(lineTts.currentMemberIndex ?? 0) + 1]
+        || lineTts.batchMembers?.[bayanSpeechIndex + 1]?.[0]
+        || bayanSpeechLines[bayanSpeechIndex + 1]
+        || '')
+      : '';
   const bayanNextText = cleanSpeakableBayanText(
     bayanLblActive && bayanSpeechIndex >= 0
-      ? (bayanSpeechLines[bayanSpeechIndex + 1] || '')
+      ? bayanNextMember
       : bayanActiveSeg
         ? (bayanSegments[Math.max(0, activeTurn) + 1]?.displayText || '')
         : (bayanSegments[1]?.displayText || ''),
@@ -1825,15 +1840,15 @@ export function UnifiedStudioPack({
                       lineText={bayanLineText}
                       nextLineText={bayanNextText}
                       speechIndex={
-                        bayanLblActive && bayanSpeechIndex >= 0
-                          ? bayanSpeechIndex
+                        bayanLblActive && bayanMemberIndex >= 0
+                          ? bayanMemberIndex
                           : activeCard === 'bayan' || bayanLblActive
                             ? Math.max(0, activeTurn)
                             : -1
                       }
                       speechCount={
-                        bayanLblActive && bayanSpeechLines.length > 0
-                          ? bayanSpeechLines.length
+                        bayanLblActive && bayanMemberCount > 0
+                          ? bayanMemberCount
                           : bayanSegments.length
                       }
                       isPlaying={bayanIsPlaying}

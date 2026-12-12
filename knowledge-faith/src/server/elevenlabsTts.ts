@@ -221,6 +221,18 @@ function elevenLabsFetchSignal(outer?: AbortSignal): AbortSignal {
   return typeof AbortSignal.any === 'function' ? AbortSignal.any([outer, timeout]) : outer;
 }
 
+type ElevenLabsSynthResult = {
+  audioBase64: string;
+  mimeType: string;
+  modelUsed: string;
+  engine: 'elevenlabs-v4' | 'elevenlabs';
+  alignment?: {
+    characters: string[];
+    character_start_times_seconds: number[];
+    character_end_times_seconds: number[];
+  } | null;
+};
+
 async function synthesizeWithElevenLabs(
   text: string,
   voiceProfileId: string,
@@ -231,7 +243,15 @@ async function synthesizeWithElevenLabs(
   /** Override profile UUID — used for distinct Comparative Studio cast. */
   voiceIdOverride?: string,
   signal?: AbortSignal,
-): Promise<{ audioBase64: string; mimeType: string; modelUsed: string; engine: 'elevenlabs-v4' | 'elevenlabs' } | null> {
+  /** Prefer `/with-timestamps` for Live Teleprompter line sync inside batches. */
+  withTimestamps?: boolean,
+  /** Prosody director voice_settings overrides (e.g. quran_tarteel). */
+  voiceSettingsOverride?: {
+    stability?: number;
+    style?: number;
+    speed?: number;
+  },
+): Promise<ElevenLabsSynthResult | null> {
   const resolvedKey = resolveElevenLabsApiKey(apiKey);
   if (!elevenlabsConfigured(resolvedKey)) return null;
   if (signal?.aborted) {
@@ -255,6 +275,8 @@ async function synthesizeWithElevenLabs(
       ? [requestedModel, ...ELEVENLABS_HADITH_MODELS.filter(m => m !== requestedModel)]
       : [...ELEVENLABS_HADITH_MODELS];
 
+  const preferTimestamps = withTimestamps === true;
+
   for (const modelId of models) {
     if (signal?.aborted) {
       throw Object.assign(new Error('aborted'), { name: 'AbortError' });
@@ -266,32 +288,90 @@ async function synthesizeWithElevenLabs(
         ? text
         : cleanHadithTextForSpeech(text, { preserveDeliveryTags: false });
       if (!speechText) continue;
+      const voiceSettings = {
+        stability:
+          voiceSettingsOverride?.stability
+          ?? (lang === 'ar' ? 0.65 : 0.58),
+        similarity_boost: 0.82,
+        style:
+          voiceSettingsOverride?.style
+          ?? (lang === 'ar' ? 0.25 : 0.25),
+        use_speaker_boost: true,
+        speed: voiceSettingsOverride?.speed ?? speed,
+      };
+      const pathSuffix = preferTimestamps ? '/with-timestamps' : '';
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
         voiceId,
-      )}?output_format=mp3_44100_128`;
+      )}${pathSuffix}?output_format=mp3_44100_128`;
       const response = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'xi-api-key': resolvedKey,
-          Accept: 'audio/mpeg',
+          Accept: preferTimestamps ? 'application/json' : 'audio/mpeg',
         },
         signal: elevenLabsFetchSignal(signal),
         body: JSON.stringify({
           text: speechText,
           model_id: modelId,
           language_code: lang,
-          voice_settings: {
-            stability: lang === 'ar' ? 0.68 : 0.58,
-            similarity_boost: 0.82,
-            style: lang === 'ar' ? 0.35 : 0.25,
-            use_speaker_boost: true,
-            speed,
-          },
+          voice_settings: voiceSettings,
         }),
       });
       if (!response.ok) {
+        // with-timestamps may 404/400 on some models — fall through to plain TTS.
+        if (preferTimestamps) {
+          const plain = await synthesizeWithElevenLabs(
+            text,
+            voiceProfileId,
+            lang,
+            speed,
+            modelId,
+            resolvedKey,
+            voiceIdOverride,
+            signal,
+            false,
+            voiceSettingsOverride,
+          );
+          if (plain) return plain;
+          continue;
+        }
         continue;
+      }
+      if (preferTimestamps) {
+        const json = (await response.json()) as {
+          audio_base64?: string;
+          alignment?: {
+            characters?: string[];
+            character_start_times_seconds?: number[];
+            character_end_times_seconds?: number[];
+          };
+          normalized_alignment?: {
+            characters?: string[];
+            character_start_times_seconds?: number[];
+            character_end_times_seconds?: number[];
+          };
+        };
+        const b64 = String(json.audio_base64 || '').trim();
+        if (b64.length < 64) continue;
+        const rawAlign = json.alignment || json.normalized_alignment;
+        const alignment =
+          rawAlign?.characters?.length
+          && rawAlign.character_start_times_seconds?.length
+          && rawAlign.character_end_times_seconds?.length
+            ? {
+                characters: [...rawAlign.characters],
+                character_start_times_seconds: [...rawAlign.character_start_times_seconds],
+                character_end_times_seconds: [...rawAlign.character_end_times_seconds],
+              }
+            : null;
+        return {
+          audioBase64: b64,
+          mimeType: 'audio/mpeg',
+          modelUsed: modelId,
+          engine: modelId === 'eleven_v4' ? 'elevenlabs-v4' : 'elevenlabs',
+          alignment,
+        };
       }
       const arrayBuf = await response.arrayBuffer();
       const buffer = Buffer.from(arrayBuf);
@@ -301,6 +381,7 @@ async function synthesizeWithElevenLabs(
         mimeType: 'audio/mpeg',
         modelUsed: modelId,
         engine: modelId === 'eleven_v4' ? 'elevenlabs-v4' : 'elevenlabs',
+        alignment: null,
       };
     } catch (err) {
       // Only rethrow on caller cancel — request timeouts continue remaining models.
@@ -499,6 +580,8 @@ export async function synthesizeHadithVoice(input: {
   voiceId?: string;
   /** Cancel in-flight ElevenLabs / fallback attempts (Download mix abort). */
   signal?: AbortSignal;
+  /** Prefer ElevenLabs with-timestamps for teleprompter line sync inside TTS batches. */
+  withTimestamps?: boolean;
 }): Promise<HadithTtsResponse> {
   if (input.signal?.aborted) {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
@@ -573,6 +656,8 @@ export async function synthesizeHadithVoice(input: {
     return entry;
   }
 
+  const wantTimestamps = input.withTimestamps === true;
+
   // Card B / 7-agent Listen: canonical registry voice_id via eleven_v4 (same as studio-mix).
   if (sevenAgentRegistryVoice) {
     const elevenAgent = await synthesizeWithElevenLabs(
@@ -584,6 +669,10 @@ export async function synthesizeHadithVoice(input: {
       undefined,
       sevenAgentRegistryVoice,
       input.signal,
+      wantTimestamps,
+      lang === 'ar'
+        ? { speed: 0.87, stability: 0.65, style: 0.25 }
+        : undefined,
     );
     if (elevenAgent) {
       const entry: HadithTtsResponse = {
@@ -597,6 +686,7 @@ export async function synthesizeHadithVoice(input: {
         engine: elevenAgent.engine,
         lang,
         cached: false,
+        alignment: elevenAgent.alignment ?? null,
       };
       if (memoryTtsCache.size >= 150) {
         const oldest = memoryTtsCache.keys().next().value;
@@ -620,6 +710,7 @@ export async function synthesizeHadithVoice(input: {
       undefined,
       comparativeCast.elevenLabsVoiceId,
       input.signal,
+      wantTimestamps,
     );
     if (elevenCast) {
       const entry: HadithTtsResponse = {
@@ -631,6 +722,7 @@ export async function synthesizeHadithVoice(input: {
         engine: elevenCast.engine,
         lang,
         cached: false,
+        alignment: elevenCast.alignment ?? null,
       };
       if (memoryTtsCache.size >= 150) {
         const oldest = memoryTtsCache.keys().next().value;
@@ -695,6 +787,10 @@ export async function synthesizeHadithVoice(input: {
     undefined,
     undefined,
     input.signal,
+    wantTimestamps,
+    lang === 'ar'
+      ? { speed: 0.87, stability: 0.65, style: 0.25 }
+      : undefined,
   );
   if (eleven) {
     const entry: HadithTtsResponse = {
@@ -706,6 +802,7 @@ export async function synthesizeHadithVoice(input: {
       engine: eleven.engine,
       lang,
       cached: false,
+      alignment: eleven.alignment ?? null,
     };
     if (memoryTtsCache.size >= 150) {
       const oldest = memoryTtsCache.keys().next().value;

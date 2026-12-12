@@ -41,6 +41,12 @@ import {
   summarizeFfmpegStderr,
   writeSilenceWavNode,
 } from './ffmpegTools.ts';
+import {
+  resolveTurnGapMs,
+  TURN_GAP_AFTER_QURAN_MS,
+  TURN_GAP_SAME_SPEAKER_MS,
+  TURN_GAP_SPEAKER_CHANGE_MS,
+} from '../../shared/research/ttsBatching.ts';
 
 export interface MixSpeechClip {
   lineId: string;
@@ -49,6 +55,11 @@ export interface MixSpeechClip {
   mimeType?: string;
   /** ar-XA revelation clip — triggers reverence duck + masjid aura. */
   kind?: 'arabic' | 'vernacular';
+  /**
+   * Silence after this clip before the next (ms). When omitted, mixer uses
+   * `gapMs` / variable turn-gap schedule (180 / 320 / 500 after Qur’an).
+   */
+  gapAfterMs?: number;
 }
 
 export interface MixSpeechTiming {
@@ -365,8 +376,14 @@ export async function mixComparativeEpisode(input: {
   bedDb?: number;
   /** Transition chime / foley level in dB (default ≈ −14). Classic roundtable uses −15. */
   chimeDb?: number;
-  /** Gap between speech clips in ms (default 350). */
+  /**
+   * Fallback gap between speech clips in ms (default 350).
+   * Prefer per-clip `gapAfterMs` or variable turn gaps (180 / 320 / 500 after Qur’an)
+   * when `variableTurnGaps` is true (Card B Roundtable).
+   */
   gapMs?: number;
+  /** Enable 180 / 320 / 500ms schedule from clip kind + speaker (Card B). */
+  variableTurnGaps?: boolean;
 }): Promise<ComparativeMixReport> {
   const loudnessTargetLufs = -16;
   const bedDb = typeof input.bedDb === 'number' ? input.bedDb : -19;
@@ -374,6 +391,7 @@ export async function mixComparativeEpisode(input: {
   const bedVolume = Math.pow(10, bedDb / 20);
   const chimeVolume = Math.pow(10, chimeDb / 20);
   const gapMs = typeof input.gapMs === 'number' ? Math.max(80, input.gapMs) : 350;
+  const variableTurnGaps = input.variableTurnGaps === true;
   const cuesUsed: ComparativeMixReport['cuesUsed'] = [];
   const emptyReport = (
     detail: string,
@@ -417,6 +435,9 @@ export async function mixComparativeEpisode(input: {
     // Normalize every speech clip to identical PCM so concat cannot fail on rate/codec mismatch.
     // Soft-skip corrupt/empty clips instead of aborting the whole episode when other clips are valid.
     const speechWavs: string[] = [];
+    /** Parallel gap-after-ms for each kept speech wav (last entry unused). */
+    const speechGapAfterMs: number[] = [];
+    const keptClipMeta: Array<{ speaker: string; kind: 'arabic' | 'vernacular' }> = [];
     const speechTimings: MixSpeechTiming[] = [];
     const skippedClips: number[] = [];
     let emptyTtsCount = 0;
@@ -477,14 +498,20 @@ export async function mixComparativeEpisode(input: {
       dur = (await runFfprobeDurationSeconds(speechClip)) || dur;
 
       if (!usedSilencePad) decodedSpeechCount += 1;
+      const kind = clip.kind === 'arabic' ? 'arabic' : 'vernacular';
       speechTimings.push({
         lineId: clip.lineId,
         offsetSec: cursorSec,
         durationSec: dur,
-        kind: clip.kind === 'arabic' ? 'arabic' : 'vernacular',
+        kind,
       });
-      cursorSec += dur + gapMs / 1000;
+      keptClipMeta.push({ speaker: clip.speaker, kind });
       speechWavs.push(speechClip);
+      // Gap after this clip resolved once we know the next kept clip (filled below).
+      speechGapAfterMs.push(
+        typeof clip.gapAfterMs === 'number' ? Math.max(80, clip.gapAfterMs) : -1,
+      );
+      cursorSec += dur; // gaps added after schedule resolve
     }
 
     if (!speechWavs.length || decodedSpeechCount === 0) {
@@ -507,36 +534,79 @@ export async function mixComparativeEpisode(input: {
       );
     }
 
-    // Trim trailing gap anticipation from last clip cursor (gap only between clips).
-    if (speechWavs.length > 0) {
-      cursorSec = Math.max(0, cursorSec - gapMs / 1000);
+    // Resolve per-boundary gaps: explicit gapAfterMs → variable schedule → flat gapMs.
+    for (let i = 0; i < speechWavs.length; i++) {
+      if (i >= speechWavs.length - 1) {
+        speechGapAfterMs[i] = 0;
+        continue;
+      }
+      if (speechGapAfterMs[i]! >= 80) continue;
+      const prev = keptClipMeta[i]!;
+      const next = keptClipMeta[i + 1]!;
+      if (variableTurnGaps) {
+        speechGapAfterMs[i] = resolveTurnGapMs({
+          prevKind: prev.kind,
+          prevSpeaker: prev.speaker,
+          nextSpeaker: next.speaker,
+        });
+      } else {
+        speechGapAfterMs[i] = gapMs;
+      }
     }
 
-    const silence = path.join(work, 'gap.wav');
-    const gapOk = await runFfmpeg([
-      '-f', 'lavfi',
-      '-i', `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
-      '-t', String(gapMs / 1000),
-      '-ac', '2',
-      '-ar', String(SAMPLE_RATE),
-      '-c:a', 'pcm_s16le',
-      silence,
-    ]);
-    if (gapOk.code !== 0 || !existsSync(silence)) {
-      return emptyReport(`ffmpeg gap generation failed. ${gapOk.stderr.slice(0, 180)}`);
+    // Rebuild cursor with resolved gaps for accurate speechTimings.
+    cursorSec = 0;
+    for (let i = 0; i < speechTimings.length; i++) {
+      speechTimings[i]!.offsetSec = cursorSec;
+      cursorSec += speechTimings[i]!.durationSec;
+      if (i < speechTimings.length - 1) {
+        cursorSec += (speechGapAfterMs[i] || 0) / 1000;
+      }
     }
+
+    // Generate unique silence WAVs for each distinct gap duration used.
+    const gapFileByMs = new Map<number, string>();
+    const uniqueGaps = [...new Set(speechGapAfterMs.filter(ms => ms >= 80))];
+    for (const ms of uniqueGaps) {
+      const silence = path.join(work, `gap-${ms}.wav`);
+      const gapOk = await runFfmpeg([
+        '-f', 'lavfi',
+        '-i', `anullsrc=r=${SAMPLE_RATE}:cl=stereo`,
+        '-t', String(ms / 1000),
+        '-ac', '2',
+        '-ar', String(SAMPLE_RATE),
+        '-c:a', 'pcm_s16le',
+        silence,
+      ]);
+      if (gapOk.code !== 0 || !existsSync(silence)) {
+        return emptyReport(`ffmpeg gap generation failed (${ms}ms). ${gapOk.stderr.slice(0, 180)}`);
+      }
+      gapFileByMs.set(ms, silence);
+    }
+    // Report representative gap (after-Qur’an when variable; else flat).
+    const reportGapMs = variableTurnGaps
+      ? TURN_GAP_AFTER_QURAN_MS
+      : gapMs;
 
     const listFile = path.join(work, 'concat.txt');
     const listBody = speechWavs
       .flatMap((f, idx) => {
         const rows = [`file '${f.replace(/'/g, "'\\''")}'`];
         if (idx < speechWavs.length - 1) {
-          rows.push(`file '${silence.replace(/'/g, "'\\''")}'`);
+          const ms = speechGapAfterMs[idx] || gapMs;
+          const silence = gapFileByMs.get(ms);
+          if (silence) {
+            rows.push(`file '${silence.replace(/'/g, "'\\''")}'`);
+          }
         }
         return rows;
       })
       .join('\n');
     writeFileSync(listFile, listBody, 'utf8');
+    // Use representative gap in the mix report (variable schedule reports after-Qur’an 500).
+    const gapMsForReport = reportGapMs;
+    void TURN_GAP_SAME_SPEAKER_MS;
+    void TURN_GAP_SPEAKER_CHANGE_MS;
 
     const speechOut = path.join(work, 'speech-concat.wav');
     const concat = await runFfmpeg([
@@ -854,7 +924,7 @@ export async function mixComparativeEpisode(input: {
         mimeType: 'audio/wav',
         audioBase64: wav.toString('base64'),
         loudnessTargetLufs,
-        gapMs,
+        gapMs: gapMsForReport,
         cuesUsed,
         speechTimings,
         cueMarkers,
@@ -873,7 +943,7 @@ export async function mixComparativeEpisode(input: {
       mimeType: 'audio/mpeg',
       audioBase64: out.toString('base64'),
       loudnessTargetLufs,
-      gapMs,
+      gapMs: gapMsForReport,
       cuesUsed,
       speechTimings,
       cueMarkers,

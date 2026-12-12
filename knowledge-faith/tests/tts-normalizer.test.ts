@@ -69,7 +69,7 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
   it('keeps ar-XA Wavenet-B / Standard-B reverent settings', () => {
     assert.equal(ARABIC_TTS_VOICE.primary, 'ar-XA-Wavenet-B');
     assert.equal(ARABIC_TTS_VOICE.fallback, 'ar-XA-Standard-B');
-    assert.equal(ARABIC_TTS_VOICE.speakingRate, 0.85);
+    assert.equal(ARABIC_TTS_VOICE.speakingRate, 0.87);
     assert.equal(ARABIC_TTS_VOICE.pitch, -2.0);
     assert.equal(BAYAN_ELEVENLABS_TIMEOUT_MS, 0);
   });
@@ -82,11 +82,12 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
 
   it('strips expressive cues and chunks Google Bayan speech by UTF-8 budget', () => {
     const bayan = read('src/server/audio/bayanVoices.ts');
+    const ffmpeg = read('src/server/audio/ffmpegTools.ts');
     assert.match(bayan, /prepSpokenBroadcastProsody/);
     assert.match(bayan, /chunkSpeechForGoogleTts/);
     assert.match(bayan, /GOOGLE_TTS_MAX_INPUT_BYTES|GEMINI_CLOUD_TTS_MAX_INPUT_BYTES/);
     assert.match(bayan, /stitchMp3Parts/);
-    assert.match(bayan, /concat.*-safe|'-f',\s*'concat'/);
+    assert.match(ffmpeg, /concat.*-safe|'-f',\s*'concat'/);
     assert.equal(/Buffer\.concat\(mp3Parts\)/.test(bayan), false);
     assert.match(bayan, /BAYAN_GOOGLE_VOICES|assertMaleOnlyBayanVoice/);
   });
@@ -103,20 +104,25 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     const premix = read('src/server/audio/roundtablePremix.ts');
     const bayanPkg = read('src/server/audio/bayanPackage.ts');
     const bayanVoices = read('src/server/audio/bayanVoices.ts');
+    const bayanMix = read('src/server/audio/bayanMeditativeMix.ts');
     const pack = read('src/components/research/UnifiedStudioPack.tsx');
     const native = read('src/server/nativeRoundtable.ts');
+    const director = read('src/server/audio/prosodyDirector.ts');
     assert.match(premix, /normalizeTextForTts/);
     assert.match(premix, /synthesizeArabicVerseClip/);
     assert.match(premix, /bedDb:\s*-19/);
+    assert.match(premix, /variableTurnGaps:\s*true/);
+    assert.match(premix, /groupSegmentsIntoBatches/);
     assert.match(bayanPkg, /mapWithConcurrency/);
     assert.match(bayanPkg, /synthesizeArabicVerseClip/);
     assert.match(bayanPkg, /normalizeTextForTts/);
+    assert.match(bayanMix, /concat.*-safe|'-f',\s*'concat'/);
     assert.match(bayanVoices, /BAYAN_GOOGLE_VOICES|synthesizeBayanGoogleCloud/);
     assert.match(bayanVoices, /assertMaleOnlyBayanVoice/);
     assert.match(pack, /fetchBayanMix|fetchRoundtableMix/);
-    assert.match(pack, /Preparing continuous audio|தொடர்ச்சியான ஒலி/);
-    assert.equal(/startBayanLineByLine|startRoundtableLineByLine/.test(pack), false);
-    assert.match(native, /LOGICAL DISCOVERY ARC|Logical Discovery Arc|Cold Open Hook/);
+    assert.match(pack, /startBayanLineByLine|startRoundtableLineByLine/);
+    assert.match(director, /quran_tarteel/);
+    assert.match(native, /LOGICAL DISCOVERY ARC|Logical Discovery Arc|Cold Open Hook|NAMED NATURAL HANDOFFS/);
   });
 
   it('stamps the true 5-act documentary chapters', () => {
