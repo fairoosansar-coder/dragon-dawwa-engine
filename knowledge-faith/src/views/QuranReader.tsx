@@ -346,7 +346,7 @@ function Library({
           <a href="#/quran/wall" className="inline-flex items-center rounded-full border border-[#D4AF37]/50 bg-[#0A2E23] px-4 py-2 text-sm font-medium text-[#F3E8C8]">
             ✦ {t.quranFaithWall}
           </a>
-          <a href="#/quran/research" className="inline-flex items-center rounded-full border border-pine/20 px-4 py-2 text-sm font-medium text-pine">
+          <a href="#/hub/research" className="inline-flex items-center rounded-full border border-pine/20 px-4 py-2 text-sm font-medium text-pine">
             {t.researchQuran}
           </a>
         </div>

@@ -222,7 +222,7 @@ export function LibrarySearchBar({ surahs }: { surahs: SurahInfo[] | null }) {
         <div>
           <h2 className="font-wall-en text-lg font-semibold text-[#193C31]">Search the library</h2>
           <p className="mt-0.5 text-xs leading-relaxed text-[#284638]/80">
-            Qur’an references (e.g. 18:10) and book titles. Separate from Ask a research question.
+            Qur’an references (e.g. 18:10) and book titles. Research questions open in the Unified Research Desk.
           </p>
         </div>
       </div>

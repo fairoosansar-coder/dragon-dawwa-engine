@@ -19,6 +19,16 @@ export function researchRoot(scope: ResearchScope): string {
   return scope === 'knowledge' ? 'hub' : scope;
 }
 
+/** Canonical Unified Research Desk entry; optional `q` seeds the ask box from scripture/study prompts. */
+export function openUnifiedResearchDeskHref(question?: string | null, lang?: string | null): string {
+  const params = new URLSearchParams();
+  if (lang?.trim()) params.set('lang', lang.trim());
+  const asked = question?.replace(/\s+/g, ' ').trim().slice(0, 4000);
+  if (asked) params.set('q', asked);
+  const query = params.toString();
+  return query ? `#/hub/research?${query}` : '#/hub/research';
+}
+
 export function researchHref(
   scope: ResearchScope,
   jobId: string,

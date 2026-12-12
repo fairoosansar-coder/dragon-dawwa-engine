@@ -37,7 +37,7 @@ export default function Roundtable() {
           <span className="line-clamp-2">{d.displayed.query_hadith}</span>
         </p>
         <a
-          href="#/hadith/research"
+          href="#/hub/research"
           className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 px-3 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/10"
         >
           <ShieldCheck className="h-4 w-4" aria-hidden /> {t.openDossier}
