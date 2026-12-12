@@ -93,6 +93,7 @@ import {
   getSharedResearchJob,
 } from './research/jobs.ts';
 import { consultParallel } from './research/parallelTask.ts';
+import { matchFiqhCanonicalAnchors } from '../shared/research/fiqhCanonicalAnchors.ts';
 import { collectPrimarySourceEvidence } from './research/sources/primaryEvidence.ts';
 import {
   CREATIVE_WRITER_TEMPERATURE,
@@ -863,8 +864,14 @@ async function retrieveSevenAgentEvidencePacket(question: string, language: Lang
     console.error('Seven-agent primary connectors failed (continuing):', (err as Error)?.message ?? err);
   }
 
-  const request = parallelRequestForDesk('knowledge', question, language)
-    ?? parallelRequestForDesk('fiqh', question, language);
+  // Prefer Fiqh Parallel agents when canonical Darurah/Hifz anchors match; knowledge always
+  // returns a request, so a trailing `?? fiqh` was unreachable.
+  const fiqhAnchored = Boolean(matchFiqhCanonicalAnchors(question));
+  const request = fiqhAnchored
+    ? (parallelRequestForDesk('fiqh', question, language)
+      ?? parallelRequestForDesk('knowledge', question, language))
+    : (parallelRequestForDesk('knowledge', question, language)
+      ?? parallelRequestForDesk('fiqh', question, language));
   if (!request) {
     console.info('Seven-agent retrieval: no Parallel desk request for knowledge/fiqh; continuing with synthesis.');
     return lines.join('\n');

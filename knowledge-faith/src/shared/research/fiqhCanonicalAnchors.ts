@@ -119,13 +119,14 @@ const HIFZ_AL_NAFS_EMERGENCY: FiqhCanonicalMatch = {
 /**
  * Literal worldly emergency / life-risk (not afterlife “burn in hell”).
  * Prefer concrete scene words (house fire, drowning, collapse) over bare “burn”.
+ * Tamil/Sinhala tokens use Unicode-aware edges — JS `\b` is ASCII-only and misses `தீ `.
  */
 const LITERAL_EMERGENCY_RE =
-  /\b(?:house\s+on\s+fire|on\s+fire|building\s+(?:on\s+)?fire|fire\s+in\s+(?:the\s+)?(?:house|home|building)|blaze|conflagration|drowning|earthquake|collapse|accident|ambulance|bleeding|heart\s+attack|emergency|danger(?:ous)?|life[-\s]?threat(?:ening)?|save\s+(?:a\s+|his\s+|her\s+|their\s+)?life|lives?\s+first|hifz\s*al[-\s]?nafs|darurah|darura)\b|حريق|تهلكة|ضرورة|حفظ\s*النفس|நெருப்பு|தீ\b|உயிர்\s*காப்பாற்று|அவசரம்|தருரா|ගින්න|ජීවිතය\s*රැක|හදිසි|දරූරා/i;
+  /(?:^|[^\p{L}\p{N}_])(?:house\s+on\s+fire|on\s+fire|building\s+(?:on\s+)?fire|fire\s+in\s+(?:the\s+)?(?:house|home|building)|blaze|conflagration|drowning|earthquake|collapse|accident|ambulance|bleeding|heart\s+attack|emergency|danger(?:ous)?|life[-\s]?threat(?:ening)?|save\s+(?:a\s+|his\s+|her\s+|their\s+)?life|lives?\s+first|hifz\s*al[-\s]?nafs|darurah|darura)(?=$|[^\p{L}\p{N}_])|حريق|تهلكة|ضرورة|حفظ\s*النفس|நெருப்பு|(?:^|[^\p{L}\p{N}_])தீ(?=$|[^\p{L}\p{N}_])|உயிர்\s*காப்பாற்று|அவசரம்|தருரா|ගින්න|ජීවිතය\s*රැක|හදිසි|දරූරා/iu;
 
 /** Afterlife / eschatology fire — must NOT trigger house-fire Darurah expansion. */
 const AFTERLIFE_FIRE_RE =
-  /\b(?:hell|jahannam|hereafter|afterlife|akhira|akhirah|burn\s+in\s+hell|hellfire|fire\s+of\s+hell| brimstone)\b|جهنم|نار\s*جهنم|நரகம்|ஜஹன்னம்|නිරය/i;
+  /(?:^|[^\p{L}\p{N}_])(?:hell|jahannam|hereafter|afterlife|akhira|akhirah|burn\s+in\s+hell|hellfire|fire\s+of\s+hell|brimstone)(?=$|[^\p{L}\p{N}_])|جهنم|نار\s*جهنم|நரகம்|ஜஹன்னம்|නිරය/iu;
 
 /** Prayer / adhan / mosque / congregation cues. */
 const PRAYER_CALL_RE =
@@ -161,11 +162,15 @@ export function matchFiqhCanonicalAnchors(question: string): FiqhCanonicalMatch 
 
 /** Search phrases for HadeethEnc / Dorar / Turath / Parallel — prefer EN+AR for catalogues. */
 export function fiqhAnchorSearchQueries(match: FiqhCanonicalMatch, limit = 10): string[] {
+  // Reserve early slots for both hadith anchors + an Arabic root before thematic EN fills the budget.
+  const hadithSeeds = match.hadiths.flatMap(h => h.searchSeeds.slice(0, 2));
   const seeds = [
+    ...hadithSeeds,
+    ...match.arabicRoots.slice(0, 2),
     ...match.thematicPhrases,
-    ...match.arabicRoots,
+    ...match.arabicRoots.slice(2),
     ...match.keywordsEn,
-    ...match.hadiths.flatMap(h => h.searchSeeds),
+    ...match.hadiths.flatMap(h => h.searchSeeds.slice(2)),
   ];
   return [...new Set(seeds.map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, limit);
 }
@@ -207,23 +212,26 @@ export function fiqhAnchorSourceSummaries(match: FiqhCanonicalMatch): { locator:
 /** True when passage text overlaps concept keywords (EN/AR), not only seeker-script tokens. */
 export function passageMatchesFiqhConcepts(match: FiqhCanonicalMatch, passageText: string): boolean {
   const hay = passageText.toLocaleLowerCase('en');
-  const needles = [
+  // Distinct needles only — `necessity` in keywordsEn must not double-count as two hits.
+  const needles = [...new Set([
     ...match.keywordsEn,
     ...match.arabicRoots,
     'destruction',
     'kill yourselves',
     'do not throw',
-    'excuse',
-    'fear',
+    'excuse leaving',
+    'excuse congregation',
+    'fear excuse',
     'congregation',
-    'jama',
-    'necessity',
-    'nafs',
-  ];
+    'jamaah',
+    'jama\'ah',
+    'darurah',
+    'hifz al-nafs',
+    'حفظ النفس',
+  ].map(n => n.toLocaleLowerCase('en').trim()).filter(n => n.length >= 4))];
   let hits = 0;
-  for (const needle of needles) {
-    const n = needle.toLocaleLowerCase('en').trim();
-    if (n.length >= 3 && hay.includes(n)) hits += 1;
+  for (const n of needles) {
+    if (hay.includes(n)) hits += 1;
     if (hits >= 2) return true;
   }
   return hits >= 1 && /2\s*:\s*195|4\s*:\s*29|bukhari\s*668|dawud\s*551|تهلكة|أنفسكم/i.test(passageText);

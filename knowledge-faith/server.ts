@@ -618,29 +618,47 @@ app.get(
         res.setHeader('X-Accel-Buffering', 'no');
         if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
+        let closed = false;
+        let tick: ReturnType<typeof setInterval> | undefined;
+        let heartbeat: ReturnType<typeof setInterval> | undefined;
+        const stopStream = () => {
+          if (closed) return;
+          closed = true;
+          if (tick) clearInterval(tick);
+          if (heartbeat) clearInterval(heartbeat);
+          if (!res.writableEnded) {
+            try { res.end(); } catch { /* socket already gone */ }
+          }
+        };
         const writeEvent = (event: string, data: unknown) => {
-          if (res.writableEnded) return;
-          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          if (closed || res.writableEnded) return;
+          try {
+            res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          } catch {
+            stopStream();
+          }
         };
 
         writeEvent('status', publicSevenAgentAsyncPayload(found));
         let lastStage = found.asyncStage;
         let lastUpdated = found.updatedAt;
 
-        const heartbeat = setInterval(() => {
-          if (res.writableEnded) return;
-          res.write(`: heartbeat ${Date.now()}\n\n`);
-          writeEvent('heartbeat', { t: Date.now(), jobId: id });
+        heartbeat = setInterval(() => {
+          if (closed || res.writableEnded) return;
+          try {
+            res.write(`: heartbeat ${Date.now()}\n\n`);
+            writeEvent('heartbeat', { t: Date.now(), jobId: id });
+          } catch {
+            stopStream();
+          }
         }, 12_000);
 
-        const tick = setInterval(() => {
-          if (res.writableEnded) return;
+        tick = setInterval(() => {
+          if (closed || res.writableEnded) return;
           const current = readSevenAgentAsyncJob(id);
           if (!current) {
             writeEvent('error', { error: 'Research job not found.' });
-            clearInterval(tick);
-            clearInterval(heartbeat);
-            res.end();
+            stopStream();
             return;
           }
           if (current.asyncStage !== lastStage || current.updatedAt !== lastUpdated) {
@@ -650,17 +668,13 @@ app.get(
           }
           if (SEVEN_AGENT_ASYNC_TERMINAL.has(current.asyncStage)) {
             writeEvent('done', publicSevenAgentAsyncPayload(current));
-            clearInterval(tick);
-            clearInterval(heartbeat);
-            res.end();
+            stopStream();
           }
         }, 1_500);
 
-        req.on('close', () => {
-          clearInterval(tick);
-          clearInterval(heartbeat);
-          if (!res.writableEnded) res.end();
-        });
+        // `req` close tracks the request message; also watch the response for LTE drops.
+        req.on('close', stopStream);
+        res.on('close', stopStream);
       } catch (err) {
         next(err);
       }
@@ -1425,29 +1439,47 @@ app.get(
         res.setHeader('X-Accel-Buffering', 'no');
         if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
+        let closed = false;
+        let tick: ReturnType<typeof setInterval> | undefined;
+        let heartbeat: ReturnType<typeof setInterval> | undefined;
+        const stopStream = () => {
+          if (closed) return;
+          closed = true;
+          if (tick) clearInterval(tick);
+          if (heartbeat) clearInterval(heartbeat);
+          if (!res.writableEnded) {
+            try { res.end(); } catch { /* socket already gone */ }
+          }
+        };
         const writeEvent = (event: string, data: unknown) => {
-          if (res.writableEnded) return;
-          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          if (closed || res.writableEnded) return;
+          try {
+            res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          } catch {
+            stopStream();
+          }
         };
 
         writeEvent('status', first);
         let lastStatus = first.job.status;
         let lastFinished = first.job.finishedAt;
 
-        const heartbeat = setInterval(() => {
-          if (res.writableEnded) return;
-          res.write(`: heartbeat ${Date.now()}\n\n`);
-          writeEvent('heartbeat', { t: Date.now(), jobId: id });
+        heartbeat = setInterval(() => {
+          if (closed || res.writableEnded) return;
+          try {
+            res.write(`: heartbeat ${Date.now()}\n\n`);
+            writeEvent('heartbeat', { t: Date.now(), jobId: id });
+          } catch {
+            stopStream();
+          }
         }, 12_000);
 
-        const tick = setInterval(() => {
-          if (res.writableEnded) return;
+        tick = setInterval(() => {
+          if (closed || res.writableEnded) return;
           const current = getSharedResearchJob(id);
           if (!current) {
             writeEvent('error', { error: 'Unknown research job' });
-            clearInterval(tick);
-            clearInterval(heartbeat);
-            res.end();
+            stopStream();
             return;
           }
           if (current.job.status !== lastStatus || current.job.finishedAt !== lastFinished) {
@@ -1457,17 +1489,12 @@ app.get(
           }
           if (current.job.status !== 'running' && current.job.status !== 'queued') {
             writeEvent('done', current);
-            clearInterval(tick);
-            clearInterval(heartbeat);
-            res.end();
+            stopStream();
           }
         }, 1_500);
 
-        req.on('close', () => {
-          clearInterval(tick);
-          clearInterval(heartbeat);
-          if (!res.writableEnded) res.end();
-        });
+        req.on('close', stopStream);
+        res.on('close', stopStream);
       } catch (err) {
         next(err);
       }

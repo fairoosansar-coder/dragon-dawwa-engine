@@ -799,11 +799,15 @@ export async function executeResearch(input: {
             continue;
           }
           const hash = remember('HadeethEnc', localized.id, contentHash(localized.text), localized.text);
-          const passage = hadithPassage(localized, input.language, clock().toISOString(), hash, 'source_text');
+          // Provenance must reflect the opened edition language when we keep ar/en for a ta/si ask.
+          const provenanceLang = keptPrimaryDespiteMissingTranslation
+            ? hadithSourceLanguage(localized.text, record.arabic)
+            : input.language;
+          const passage = hadithPassage(localized, provenanceLang, clock().toISOString(), hash, 'source_text');
           if (keptPrimaryDespiteMissingTranslation) {
             passage.context = [
               passage.context,
-              `Primary ${record.id} kept in source language; ${input.language} open-text was missing and will be synthesized.`,
+              `Primary ${record.id} kept in ${provenanceLang}; ${input.language} open-text was missing and will be synthesized.`,
             ].filter(Boolean).join(' ');
           }
           passages.push(passage);
@@ -1999,14 +2003,28 @@ async function localizeHadithRecordForLanguage(
   }
 }
 
+/**
+ * Detect opened HadeethEnc prose language for honest provenance when ta/si localization failed.
+ * Returns UI langs or `ar` when the kept matn is Arabic-only (contract language is a free string).
+ */
+function hadithSourceLanguage(text: string, arabic: string | null | undefined): string {
+  if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
+  if (/[\u0D80-\u0DFF]/.test(text)) return 'si';
+  if (/[A-Za-z]/.test(text)) return 'en';
+  if (/[\u0600-\u06FF]/.test(text) || (arabic && /[\u0600-\u06FF]/.test(arabic))) return 'ar';
+  return 'en';
+}
+
 function hadithPassage(
   record: HadithRecord,
-  lang: Lang,
+  lang: string,
   retrievedAt: string,
   hash: string,
   role: EvidencePassage['role'] = 'source_text',
 ): EvidencePassage {
   const edition = `hadeethenc-${lang}`;
+  // HadeethEnc reader editions are en/ta/si — Arabic matn still opens via EN bridge route.
+  const readerLang = lang === 'ar' ? 'en' : lang;
   return {
     contractVersion: VERSION,
     id: `E${record.id}`,
@@ -2035,7 +2053,7 @@ function hadithPassage(
       record.grade ? `Grade printed on this edition: ${record.grade}. This grade is a transmission judgement, not a legal ruling.` : null,
       record.explanation ? `Publisher explanation on this edition, kept as a legal reading and not as the grade: ${record.explanation}` : null,
     ].filter(Boolean).join(' '),
-    readerRoute: `#/hadith/${record.id}?lang=${lang}`,
+    readerRoute: `#/hadith/${record.id}?lang=${readerLang}`,
     role,
     publishedGrade: record.grade,
   };

@@ -834,24 +834,87 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           const decoder = new TextDecoder();
           let buffer = '';
           let streamDone = false;
+          // Soft notice must fire even while blocked inside a hung reader.read().
+          const softTimer = window.setTimeout(() => {
+            if (
+              softNoticeShown
+              || cancelGuardRef.current
+              || generation !== sevenAgentAsyncGenerationRef.current
+              || SEVEN_AGENT_ASYNC_TERMINAL.has(stage)
+            ) {
+              return;
+            }
+            softNoticeShown = true;
+            setError(
+              `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
+            );
+          }, Math.max(0, softDeadlineMs - (performance.now() - waitStartedAt)));
+          const clearSoftTimer = () => {
+            window.clearTimeout(softTimer);
+          };
+          // Idle cap per read (~LTE heartbeat window) — leave budget for poll fallback / final GET.
+          const SSE_IDLE_MS = 45_000;
+          try {
           while (!streamDone) {
             if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
               cancelServerAsyncJob(asyncJobId);
               try { await reader.cancel(); } catch { /* ignore */ }
+              clearSoftTimer();
               return;
             }
-            const elapsed = performance.now() - waitStartedAt;
-            if (elapsed >= hardDeadlineMs) {
+            const remainingHardMs = hardDeadlineMs - (performance.now() - waitStartedAt);
+            if (remainingHardMs <= 0) {
               try { await reader.cancel(); } catch { /* ignore */ }
               break;
             }
-            if (!softNoticeShown && elapsed >= softDeadlineMs && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) {
-              softNoticeShown = true;
-              setError(
-                `Still synthesizing on the server (job ${asyncJobId}). Leave this page open — 7-Agent Bayan will appear when ready.`,
+            // Race stalled read against stream-idle + cancel — not the full hard deadline
+            // (so poll/final status GET still has budget after a hung socket).
+            const idleMs = Math.min(SSE_IDLE_MS, remainingHardMs);
+            const raced = await new Promise<
+              | { kind: 'chunk'; result: ReadableStreamReadResult<Uint8Array> }
+              | { kind: 'idle' }
+              | { kind: 'cancel' }
+            >((resolve, reject) => {
+              let settled = false;
+              const finish = (value: Parameters<typeof resolve>[0]) => {
+                if (settled) return;
+                settled = true;
+                window.clearTimeout(idleTimer);
+                window.clearInterval(cancelWatch);
+                resolve(value);
+              };
+              const idleTimer = window.setTimeout(() => finish({ kind: 'idle' }), idleMs);
+              const cancelWatch = window.setInterval(() => {
+                if (
+                  cancelGuardRef.current
+                  || generation !== sevenAgentAsyncGenerationRef.current
+                  || controller.signal.aborted
+                ) {
+                  finish({ kind: 'cancel' });
+                }
+              }, 250);
+              reader.read().then(
+                result => finish({ kind: 'chunk', result }),
+                err => {
+                  if (settled) return;
+                  settled = true;
+                  window.clearTimeout(idleTimer);
+                  window.clearInterval(cancelWatch);
+                  reject(err);
+                },
               );
+            });
+            if (raced.kind === 'cancel') {
+              cancelServerAsyncJob(asyncJobId);
+              try { await reader.cancel(); } catch { /* ignore */ }
+              clearSoftTimer();
+              return;
             }
-            const { done, value } = await reader.read();
+            if (raced.kind === 'idle') {
+              try { await reader.cancel(); } catch { /* ignore */ }
+              break;
+            }
+            const { done, value } = raced.result;
             if (done) break;
             buffer += decoder.decode(value, { stream: true });
             const chunks = buffer.split('\n\n');
@@ -931,6 +994,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
               }
             }
           }
+          } finally {
+            clearSoftTimer();
+          }
         }
       } catch (streamErr) {
         if (controller.signal.aborted || generation !== sevenAgentAsyncGenerationRef.current) throw streamErr;
@@ -938,17 +1004,31 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         // Stream dropped mid-flight — resume with poll + network retry.
       }
 
+      // After SSE idle/cancel/drop: always allow one immediate status GET even if wall-clock
+      // hard deadline already elapsed, so a job that finished during a silent socket is not
+      // misreported as timed out (Copilot / Bugbot).
+      let finalStatusReserved = !sseReachedTerminal && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage);
+
       while (
         !sseReachedTerminal
         && !SEVEN_AGENT_ASYNC_TERMINAL.has(stage)
-        && (performance.now() - waitStartedAt) < hardDeadlineMs
+        && (
+          (performance.now() - waitStartedAt) < hardDeadlineMs
+          || finalStatusReserved
+        )
         && polls < SEVEN_AGENT_ASYNC_MAX_POLLS
       ) {
+        const pastHard = (performance.now() - waitStartedAt) >= hardDeadlineMs;
+        const oneShotFinal = finalStatusReserved && pastHard;
+        if (oneShotFinal) finalStatusReserved = false;
         if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
           cancelServerAsyncJob(asyncJobId);
           return;
         }
-        await new Promise(r => setTimeout(r, SEVEN_AGENT_ASYNC_POLL_MS));
+        // Skip the 2s cadence sleep for the reserved post-SSE final status GET.
+        if (!oneShotFinal) {
+          await new Promise(r => setTimeout(r, SEVEN_AGENT_ASYNC_POLL_MS));
+        }
         if (generation !== sevenAgentAsyncGenerationRef.current || cancelGuardRef.current) {
           cancelServerAsyncJob(asyncJobId);
           return;
