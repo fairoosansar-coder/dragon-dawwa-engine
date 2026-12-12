@@ -451,41 +451,48 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     setReportOrigin('idle');
   }, []);
 
-  const dossierPosterPayload: SharePosterPayload = useMemo(() => {
-    const status = analysis.agent_6_synthesis?.final_status || 'Research';
-    const query = analysis.query_hadith || matn || '';
+  const dossierPosterPayload: SharePosterPayload | null = useMemo(() => {
+    // Only share a finished, language-matched report — never an in-flight or stale preset.
+    if (!displayed) return null;
+    const report = displayed;
+    const status = report.agent_6_synthesis?.final_status || 'Research';
+    const query = (report.query_hadith || matn || '').trim();
     const hasArabicScript = /[\u0600-\u06FF]/.test(query);
-    const arabicMatch = query.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿]+/g);
-    const arabicFromQuery = arabicMatch?.sort((a, b) => b.length - a.length)[0]?.trim() || '';
-    const arabicCandidates = [
-      ...(analysis.historical_variations_trend ?? []).map(point => point.exact_wording_arabic?.trim() || ''),
-      ...(analysis.agent_1_takhrij?.sources ?? []).map(source => source.exact_wording_arabic?.trim() || ''),
-      ...(analysis.agent_7_source_research?.retrieved_records ?? []).map(record =>
-        typeof record.arabic === 'string' ? record.arabic.trim() : '',
-      ),
-    ]
-      .filter(Boolean)
-      .sort((a, b) => b.length - a.length);
-    // Prefer wording that belongs to this report; never substitute an unrelated hadith.
+    const arabicFromQuery = query.match(/[\u0600-\u06FF\u064B-\u065F\u0670\s﴾﴿]+/g)
+      ?.sort((a, b) => b.length - a.length)[0]
+      ?.trim() || '';
+    // Prefer the primary takhrij source Arabic for this report (first source), not the longest corroboration.
+    const primaryTakhrijArabic = report.agent_1_takhrij?.sources?.[0]?.exact_wording_arabic?.trim() || '';
+    const primaryVariationArabic = report.historical_variations_trend?.[0]?.exact_wording_arabic?.trim() || '';
+    const directAgent7Arabic =
+      report.agent_7_source_research?.retrieved_records?.find(
+        record => record.match_status === 'Direct Hadith Match' && typeof record.arabic === 'string' && record.arabic.trim(),
+      )?.arabic?.trim() || '';
     const arabic = hasArabicScript
       ? (arabicFromQuery || query)
-      : (arabicCandidates[0] || '');
+      : (primaryTakhrijArabic || primaryVariationArabic || directAgent7Arabic || '');
+    const translation = hasArabicScript
+      ? (report.agent_1_takhrij?.sources?.[0]?.exact_wording_english || query).slice(0, 420)
+      : query.slice(0, 420);
+    const usingPreset = isPresetMatn(preset, matn);
     return {
       citation: `Hadith Research · ${status}`,
-      subtitle: preset.title?.slice(0, 72),
+      subtitle: usingPreset ? preset.title?.slice(0, 72) : undefined,
       arabic,
-      translation: hasArabicScript
-        ? (analysis.agent_6_synthesis?.consensus_and_disagreements || status).slice(0, 420)
-        : query.slice(0, 420),
-      lang,
+      translation,
+      lang: report.content_language ?? lang,
       shareTitle: `DRAGON DAWWA: ${status}`,
-      filename: `open-passage-dossier-${preset.id || 'research'}.png`,
+      filename: `open-passage-dossier-${usingPreset ? preset.id : 'research'}.png`,
     };
-  }, [analysis, lang, matn, preset.id, preset.title]);
+  }, [displayed, lang, matn, preset.id, preset.title]);
 
   const share = useCallback(async () => {
+    if (!displayed) {
+      setShareOpen(true);
+      return;
+    }
     setPosterOpen(true);
-  }, []);
+  }, [displayed]);
 
   const copyReport = useCallback(async () => {
     if (!displayed) return;

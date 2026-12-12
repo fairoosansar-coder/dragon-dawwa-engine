@@ -51,18 +51,33 @@ export function SharePosterModal({
   const [copied, setCopied] = useState(false);
   const [fileShareOk, setFileShareOk] = useState(false);
 
+  const renderKey = useMemo(() => {
+    if (!payload) return '';
+    return [
+      payload.citation,
+      payload.subtitle ?? '',
+      payload.arabic,
+      payload.translation,
+      payload.lang,
+      payload.shareTitle ?? '',
+      payload.filename ?? '',
+    ].join('\u0001');
+  }, [payload]);
+
   const citationText = useMemo(
     () => (payload ? formatPosterCitationText(payload) : ''),
-    [payload],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- renderKey fingerprints payload content
+    [renderKey],
   );
   const title = payload?.shareTitle || payload?.citation || 'Open Passage';
   const downloadName = payload?.filename || (payload ? posterFilename(payload.citation) : 'open-passage-poster.png');
 
   useEffect(() => {
-    if (!open || !payload) return;
+    if (!open || !payload || !renderKey) return;
 
     let cancelled = false;
     let objectUrl: string | null = null;
+    const snapshot = payload;
 
     const run = async () => {
       setDrawing(true);
@@ -73,11 +88,12 @@ export function SharePosterModal({
       setFile(null);
       setFileShareOk(false);
       try {
-        const result = await generateIslamicPosterPng(payload);
+        const result = await generateIslamicPosterPng(snapshot);
         if (cancelled) return;
         objectUrl = blobToObjectUrl(result.blob);
         setPreviewUrl(objectUrl);
-        const pngFile = new File([result.blob], downloadName, { type: 'image/png' });
+        const name = snapshot.filename || posterFilename(snapshot.citation);
+        const pngFile = new File([result.blob], name, { type: 'image/png' });
         setFile(pngFile);
         setFileShareOk(canSharePosterFiles(pngFile));
       } catch (err) {
@@ -94,15 +110,18 @@ export function SharePosterModal({
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [open, payload, downloadName]);
+    // Depend on content fingerprint so parent re-renders with a fresh object do not redraw.
+  }, [open, renderKey]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      onClose();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [open, onClose]);
 
   if (!open || !payload) return null;

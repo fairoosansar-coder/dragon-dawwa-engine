@@ -1505,13 +1505,23 @@ function IslamicSevenAgentResearchBoard({
   const researchPosterPayload: SharePosterPayload = (() => {
     const hadithAgent = dossier.agents.find(a => a.agentId === 'hadith_sunnah');
     const quranAgent = dossier.agents.find(a => a.agentId === 'quran_tafsir');
-    const arabic =
-      hadithAgent?.arabicQuote ||
-      quranAgent?.arabicQuote ||
-      'وَمَآ ءَاتَىٰكُمُ ٱلرَّسُولُ فَخُذُوهُ وَمَا نَهَىٰكُمْ عَنْهُ فَٱنتَهُوا۟';
-    const translation =
-      (dossier.verdictHeadline || dossier.executiveSummary || '').slice(0, 420) ||
-      dossier.question;
+    // Only use Arabic that belongs to this dossier; never a canned verse fallback.
+    const arabic = (hadithAgent?.arabicQuote || quranAgent?.arabicQuote || '').trim();
+    const pairedMeaning =
+      (hadithAgent?.arabicQuote
+        ? hadithAgent.summary || hadithAgent.detailedAnalysis || hadithAgent.executiveHeadline || ''
+        : '') ||
+      (quranAgent?.arabicQuote
+        ? quranAgent.summary || quranAgent.detailedAnalysis || quranAgent.executiveHeadline || ''
+        : '') ||
+      '';
+    const translation = (
+      pairedMeaning ||
+      dossier.executiveSummary ||
+      dossier.question ||
+      dossier.verdictHeadline ||
+      ''
+    ).slice(0, 420);
     return {
       citation: '7-Agent Research Desk',
       subtitle: dossier.question.slice(0, 80),

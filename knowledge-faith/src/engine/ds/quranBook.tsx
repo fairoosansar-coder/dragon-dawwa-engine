@@ -521,7 +521,21 @@ export const ShareAyahSheet: React.FC = () => {
   const [done, setDone] = React.useState<string | null>(null);
   const [img, setImg] = React.useState<string | null>(null);
   const [posterOpen, setPosterOpen] = React.useState(false);
-  React.useEffect(() => { if (!q.share) return; const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { q.openShare(null); setImg(null); setPosterOpen(false); } }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f); }, [q.share]);
+  React.useEffect(() => {
+    if (!q.share) return;
+    const f = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Poster owns Escape first so closing it does not dismiss the whole share sheet.
+      if (posterOpen) {
+        setPosterOpen(false);
+        return;
+      }
+      q.openShare(null);
+      setImg(null);
+    };
+    window.addEventListener('keydown', f);
+    return () => window.removeEventListener('keydown', f);
+  }, [q.share, posterOpen]);
   if (!q.share) return null;
   const k = q.share; const [s, a] = k.split(':').map(Number);
   const v = q.ayahText(k); const m = SURAH_INDEX[s - 1];
