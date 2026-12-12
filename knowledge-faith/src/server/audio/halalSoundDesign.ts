@@ -496,10 +496,13 @@ async function ensureHalalStemGenerateAndCache(id: HalalStemId): Promise<HalalSt
     .slice(0, 16);
 
   if (elevenlabsConfigured(apiKey())) {
+    // Bound shared generation so a stalled ElevenLabs request cannot pin
+    // `halalStemInFlight` forever — timeout falls through to procedural + cache.
     const generated = await generateStudioSound({
       kind: spec.kind,
       prompt,
       durationSeconds: spec.durationSeconds,
+      signal: AbortSignal.timeout(45_000),
     });
     if (generated.engine === 'elevenlabs-sound' && generated.audioBase64.length > 64) {
       const buf = Buffer.from(generated.audioBase64, 'base64');
