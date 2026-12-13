@@ -815,7 +815,11 @@ export function UnifiedStudioPack({
         if (allowBayanHydrate) {
           const resolved = await resolveArchiveAudio(initialBayanPayload);
           if (!cancelled && resolved?.audioBase64) {
-            const digest = bayanScriptDigestRef.current;
+            // Never stamp leftover audio-only MP3s with the live digest.
+            const digest =
+              digestMatches || scriptMatches
+                ? bayanScriptDigestRef.current
+                : (resolved.scriptDigest || incomingDigest || '');
             const payload: WarmMasterPayload = {
               audioBase64: resolved.audioBase64,
               mimeType: resolved.mimeType || 'audio/mpeg',

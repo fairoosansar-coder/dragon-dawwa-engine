@@ -289,12 +289,14 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   );
   const dossierMatchesActiveQuestion = (dossier: SevenAgentResearchDossier | null | undefined) => {
     if (!dossier || dossier.lang !== researchLang) return false;
-    if (reportIdParam) {
-      if (dossier.id === reportIdParam) return true;
-      if (reportIdParam.startsWith('7agent-modern-') && dossier.id === reportIdParam) return true;
+    // Clicked `q` wins over reused report/archive ids (gold-ring / modern-world collisions).
+    if (activeResearchQuery) {
+      return researchQuestionsAlign(dossier.question, activeResearchQuery);
     }
-    if (!activeResearchQuery) return Boolean(reportIdParam);
-    return researchQuestionsAlign(dossier.question, activeResearchQuery);
+    if (reportIdParam) {
+      return dossier.id === reportIdParam;
+    }
+    return false;
   };
   // While Ask is pending, ignore any still-mounted prior board — only the new query counts.
   const sevenAgentDossier = askPending
@@ -1544,9 +1546,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const archiveMatchesActiveBoard = Boolean(
     hydratedArchive
     && sevenAgentDossier
+    && researchQuestionsAlign(hydratedArchive.question, sevenAgentDossier.question)
     && (
-      (hydratedArchive.dossier?.id && hydratedArchive.dossier.id === sevenAgentDossier.id)
-      || researchQuestionsAlign(hydratedArchive.question, sevenAgentDossier.question)
+      !hydratedArchive.dossier?.id
+      || hydratedArchive.dossier.id === sevenAgentDossier.id
     ),
   );
 
