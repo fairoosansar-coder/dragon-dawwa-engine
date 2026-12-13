@@ -71,11 +71,16 @@ import {
 import {
   getArchiveSession,
   resolveArchiveSessionForUser,
-  listAllArchiveSessions,
   listArchiveSessionsForUser,
   readArchiveAudioBase64,
   upsertArchiveSession,
 } from './src/server/research/archiveStore.ts';
+import {
+  listPlatformAuditSessions,
+  logPlatformAuditStoreInventory,
+  recordCompletedResearchForAudit,
+  backfillPlatformAuditFromLocalCaches,
+} from './src/server/research/platformAuditIndex.ts';
 import { coordinateQuestion } from './src/shared/research/coordinator.ts';
 import { buildReportModel } from './src/shared/research/report.ts';
 import { roundtableFromResearch } from './src/shared/research/roundtable.ts';
@@ -574,6 +579,7 @@ const sevenAgentHandler = route(async (req, res) => {
   const lang = toLang(req.method === 'POST' ? req.body?.lang : req.query.lang);
   const jobRaw = req.method === 'POST' ? req.body?.jobId ?? req.body?.job : req.query.jobId ?? req.query.job;
   const jobId = typeof jobRaw === 'string' && jobRaw.trim() ? jobRaw.trim() : null;
+  const seeker = getRequestSeeker(req);
   const preferAsync =
     req.method === 'POST' &&
     (req.body?.async === true || req.query.async === '1' || req.body?.async === '1');
@@ -583,11 +589,21 @@ const sevenAgentHandler = route(async (req, res) => {
       question,
       lang,
       researchJobId: jobId,
+      userId: seeker?.id,
+      userEmail: seeker?.email,
+      researchScope: 'islamic',
     });
     res.status(202).json(publicSevenAgentAsyncPayload(job));
     return;
   }
-  res.json(await runSevenAgentResearch(question, lang, { jobId }));
+  const dossier = await runSevenAgentResearch(question, lang, { jobId });
+  recordCompletedResearchForAudit({
+    dossier,
+    userId: seeker?.id,
+    userEmail: seeker?.email,
+    researchScope: 'islamic',
+  });
+  res.json(dossier);
 });
 
 // Paid Parallel Search + Claude/Gemini synthesis — auth + daily cap required.
@@ -1314,7 +1330,7 @@ app.get(
   '/api/admin/all-researches',
   requirePlatformAuditor,
   route(async (req, res) => {
-    const page = listAllArchiveSessions({
+    const page = listPlatformAuditSessions({
       language: typeof req.query.language === 'string' ? req.query.language : undefined,
       email: typeof req.query.email === 'string' ? req.query.email : undefined,
       status: typeof req.query.status === 'string' ? req.query.status : undefined,
@@ -2239,4 +2255,12 @@ httpServer.listen(PORT, '0.0.0.0', () => {
   console.log(
     `DRAGON DAWWA running on ${publicAppUrl(PORT)} (${isProduction ? 'production' : 'development'}); Gemini neural TTS ${geminiConfigured() ? 'on' : 'off'}; Claude synthesis ${anthropicConfigured() ? 'on' : 'off'}`,
   );
+  // Platform Audit: inventory volume + materialize history/saved dossiers into archive index.
+  try {
+    logPlatformAuditStoreInventory();
+    const backfill = backfillPlatformAuditFromLocalCaches();
+    console.info('[platform-audit-index] boot-backfill', backfill);
+  } catch (err) {
+    console.error('[platform-audit-index] boot failed', err instanceof Error ? err.message : err);
+  }
 });
