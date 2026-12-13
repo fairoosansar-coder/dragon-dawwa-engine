@@ -811,13 +811,11 @@ export function UnifiedStudioPack({
         // Matching board already gated leftover sessions. Audio-only archive rows
         // (URL/key, no digest/script) are valid Saved Archive / Platform Audit masters.
         const audioOnlyLegacy = !incomingDigest && !payloadScript && hasPlayableAudio;
-        const allowBayanHydrate = incomingDigest
-          ? digestMatches
-          : scriptMatches || audioOnlyLegacy;
+        const allowBayanHydrate = digestMatches || scriptMatches || audioOnlyLegacy;
         if (allowBayanHydrate) {
           const resolved = await resolveArchiveAudio(initialBayanPayload);
           if (!cancelled && resolved?.audioBase64) {
-            const digest = resolved.scriptDigest || bayanScriptDigestRef.current;
+            const digest = bayanScriptDigestRef.current;
             const payload: WarmMasterPayload = {
               audioBase64: resolved.audioBase64,
               mimeType: resolved.mimeType || 'audio/mpeg',

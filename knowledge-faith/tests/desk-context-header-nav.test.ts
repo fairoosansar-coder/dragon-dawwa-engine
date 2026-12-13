@@ -59,6 +59,7 @@ describe('desk context-only header nav', () => {
     const deskSource = readFileSync(path.join(root, 'src/views/ResearchDesk.tsx'), 'utf8');
     assert.match(hadithSource, /function unifiedDossierResearchHref/);
     assert.match(hadithSource, /archiveId: selected\.id/);
+    assert.match(hadithSource, /reportId: selected\.id/);
     assert.match(hadithSource, /dossierLang/);
     assert.match(hadithSource, /params\.set\('roundtable', '1'\)/);
     assert.match(deskSource, /params\.get\('roundtable'\) === '1'/);

@@ -2069,9 +2069,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             language: selected.lang || lang,
             research_scope: 'islamic',
           });
-          stopLeftoverStudioPlayback();
-          setHydratedArchive(null);
-          if (selected.id === archiveIdParam) setArchiveHydrateGen(n => n + 1);
+          if (selected.id === archiveIdParam) {
+            if (!hydratedArchive) setArchiveHydrateGen(n => n + 1);
+          } else {
+            stopLeftoverStudioPlayback();
+            setHydratedArchive(null);
+          }
           // Prefer durable /api/archive hydrate (Card A/B masters) when a session exists.
           // Fresh params — never keep leftover job/reportId that would keep the prior Bayan.
           const hashBase = window.location.hash.split('?')[0] || '#/hub/research';
@@ -2099,9 +2102,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             language: selected.lang || lang,
             research_scope: 'islamic',
           });
-          stopLeftoverStudioPlayback();
-          setHydratedArchive(null);
-          if (selected.id === archiveIdParam) setArchiveHydrateGen(n => n + 1);
+          if (selected.id === archiveIdParam) {
+            if (!hydratedArchive) setArchiveHydrateGen(n => n + 1);
+          } else {
+            stopLeftoverStudioPlayback();
+            setHydratedArchive(null);
+          }
           const hashBase = window.location.hash.split('?')[0] || '#/hub/research';
           const next = new URLSearchParams();
           next.set('archiveId', selected.id);
