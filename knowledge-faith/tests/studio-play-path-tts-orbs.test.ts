@@ -27,7 +27,10 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /loadEpisodeMaster/);
     assert.match(pack, /episodeMasterScriptDigest/);
     assert.match(pack, /lblSourceIndexRef/); // live handoff index, not stale render snap
+    assert.match(pack, /masterPlayGenRef/); // deferred seek must not clobber newer audio
+    assert.match(pack, /isCurrentMaster/);
     assert.match(pack, /loadedmetadata/); // seek after metadata
+    assert.match(pack, /scriptDigest === bayanScriptDigest/); // warm cache digest guard
     assert.match(pack, /activeCardRef\.current !== card/); // chapter seek card guard
     assert.match(pack, /offset == null/); // miss → fall through to LBL
     assert.match(pack, /fetchBayanMix/);

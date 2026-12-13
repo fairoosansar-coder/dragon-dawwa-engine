@@ -237,30 +237,27 @@ export function UnifiedStudioPack({
   const abortRef = useRef<AbortController | null>(null);
   const timingsRef = useRef<MixTiming[]>([]);
   const activeCardRef = useRef<PackCard | null>(null);
+  type WarmMasterPayload = {
+    audioBase64: string;
+    mimeType: string;
+    timings: MixTiming[];
+    cueMarkers: StudioCueMarker[];
+    detail: string | null;
+    lang: Lang;
+    scriptDigest: string;
+  };
   /** Server/client premix payload for Card B — enables zero-delay Play after Stage-2. */
-  const roundtablePremixRef = useRef<{
-    audioBase64: string;
-    mimeType: string;
-    timings: MixTiming[];
-    cueMarkers: StudioCueMarker[];
-    detail: string | null;
-    lang: Lang;
-  } | null>(null);
+  const roundtablePremixRef = useRef<WarmMasterPayload | null>(null);
   /** Soft-prefetched Card A continuous MP3 — Play prefers this for zero-stall. */
-  const bayanMixRef = useRef<{
-    audioBase64: string;
-    mimeType: string;
-    timings: MixTiming[];
-    cueMarkers: StudioCueMarker[];
-    detail: string | null;
-    lang: Lang;
-  } | null>(null);
+  const bayanMixRef = useRef<WarmMasterPayload | null>(null);
   const prefetchGenRef = useRef(0);
   const bayanPrefetchGenRef = useRef(0);
   const bayanPrefetchAbortRef = useRef<AbortController | null>(null);
   /** Live LBL source index — async master handoff must not close over a stale render snap. */
   const lblSourceIndexRef = useRef(-1);
   lblSourceIndexRef.current = lineTts.currentSourceIndex;
+  /** Bumps on every master start so deferred metadata/play callbacks ignore superseded elements. */
+  const masterPlayGenRef = useRef(0);
 
   const [activeCard, setActiveCard] = useState<PackCard | null>(null);
   const [busyCard, setBusyCard] = useState<PackCard | null>(null);
@@ -770,6 +767,7 @@ export function UnifiedStudioPack({
           cueMarkers: Array.isArray(mix.cueMarkers) ? mix.cueMarkers : [],
           detail: mix.detail || null,
           lang,
+          scriptDigest: roundtableScriptDigest,
         };
       } catch {
         /* soft prefetch — Play path still requests on demand */
@@ -818,7 +816,7 @@ export function UnifiedStudioPack({
   /** Fetch continuous Card A MP3 for Download / soft-prefetch (not live Play). */
   const fetchBayanMix = async (signal?: AbortSignal) => {
     const cached = bayanMixRef.current;
-    if (cached?.lang === lang) {
+    if (cached?.lang === lang && cached.scriptDigest === bayanScriptDigest) {
       setDownloadPayload({
         card: 'bayan',
         audioBase64: cached.audioBase64,
@@ -832,13 +830,14 @@ export function UnifiedStudioPack({
       bayanScriptDigest,
     );
     if (disk?.audioBase64 && !signal?.aborted) {
-      const payload = {
+      const payload: WarmMasterPayload = {
         audioBase64: disk.audioBase64,
         mimeType: disk.mimeType || 'audio/mpeg',
         timings: (Array.isArray(disk.timings) ? disk.timings : []) as MixTiming[],
         cueMarkers: (Array.isArray(disk.cueMarkers) ? disk.cueMarkers : []) as unknown as StudioCueMarker[],
         detail: disk.detail || null,
         lang,
+        scriptDigest: bayanScriptDigest,
       };
       bayanMixRef.current = payload;
       setDownloadPayload({
@@ -849,6 +848,7 @@ export function UnifiedStudioPack({
       return payload;
     }
     const requestLang = lang;
+    const requestDigest = bayanScriptDigest;
     const res = await fetch('/api/research/seven-agents/bayan-mix', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -873,16 +873,19 @@ export function UnifiedStudioPack({
           || 'Bayan mix returned no audio',
       );
     }
-    const payload = {
+    const payload: WarmMasterPayload = {
       audioBase64: mix.audioBase64 as string,
       mimeType: (mix.mimeType || 'audio/mpeg') as string,
       timings: (mix.speechTimings || []).map((t: MixTiming) => t) as MixTiming[],
       cueMarkers: (Array.isArray(mix.cueMarkers) ? mix.cueMarkers : []) as StudioCueMarker[],
       detail: (mix.detail || null) as string | null,
       lang: requestLang,
+      scriptDigest: requestDigest,
     };
-    // Drop late responses after language / dossier reset.
-    if (signal?.aborted || requestLang !== lang) return payload;
+    // Drop late responses after language / dossier / script reset.
+    if (signal?.aborted || requestLang !== lang || requestDigest !== bayanScriptDigest) {
+      return payload;
+    }
     bayanMixRef.current = payload;
     setDownloadPayload({
       card: 'bayan',
@@ -896,7 +899,7 @@ export function UnifiedStudioPack({
   const softPrefetchBayanMix = () => {
     if (disabled || !bayanSegments.length) return;
     const cached = bayanMixRef.current;
-    if (cached?.lang === lang) {
+    if (cached?.lang === lang && cached.scriptDigest === bayanScriptDigest) {
       setDownloadPayload({
         card: 'bayan',
         audioBase64: cached.audioBase64,
@@ -922,7 +925,7 @@ export function UnifiedStudioPack({
   /** Fetch continuous Card B MP3 (shared by soft-prefetch + Play await). */
   const fetchRoundtableMix = async (signal?: AbortSignal) => {
     const cached = roundtablePremixRef.current;
-    if (cached?.lang === lang) {
+    if (cached?.lang === lang && cached.scriptDigest === roundtableScriptDigest) {
       setDownloadPayload({
         card: 'roundtable',
         audioBase64: cached.audioBase64,
@@ -942,13 +945,14 @@ export function UnifiedStudioPack({
       roundtableScriptDigest,
     );
     if (disk?.audioBase64 && !signal?.aborted) {
-      const payload = {
+      const payload: WarmMasterPayload = {
         audioBase64: disk.audioBase64,
         mimeType: disk.mimeType || 'audio/mpeg',
         timings: (Array.isArray(disk.timings) ? disk.timings : []) as MixTiming[],
         cueMarkers: (Array.isArray(disk.cueMarkers) ? disk.cueMarkers : []) as unknown as StudioCueMarker[],
         detail: disk.detail || null,
         lang,
+        scriptDigest: roundtableScriptDigest,
       };
       roundtablePremixRef.current = payload;
       setDownloadPayload({
@@ -959,6 +963,7 @@ export function UnifiedStudioPack({
       return payload;
     }
     const requestLang = lang;
+    const requestDigest = roundtableScriptDigest;
     const res = await fetch('/api/research/seven-agents/studio-mix', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -985,15 +990,22 @@ export function UnifiedStudioPack({
       ...t,
       lineId: t.lineId,
     }));
-    const payload = {
+    const payload: WarmMasterPayload = {
       audioBase64: mix.audioBase64 as string,
       mimeType: (mix.mimeType || 'audio/mpeg') as string,
       timings,
       cueMarkers: (Array.isArray(mix.cueMarkers) ? mix.cueMarkers : []) as StudioCueMarker[],
       detail: (mix.detail || null) as string | null,
       lang: requestLang,
+      scriptDigest: requestDigest,
     };
-    if (signal?.aborted || requestLang !== lang) return payload;
+    if (
+      signal?.aborted
+      || requestLang !== lang
+      || requestDigest !== roundtableScriptDigest
+    ) {
+      return payload;
+    }
     roundtablePremixRef.current = payload;
     setDownloadPayload({
       card: 'roundtable',
@@ -1012,10 +1024,27 @@ export function UnifiedStudioPack({
     }
   }, [bayanLblActive, rtLblActive]);
 
+  // Drop in-memory masters when the script digest changes (IndexedDB is already keyed).
+  useEffect(() => {
+    const warm = bayanMixRef.current;
+    if (warm && warm.scriptDigest !== bayanScriptDigest) {
+      bayanMixRef.current = null;
+      setDownloadPayload(prev => (prev?.card === 'bayan' ? null : prev));
+    }
+  }, [bayanScriptDigest]);
+
+  useEffect(() => {
+    const warm = roundtablePremixRef.current;
+    if (warm && warm.scriptDigest !== roundtableScriptDigest) {
+      roundtablePremixRef.current = null;
+      setDownloadPayload(prev => (prev?.card === 'roundtable' ? null : prev));
+    }
+  }, [roundtableScriptDigest]);
+
   /** Soft-prefetch Card B premix (warm cache for zero-stall Play). */
   const softRequestRoundtableMix = () => {
     const cached = roundtablePremixRef.current;
-    if (cached?.lang === lang) {
+    if (cached?.lang === lang && cached.scriptDigest === roundtableScriptDigest) {
       setDownloadPayload({
         card: 'roundtable',
         audioBase64: cached.audioBase64,
@@ -1182,14 +1211,20 @@ export function UnifiedStudioPack({
       );
     };
 
+    const playGen = ++masterPlayGenRef.current;
+    const isCurrentMaster = () =>
+      masterPlayGenRef.current === playGen && audioRef.current === audio;
+
     // Claim others first, then register our stop — never claim inside onplay
     // (that would invoke our own stop and pause the master).
     claimPlayback(audio);
     bindExternalStop(() => {
+      if (!isCurrentMaster()) return;
       audio.pause();
       setPlaying(false);
     });
     audio.ontimeupdate = () => {
+      if (!isCurrentMaster()) return;
       const idx = turnForTime(audio.currentTime || 0);
       setActiveTurn(idx);
       if (card === 'bayan') {
@@ -1205,49 +1240,66 @@ export function UnifiedStudioPack({
       }
     };
     audio.onended = () => {
+      if (!isCurrentMaster()) return;
       setPlaying(false);
       setActiveTurn(-1);
       completeStudioCardFully(card);
       bindExternalStop(null);
     };
-    audio.onpause = () => setPlaying(false);
-    audio.onplay = () => setPlaying(true);
+    audio.onpause = () => {
+      if (isCurrentMaster()) setPlaying(false);
+    };
+    audio.onplay = () => {
+      if (isCurrentMaster()) setPlaying(true);
+    };
 
     const seekSec =
       seekSourceIndex > 0 && timingsRef.current.length
         ? masterOffsetForSource(card, seekSourceIndex, timingsRef.current)
         : null;
 
-    const beginPlayback = () => {
-      // Seek only after metadata is available — early currentTime throws InvalidStateError.
-      if (seekSec != null) {
-        try {
-          audio.currentTime = Math.max(0, seekSec);
-        } catch {
-          /* ignore */
-        }
+    const applySeekIfReady = () => {
+      if (!isCurrentMaster() || seekSec == null) return;
+      try {
+        audio.currentTime = Math.max(0, seekSec);
+      } catch {
+        /* ignore — may still throw if metadata briefly missing */
       }
-      void audio.play().then(() => setPlaying(true)).catch(() => {
-        if (urlRef.current) {
-          URL.revokeObjectURL(urlRef.current);
-          urlRef.current = null;
-        }
-        audioRef.current = null;
-        audioOwnerRef.current = null;
-        bindExternalStop(null);
-        if (card === 'bayan') startBayanLineByLine(seekSourceIndex);
-        else startRoundtableLineByLine(seekSourceIndex);
-      });
     };
 
-    if (seekSec != null && audio.readyState < HTMLMediaElement.HAVE_METADATA) {
-      const onMeta = () => {
-        audio.removeEventListener('loadedmetadata', onMeta);
-        beginPlayback();
-      };
-      audio.addEventListener('loadedmetadata', onMeta);
-    } else {
-      beginPlayback();
+    // Start play() in this turn so the user gesture is preserved; seek after metadata.
+    void audio.play().then(() => {
+      if (isCurrentMaster()) setPlaying(true);
+    }).catch(() => {
+      if (!isCurrentMaster()) return;
+      if (urlRef.current) {
+        URL.revokeObjectURL(urlRef.current);
+        urlRef.current = null;
+      }
+      audioRef.current = null;
+      audioOwnerRef.current = null;
+      bindExternalStop(null);
+      if (card === 'bayan') startBayanLineByLine(seekSourceIndex);
+      else startRoundtableLineByLine(seekSourceIndex);
+    });
+
+    if (seekSec != null) {
+      if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) {
+        applySeekIfReady();
+      } else {
+        let settled = false;
+        const settleSeek = () => {
+          if (settled) return;
+          settled = true;
+          audio.removeEventListener('loadedmetadata', onMeta);
+          window.clearTimeout(fallbackTimer);
+          applySeekIfReady();
+        };
+        const onMeta = () => settleSeek();
+        audio.addEventListener('loadedmetadata', onMeta);
+        // Metadata stall fallback — keep playing from 0 rather than hanging forever.
+        const fallbackTimer = window.setTimeout(settleSeek, 2500);
+      }
     }
   };
 
@@ -1443,7 +1495,11 @@ export function UnifiedStudioPack({
           }
           return;
         }
-        const warmSeek = bayanMixRef.current?.lang === lang ? bayanMixRef.current : null;
+        const warmSeek =
+          bayanMixRef.current?.lang === lang
+          && bayanMixRef.current.scriptDigest === bayanScriptDigest
+            ? bayanMixRef.current
+            : null;
         if (warmSeek?.audioBase64) {
           startMasterFromPayload('bayan', warmSeek, seekIdx);
           return;
@@ -1454,7 +1510,11 @@ export function UnifiedStudioPack({
       }
 
       // Prefer warm mastered MP3 (same track as Download); LBL while mix builds.
-      const warmBayan = bayanMixRef.current?.lang === lang ? bayanMixRef.current : null;
+      const warmBayan =
+        bayanMixRef.current?.lang === lang
+        && bayanMixRef.current.scriptDigest === bayanScriptDigest
+          ? bayanMixRef.current
+          : null;
       if (warmBayan?.audioBase64) {
         startMasterFromPayload('bayan', warmBayan, Math.max(0, seekTurnIndex));
         return;
@@ -1555,7 +1615,11 @@ export function UnifiedStudioPack({
           setPodcastFocused(true);
           return;
         }
-        const warmSeek = roundtablePremixRef.current?.lang === lang ? roundtablePremixRef.current : null;
+        const warmSeek =
+          roundtablePremixRef.current?.lang === lang
+          && roundtablePremixRef.current.scriptDigest === roundtableScriptDigest
+            ? roundtablePremixRef.current
+            : null;
         if (warmSeek?.audioBase64) {
           startMasterFromPayload('roundtable', warmSeek, seekTurnIndex);
           return;
@@ -1564,7 +1628,11 @@ export function UnifiedStudioPack({
         return;
       }
 
-      const warmRt = roundtablePremixRef.current?.lang === lang ? roundtablePremixRef.current : null;
+      const warmRt =
+        roundtablePremixRef.current?.lang === lang
+        && roundtablePremixRef.current.scriptDigest === roundtableScriptDigest
+          ? roundtablePremixRef.current
+          : null;
       if (warmRt?.audioBase64) {
         startMasterFromPayload('roundtable', warmRt, seekTurnIndex);
         return;
