@@ -348,9 +348,12 @@ export function proceduralHalalStemWavBase64(
     spec.id.includes('hook') || spec.id.includes('climax') || spec.id.includes('intro')
       ? HALAL_DUFF_BPM_HOOK
       : HALAL_DUFF_BPM_SLOW;
-  const pulseHz = bpm / 60;
-  const duffHz = 58 + (spec.proceduralSeed % 11);
-  // Phase-closed upper partials around the D2/A2 drone for a cappella color.
+  // Integer cycles across `duration` so seamlessLoop beds do not click at the seam.
+  const d2Hz = Math.max(1, Math.round(duration * HALAL_DRONE_D2_HZ)) / duration;
+  const a2Hz = Math.max(1, Math.round(duration * HALAL_DRONE_A2_HZ)) / duration;
+  const pulseHz = Math.max(1, Math.round(duration * (bpm / 60))) / duration;
+  const duffBase = 58 + (spec.proceduralSeed % 11);
+  const duffHz = Math.max(1, Math.round(duration * duffBase)) / duration;
   const colorHz = Math.max(1, Math.round(duration * (spec.id.includes('whoosh') ? 55 : 92))) / duration;
 
   for (let i = 0; i < samples; i++) {
@@ -364,12 +367,14 @@ export function proceduralHalalStemWavBase64(
       : Math.min(1, (duration - t) / Math.min(0.35, duration * 0.2));
     const env = fadeIn * fadeOut;
 
+    const fifthHz = Math.max(1, Math.round(duration * colorHz * 1.5)) / duration;
     const drone =
-      Math.sin(2 * Math.PI * HALAL_DRONE_D2_HZ * t) * 0.22
-      + Math.sin(2 * Math.PI * HALAL_DRONE_A2_HZ * t) * 0.18
+      Math.sin(2 * Math.PI * d2Hz * t) * 0.22
+      + Math.sin(2 * Math.PI * a2Hz * t) * 0.18
       + Math.sin(2 * Math.PI * colorHz * t) * 0.07
-      + Math.sin(2 * Math.PI * colorHz * 1.5 * t) * 0.045;
-    const air = next() * 0.022;
+      + Math.sin(2 * Math.PI * fifthHz * t) * 0.045;
+    // Noise breaks loop phase continuity — keep it off seamless beds.
+    const air = spec.seamlessLoop ? 0 : next() * 0.022;
     const beatPhase = t % (1 / pulseHz);
     const duffPulse = Math.exp(-(beatPhase * (spec.id.includes('whoosh') ? 14 : 8)));
     const duff =

@@ -313,7 +313,19 @@ test('prosodyDirector hard-caps clears throat after first 10s and maps new beats
   });
   assert.equal(/\[clears throat\]/i.test(late.text), false);
 
-  assert.equal(capClearsThroat('[clears throat] a [clears throat] b', { episodeElapsedSec: 1 }).match(/clears throat/gi)?.length, 1);
+  assert.equal(
+    capClearsThroat('[clears throat] a [clears throat] b', {
+      episodeElapsedSec: 1,
+      allowClearsThroat: true,
+    }).match(/clears throat/gi)?.length,
+    1,
+  );
+  assert.equal(
+    /clears throat/i.test(
+      capClearsThroat('[clears throat] a', { episodeElapsedSec: 1, allowClearsThroat: false }),
+    ),
+    false,
+  );
   assert.equal(inferRoundtableBeat({ text: 'Ameen. Closing dua for the seeker.', isClosing: true }), 'closing_dua');
   assert.equal(inferRoundtableBeat({ speaker: 'Ustadha Amina', text: 'Soft comfort for a grieving heart.' }), 'deep_empathy');
   assert.ok(PROSODY_BEAT_PRESETS.deep_empathy);

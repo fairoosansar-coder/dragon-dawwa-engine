@@ -696,13 +696,12 @@ export async function mixMeditativeBayanEpisode(input: {
     ], input.signal);
 
     if (mix.code !== 0 || !existsSync(mastered)) {
-      // Fail closed when beds/aura were expected — do not ship speech-only as a goosebump success.
-      const wav = readFileSync(speechForMix);
+      // Fail closed — never return speech-only audioBase64 (clients would play dry as "master").
       return {
         ok: false,
         engine: 'ffmpeg',
-        mimeType: 'audio/wav',
-        audioBase64: wav.toString('base64'),
+        mimeType: 'audio/mpeg',
+        audioBase64: null,
         loudnessTargetLufs: LOUDNESS_TARGET,
         bedDb: BED_DB,
         headingChimeDb: HEADING_CHIME_DB,
@@ -710,7 +709,7 @@ export async function mixMeditativeBayanEpisode(input: {
         cuesUsed,
         cueMarkers,
         failCode: 'MASTER_ENCODE_FAILED',
-        detail: `Master encode failed [MASTER_ENCODE_FAILED]; speech-only returned for debug. ${mix.stderr.slice(0, 160)}`,
+        detail: `Master encode failed [MASTER_ENCODE_FAILED]. ${mix.stderr.slice(0, 160)}`,
       };
     }
 

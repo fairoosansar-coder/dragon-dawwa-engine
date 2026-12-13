@@ -186,9 +186,14 @@ export function capClearsThroat(
   opts?: { episodeElapsedSec?: number; allowClearsThroat?: boolean },
 ): string {
   const elapsed = opts?.episodeElapsedSec;
-  const allow =
-    opts?.allowClearsThroat === true
-    || (typeof elapsed === 'number' ? elapsed <= CLEARS_THROAT_WINDOW_SEC : false);
+  // Explicit false always strips. True only allows when still inside the window
+  // (or when elapsed is unknown — caller must also track episode one-shot budget).
+  if (opts?.allowClearsThroat === false) {
+    return text.replace(CLEARS_THROAT_RE, ' ').replace(/\s+/g, ' ').trim();
+  }
+  const withinWindow =
+    typeof elapsed !== 'number' || elapsed <= CLEARS_THROAT_WINDOW_SEC;
+  const allow = opts?.allowClearsThroat === true && withinWindow;
 
   if (!allow) {
     return text.replace(CLEARS_THROAT_RE, ' ').replace(/\s+/g, ' ').trim();
@@ -249,12 +254,12 @@ export function applyMicroCuesToBatch(
     return isElevenAudioDeliveryTag(label);
   });
 
-  // Opening hook only: optionally place a single clears-throat as the first cue
-  // when still inside the first 10s and none is present yet.
+  // Opening hook only: optionally place a single clears-throat when the caller
+  // still has episode budget (allowClearsThroat) and we are inside the window.
   const allowThroat =
     opts?.allowClearsThroat === true
-    || (typeof opts?.episodeElapsedSec === 'number'
-      && opts.episodeElapsedSec <= CLEARS_THROAT_WINDOW_SEC);
+    && (typeof opts?.episodeElapsedSec !== 'number'
+      || opts.episodeElapsedSec <= CLEARS_THROAT_WINDOW_SEC);
   if (
     beat === 'hook_hype'
     && allowThroat

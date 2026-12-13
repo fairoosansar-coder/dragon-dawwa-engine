@@ -926,19 +926,18 @@ export async function mixComparativeEpisode(input: {
     });
 
     if (mix.code !== 0 || !existsSync(mastered)) {
-      const wav = readFileSync(speechForMix);
       return {
         ok: false,
         engine: 'ffmpeg',
-        mimeType: 'audio/wav',
-        audioBase64: wav.toString('base64'),
+        mimeType: 'audio/mpeg',
+        audioBase64: null,
         loudnessTargetLufs,
         gapMs: gapMsForReport,
         cuesUsed,
         speechTimings,
         cueMarkers,
         failCode: 'MASTER_ENCODE_FAILED',
-        detail: `Master encode failed [MASTER_ENCODE_FAILED]; speech-only returned for debug.${skipNote} ${mix.stderr.slice(0, 160)}`,
+        detail: `Master encode failed [MASTER_ENCODE_FAILED].${skipNote} ${mix.stderr.slice(0, 160)}`,
       };
     }
 

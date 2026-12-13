@@ -250,6 +250,8 @@ async function buildClassicRoundtablePremixUncached(input: {
 
   const jobs: ClipJob[] = [];
   let episodeElapsedSec = 0;
+  /** Episode-wide clears-throat budget (≤1 in first 10s). */
+  let clearsThroatUsed = false;
   for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
     const turn = stamped[turnIdx]!;
     const lineId = turn.id || `rt:${turnIdx}`;
@@ -318,11 +320,12 @@ async function buildClassicRoundtablePremixUncached(input: {
             speaker: turn.speaker,
             text: batch.text,
             isHost: /feroz|host/i.test(turn.speaker),
-            isHook: turnIdx === 0 && episodeElapsedSec < 10,
+            isHook: turnIdx === 0 && episodeElapsedSec < 10 && !clearsThroatUsed,
             isClosing: turn.actId === 'closing' || /closing|dua/i.test(String(turn.chapter || '')),
             actId: turn.actId,
             chapter: turn.chapter,
           });
+          const allowThroat = !clearsThroatUsed && episodeElapsedSec <= 10;
           const directed = directProsodyBatch({
             text: batch.text,
             beat,
@@ -330,11 +333,14 @@ async function buildClassicRoundtablePremixUncached(input: {
             langKind: 'vernacular',
             role: /feroz|host/i.test(turn.speaker) ? 'host' : 'scholar',
             episodeElapsedSec,
-            allowClearsThroat: turnIdx === 0 && episodeElapsedSec <= 10,
+            allowClearsThroat: allowThroat,
           });
           const text = String(directed.text || '').trim();
           // Skip tag-only remnants (Google strips tags → empty abort).
           if (!text || !text.replace(/\[[^\]]+\]/g, ' ').replace(/\s+/g, ' ').trim()) continue;
+          if (/\[\s*clears\s+throat\s*\]/i.test(text)) {
+            clearsThroatUsed = true;
+          }
           jobs.push({
             lineId: clipIdx === 0 ? lineId : `${lineId}#${clipIdx + 1}`,
             speaker: turn.speaker,

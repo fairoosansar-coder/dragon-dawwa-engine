@@ -22,6 +22,9 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /studio-pack:\$\{dossier\.id/);
     assert.match(pack, /claimLblOwnership/);
     assert.match(pack, /startMasterFromPayload/); // Live + Download share master
+    assert.match(pack, /keepMixFetch/);
+    assert.match(pack, /seekMasterToSource/);
+    assert.match(pack, /loadEpisodeMaster/);
     assert.match(pack, /fetchBayanMix/);
     assert.match(pack, /fetchBayanMix/);
     assert.match(pack, /cancelPendingMixPlayback/);

@@ -120,6 +120,17 @@ export interface EpisodeMasterPayload {
   audioBase64: string;
   mimeType: string;
   detail?: string | null;
+  /** Speech timing map for Play seek / teleprompter sync. */
+  timings?: Array<{
+    lineId?: string;
+    segmentId?: string;
+    offsetSec: number;
+    durationSec: number;
+    role?: string;
+    movementId?: string;
+  }>;
+  /** Opaque cue marker rows from the master mix (shape matches StudioCueMarker). */
+  cueMarkers?: unknown[];
 }
 
 /** Cache the mastered episode MP3 so live Play and Download serve the same track. */
