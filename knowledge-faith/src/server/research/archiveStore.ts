@@ -46,22 +46,6 @@ function newSessionId(): string {
   return `arc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-/** Only same-app archive audio routes — never store off-origin URLs that could exfiltrate auth. */
-function sanitizeArchiveAudioUrl(raw: string | null | undefined, sessionId: string, kind: 'bayan' | 'podcast'): string | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const value = raw.trim();
-  if (!value) return null;
-  const expected = `/api/archive/${encodeURIComponent(sessionId)}/audio/${kind}`;
-  const expectedAlt = `/api/archive/${sessionId}/audio/${kind}`;
-  if (value === expected || value === expectedAlt) return expected;
-  if (value.startsWith('/api/archive/') && value.includes(`/audio/${kind}`)) {
-    // Re-canonicalize to the session we are writing.
-    return expected;
-  }
-  // Reject absolute / off-origin / unrelated paths.
-  return null;
-}
-
 function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudioPayload | null {
   if (!raw || typeof raw !== 'object') return null;
   const body = raw as Record<string, unknown>;
@@ -213,31 +197,17 @@ function writeStudioAudio(
     };
   }
 
-  const safeUrl =
-    sanitizeArchiveAudioUrl(next.audioUrl, sessionId, kind)
-    || sanitizeArchiveAudioUrl(kind === 'bayan' ? next.bayanAudioUrl : next.podcastAudioUrl, sessionId, kind);
-  if (safeUrl) {
-    next = {
-      ...next,
-      mp3Key: next.mp3Key || null,
-      audioUrl: safeUrl,
-      bayanAudioUrl: kind === 'bayan' ? safeUrl : undefined,
-      podcastAudioUrl: kind === 'podcast' ? safeUrl : undefined,
-      ready: true,
-      audioBase64: undefined,
-    };
-  } else {
-    next = {
-      ...next,
-      audioUrl: null,
-      bayanAudioUrl: kind === 'bayan' ? null : undefined,
-      podcastAudioUrl: kind === 'podcast' ? null : undefined,
-      mp3Key: null,
-      ready: false,
-      audioBase64: undefined,
-    };
-  }
-  return next;
+  // Never mark ready from a prior URL alone — rewriting it onto this id without
+  // a successful disk copy would leave Play/Download pointing at a missing file.
+  return {
+    ...next,
+    audioUrl: null,
+    bayanAudioUrl: kind === 'bayan' ? null : undefined,
+    podcastAudioUrl: kind === 'podcast' ? null : undefined,
+    mp3Key: null,
+    ready: false,
+    audioBase64: undefined,
+  };
 }
 
 function readSessionFile(id: string): ArchiveSession | null {
@@ -444,16 +414,22 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
   };
   const written = writeSessionFile(session);
 
-  // Drop same-dossier leftovers only after the new master is on disk for that kind
-  // (or there was never a prior master). Never unlink the last copy on write failure.
+  // Drop same-dossier leftovers only after every prior master for that id has
+  // landed on the new session (or never existed). Keep the prior JSON when any
+  // kind failed to copy — the audio route needs the session record to serve bytes.
   for (const priorId of previousSessionIds) {
-    deleteSessionFile(priorId);
+    let allMastersMigrated = true;
     for (const kind of ['bayan', 'podcast'] as const) {
       const priorHad = fs.existsSync(audioPath(priorId, kind));
       if (!priorHad) continue;
       if (fs.existsSync(audioPath(id, kind))) {
         deleteStudioAudioFile(priorId, kind);
+      } else {
+        allMastersMigrated = false;
       }
+    }
+    if (allMastersMigrated) {
+      deleteSessionFile(priorId);
     }
   }
 
