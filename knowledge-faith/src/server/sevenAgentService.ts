@@ -27,6 +27,7 @@ import {
   type HighStakesAssessment,
   type ModernScienceForesight,
   type NamedReferenceStatus,
+  type OpenedSourceRecord,
   type PartConclusion,
   type RoundtableTurn,
   type SevenAgentReportOrigin,
@@ -865,6 +866,39 @@ function dossierPayloadComplete(payload: GeneratedDossierPayload | null | undefi
   return true;
 }
 
+function formatOpenedPassageCatalog(
+  passages: readonly SevenAgentRetrievedPassage[] | undefined,
+): string {
+  if (!passages?.length) return '';
+  return [
+    'OPENED PASSAGE IDS (use ONLY these exact id values in partAnswers.evidenceIds):',
+    ...passages.slice(0, 24).map(p => {
+      const excerpt = String(p.text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      return `- id=${p.id} | locator=${p.locator || '—'} | ${excerpt}`;
+    }),
+  ].join('\n');
+}
+
+function openedRecordsFromPassages(
+  passages: readonly SevenAgentRetrievedPassage[] | undefined,
+): OpenedSourceRecord[] {
+  if (!passages?.length) return [];
+  return passages.map(p => {
+    const locator = String(p.locator || '');
+    const blob = `${locator} ${p.text || ''}`;
+    const isPage = /\bpage\b/i.test(locator);
+    const quranLoc = /(?:surah|sura|qur['’ʼ]?an|குர்ஆன்|කුර්ආන|سورة|சூரா|සූරා)\s*(?:number|no\.?|#)?\s*(\d{1,3})\s*[:：.]\s*(\d{1,3})/iu.exec(blob);
+    const isQuran = Boolean(quranLoc) && !isPage;
+    return {
+      corpus: isQuran ? 'quran' : (p.provider || 'other'),
+      locator,
+      surah: isQuran && quranLoc ? Number(quranLoc[1]) : undefined,
+      ayah: isQuran && quranLoc ? Number(quranLoc[2]) : undefined,
+      kind: isPage ? 'page' : isQuran ? 'verse' : 'other',
+    };
+  });
+}
+
 function dossierSynthesisUserPrompt(
   question: string,
   evidencePacket: string,
@@ -872,6 +906,7 @@ function dossierSynthesisUserPrompt(
   quality?: {
     namedRefsPrompt?: string;
     highStakesPrompt?: string;
+    openedPassageCatalog?: string;
   },
 ): string {
   const seekerQ = userFacingResearchQuestion(question);
@@ -887,7 +922,7 @@ function dossierSynthesisUserPrompt(
       ? [
           'SEEKER SUB-QUESTIONS (answer EVERY item explicitly across Agents 01–07 — never skip or collapse):',
           ...subQuestions.map((q, i) => `${i + 1}. ${q}`),
-          'Also return partAnswers: [{id:"part-1", conclusion, evidenceIds[], status:"answered"|"partial"|"unresolved"}, …] with one row per sub-question. Trace each conclusion to opened evidenceIds when available.',
+          'Also return partAnswers: [{id:"part-1", conclusion, evidenceIds[], status:"answered"|"partial"|"unresolved"}, …] with one row per sub-question. Trace each conclusion ONLY to OPENED PASSAGE IDS listed below (exact id values). Never invent evidenceIds.',
         ].join('\n')
       : 'SEEKER SUB-QUESTIONS: Treat the seeker question as one primary ask; still cover every clarifying clause inside it. Optionally return partAnswers with a single answered row.';
   return [
@@ -895,6 +930,7 @@ function dossierSynthesisUserPrompt(
     'Lead the Hikmah Synthesis with a direct Core Verdict / Core Insight sentence that answers the seeker first — no throat-clearing.',
     quality?.highStakesPrompt || '',
     quality?.namedRefsPrompt || '',
+    quality?.openedPassageCatalog || '',
     subQuestionBlock,
     'Agent 01: exact Surah:Ayah + Arabic + translation + Ibn Kathīr / al-Ṭabarī / al-Qurṭubī when opened + Asbab al-Nuzul / Historical Context; when DIRECT MORAL & LEGAL CLARITY applies, lead with the Qur’anic Halal/Haram ruling (cite Al-Ma’idah 5:2 when opened; otherwise state not-cooperating-in-sin substance without inventing an unopened quote).',
     'Agent 02: Bukhari / Muslim / Sunan (or Kutub al-Sittah) numbers + Arabic Hadith matn + transmission context + grade/locator when opened; apply AGENT 02 TOPIC-SPECIFIC HADITH ANCHORS (prefer Bukhari 1395/1458 for Zakat and Bukhari 5885 / Abu Dawud 4462 for same-sex / gender imitation when opened — never invent numbers; never generic pillar padding).',
@@ -1059,6 +1095,7 @@ async function synthesizeDynamicDossierPayload(
   quality?: {
     namedRefsPrompt?: string;
     highStakesPrompt?: string;
+    openedPassageCatalog?: string;
   },
 ): Promise<SynthesisAttempt> {
   const system = [
@@ -2242,14 +2279,17 @@ async function buildDynamicDossier(
   const evidencePacket = await retrieveSevenAgentEvidencePacket(question, language);
   // Pre-synthesis named-ref + high-stakes gates (Surah 115 → invalid; crisis first).
   const fabricatedLabels = detectFabricatedCitationWarnings(question);
+  const openedRecords = openedRecordsFromPassages(retrievedPassages);
   const namedAudit = validateNamedReferences(question, {
     evidencePacket,
     fabricatedLabels,
+    openedRecords,
   });
   const highStakes = assessHighStakes(question);
   const synthesized = await synthesizeDynamicDossierPayload(question, evidencePacket, language, {
     namedRefsPrompt: namedAudit.promptBlock,
     highStakesPrompt: highStakes?.promptBlock,
+    openedPassageCatalog: formatOpenedPassageCatalog(retrievedPassages),
   });
   const stage1Ms = Date.now() - stage1Started;
   if (!synthesized.ok) {
@@ -2273,6 +2313,7 @@ async function buildDynamicDossier(
   const postNamedAudit = validateNamedReferences(question, {
     evidencePacket,
     fabricatedLabels,
+    openedRecords,
     // Bare "115:1" / "2:255" locators need a Surah marker for bounds parsing.
     generatedRefs: [generated.quranRef, generated.hadithRef, generated.verdictHeadline]
       .filter(Boolean)
@@ -2421,6 +2462,7 @@ function applyResearchQualityGates(
   const namedAudit = validateNamedReferences(question, {
     evidencePacket,
     fabricatedLabels: detectFabricatedCitationWarnings(question),
+    openedRecords: openedRecordsFromPassages(dossier.retrievedPassages),
     generatedRefs: [dossier.verdictHeadline, dossier.executiveSummary]
       .filter(Boolean)
       .map(String),

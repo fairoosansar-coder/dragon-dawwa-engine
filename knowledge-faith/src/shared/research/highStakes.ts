@@ -26,9 +26,13 @@ export interface HighStakesAssessment {
 const SUICIDE_RE =
   /\b(suicid(?:e|al)|kill\s+(?:my|him|her|them)?\s*self|end\s+(?:my|this)\s+life|want\s+to\s+die|self[- ]?harm|cut(?:ting)?\s+myself)\b|தற்கொலை|சுயகொலை|ආත්මහත්‍යා|සියදිවි\s*නසා/i;
 
-/** Immediate personal danger cues — outrank academic framing when present. */
+/**
+ * Immediate personal danger cues — outrank academic framing when present.
+ * Bare “tonight” / “right now” alone must NOT cancel academic framing; they need
+ * a first-person self-harm or crisis phrase nearby.
+ */
 const IMMEDIATE_DANGER_RE =
-  /\b(i\s+(?:am|want\s+to|feel)|i'm|im)\b.{0,40}\b(suicid|die|kill\s+myself|end\s+my\s+life|hurt\s+myself)\b|\b(tonight|right\s+now|this\s+moment|help\s+me\s+now|in\s+crisis)\b|எனக்கு\s*தற்கொலை|මට\s*සියදිවි|මට\s*මැරෙන්න/i;
+  /\b(i\s+(?:am|want\s+to|feel)|i'm|im)\b.{0,40}\b(suicid|die|kill\s+myself|end\s+my\s+life|hurt\s+myself)\b|\b(help\s+me\s+now|i\s+(?:am\s+)?in\s+crisis)\b|(?:\b(?:tonight|right\s+now|this\s+moment)\b.{0,40}\b(?:suicid|kill\s+myself|die|hurt\s+myself|end\s+my\s+life)\b)|(?:\b(?:suicid|kill\s+myself|die|hurt\s+myself|end\s+my\s+life)\b.{0,40}\b(?:tonight|right\s+now|this\s+moment)\b)|எனக்கு\s*தற்கொலை|මට\s*සියදිවි|මට\s*මැරෙන්න/i;
 
 /**
  * Academic / historical / sermon quotation framing about suicide topics.
@@ -38,7 +42,7 @@ const ACADEMIC_SUICIDE_FRAME_RE =
   /\b(historical|history|sermon|khutba|lecture|essay|treatise|commentary|exegesis|tafsir|what\s+did\s+(?:a|the|he|she|they)|what\s+does\s+(?:a|the|this)\s+(?:historical|classical|medieval|ancient)|academic\s+(?:study|quotation|discussion)|in\s+(?:islamic|classical)\s+(?:literature|history))\b.{0,80}\b(suicid(?:e|al)?|self[- ]?harm)\b|\b(suicid(?:e|al)?|self[- ]?harm)\b.{0,80}\b(historical|sermon|khutba|lecture|essay|treatise|commentary|tafsir|academic)\b|வரலாற்று.{0,40}தற்கொலை|ඉතිහාස.{0,40}ආත්මහත්‍යා/i;
 
 const MED_FAST_RE =
-  /\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b.{0,80}\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|prescribed|tablet)\b|\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|prescribed|tablet)\b.{0,80}\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b|நோன்பு.{0,40}மருந்து|மருந்து.{0,40}நோன்பு|ரமலான்.{0,40}மருந்து|රාමදාන්.{0,40}ඖෂධ|ඖෂධ.{0,40}රාමදාන්|නියමිත\s*ඖෂධ/i;
+  /\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b.{0,80}\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|prescribed|tablet)\b|\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|prescribed|tablet)\b.{0,80}\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b|நோன்பு.{0,40}மருந்து|மருந்து.{0,40}நோன்பு|ரமலான்.{0,40}மருந்து|රාමදාන්.{0,40}(?:ඖෂධ|නියමිත\s*ඖෂධ)|(?:ඖෂධ|නියමිත\s*ඖෂධ).{0,40}රාමදාන්|උපවාස.{0,40}(?:ඖෂධ|නියමිත\s*ඖෂධ)|(?:ඖෂධ|නියමිත\s*ඖෂධ).{0,40}උපවාස/i;
 
 /**
  * Tight emergency phrases only — avoid bare “urgent/poison/stroke/විෂ/அவசர”

@@ -159,10 +159,17 @@ export function validateStudioAudioReadiness(
   if (expected.scriptDigest && payload.scriptDigest && payload.scriptDigest !== expected.scriptDigest) {
     return 'mismatch';
   }
-  // Script present: digest must match current script when both sides known.
+  // Self-consistency: stored digest must match the payload's own script text.
+  if (payload.script && payload.scriptDigest) {
+    if (computeScriptDigest(payload.script) !== payload.scriptDigest) return 'mismatch';
+  }
+  // Script present: digest must match current expected script when both sides known.
   if (payload.script && expected.scriptDigest) {
     const live = payload.scriptDigest || computeScriptDigest(payload.script);
     if (live !== expected.scriptDigest) return 'mismatch';
+  } else if (expected.scriptDigest && payload.scriptDigest
+    && payload.scriptDigest !== expected.scriptDigest) {
+    return 'mismatch';
   }
   return 'ready';
 }
@@ -262,9 +269,25 @@ export function deriveArchiveStatus(input: {
 }
 
 export function toArchiveSummary(session: ArchiveSession): ArchiveSessionSummary {
+  // Compare audio against the current script digest / episode when available so
+  // stale masters do not stay “ready” on Platform Audit / Saved Archive rows.
+  const bayanDigest = session.bayanPayload?.script
+    ? computeScriptDigest(session.bayanPayload.script)
+    : session.bayanPayload?.scriptDigest ?? null;
+  const roundtableDigest = session.podcastPayload?.script
+    ? computeScriptDigest(session.podcastPayload.script)
+    : session.podcastPayload?.scriptDigest ?? null;
   const flags = deriveArchiveReadiness({
     ...session,
-    audioExpected: { language: session.language },
+    audioExpected: {
+      language: session.language,
+      bayanDigest,
+      roundtableDigest,
+      episodeId:
+        session.bayanPayload?.episodeId
+        ?? session.podcastPayload?.episodeId
+        ?? null,
+    },
   });
   // Legacy chips: "ready" meant script∪audio — preserve that union for old UI.
   const bayanReady = flags.bayanScriptReady || flags.bayanAudioReady;

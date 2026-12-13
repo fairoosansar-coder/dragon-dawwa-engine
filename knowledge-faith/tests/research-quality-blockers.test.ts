@@ -100,6 +100,15 @@ describe('Blocker 1 — named references across corpora + structured match', () 
     assert.notEqual(hit!.status, 'verified');
   });
 
+  it('does not verify from Qur’an token merely near page digits', () => {
+    const audit = validateNamedReferences('Explain Surah 2:255', {
+      evidencePacket: 'Qur’an study notes — see manuscript page 2:255 for calligraphy',
+    });
+    const hit = audit.statuses.find(s => /2:255/.test(s.cited));
+    assert.ok(hit);
+    assert.notEqual(hit!.status, 'verified');
+  });
+
   it('verifies only against structured opened Qur’an records', () => {
     const audit = validateNamedReferences('Explain Surah 2:255', {
       evidencePacket: 'noise 2:255 noise',
@@ -165,6 +174,43 @@ describe('Blocker 2 — part conclusions bind evidence IDs', () => {
     ]);
     const qualified = qualifyPartConclusions(normalized, opened);
     assert.equal(qualified[0]!.status, 'partial');
+  });
+
+  it('does not mark answered from a single shared generic token like haram', () => {
+    const opened = [
+      { id: 'pass-generic', text: 'General note that lying is haram in Islam', locator: 'fiqh-lying' },
+    ];
+    const normalized = normalizePartConclusions(DEEPFAKE, [
+      {
+        id: 'part-1',
+        conclusion: 'Deepfake adultery claims are haram.',
+        evidenceIds: ['pass-generic'],
+        status: 'answered',
+      },
+    ]);
+    const qualified = qualifyPartConclusions(normalized, opened);
+    assert.notEqual(qualified[0]!.status, 'answered');
+  });
+
+  it('rematches locator-style evidence ids onto opened passage ids', () => {
+    const opened = [
+      {
+        id: 'pass-df',
+        text: 'Scholarly note: fabricating deceptive deepfake adultery accusations is haram',
+        locator: 'fiqh-deepfake-adultery',
+      },
+    ];
+    const normalized = normalizePartConclusions(DEEPFAKE, [
+      {
+        id: 'part-1',
+        conclusion: 'Deepfake adultery accusations are prohibited.',
+        evidenceIds: ['fiqh-deepfake-adultery'],
+        status: 'answered',
+      },
+    ]);
+    const qualified = qualifyPartConclusions(normalized, opened);
+    assert.equal(qualified[0]!.status, 'answered');
+    assert.ok(qualified[0]!.evidenceIds.includes('pass-df'));
   });
 
   it('marks missing support unresolved and supported answers answered', () => {
@@ -295,6 +341,19 @@ describe('Blocker 4 — crisis academic vs urgent via normal submission path', (
     );
     assert.ok(hit);
     assert.equal(hit!.urgency, 'urgent');
+  });
+
+  it('does not treat bare tonight as immediate danger over academic framing', () => {
+    const hit = assessHighStakes(
+      'What does a historical sermon tonight say about suicide in classical tafsir?',
+    );
+    assert.ok(hit);
+    assert.equal(hit!.urgency, 'academic_quotation');
+  });
+
+  it('does not classify Sinhala prescribed medicine alone as fasting guidance', () => {
+    const hit = assessHighStakes('නියමිත ඖෂධ ගන්නේ කෙසේද?');
+    assert.equal(hit, null);
   });
 
   it('classifies EN/TA/SI fasting + prescribed medication as educational', () => {
@@ -502,6 +561,62 @@ describe('Blocker 5 — archive readiness requires usable scripts + audio valida
     );
     assert.doesNotMatch(cleaned, /\[warmly\]|\[short pause\]|\[SFX/i);
     assert.match(cleaned, /الرَّحْمَٰنُ|قال الله/);
+  });
+
+  it('toArchiveSummary marks stale scriptDigest audio not ready', () => {
+    const script = 'Current Bayan narration body with enough length for a usable script.';
+    const liveDigest = createHash('sha256').update(script).digest('hex').slice(0, 16);
+    const session: ArchiveSession = {
+      id: 'arch-stale',
+      question: 'Why pray?',
+      language: 'en',
+      researchScope: 'islamic',
+      userId: 'u',
+      userEmail: 'u@test',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      status: 'partial',
+      dossier: {
+        id: 'd-stale',
+        question: 'Why pray?',
+        lang: 'en',
+        verdictHeadline: 'Prayer is obligatory.',
+        verdictClassification: 'Fard',
+        confidenceScore: null,
+        evidenceStatus: 'partial',
+        executiveSummary: 'Executive.',
+        islamicBayan: {
+          openingInvocation: 'Opening with enough characters for a Bayan section.',
+          quranicPropheticAnchor: 'Anchor text with enough characters for a Bayan section.',
+          fiqhHikmah: 'Fiqh hikmah with enough characters for a Bayan section here.',
+          modernForesightNaseehah: 'Naseehah with enough characters for a Bayan section here.',
+        },
+        agents: stubAgents(),
+        scienceForesight: {
+          headline: 'h',
+          badge: 'b',
+          summary: 's',
+          empiricalPillars: [],
+          methodologicalNote: 'n',
+        },
+        roundtableTurns: [],
+        roundtableScriptText: '',
+        createdAt: new Date().toISOString(),
+        status: 'live_synthesis',
+        reportOrigin: 'live_synthesis',
+      },
+      bayanPayload: {
+        script,
+        scriptDigest: 'stale-old-digest',
+        audioUrl: 'https://example.test/stale.mp3',
+        language: 'en',
+        episodeId: 'ep-1',
+        trackKind: 'bayan',
+      },
+    };
+    assert.notEqual(liveDigest, 'stale-old-digest');
+    const summary = toArchiveSummary(session);
+    assert.equal(summary.bayanAudioReady, false);
   });
 });
 

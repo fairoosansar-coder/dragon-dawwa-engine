@@ -141,29 +141,113 @@ function tokens(text: string): string[] {
     .filter(t => t.length >= 4);
 }
 
+const DISTINCTIVE_TOPIC_RE =
+  /adulter|fraud|scam|deepfake|haram|mercy|prayer|dansal|insulin|zakat|nikah/i;
+
+/** Branch keywords that must not cross-match (adultery ≠ fraud, etc.). */
+const BRANCH_TOPIC_RE =
+  /\b(adulter\w*|fraud\w*|scam\w*|mercy|prayer\w*|dansal|zakat|nikah|insulin)\b/i;
+
+function claimBranchKeys(text: string): string[] {
+  const keys: string[] = [];
+  const re = new RegExp(BRANCH_TOPIC_RE.source, 'gi');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const stem = m[1]!.toLowerCase().replace(/(ing|tion|ions|ed|s)$/i, '');
+    if (!keys.includes(stem)) keys.push(stem);
+  }
+  return keys;
+}
+
+function branchesAlign(claimText: string, evidenceText: string): boolean {
+  const claimBranches = claimBranchKeys(claimText);
+  if (!claimBranches.length) return true;
+  const evidenceBranches = claimBranchKeys(evidenceText);
+  if (!evidenceBranches.length) return false;
+  return claimBranches.some(b => evidenceBranches.some(e => e.startsWith(b) || b.startsWith(e)));
+}
+
 /** True when opened evidence text/locator shares topical tokens with the part. */
 function evidenceSupportsClaim(
   part: PartConclusion,
   records: readonly OpenedEvidenceRecord[],
 ): boolean {
-  const claimTokens = new Set([
-    ...tokens(part.question),
-    ...tokens(part.conclusion),
-  ]);
+  const claimText = `${part.question} ${part.conclusion}`;
+  const claimTokens = new Set(tokens(claimText));
   if (!claimTokens.size) return false;
   const linked = records.filter(r => part.evidenceIds.includes(r.id));
   if (!linked.length) return false;
   return linked.some(rec => {
-    const hay = tokens(`${rec.text ?? ''} ${rec.locator ?? ''} ${rec.corpus ?? ''}`);
+    const evidenceText = `${rec.text ?? ''} ${rec.locator ?? ''} ${rec.corpus ?? ''}`;
+    if (!branchesAlign(claimText, evidenceText)) return false;
+    const hay = tokens(evidenceText);
     if (!hay.length) return false;
     let hits = 0;
+    let distinctiveOverlap = false;
     for (const t of hay) {
-      if (claimTokens.has(t)) hits += 1;
+      if (!claimTokens.has(t)) continue;
+      hits += 1;
+      // Distinctive keyword must itself be the overlapping token — not merely present in hay.
+      if (DISTINCTIVE_TOPIC_RE.test(t)) distinctiveOverlap = true;
       if (hits >= 2) return true;
     }
-    // Single strong overlap on a distinctive locator token is enough.
-    return hits >= 1 && hay.some(t => /adulter|fraud|scam|deepfake|haram|mercy|prayer|dansal/i.test(t));
+    return hits >= 1 && distinctiveOverlap;
   });
+}
+
+/** Remap model evidence ids that are actually locators / substrings of opened records. */
+function rematchEvidenceIds(
+  rawIds: readonly string[],
+  opened: readonly OpenedEvidenceRecord[],
+): string[] {
+  const byId = new Map(opened.map(r => [r.id, r]));
+  const matched = new Set<string>();
+  for (const raw of rawIds) {
+    const id = String(raw || '').trim();
+    if (!id || id.startsWith('rejected:')) continue;
+    if (byId.has(id)) {
+      matched.add(id);
+      continue;
+    }
+    const needle = id.toLowerCase();
+    for (const rec of opened) {
+      const loc = String(rec.locator ?? '').toLowerCase();
+      const text = String(rec.text ?? '').toLowerCase();
+      if (loc && (loc === needle || loc.includes(needle) || needle.includes(loc))) {
+        matched.add(rec.id);
+        continue;
+      }
+      if (needle.length >= 8 && text.includes(needle)) {
+        matched.add(rec.id);
+      }
+    }
+  }
+  return [...matched];
+}
+
+/** Attach opened passages whose distinctive topical tokens support the part claim. */
+function inferSupportingEvidenceIds(
+  part: PartConclusion,
+  opened: readonly OpenedEvidenceRecord[],
+): string[] {
+  const claim = `${part.question} ${part.conclusion}`;
+  const claimTokens = new Set(tokens(claim));
+  if (!claimTokens.size) return [];
+  const out: string[] = [];
+  for (const rec of opened) {
+    const evidenceText = `${rec.text ?? ''} ${rec.locator ?? ''}`;
+    if (!branchesAlign(claim, evidenceText)) continue;
+    const hay = tokens(evidenceText);
+    let hits = 0;
+    let distinctive = false;
+    for (const t of hay) {
+      if (!claimTokens.has(t)) continue;
+      hits += 1;
+      if (DISTINCTIVE_TOPIC_RE.test(t)) distinctive = true;
+    }
+    if (hits >= 2 || (hits >= 1 && distinctive)) out.push(rec.id);
+  }
+  return out;
 }
 
 /**
@@ -180,16 +264,26 @@ export function qualifyPartConclusions(
     if (!part.conclusion) {
       return { ...part, status: 'unresolved' as const };
     }
-    const liveIds = part.evidenceIds.filter(id => !id.startsWith('rejected:'));
+    let liveIds = part.evidenceIds.filter(id => !id.startsWith('rejected:'));
+    // Model often returns locators / unlabeled refs — rematch before failing open.
+    if (!liveIds.length) {
+      const raw = part.evidenceIds
+        .map(id => id.replace(/^rejected:/, ''))
+        .filter(Boolean);
+      liveIds = rematchEvidenceIds(raw, openedRecords);
+    }
+    if (!liveIds.length) {
+      liveIds = inferSupportingEvidenceIds(part, openedRecords);
+    }
     if (!liveIds.length) {
       return { ...part, status: 'unresolved' as const };
     }
     const linked = openedRecords.filter(r => liveIds.includes(r.id));
     if (!linked.length) {
-      return { ...part, status: 'partial' as const };
+      return { ...part, evidenceIds: liveIds, status: 'partial' as const };
     }
     if (!evidenceSupportsClaim({ ...part, evidenceIds: liveIds }, openedRecords)) {
-      return { ...part, status: 'partial' as const };
+      return { ...part, evidenceIds: liveIds, status: 'partial' as const };
     }
     return { ...part, evidenceIds: liveIds, status: 'answered' as const };
   });

@@ -247,7 +247,10 @@ function findNamedInRangeQuranCitations(text: string): NamedQuranCite[] {
   return out;
 }
 
-/** Require a Qur’an/Surah marker near the locator — reject bare “page 2:255”. */
+/**
+ * Require a Qur’an/Surah marker immediately before the locator.
+ * Rejects bare “page 2:255” and “Qur’an … [other text] … 2:255” proximity matches.
+ */
 function packetMentionsQuran(
   surah: number,
   ayah: number | null,
@@ -257,12 +260,11 @@ function packetMentionsQuran(
   if (!packet.trim()) return false;
   const marker = String.raw`(?:surah|sura|سورة|சூரா|සූරා|qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)`;
   if (ayah != null) {
-    const loc = new RegExp(
-      `${marker}[^\\n]{0,40}(?:^|[^\\d])${surah}\\s*[:：.]\\s*${ayah}(?:$|[^\\d])` +
-        `|(?:^|[^\\d])${surah}\\s*[:：.]\\s*${ayah}(?:$|[^\\d])[^\\n]{0,40}${marker}`,
+    // Marker must precede the locator with only light separators (not arbitrary nearby text).
+    return new RegExp(
+      `${marker}\\s*(?:surah|sura|سورة|சூரா|සූරා)?\\s*(?:number|no\\.?|#)?\\s*${surah}\\s*[:：.]\\s*${ayah}(?:$|[^\\d])`,
       'iu',
-    );
-    return loc.test(packet);
+    ).test(packet);
   }
   return new RegExp(
     `(?:^|[^\\p{L}\\p{N}_])${marker}\\s*(?:number|no\\.?|#)?\\s*${surah}(?:$|[^\\d])`,
@@ -391,8 +393,9 @@ export function validateNamedReferences(
       continue;
     }
     const matchedRecord = recordMatchesQuran(records, cite.surah, cite.ayah);
-    const matchedPacket =
-      !records?.length && packetMentionsQuran(cite.surah, cite.ayah, packet);
+    // Tightened packet match (marker immediately before locator) remains available
+    // even when structured records exist but do not cover this citation.
+    const matchedPacket = packetMentionsQuran(cite.surah, cite.ayah, packet);
     if (matchedRecord || matchedPacket) {
       push({
         cited: cite.cited,
