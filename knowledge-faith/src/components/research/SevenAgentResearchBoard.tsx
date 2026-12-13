@@ -846,6 +846,11 @@ export function SevenAgentResearchBoard({
   onRetrySynthesis,
   /** Optional Multi-Faith pipeline pills (research / script check / audio / human review). */
   pipelineStatuses,
+  researchScope = 'islamic',
+  archiveSessionId = null,
+  initialBayanPayload = null,
+  initialPodcastPayload = null,
+  onArchiveSessionSaved,
   comparativeRoles,
   comparativeScript,
   comparativeQuestion,
@@ -864,6 +869,11 @@ export function SevenAgentResearchBoard({
   onToggleRoundtable?: (open: boolean) => void;
   initialDetailExpanded?: boolean;
   onRetrySynthesis?: () => void;
+  researchScope?: string;
+  archiveSessionId?: string | null;
+  initialBayanPayload?: import('../../shared/research/archiveSession.ts').ArchiveStudioPayload | null;
+  initialPodcastPayload?: import('../../shared/research/archiveSession.ts').ArchiveStudioPayload | null;
+  onArchiveSessionSaved?: (sessionId: string) => void;
   pipelineStatuses?: {
     research: string;
     scriptCheck: string;
@@ -942,6 +952,11 @@ export function SevenAgentResearchBoard({
       initialDetailExpanded={initialDetailExpanded}
       onRetrySynthesis={onRetrySynthesis}
       pipelineStatuses={pipelineStatuses}
+      researchScope={researchScope}
+      archiveSessionId={archiveSessionId}
+      initialBayanPayload={initialBayanPayload}
+      initialPodcastPayload={initialPodcastPayload}
+      onArchiveSessionSaved={onArchiveSessionSaved}
     />
   );
 }
@@ -954,6 +969,11 @@ function IslamicSevenAgentResearchBoard({
   initialDetailExpanded = false,
   onRetrySynthesis,
   pipelineStatuses,
+  researchScope = 'islamic',
+  archiveSessionId = null,
+  initialBayanPayload = null,
+  initialPodcastPayload = null,
+  onArchiveSessionSaved,
 }: {
   dossier: SevenAgentResearchDossier;
   lang: Lang;
@@ -961,6 +981,11 @@ function IslamicSevenAgentResearchBoard({
   onToggleRoundtable?: (open: boolean) => void;
   initialDetailExpanded?: boolean;
   onRetrySynthesis?: () => void;
+  researchScope?: string;
+  archiveSessionId?: string | null;
+  initialBayanPayload?: import('../../shared/research/archiveSession.ts').ArchiveStudioPayload | null;
+  initialPodcastPayload?: import('../../shared/research/archiveSession.ts').ArchiveStudioPayload | null;
+  onArchiveSessionSaved?: (sessionId: string) => void;
   pipelineStatuses?: {
     research: string;
     scriptCheck: string;
@@ -969,6 +994,45 @@ function IslamicSevenAgentResearchBoard({
   } | null;
 }) {
   const { isDossierSaved, toggleDossier, lang: uiLang, t } = useApp();
+  const [linkedArchiveId, setLinkedArchiveId] = useState<string | null>(archiveSessionId);
+  const bayanPayloadRef = useRef(initialBayanPayload);
+  const podcastPayloadRef = useRef(initialPodcastPayload);
+  useEffect(() => {
+    setLinkedArchiveId(archiveSessionId);
+  }, [archiveSessionId]);
+  useEffect(() => {
+    bayanPayloadRef.current = initialBayanPayload;
+  }, [initialBayanPayload]);
+  useEffect(() => {
+    podcastPayloadRef.current = initialPodcastPayload;
+  }, [initialPodcastPayload]);
+
+  const persistHydratedArchive = async (opts?: {
+    bayanPayload?: import('../../shared/research/archiveSession.ts').ArchiveStudioPayload | null;
+    podcastPayload?: import('../../shared/research/archiveSession.ts').ArchiveStudioPayload | null;
+    force?: boolean;
+  }) => {
+    const { saveArchiveSession } = await import('../../lib/archiveApi.ts');
+    if (opts?.bayanPayload) bayanPayloadRef.current = opts.bayanPayload;
+    if (opts?.podcastPayload) podcastPayloadRef.current = opts.podcastPayload;
+    const shouldSave = opts?.force || Boolean(linkedArchiveId) || isDossierSaved(dossier.id);
+    if (!shouldSave && !opts?.force) return;
+    const saved = await saveArchiveSession({
+      // Prefer stable dossier id so Saved Archive reopen can GET /api/archive/:dossierId.
+      id: linkedArchiveId || dossier.id || undefined,
+      question: dossier.question,
+      language: lang,
+      researchScope,
+      dossier,
+      bayanPayload: bayanPayloadRef.current,
+      podcastPayload: podcastPayloadRef.current,
+      createdAt: dossier.createdAt,
+    });
+    if (saved?.id) {
+      setLinkedArchiveId(saved.id);
+      onArchiveSessionSaved?.(saved.id);
+    }
+  };
   const [internalRoundtableOpen, setInternalRoundtableOpen] = useState(roundtableOpen);
   // Progressive disclosure: Studio defaults to verdict; Saved Library can open detail immediately.
   const [detailExpanded, setDetailExpanded] = useState(
@@ -1943,10 +2007,19 @@ function IslamicSevenAgentResearchBoard({
             <>
           <div className="w-full" data-testid="board-studio-pack-slot">
             <UnifiedStudioPack
-              key={`${dossier.id || 'dossier'}:${lang}`}
+              key={`${dossier.id || 'dossier'}:${lang}:${linkedArchiveId || 'live'}`}
               dossier={dossier}
               lang={lang}
               disabled={sourcesOnly}
+              initialBayanPayload={initialBayanPayload}
+              initialPodcastPayload={initialPodcastPayload}
+              onMasterReady={event => {
+                const next =
+                  event.card === 'bayan'
+                    ? { bayanPayload: event.payload }
+                    : { podcastPayload: event.payload };
+                void persistHydratedArchive(next);
+              }}
             />
           </div>
 
@@ -1999,7 +2072,11 @@ function IslamicSevenAgentResearchBoard({
                   data-testid="save-seven-agent-report-btn"
                   aria-pressed={savedInLibrary}
                   onClick={() => {
+                    const wasSaved = savedInLibrary;
                     toggleDossier(dossier);
+                    if (!wasSaved) {
+                      void persistHydratedArchive({ force: true });
+                    }
                     closeMorePanel(true);
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#073C30] hover:bg-stone-50 cursor-pointer"

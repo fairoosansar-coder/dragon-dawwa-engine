@@ -64,7 +64,9 @@ import {
   stampRoundtableChapters,
   type SevenAgentResearchDossier,
 } from '../../shared/sevenAgentTypes.ts';
+import type { ArchiveStudioPayload } from '../../shared/research/archiveSession.ts';
 import type { Lang } from '../../shared/sources.ts';
+import { resolveArchiveAudio } from '../../lib/archiveApi.ts';
 import { LiveSyncedTeleprompter } from '../roundtable/LiveSyncedTeleprompter.tsx';
 import { containsArabicScript } from '../roundtable/scriptDisplay.ts';
 import { StudioAcousticVisualizer } from '../roundtable/StudioAcousticVisualizer.tsx';
@@ -176,14 +178,28 @@ function downloadBase64Audio(
   URL.revokeObjectURL(url);
 }
 
+export type StudioMasterReadyEvent = {
+  card: 'bayan' | 'roundtable';
+  payload: ArchiveStudioPayload;
+};
+
 export function UnifiedStudioPack({
   dossier,
   lang,
   disabled = false,
+  initialBayanPayload = null,
+  initialPodcastPayload = null,
+  onMasterReady,
 }: {
   dossier: SevenAgentResearchDossier;
   lang: Lang;
   disabled?: boolean;
+  /** Hydrated Card A master from Saved Archive / Platform Audit (instant Play + Download). */
+  initialBayanPayload?: ArchiveStudioPayload | null;
+  /** Hydrated Card B master from Saved Archive / Platform Audit. */
+  initialPodcastPayload?: ArchiveStudioPayload | null;
+  /** Fires when Stage-2 masters land so Save can auto-update the archive session. */
+  onMasterReady?: (event: StudioMasterReadyEvent) => void;
 }) {
   const roundtableTurns = useMemo(
     () => stampRoundtableChapters(dossier.roundtableTurns ?? []),
@@ -677,6 +693,86 @@ export function UnifiedStudioPack({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dossier.id, lang]);
 
+  const notifyMasterReady = (
+    card: 'bayan' | 'roundtable',
+    warm: WarmMasterPayload,
+  ) => {
+    if (!onMasterReady) return;
+    const script =
+      card === 'bayan'
+        ? bayanSegments.map(s => s.text || s.displayText || '').join('\n')
+        : roundtableTurns.map(t => t.text).join('\n');
+    onMasterReady({
+      card,
+      payload: {
+        script,
+        scriptDigest: warm.scriptDigest,
+        audioBase64: warm.audioBase64,
+        mimeType: warm.mimeType,
+        ready: true,
+        updatedAt: new Date().toISOString(),
+        bayanAudioUrl: card === 'bayan' ? undefined : undefined,
+        podcastAudioUrl: card === 'roundtable' ? undefined : undefined,
+      },
+    });
+  };
+
+  // Hydrate warm masters from Saved Archive / Platform Audit without remastering.
+  useEffect(() => {
+    let cancelled = false;
+    const hydrate = async () => {
+      if (initialBayanPayload) {
+        const resolved = await resolveArchiveAudio(initialBayanPayload);
+        if (!cancelled && resolved?.audioBase64) {
+          const digest = resolved.scriptDigest || bayanScriptDigestRef.current;
+          const payload: WarmMasterPayload = {
+            audioBase64: resolved.audioBase64,
+            mimeType: resolved.mimeType || 'audio/mpeg',
+            timings: [],
+            cueMarkers: [],
+            detail: null,
+            lang,
+            scriptDigest: digest,
+          };
+          bayanMixRef.current = payload;
+          setDownloadPayload({
+            card: 'bayan',
+            audioBase64: payload.audioBase64,
+            mimeType: payload.mimeType,
+          });
+          persistMasterPayload('bayan', payload);
+        }
+      }
+      if (initialPodcastPayload) {
+        const resolved = await resolveArchiveAudio(initialPodcastPayload);
+        if (!cancelled && resolved?.audioBase64) {
+          const digest = resolved.scriptDigest || roundtableScriptDigestRef.current;
+          const payload: WarmMasterPayload = {
+            audioBase64: resolved.audioBase64,
+            mimeType: resolved.mimeType || 'audio/mpeg',
+            timings: [],
+            cueMarkers: [],
+            detail: null,
+            lang,
+            scriptDigest: digest,
+          };
+          roundtablePremixRef.current = payload;
+          setDownloadPayload({
+            card: 'roundtable',
+            audioBase64: payload.audioBase64,
+            mimeType: payload.mimeType,
+          });
+          persistMasterPayload('roundtable', payload);
+        }
+      }
+    };
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rehydrate when archive payloads / dossier change
+  }, [dossier.id, lang, initialBayanPayload, initialPodcastPayload]);
+
   // Mirror line-by-line progress into Card A / Card B chapter + speaker badges.
   useEffect(() => {
     if (bayanLblActive && lineTts.currentSourceIndex >= 0) {
@@ -905,6 +1001,7 @@ export function UnifiedStudioPack({
       mimeType: payload.mimeType,
     });
     persistMasterPayload('bayan', payload);
+    notifyMasterReady('bayan', payload);
     return payload;
   };
 
@@ -1025,6 +1122,7 @@ export function UnifiedStudioPack({
       mimeType: payload.mimeType,
     });
     persistMasterPayload('roundtable', payload);
+    notifyMasterReady('roundtable', payload);
     return payload;
   };
 

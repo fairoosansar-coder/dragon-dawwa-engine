@@ -13,7 +13,9 @@ import {
   LogIn,
   ScrollText,
   Search,
+  Radar,
   Settings,
+  Shield,
   ShieldCheck,
   Sparkles,
   User,
@@ -36,6 +38,8 @@ import {
   SEEKER_AUTH_EVENT,
   useSeekerAuth,
 } from '../../lib/seekerAuth.ts';
+import { fetchAuthMe } from '../../lib/archiveApi.ts';
+import { PlatformAuditPanel } from '../research/PlatformAuditPanel.tsx';
 import {
   ADMIN_SETTINGS_EVENT,
   FAITH_WALL_EVENT,
@@ -127,15 +131,29 @@ export function AppFrame({
   );
   const [footerSettingsOpen, setFooterSettingsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [isPlatformAuditor, setIsPlatformAuditor] = useState(false);
+  const [platformAuditOpen, setPlatformAuditOpen] = useState(false);
   const footerRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    const refreshAuditor = () => {
+      if (!isAuthenticated) {
+        setIsPlatformAuditor(false);
+        return;
+      }
+      void fetchAuthMe().then(me => {
+        if (!cancelled) setIsPlatformAuditor(Boolean(me.isPlatformAuditor));
+      });
+    };
+    refreshAuditor();
     const sync = () => {
       setWallTick(n => n + 1);
       if (typeof window !== 'undefined') {
         setHashStr(window.location.hash || '#/quran/wall');
       }
+      refreshAuditor();
     };
     window.addEventListener(FAITH_WALL_EVENT, sync);
     window.addEventListener(SEEKER_AUTH_EVENT, sync);
@@ -143,13 +161,14 @@ export function AppFrame({
     window.addEventListener('hashchange', sync);
     window.addEventListener('storage', sync);
     return () => {
+      cancelled = true;
       window.removeEventListener(FAITH_WALL_EVENT, sync);
       window.removeEventListener(SEEKER_AUTH_EVENT, sync);
       window.removeEventListener(ADMIN_SETTINGS_EVENT, sync);
       window.removeEventListener('hashchange', sync);
       window.removeEventListener('storage', sync);
     };
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (!footerSettingsOpen && !notifOpen) return;
@@ -329,6 +348,20 @@ export function AppFrame({
                 >
                   {t.savedArchive}
                 </a>
+              )}
+              {onResearchDesk && isPlatformAuditor && (
+                <button
+                  type="button"
+                  data-testid="platform-audit-btn"
+                  title="Platform Audit"
+                  aria-label="Platform Audit"
+                  onClick={() => setPlatformAuditOpen(true)}
+                  className="hidden min-h-11 items-center gap-1 rounded-full border border-emerald-800/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-950 shadow-2xs hover:border-emerald-800/60 sm:inline-flex"
+                >
+                  <Shield className="h-3.5 w-3.5 text-emerald-900" aria-hidden />
+                  <Radar className="h-3 w-3 text-emerald-800" aria-hidden />
+                  <span>Platform Audit</span>
+                </button>
               )}
               <button
                 type="button"
@@ -956,6 +989,7 @@ export function AppFrame({
         </nav>
       )}
       <SeekerAuthModal />
+      <PlatformAuditPanel open={platformAuditOpen} onClose={() => setPlatformAuditOpen(false)} />
     </div>
   );
 }

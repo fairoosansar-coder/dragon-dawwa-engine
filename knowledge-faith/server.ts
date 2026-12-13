@@ -57,7 +57,9 @@ import {
   reactToServerWallPost,
   readGoogleOAuthNonceCookie,
   registerSeekerAccount,
+  isPlatformAuditor,
   reissueSeekerTokenForRequest,
+  requirePlatformAuditor,
   requireSeekerAuth,
   revokeSeekerSessionFromRequest,
   setGoogleOAuthNonceCookie,
@@ -66,6 +68,13 @@ import {
   updateServerAdminSettings,
   updateServerWallPost,
 } from './src/server/seekerAuth.ts';
+import {
+  getArchiveSession,
+  listAllArchiveSessions,
+  listArchiveSessionsForUser,
+  readArchiveAudioBase64,
+  upsertArchiveSession,
+} from './src/server/research/archiveStore.ts';
 import { coordinateQuestion } from './src/shared/research/coordinator.ts';
 import { buildReportModel } from './src/shared/research/report.ts';
 import { roundtableFromResearch } from './src/shared/research/roundtable.ts';
@@ -164,7 +173,7 @@ if (process.env.CODESPACES === 'true' || process.env.CODESPACE_NAME) {
 }
 app.use(ummahQuranMiddleware);
 app.use(ummahStudyMiddleware);
-app.use(['/api/extract-hadith-media', '/api/transcribe-audio', '/api/research/episodes', '/api/research/seven-agents/save', '/api/research/seven-agents/studio-mix', '/api/research/seven-agents/bayan-mix'], express.json({ limit: '20mb' }));
+app.use(['/api/extract-hadith-media', '/api/transcribe-audio', '/api/research/episodes', '/api/research/seven-agents/save', '/api/research/seven-agents/studio-mix', '/api/research/seven-agents/bayan-mix', '/api/archive'], express.json({ limit: '20mb' }));
 app.use(express.json({ limit: '64kb' }));
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -1158,6 +1167,161 @@ app.get(
     const token = reissueSeekerTokenForRequest(req, user);
     setSeekerCookie(res, token);
     res.json({ authenticated: true, user, token, googleAuth: getGoogleAuthConfig() });
+  }),
+);
+
+app.get(
+  '/api/auth/me',
+  route(async (req, res) => {
+    const user = getRequestSeeker(req);
+    if (!user) {
+      res.json({ authenticated: false, user: null, isPlatformAuditor: false });
+      return;
+    }
+    res.json({
+      authenticated: true,
+      user,
+      isPlatformAuditor: isPlatformAuditor(user),
+    });
+  }),
+);
+
+/** Personal Saved Archive — full hydration (dossier + bayan/podcast masters). */
+app.get(
+  '/api/archive',
+  requireSeekerAuth,
+  route(async (req, res) => {
+    const seeker = getRequestSeeker(req)!;
+    res.json({ items: listArchiveSessionsForUser(seeker.id) });
+  }),
+);
+
+app.post(
+  '/api/archive',
+  requireSeekerAuth,
+  wallLimiter,
+  route(async (req, res) => {
+    const seeker = getRequestSeeker(req)!;
+    const body = req.body ?? {};
+    try {
+      const session = upsertArchiveSession({
+        id: typeof body.id === 'string' ? body.id : undefined,
+        question: typeof body.question === 'string' ? body.question : undefined,
+        language: body.language ?? body.lang,
+        researchScope: typeof body.researchScope === 'string' ? body.researchScope : undefined,
+        userId: seeker.id,
+        userEmail: seeker.email,
+        createdAt: typeof body.createdAt === 'string' ? body.createdAt : undefined,
+        dossier: body.dossier && typeof body.dossier === 'object' ? body.dossier : undefined,
+        bayanPayload: body.bayanPayload,
+        podcastPayload: body.podcastPayload,
+        status: body.status,
+      });
+      res.status(201).json(session);
+    } catch (err) {
+      const status = err && typeof err === 'object' && 'status' in err ? Number((err as { status?: number }).status) : 0;
+      if (status >= 400 && status < 600) {
+        throw new UpstreamError(err instanceof Error ? err.message : 'Archive save failed.', status);
+      }
+      throw err;
+    }
+  }),
+);
+
+app.get(
+  '/api/archive/:id',
+  requireSeekerAuth,
+  route(async (req, res) => {
+    const seeker = getRequestSeeker(req)!;
+    const session = getArchiveSession(String(req.params.id));
+    if (!session) throw new UpstreamError('Archive session not found.', 404);
+    if (session.userId !== seeker.id && !isPlatformAuditor(seeker)) {
+      throw new UpstreamError('Archive session belongs to another account.', 403);
+    }
+    res.json(session);
+  }),
+);
+
+app.post(
+  '/api/archive/:id',
+  requireSeekerAuth,
+  wallLimiter,
+  route(async (req, res) => {
+    const seeker = getRequestSeeker(req)!;
+    const body = req.body ?? {};
+    try {
+      const session = upsertArchiveSession({
+        id: String(req.params.id),
+        question: typeof body.question === 'string' ? body.question : undefined,
+        language: body.language ?? body.lang,
+        researchScope: typeof body.researchScope === 'string' ? body.researchScope : undefined,
+        userId: seeker.id,
+        userEmail: seeker.email,
+        createdAt: typeof body.createdAt === 'string' ? body.createdAt : undefined,
+        dossier: body.dossier && typeof body.dossier === 'object' ? body.dossier : undefined,
+        bayanPayload: body.bayanPayload,
+        podcastPayload: body.podcastPayload,
+        status: body.status,
+      });
+      res.json(session);
+    } catch (err) {
+      const status = err && typeof err === 'object' && 'status' in err ? Number((err as { status?: number }).status) : 0;
+      if (status >= 400 && status < 600) {
+        throw new UpstreamError(err instanceof Error ? err.message : 'Archive save failed.', status);
+      }
+      throw err;
+    }
+  }),
+);
+
+app.get(
+  '/api/archive/:id/audio/:kind',
+  requireSeekerAuth,
+  route(async (req, res) => {
+    const seeker = getRequestSeeker(req)!;
+    const id = String(req.params.id);
+    const kindRaw = String(req.params.kind || '').toLowerCase();
+    const kind = kindRaw === 'bayan' || kindRaw === 'podcast' ? kindRaw : null;
+    if (!kind) throw new UpstreamError('Unknown archive audio kind.', 404);
+    const session = getArchiveSession(id);
+    if (!session) throw new UpstreamError('Archive session not found.', 404);
+    if (session.userId !== seeker.id && !isPlatformAuditor(seeker)) {
+      throw new UpstreamError('Archive session belongs to another account.', 403);
+    }
+    const audio = readArchiveAudioBase64(id, kind);
+    if (!audio) throw new UpstreamError('Archive audio not found.', 404);
+    res.json(audio);
+  }),
+);
+
+/** Platform Audit — all users' research sessions (email allowlist only). */
+app.get(
+  '/api/admin/all-researches',
+  requirePlatformAuditor,
+  route(async (req, res) => {
+    const page = listAllArchiveSessions({
+      language: typeof req.query.language === 'string' ? req.query.language : undefined,
+      email: typeof req.query.email === 'string' ? req.query.email : undefined,
+      status: typeof req.query.status === 'string' ? req.query.status : undefined,
+      limit: req.query.limit ? Number(req.query.limit) : undefined,
+      offset: req.query.offset ? Number(req.query.offset) : undefined,
+    });
+    res.json({
+      researches: page.items,
+      total: page.total,
+      limit: page.limit,
+      offset: page.offset,
+    });
+  }),
+);
+
+app.get(
+  '/api/admin/researches/:id',
+  requirePlatformAuditor,
+  route(async (req, res) => {
+    const session = getArchiveSession(String(req.params.id));
+    if (!session) throw new UpstreamError('Research session not found.', 404);
+    res.json(session);
   }),
 );
 

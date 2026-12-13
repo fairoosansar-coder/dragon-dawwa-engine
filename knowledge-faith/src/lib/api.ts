@@ -139,6 +139,43 @@ export const postJson = <T,>(url: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
+/**
+ * Authenticated fetch that heals stale Bearer once on 401 requiresAuth.
+ * Returns the Response (does not throw on 4xx) so callers can branch on status.
+ */
+export async function authFetch(
+  url: string,
+  init?: RequestInit,
+  opts?: { allowNonIdempotent?: boolean },
+): Promise<Response> {
+  const withAuth: RequestInit = {
+    ...init,
+    credentials: init?.credentials ?? 'include',
+    headers: authHeaders(
+      init?.headers
+        ? Object.fromEntries(new Headers(init.headers).entries())
+        : undefined,
+    ),
+  };
+  let res = await fetchWithNetworkRetry(url, withAuth, {
+    allowNonIdempotent: opts?.allowNonIdempotent,
+  });
+  if (res.status === 401) {
+    const body = await res.clone().json().catch(() => ({})) as { requiresAuth?: boolean };
+    if (body.requiresAuth) {
+      const { session } = await refreshSeekerSessionAndConfig();
+      if (session?.token) {
+        res = await fetchWithNetworkRetry(
+          url,
+          { ...withAuth, headers: headersForAuthRetry(withAuth) },
+          { allowNonIdempotent: opts?.allowNonIdempotent, retries: 0 },
+        );
+      }
+    }
+  }
+  return res;
+}
+
 export interface Remote<T> {
   data: T | null;
   error: string | null;
