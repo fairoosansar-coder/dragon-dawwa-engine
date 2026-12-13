@@ -1179,8 +1179,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
 
   // Question-based Islamic Deep Research: async create + 2s status poll (not sync GET).
   useEffect(() => {
-    if (researchMode === 'comparative' || reportIdParam) {
-      // Leave Islamic async work when Comparative is armed or an archived reportId is open.
+    if (researchMode === 'comparative' || reportIdParam || archiveIdParam) {
+      // Leave Islamic async work when Comparative is armed, an archived reportId is open,
+      // or a Saved Archive / Platform Audit session is being hydrated (no agent re-run).
       if (sevenAgentAsyncAbortRef.current || sevenAgentAsyncJobId || sevenAgentAsyncJobIdRef.current) {
         sevenAgentAsyncGenerationRef.current += 1;
         sevenAgentAsyncAbortRef.current?.abort();
@@ -1216,6 +1217,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   }, [
     researchMode,
     reportIdParam,
+    archiveIdParam,
     askPending,
     activeResearchQuery,
     researchLang,

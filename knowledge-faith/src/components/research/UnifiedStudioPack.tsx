@@ -709,10 +709,10 @@ export function UnifiedStudioPack({
         scriptDigest: warm.scriptDigest,
         audioBase64: warm.audioBase64,
         mimeType: warm.mimeType,
+        timings: warm.timings,
+        cueMarkers: warm.cueMarkers,
         ready: true,
         updatedAt: new Date().toISOString(),
-        bayanAudioUrl: card === 'bayan' ? undefined : undefined,
-        podcastAudioUrl: card === 'roundtable' ? undefined : undefined,
       },
     });
   };
@@ -728,8 +728,12 @@ export function UnifiedStudioPack({
           const payload: WarmMasterPayload = {
             audioBase64: resolved.audioBase64,
             mimeType: resolved.mimeType || 'audio/mpeg',
-            timings: [],
-            cueMarkers: [],
+            timings: (Array.isArray(initialBayanPayload.timings)
+              ? initialBayanPayload.timings
+              : []) as MixTiming[],
+            cueMarkers: (Array.isArray(initialBayanPayload.cueMarkers)
+              ? initialBayanPayload.cueMarkers
+              : []) as StudioCueMarker[],
             detail: null,
             lang,
             scriptDigest: digest,
@@ -750,8 +754,12 @@ export function UnifiedStudioPack({
           const payload: WarmMasterPayload = {
             audioBase64: resolved.audioBase64,
             mimeType: resolved.mimeType || 'audio/mpeg',
-            timings: [],
-            cueMarkers: [],
+            timings: (Array.isArray(initialPodcastPayload.timings)
+              ? initialPodcastPayload.timings
+              : []) as MixTiming[],
+            cueMarkers: (Array.isArray(initialPodcastPayload.cueMarkers)
+              ? initialPodcastPayload.cueMarkers
+              : []) as StudioCueMarker[],
             detail: null,
             lang,
             scriptDigest: digest,
@@ -926,6 +934,7 @@ export function UnifiedStudioPack({
         audioBase64: cached.audioBase64,
         mimeType: cached.mimeType,
       });
+      notifyMasterReady('bayan', cached);
       return cached;
     }
     if (cached) bayanMixRef.current = null;
@@ -949,6 +958,7 @@ export function UnifiedStudioPack({
         audioBase64: payload.audioBase64,
         mimeType: payload.mimeType,
       });
+      notifyMasterReady('bayan', payload);
       return payload;
     }
     const requestLang = lang;
@@ -1040,6 +1050,7 @@ export function UnifiedStudioPack({
         audioBase64: cached.audioBase64,
         mimeType: cached.mimeType,
       });
+      notifyMasterReady('roundtable', cached);
       return cached;
     }
     if (cached) roundtablePremixRef.current = null;
@@ -1069,6 +1080,7 @@ export function UnifiedStudioPack({
         audioBase64: payload.audioBase64,
         mimeType: payload.mimeType,
       });
+      notifyMasterReady('roundtable', payload);
       return payload;
     }
     const requestLang = lang;

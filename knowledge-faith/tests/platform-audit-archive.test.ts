@@ -15,11 +15,13 @@ import {
   registerSeekerAccount,
   requirePlatformAuditor,
   resetSeekerStoreForTests,
+  upsertGoogleSeekerAccount,
 } from '../src/server/seekerAuth.ts';
 import {
   clearArchiveSessionsForTests,
   getArchiveSession,
   listAllArchiveSessions,
+  ownerScopedArchiveId,
   upsertArchiveSession,
 } from '../src/server/research/archiveStore.ts';
 import type { SevenAgentResearchDossier } from '../src/shared/sevenAgentTypes.ts';
@@ -109,16 +111,32 @@ describe('platform auditor allowlist', () => {
     delete process.env.ADMIN_AUDIT_EMAILS;
     assert.equal(platformAuditorEmails().has('ferozansarlk@gmail.com'), true);
     assert.equal(
-      isPlatformAuditor({ email: 'FEROZANSARLK@gmail.com' } as never),
+      isPlatformAuditor({
+        email: 'FEROZANSARLK@gmail.com',
+        authProvider: 'google',
+        verified: true,
+      } as never),
       true,
     );
-    assert.equal(isPlatformAuditor({ email: 'other@example.com' } as never), false);
+    // Password-only registration of allowlisted email is not enough.
+    assert.equal(
+      isPlatformAuditor({
+        email: 'ferozansarlk@gmail.com',
+        authProvider: 'password',
+        verified: true,
+      } as never),
+      false,
+    );
+    assert.equal(isPlatformAuditor({ email: 'other@example.com', authProvider: 'google', verified: true } as never), false);
   });
 
   it('merges ADMIN_AUDIT_EMAILS', () => {
     process.env.ADMIN_AUDIT_EMAILS = 'auditor@example.com, second@example.com';
     assert.equal(platformAuditorEmails().has('auditor@example.com'), true);
-    assert.equal(isPlatformAuditor({ email: 'second@example.com' } as never), true);
+    assert.equal(
+      isPlatformAuditor({ email: 'second@example.com', authProvider: 'google', verified: true } as never),
+      true,
+    );
   });
 
   it('requirePlatformAuditor returns 401 then 403 then next', () => {
@@ -238,7 +256,6 @@ describe('archive store hydration', () => {
     const dossier = sampleDossier('Large audio question');
     const huge = 'A'.repeat(6_000_001);
     const saved = upsertArchiveSession({
-      id: dossier.id,
       userId: 'user-large',
       userEmail: 'large@example.com',
       question: dossier.question,
@@ -257,13 +274,36 @@ describe('archive store hydration', () => {
         ready: true,
       },
     });
+    const scopedId = ownerScopedArchiveId('user-large', dossier.id);
+    assert.equal(saved.id, scopedId);
     assert.equal(saved.bayanPayload?.ready, true);
     assert.equal(saved.bayanPayload?.audioBase64, undefined);
-    assert.equal(saved.bayanPayload?.audioUrl, `/api/archive/${encodeURIComponent(dossier.id)}/audio/bayan`);
+    assert.equal(saved.bayanPayload?.audioUrl, `/api/archive/${encodeURIComponent(scopedId)}/audio/bayan`);
     assert.ok(saved.bayanPayload?.mp3Key);
     // Off-origin podcast URL is rejected — not ready without an artifact.
     assert.equal(saved.podcastPayload?.ready, false);
     assert.equal(saved.podcastPayload?.audioUrl, null);
+  });
+
+  it('lets two users save the same dossier id without colliding', () => {
+    const shared = sampleDossier('Shared question');
+    const a = upsertArchiveSession({
+      userId: 'user-a',
+      userEmail: 'a@example.com',
+      dossier: shared,
+      question: shared.question,
+      language: 'en',
+    });
+    const b = upsertArchiveSession({
+      userId: 'user-b',
+      userEmail: 'b@example.com',
+      dossier: shared,
+      question: shared.question,
+      language: 'en',
+    });
+    assert.notEqual(a.id, b.id);
+    assert.equal(a.userId, 'user-a');
+    assert.equal(b.userId, 'user-b');
   });
 });
 
@@ -427,11 +467,24 @@ describe('platform audit HTTP APIs', () => {
     assert.equal(session.userEmail, 'seeker-audit@example.com');
     assert.equal(session.status, 'complete');
 
-    const auditor = registerSeekerAccount({
+    // Password registration of the allowlisted email must NOT grant auditor.
+    const fakeAuditor = registerSeekerAccount({
       email: 'ferozansarlk@gmail.com',
       password: 'AuditSecure1!',
-      name: 'Platform Auditor',
+      name: 'Fake Auditor',
       provider: 'email',
+    });
+    const fakeHeaders = { Authorization: `Bearer ${fakeAuditor.token}` };
+    const fakeMe = await fetch(`${base}/api/auth/me`, { headers: fakeHeaders }).then(r => r.json());
+    assert.equal(fakeMe.isPlatformAuditor, false);
+    assert.equal((await fetch(`${base}/api/admin/all-researches`, { headers: fakeHeaders })).status, 403);
+
+    const auditor = upsertGoogleSeekerAccount({
+      sub: 'google-auditor-sub',
+      email: 'ferozansarlk@gmail.com',
+      emailVerified: true,
+      name: 'Platform Auditor',
+      picture: null,
     });
     const auditorHeaders = { Authorization: `Bearer ${auditor.token}` };
     const auditorMe = await fetch(`${base}/api/auth/me`, { headers: auditorHeaders }).then(r => r.json());

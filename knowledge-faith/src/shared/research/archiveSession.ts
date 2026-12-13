@@ -20,6 +20,16 @@ export interface ArchiveStudioPayload {
   mimeType?: string;
   /** Optional inline master (tests / small clips). Prefer URL/key in production. */
   audioBase64?: string | null;
+  /** Speech timings for chapter seek / teleprompter after archive reopen. */
+  timings?: Array<{
+    lineId?: string;
+    segmentId?: string;
+    offsetSec: number;
+    durationSec: number;
+    role?: string;
+    movementId?: string;
+  }>;
+  cueMarkers?: unknown[];
   ready?: boolean;
   updatedAt?: string;
 }

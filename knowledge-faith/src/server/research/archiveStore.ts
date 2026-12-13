@@ -85,6 +85,8 @@ function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudio
       : undefined;
   // Always keep inbound base64 (including large masters) so writeStudioAudio can persist to disk.
   const audioBase64 = typeof body.audioBase64 === 'string' && body.audioBase64.length > 0 ? body.audioBase64 : null;
+  const timings = Array.isArray(body.timings) ? body.timings : undefined;
+  const cueMarkers = Array.isArray(body.cueMarkers) ? body.cueMarkers : undefined;
   const hasArtifact = Boolean(audioBase64 || audioUrl || bayanAudioUrl || podcastAudioUrl || mp3Key);
   // Never trust client `ready: true` alone — requires an actual audio artifact.
   const ready = hasArtifact;
@@ -100,6 +102,8 @@ function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudio
     mp3Key,
     mimeType: mimeType || (hasArtifact ? 'audio/mpeg' : undefined),
     audioBase64,
+    timings: timings as ArchiveStudioPayload['timings'],
+    cueMarkers,
     ready,
     updatedAt: typeof body.updatedAt === 'string' ? body.updatedAt : new Date().toISOString(),
   };
@@ -233,15 +237,47 @@ export interface UpsertArchiveInput {
   status?: ArchiveSessionStatus;
 }
 
+/** Owner-scoped archive id so two seekers can save the same dossier hash without colliding. */
+export function ownerScopedArchiveId(userId: string, dossierId: string): string {
+  return safeId(`u_${userId}__${dossierId}`);
+}
+
+export function findArchiveSessionForUserDossier(
+  userId: string,
+  dossierId: string,
+): ArchiveSession | null {
+  const scoped = readSessionFile(ownerScopedArchiveId(userId, dossierId));
+  if (scoped && scoped.userId === userId) return scoped;
+  // Legacy: earlier builds keyed the file by bare dossier id.
+  const legacy = readSessionFile(dossierId);
+  if (legacy && legacy.userId === userId) return legacy;
+  return null;
+}
+
 export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession {
-  const existing = input.id ? readSessionFile(input.id) : null;
+  const dossierHint =
+    input.dossier && typeof input.dossier === 'object' && typeof input.dossier.id === 'string'
+      ? input.dossier.id
+      : undefined;
+  const preferredId =
+    input.id
+    || (dossierHint ? ownerScopedArchiveId(input.userId, dossierHint) : undefined)
+    || undefined;
+  const existing = preferredId
+    ? readSessionFile(preferredId)
+    : dossierHint
+      ? findArchiveSessionForUserDossier(input.userId, dossierHint)
+      : null;
   if (existing && existing.userId !== input.userId) {
     const err = new Error('Archive session belongs to another account.') as Error & { status?: number };
     err.status = 403;
     throw err;
   }
 
-  const id = existing?.id || input.id || newSessionId();
+  const id =
+    existing?.id
+    || preferredId
+    || (dossierHint ? ownerScopedArchiveId(input.userId, dossierHint) : newSessionId());
   const language = toLang(input.language ?? existing?.language ?? input.dossier?.lang ?? 'en');
   const dossier = (input.dossier ?? existing?.dossier) as SevenAgentResearchDossier | undefined;
   if (!dossier || typeof dossier !== 'object') {

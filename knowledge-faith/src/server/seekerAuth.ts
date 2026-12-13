@@ -675,9 +675,17 @@ export function platformAuditorEmails(): Set<string> {
   return new Set([DEFAULT_PLATFORM_AUDITOR_EMAIL.toLowerCase(), ...fromEnv]);
 }
 
+/**
+ * Platform auditor = allowlisted email + Google-verified identity.
+ * Password self-registration of an allowlisted address alone is not enough
+ * (registerSeekerAccount does not prove email ownership).
+ */
 export function isPlatformAuditor(seeker: SeekerProfile | null | undefined): boolean {
   if (!seeker?.email) return false;
-  return platformAuditorEmails().has(seeker.email.trim().toLowerCase());
+  if (!platformAuditorEmails().has(seeker.email.trim().toLowerCase())) return false;
+  if (seeker.authProvider !== 'google') return false;
+  if (seeker.verified !== true) return false;
+  return true;
 }
 
 export const PLATFORM_AUDITOR_REQUIRED_MESSAGE = 'Platform auditor access required.';

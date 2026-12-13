@@ -1018,8 +1018,8 @@ function IslamicSevenAgentResearchBoard({
     const shouldSave = opts?.force || Boolean(linkedArchiveId) || isDossierSaved(dossier.id);
     if (!shouldSave && !opts?.force) return;
     const saved = await saveArchiveSession({
-      // Prefer stable dossier id so Saved Archive reopen can GET /api/archive/:dossierId.
-      id: linkedArchiveId || dossier.id || undefined,
+      // Owner-scoped id is chosen server-side from userId + dossier.id when id omitted.
+      id: linkedArchiveId || undefined,
       question: dossier.question,
       language: lang,
       researchScope,

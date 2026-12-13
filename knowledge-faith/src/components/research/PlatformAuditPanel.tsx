@@ -40,22 +40,28 @@ export function PlatformAuditPanel({
 }) {
   const [items, setItems] = useState<ArchiveSessionSummary[]>([]);
   const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [language, setLanguage] = useState('');
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState('');
+  const pageSize = 50;
 
   const filters = useMemo(
     () => ({
       language: language || undefined,
       email: email.trim() || undefined,
       status: status || undefined,
-      limit: 50,
-      offset: 0,
+      limit: pageSize,
+      offset,
     }),
-    [language, email, status],
+    [language, email, status, offset],
   );
+
+  useEffect(() => {
+    setOffset(0);
+  }, [language, email, status]);
 
   useEffect(() => {
     if (!open) return;
@@ -65,14 +71,16 @@ export function PlatformAuditPanel({
     void listPlatformResearches(filters)
       .then(page => {
         if (cancelled) return;
-        setItems(page.researches);
+        setItems(prev => (filters.offset > 0 ? [...prev, ...page.researches] : page.researches));
         setTotal(page.total);
       })
       .catch((err: Error & { status?: number }) => {
         if (cancelled) return;
         setError(err.message || 'Unable to load platform researches.');
-        setItems([]);
-        setTotal(0);
+        if (filters.offset === 0) {
+          setItems([]);
+          setTotal(0);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -218,7 +226,18 @@ export function PlatformAuditPanel({
           </ul>
         </div>
 
-        <footer className="border-t border-stone-200 px-4 py-2 text-[10px] text-stone-500">
+        <footer className="space-y-2 border-t border-stone-200 px-4 py-2 text-[10px] text-stone-500">
+          {items.length < total && (
+            <button
+              type="button"
+              data-testid="platform-audit-load-more"
+              disabled={loading}
+              onClick={() => setOffset(items.length)}
+              className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-[12px] font-semibold text-emerald-950 hover:border-emerald-800/50 disabled:opacity-60"
+            >
+              {loading ? 'Loading…' : `Load more (${items.length} of ${total})`}
+            </button>
+          )}
           <span className="inline-flex items-center gap-1">
             <Radar className="h-3 w-3" aria-hidden />
             Auditor-only feed · never shown as Admin Cockpit

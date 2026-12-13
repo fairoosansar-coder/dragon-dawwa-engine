@@ -69,6 +69,7 @@ import {
   updateServerWallPost,
 } from './src/server/seekerAuth.ts';
 import {
+  findArchiveSessionForUserDossier,
   getArchiveSession,
   listAllArchiveSessions,
   listArchiveSessionsForUser,
@@ -1233,7 +1234,12 @@ app.get(
   requireSeekerAuth,
   route(async (req, res) => {
     const seeker = getRequestSeeker(req)!;
-    const session = getArchiveSession(String(req.params.id));
+    const rawId = String(req.params.id);
+    let session = getArchiveSession(rawId);
+    if (!session) {
+      // Allow reopen by bare dossier id → owner-scoped file.
+      session = findArchiveSessionForUserDossier(seeker.id, rawId);
+    }
     if (!session) throw new UpstreamError('Archive session not found.', 404);
     if (session.userId !== seeker.id && !isPlatformAuditor(seeker)) {
       throw new UpstreamError('Archive session belongs to another account.', 403);
