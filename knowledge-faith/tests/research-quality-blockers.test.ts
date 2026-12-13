@@ -241,6 +241,45 @@ describe('Blocker 3 — evidence verified requires affirmative matched evidence'
     assert.match(label!, /Legacy|not verified|Partial|unavailable/i);
     assert.doesNotMatch(label!, /^Verified/i);
   });
+
+  it('downgrades stored verified when named refs are ambiguous', () => {
+    const label = formatDossierEvidenceLabel(
+      {
+        evidenceStatus: 'verified',
+        namedReferenceStatuses: [{ status: 'ambiguous' }],
+        status: 'authored',
+      },
+      'en',
+    );
+    assert.match(label!, /Partial/i);
+    assert.doesNotMatch(label!, /^Verified/i);
+  });
+
+  it('does not treat raw passage count as corroboration', () => {
+    assert.equal(
+      deriveEvidenceStatus({
+        synthesisStatus: 'authored',
+        hasOpenedEvidence: true,
+        hasCorroboration: false,
+        hasMatchedEvidence: false,
+        matchedEvidenceCount: 0,
+        namedStatuses: [],
+      }),
+      'partial',
+    );
+    assert.notEqual(
+      deriveEvidenceStatus({
+        synthesisStatus: 'authored',
+        hasOpenedEvidence: true,
+        // Mimic the old bug: caller wrongly treated 2+ passages as corroboration.
+        hasCorroboration: true,
+        hasMatchedEvidence: false,
+        matchedEvidenceCount: 0,
+        namedStatuses: [],
+      }),
+      'corroborated',
+    );
+  });
 });
 
 describe('Blocker 4 — crisis academic vs urgent via normal submission path', () => {

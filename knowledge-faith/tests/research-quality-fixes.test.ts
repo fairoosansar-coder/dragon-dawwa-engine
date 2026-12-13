@@ -158,6 +158,12 @@ describe('Fix 1 — named reference validation before synthesis', () => {
     assert.equal(audit.hasInvalid, false);
     assert.match(hit!.notice.en, /ambiguous\/unverified/i);
     assert.doesNotMatch(hit!.notice.en, /invalid\/fabricated/i);
+    // TA/SI must withhold Sahih until a Dorar grade exists — never “until fabricated”.
+    assert.match(hit!.notice.en, /Dorar grade/i);
+    assert.match(hit!.notice.ta, /Dorar/);
+    assert.match(hit!.notice.si, /Dorar/);
+    assert.doesNotMatch(hit!.notice.ta, /போலியென உறுதிப்படுத்தப்படும் வரை/);
+    assert.doesNotMatch(hit!.notice.si, /ව්‍යාජ බව තහවුරු වන තුරු/);
   });
 
   it('verifies in-range Surah from packet text even when auditing fallbacks', () => {

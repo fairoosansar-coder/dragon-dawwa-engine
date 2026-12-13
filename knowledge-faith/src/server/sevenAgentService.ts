@@ -2032,14 +2032,15 @@ function assembleLiveDossier(input: {
   const highStakes = input.highStakes ?? null;
   const hasOpenedEvidence = (input.retrievedPassages?.length ?? 0) > 0;
   const namedVerifiedCount = namedStatuses.filter(s => s.status === 'verified').length;
+  // Passage count ≠ corroboration; require ≥2 independently verified named refs.
   const evidenceStatus = deriveEvidenceStatus({
     explicit: generated.evidenceStatus,
     synthesisStatus: 'live_synthesis',
     namedStatuses,
     hasOpenedEvidence,
-    hasCorroboration: (input.retrievedPassages?.length ?? 0) >= 2,
+    hasCorroboration: namedVerifiedCount >= 2,
     hasMatchedEvidence: namedVerifiedCount > 0,
-    matchedEvidenceCount: Math.max(namedVerifiedCount, input.retrievedPassages?.length ?? 0),
+    matchedEvidenceCount: namedVerifiedCount,
     hasLegacyConfidencePercent: generated.confidenceScore != null && !generated.evidenceStatus,
   });
   // Stamp derived status onto payload so agent cards match the dossier badge
@@ -2439,14 +2440,15 @@ function applyResearchQualityGates(
   executiveSummary = prependHighStakesGuidance(executiveSummary, highStakes, language);
   const hasOpenedEvidence = (dossier.retrievedPassages?.length ?? 0) > 0;
   const namedVerifiedCount = namedAudit.statuses.filter(s => s.status === 'verified').length;
+  // Passage count ≠ corroboration; require ≥2 independently verified named refs.
   const evidenceStatus = deriveEvidenceStatus({
     explicit: namedAudit.hasInvalid ? 'invalid' : dossier.evidenceStatus,
     synthesisStatus: dossier.status,
     namedStatuses: namedAudit.statuses,
     hasOpenedEvidence,
-    hasCorroboration: (dossier.retrievedPassages?.length ?? 0) >= 2,
+    hasCorroboration: namedVerifiedCount >= 2,
     hasMatchedEvidence: namedVerifiedCount > 0,
-    matchedEvidenceCount: Math.max(namedVerifiedCount, dossier.retrievedPassages?.length ?? 0),
+    matchedEvidenceCount: namedVerifiedCount,
     hasLegacyConfidencePercent: dossier.confidenceScore != null && !dossier.evidenceStatus,
   });
   const agents = (dossier.agents ?? []).map(agent => ({

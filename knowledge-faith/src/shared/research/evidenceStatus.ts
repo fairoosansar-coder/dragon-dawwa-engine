@@ -141,7 +141,9 @@ export function deriveEvidenceStatus(input: {
   if (verifiedOk && named.length > 0 && named.every(s => s.status === 'verified')) {
     return input.hasCorroboration || named.length >= 2 ? 'corroborated' : 'verified';
   }
-  if (input.hasOpenedEvidence && input.hasCorroboration) return 'corroborated';
+  // Passage count alone is not corroboration — require an explicit agreement signal
+  // plus affirmative matched evidence before claiming "corroborated".
+  if (input.hasOpenedEvidence && input.hasCorroboration && verifiedOk) return 'corroborated';
   if (input.hasOpenedEvidence) return 'partial';
   if (input.hasLegacyConfidencePercent) return 'legacy_unlabeled';
   if (input.synthesisStatus === 'authored' || input.synthesisStatus === 'live_synthesis') {
