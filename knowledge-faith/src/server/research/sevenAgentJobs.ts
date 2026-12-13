@@ -252,6 +252,7 @@ export function startSevenAgentAsyncJob(input: {
             fallbackReason: prior?.fallbackReason || `Stage 7 error — ${message.slice(0, 160)}`,
             bayanSource: prior?.bayanSource ?? 'fallback',
             roundtableSource: prior?.roundtableSource ?? 'fallback',
+            stage7Complete: true,
           },
         });
         return;

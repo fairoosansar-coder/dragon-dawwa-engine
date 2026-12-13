@@ -26,6 +26,7 @@ import {
   type SpecialistAgentFinding,
   type SynthesisFailCode,
   type SevenAgentPipelineTiming,
+  stage7StudioScriptsSettled,
 } from '../shared/sevenAgentTypes.ts';
 import {
   AGENT_REGISTRY,
@@ -2197,6 +2198,7 @@ async function buildDynamicDossier(
     fallbackReason: extra?.fallbackReason ?? null,
     bayanSource: extra?.bayanSource,
     roundtableSource: extra?.roundtableSource,
+    stage7Complete: extra?.stage7Complete === true,
   });
 
   const emit = (
@@ -2219,7 +2221,12 @@ async function buildDynamicDossier(
   };
 
   // Unlock the 7-Agent Dossier Matrix as soon as Agents 01–06 scholarly outputs exist.
-  emit(0, { fallbackReason: null, bayanSource: 'fallback', roundtableSource: 'fallback' });
+  emit(0, {
+    fallbackReason: null,
+    bayanSource: 'fallback',
+    roundtableSource: 'fallback',
+    stage7Complete: false,
+  });
 
   const stage7Started = Date.now();
   try {
@@ -2237,6 +2244,7 @@ async function buildDynamicDossier(
             : null,
           bayanSource: partial.bayanSource,
           roundtableSource: partial.roundtableSource,
+          stage7Complete: false,
         });
       },
     );
@@ -2255,6 +2263,7 @@ async function buildDynamicDossier(
         fallbackReason: 'Stage 7 hard timeout — used Agents 01–07 dossier fallback',
         bayanSource: 'fallback',
         roundtableSource: 'fallback',
+        stage7Complete: true,
       });
       closed = true;
       return dossier;
@@ -2267,6 +2276,7 @@ async function buildDynamicDossier(
         : null,
       bayanSource: raced.value.bayanSource,
       roundtableSource: raced.value.roundtableSource,
+      stage7Complete: true,
     });
     closed = true;
     return dossier;
@@ -2279,6 +2289,7 @@ async function buildDynamicDossier(
       fallbackReason: `Stage 7 error — ${String((err as Error)?.message ?? err).slice(0, 160)}`,
       bayanSource: 'fallback',
       roundtableSource: 'fallback',
+      stage7Complete: true,
     });
     closed = true;
     return dossier;
@@ -2830,6 +2841,8 @@ function cacheAcceptableForQuestion(
   if (dossierNeedsLocalization(cached, requestedLang)) return false;
   if (!isGoldOrRingQuestion(cleanQ) && looksLikeGoldRingDossierContent(cached)) return false;
   if (looksLikeMetaCacheIsolationDialogue(cached.roundtableTurns)) return false;
+  // Never treat a pre–Stage-7 unlock snapshot as a finished board.
+  if (!stage7StudioScriptsSettled(cached)) return false;
   const modern = matchModernWorldBenchmark(cleanQ);
   if (modern && looksLikeGoldRingDossierContent(cached)) return false;
   if (modern && looksLikeMetaCacheIsolationDialogue(cached.roundtableTurns)) return false;
@@ -2939,10 +2952,14 @@ export async function runSevenAgentResearch(
         question: cleanQ,
         lang,
       });
-      if (stamped.status === 'live_synthesis' || stamped.status === 'authored') {
-        writeDiskDossier(hash, stamped);
+      // Job poll / UI unlock only. Disk cache + history wait until Stage 7 settles
+      // so a crash/cancel cannot freeze fallback scripts as cached_dossier.
+      if (stage7StudioScriptsSettled(stamped)) {
+        if (stamped.status === 'live_synthesis' || stamped.status === 'authored') {
+          writeDiskDossier(hash, stamped);
+        }
+        recordInHistory(stamped);
       }
-      recordInHistory(stamped);
       options?.onDossier?.(stamped);
     };
     const built = await buildDynamicDossier(cleanQ, lang, retrievedPassages, {
@@ -2973,9 +2990,38 @@ export async function runSevenAgentResearch(
         afterJob = { ...built, retrievedPassages: freshPassages };
       }
     }
-    const localized = dossierNeedsLocalization(afterJob, lang)
-      ? await localizeDossierToLanguage({ ...afterJob, lang: 'en' }, lang)
-      : afterJob;
+    let localized = afterJob;
+    if (dossierNeedsLocalization(afterJob, lang)) {
+      try {
+        localized = await Promise.race([
+          localizeDossierToLanguage({ ...afterJob, lang: 'en' }, lang),
+          new Promise<never>((_, reject) => {
+            setTimeout(
+              () => reject(new Error('localization_timeout')),
+              STAGE7_LLM_TIMEOUT_MS,
+            );
+          }),
+        ]);
+      } catch {
+        localized = {
+          ...afterJob,
+          pipelineTiming: {
+            totalMs: afterJob.pipelineTiming?.totalMs ?? 0,
+            stage1Ms: afterJob.pipelineTiming?.stage1Ms ?? 0,
+            stage7Ms: afterJob.pipelineTiming?.stage7Ms ?? 0,
+            fallbackReason: [
+              afterJob.pipelineTiming?.fallbackReason,
+              'Localization timeout — kept native Stage-1/7 dossier text',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            bayanSource: afterJob.pipelineTiming?.bayanSource ?? 'fallback',
+            roundtableSource: afterJob.pipelineTiming?.roundtableSource ?? 'fallback',
+            stage7Complete: true,
+          },
+        };
+      }
+    }
     assertNotCancelled();
     const live = {
       ...localized,

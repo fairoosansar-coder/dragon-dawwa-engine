@@ -507,6 +507,11 @@ export interface SevenAgentPipelineTiming {
   fallbackReason?: string | null;
   bayanSource?: 'llm' | 'fallback';
   roundtableSource?: 'llm' | 'fallback';
+  /**
+   * True only after Card A + Card B have settled (LLM, timeout, or dossier-text fallback).
+   * Absent on legacy caches written only after full synthesis — treat those as settled.
+   */
+  stage7Complete?: boolean;
 }
 
 /** True when Agents 01–06 have scholarly findings — unlock the dossier before Stage-7 audio. */
@@ -517,6 +522,18 @@ export function scholarlyMatrixReady(
   if (dossier.status === 'sources_only' || dossier.status === 'unavailable') return false;
   const scholarly = dossier.agents.filter(agent => agent.agentNumber >= 1 && agent.agentNumber <= 6);
   return scholarly.filter(specialistHasFindings).length >= 6;
+}
+
+/**
+ * Disk-cache / history / paid studio-mix may run only after Stage-7 scripts settle.
+ * Missing pipelineTiming = pre-split-stage cache written at the end of synthesis.
+ */
+export function stage7StudioScriptsSettled(
+  dossier: Pick<SevenAgentResearchDossier, 'pipelineTiming'> | null | undefined,
+): boolean {
+  const timing = dossier?.pipelineTiming;
+  if (!timing) return true;
+  return timing.stage7Complete === true;
 }
 
 /** Classified live-synthesis failure codes for desk UI badges. */

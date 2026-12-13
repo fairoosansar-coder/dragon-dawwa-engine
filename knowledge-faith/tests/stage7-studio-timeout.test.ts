@@ -8,7 +8,7 @@ import {
   STAGE7_LLM_TIMEOUT_MS,
   STAGE7_MAX_OUTPUT_TOKENS,
 } from '../src/shared/research/sevenAgentAsync.ts';
-import { scholarlyMatrixReady } from '../src/shared/sevenAgentTypes.ts';
+import { scholarlyMatrixReady, stage7StudioScriptsSettled } from '../src/shared/sevenAgentTypes.ts';
 import { toArchiveSummary } from '../src/shared/research/archiveSession.ts';
 import { fallbackBayanFromDossierText } from '../src/server/sevenAgentService.ts';
 import { classifyStage7Failure } from '../src/server/research/stage7Studio.ts';
@@ -54,6 +54,7 @@ describe('Stage 7 hang-at-96% surgical fixes', () => {
   const gemini = read('src/server/gemini.ts');
   const desk = read('src/views/ResearchDesk.tsx');
   const audit = read('src/components/research/PlatformAuditPanel.tsx');
+  const pack = read('src/components/research/UnifiedStudioPack.tsx');
 
   it('uses gemini-2.5-flash JSON @ 8192 tokens with a 22s AbortSignal.timeout', () => {
     assert.equal(STAGE7_GEMINI_MODEL, 'gemini-2.5-flash');
@@ -87,6 +88,38 @@ describe('Stage 7 hang-at-96% surgical fixes', () => {
       false,
     );
     assert.equal(scholarlyMatrixReady({ agents, status: 'sources_only' }), false);
+  });
+
+  it('does not treat a pre–Stage-7 unlock snapshot as a finished disk cache', () => {
+    assert.match(service, /stage7StudioScriptsSettled/);
+    assert.match(service, /Never treat a pre–Stage-7 unlock snapshot/);
+    assert.match(service, /Job poll \/ UI unlock only/);
+    assert.match(jobs, /stage7Complete: true/);
+    assert.match(pack, /stage7StudioScriptsSettled/);
+    assert.equal(stage7StudioScriptsSettled({}), true);
+    assert.equal(stage7StudioScriptsSettled({ pipelineTiming: null }), true);
+    assert.equal(
+      stage7StudioScriptsSettled({
+        pipelineTiming: {
+          totalMs: 12_000,
+          stage1Ms: 12_000,
+          stage7Ms: 0,
+          stage7Complete: false,
+        },
+      }),
+      false,
+    );
+    assert.equal(
+      stage7StudioScriptsSettled({
+        pipelineTiming: {
+          totalMs: 18_400,
+          stage1Ms: 12_100,
+          stage7Ms: 6_300,
+          stage7Complete: true,
+        },
+      }),
+      true,
+    );
   });
 
   it('synthesizes a clean Bayan fallback from Agents 01–07 dossier text', () => {
@@ -176,6 +209,7 @@ describe('Stage 7 hang-at-96% surgical fixes', () => {
         fallbackReason: 'Card A Bayan timeout',
         bayanSource: 'fallback',
         roundtableSource: 'llm',
+        stage7Complete: true,
       },
     };
     const summary = toArchiveSummary({

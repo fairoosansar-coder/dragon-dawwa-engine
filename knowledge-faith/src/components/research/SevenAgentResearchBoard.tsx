@@ -1069,6 +1069,19 @@ function IslamicSevenAgentResearchBoard({
   const [mixActiveTurn, setMixActiveTurn] = useState(-1);
   const [mixDetail, setMixDetail] = useState<string | null>(null);
 
+  // Stage-7 can replace fallback turns on the same dossier id — drop stale mix audio.
+  useEffect(() => {
+    mixRequestGenRef.current += 1;
+    mixAbortRef.current?.abort();
+    mixAbortRef.current = null;
+    if (mixAudioRef.current) {
+      mixAudioRef.current.pause();
+      mixAudioRef.current = null;
+    }
+    setMixPlaying(false);
+    setMixActiveTurn(-1);
+  }, [dossier.roundtableScriptText]);
+
   const closeMorePanel = (restoreFocus = false) => {
     setMoreOpen(false);
     if (restoreFocus) {

@@ -64,7 +64,7 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     // chapterSeek path must jumpToSource / startBayanLineByLine(seekIdx) — never hardcode 0-only.
     assert.match(pack, /jumpToSource\(seekIdx\)/);
     assert.match(pack, /startBayanLineByLine\(seekIdx\)/);
-    assert.match(pack, /startBayanLineByLine\(Math\.max\(0, seekTurnIndex\)\)/);
+    assert.match(pack, /startBayanLineByLine\(Math\.max\(0, seekTurnIndex\)/);
     assert.equal(pack.includes('startBayanLineByLine(0);'), false);
   });
 

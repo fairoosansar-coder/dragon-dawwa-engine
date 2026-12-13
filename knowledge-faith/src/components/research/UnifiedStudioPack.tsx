@@ -61,6 +61,7 @@ import { activeHalalCueMarker } from '../../shared/research/halalCueMarkers.ts';
 import {
   actIdForRoundtableChapter,
   islamicBayanSectionsComplete,
+  stage7StudioScriptsSettled,
   stampRoundtableChapters,
   type SevenAgentResearchDossier,
 } from '../../shared/sevenAgentTypes.ts';
@@ -950,6 +951,9 @@ export function UnifiedStudioPack({
         || initialPodcastPayload.ready),
     );
     if (hasArchivedPodcast) return;
+    // Scholarly matrix unlocks early — do not fire paid /studio-mix on provisional
+    // fallback turns. Wait until Card A+B settle (LLM, timeout, or dossier fallback).
+    if (!stage7StudioScriptsSettled(dossier)) return;
     const gen = ++prefetchGenRef.current;
     // Invalidate any previous episode immediately so Play never uses a stale premix.
     roundtablePremixRef.current = null;
@@ -1001,7 +1005,14 @@ export function UnifiedStudioPack({
         roundtablePremixRef.current = null;
       }
     };
-  }, [disabled, dossier.id, lang, roundtableTurns, initialPodcastPayload]);
+  }, [
+    disabled,
+    dossier.id,
+    dossier.pipelineTiming?.stage7Complete,
+    lang,
+    roundtableTurns,
+    initialPodcastPayload,
+  ]);
 
   // Visible speed stretches playback only — Card A/B synthesize at 1.0 to avoid compounding.
   useEffect(() => {
