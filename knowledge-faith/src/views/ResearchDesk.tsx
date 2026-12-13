@@ -32,6 +32,8 @@ import {
   isSourcesOnlyOrUnavailable,
   type SevenAgentResearchDossier,
 } from '../shared/sevenAgentTypes.ts';
+import type { ArchiveSession } from '../shared/research/archiveSession.ts';
+import { getArchiveSession, getPlatformResearch } from '../lib/archiveApi.ts';
 import { DomainResearchForm } from './DomainResearchForm.tsx';
 import { questionsToResearch, separateQuestions } from '../shared/research/questions.ts';
 import { useApp } from '../lib/store.tsx';
@@ -183,6 +185,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const [chapters, setChapters] = useState<{ id: string; scope: ResearchScope; question: string; forwarded?: boolean }[]>([]);
   const [roundtableOpen, setRoundtableOpen] = useState(() => params.get('roundtable') === '1');
   const reportIdParam = params.get('reportId');
+  const archiveIdParam = params.get('archiveId');
+  const platformAuditView = params.get('audit') === '1';
   /**
    * Sticky in-flight lock. Seed true when the route already names a run so the first paint
    * after Hub→research navigation / reload is countdown, not idle studio chrome.
@@ -190,6 +194,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   const [researchInFlight, setResearchInFlight] = useState(
     () => Boolean(jobParam || reportIdParam || askedParam?.trim()),
   );
+  /** Hydrated Saved Archive / Platform Audit session (dossier + Card A/B masters). */
+  const [hydratedArchive, setHydratedArchive] = useState<ArchiveSession | null>(null);
   /** True from Ask click until route/remotes take over the new run. */
   const [askPending, setAskPending] = useState(false);
   /** Question for the Ask in flight — invalidates a prior board until the new run matches. */
@@ -295,8 +301,42 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
 
   useEffect(() => {
     // Drop any prior card's instant payload when the URL question/report changes.
-    setInstantDossier(null);
-  }, [askedParam, reportIdParam, jobParam, researchLang]);
+    // Keep archive-hydrated boards when archiveId is the reopen source.
+    if (!archiveIdParam) setInstantDossier(null);
+  }, [askedParam, reportIdParam, jobParam, researchLang, archiveIdParam]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!archiveIdParam) {
+      setHydratedArchive(null);
+      return;
+    }
+    void (async () => {
+      const session = platformAuditView
+        ? await getPlatformResearch(archiveIdParam)
+        : await getArchiveSession(archiveIdParam);
+      if (cancelled) return;
+      if (!session?.dossier) {
+        setHydratedArchive(null);
+        return;
+      }
+      setHydratedArchive(session);
+      dismissRestoredWorkbench();
+      clearComparativeChrome();
+      setAskPending(false);
+      setPendingQuestion(null);
+      setResearchInFlight(false);
+      setQuestion(session.question);
+      setInstantDossier(session.dossier);
+      if (session.researchScope === 'comparative') setResearchMode('comparative');
+      else setResearchMode('islamic');
+      if (session.language && session.language !== lang) setLang(session.language);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hydrate once per archiveId/audit flag
+  }, [archiveIdParam, platformAuditView]);
 
   useEffect(() => {
     // One-shot open from ?roundtable=1 (Hadith dossier reopen). Never force-close when absent —
@@ -1139,8 +1179,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
 
   // Question-based Islamic Deep Research: async create + 2s status poll (not sync GET).
   useEffect(() => {
-    if (researchMode === 'comparative' || reportIdParam) {
-      // Leave Islamic async work when Comparative is armed or an archived reportId is open.
+    if (researchMode === 'comparative' || reportIdParam || archiveIdParam) {
+      // Leave Islamic async work when Comparative is armed, an archived reportId is open,
+      // or a Saved Archive / Platform Audit session is being hydrated (no agent re-run).
       if (sevenAgentAsyncAbortRef.current || sevenAgentAsyncJobId || sevenAgentAsyncJobIdRef.current) {
         sevenAgentAsyncGenerationRef.current += 1;
         sevenAgentAsyncAbortRef.current?.abort();
@@ -1176,6 +1217,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   }, [
     researchMode,
     reportIdParam,
+    archiveIdParam,
     askPending,
     activeResearchQuery,
     researchLang,
@@ -1709,6 +1751,17 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         />
       )}
 
+      {platformAuditView && hydratedArchive && (
+        <div
+          data-testid="platform-audit-session-banner"
+          className="rounded-xl border border-amber-300/80 bg-amber-50 px-3 py-2 text-[12px] font-semibold text-amber-950"
+          role="status"
+        >
+          Viewing Platform Audit Session · User ID: {hydratedArchive.userId}
+          {hydratedArchive.userEmail ? ` · ${hydratedArchive.userEmail}` : ''}
+        </div>
+      )}
+
       {/* Keep sources_only / partial boards visible during async retry — never drop to legacy card. */}
       {sevenAgentDossier &&
         researchMode !== 'comparative' &&
@@ -1716,6 +1769,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         <SevenAgentResearchBoard
           dossier={sevenAgentDossier}
           lang={lang}
+          researchScope={hydratedArchive?.researchScope || researchMode || 'islamic'}
+          archiveSessionId={hydratedArchive?.id || archiveIdParam}
+          initialBayanPayload={hydratedArchive?.bayanPayload ?? null}
+          initialPodcastPayload={hydratedArchive?.podcastPayload ?? null}
+          onArchiveSessionSaved={id => {
+            setHydratedArchive(prev => (prev ? { ...prev, id } : prev));
+          }}
           roundtableOpen={sourcesOnlyBoard ? false : roundtableOpen}
           onToggleRoundtable={sourcesOnlyBoard ? undefined : setRoundtableOpen}
           onRetrySynthesis={
@@ -1990,6 +2050,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             language: selected.lang || lang,
             research_scope: 'islamic',
           });
+          // Prefer durable /api/archive hydrate (Card A/B masters) when a session exists.
+          const hashBase = window.location.hash.split('?')[0] || '#/hub/research';
+          const next = new URLSearchParams();
+          next.set('archiveId', selected.id);
+          next.set('lang', selected.lang || researchLang);
+          next.set('q', selected.question);
+          window.location.hash = `${hashBase}?${next.toString()}`;
           dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);
@@ -2009,6 +2076,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             language: selected.lang || lang,
             research_scope: 'islamic',
           });
+          const hashBase = window.location.hash.split('?')[0] || '#/hub/research';
+          const next = new URLSearchParams();
+          next.set('archiveId', selected.id);
+          next.set('lang', selected.lang || researchLang);
+          next.set('q', selected.question);
+          next.set('roundtable', '1');
+          window.location.hash = `${hashBase}?${next.toString()}`;
           dismissRestoredWorkbench();
           clearComparativeChrome();
           setAskPending(false);

@@ -664,6 +664,49 @@ export function requireSeekerAuth(req: Request, res: Response, next: () => void)
   next();
 }
 
+/** Hard-coded Platform Audit operator + optional ADMIN_AUDIT_EMAILS CSV allowlist. */
+export const DEFAULT_PLATFORM_AUDITOR_EMAIL = 'ferozansarlk@gmail.com';
+
+export function platformAuditorEmails(): Set<string> {
+  const fromEnv = String(process.env.ADMIN_AUDIT_EMAILS || '')
+    .split(/[,;\s]+/)
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+  return new Set([DEFAULT_PLATFORM_AUDITOR_EMAIL.toLowerCase(), ...fromEnv]);
+}
+
+/**
+ * Platform auditor = allowlisted email + Google-verified identity.
+ * Password self-registration of an allowlisted address alone is not enough
+ * (registerSeekerAccount does not prove email ownership).
+ */
+export function isPlatformAuditor(seeker: SeekerProfile | null | undefined): boolean {
+  if (!seeker?.email) return false;
+  if (!platformAuditorEmails().has(seeker.email.trim().toLowerCase())) return false;
+  if (seeker.authProvider !== 'google') return false;
+  if (seeker.verified !== true) return false;
+  return true;
+}
+
+export const PLATFORM_AUDITOR_REQUIRED_MESSAGE = 'Platform auditor access required.';
+
+/** 401 when unauthenticated; 403 when authenticated but not on the auditor allowlist. */
+export function requirePlatformAuditor(req: Request, res: Response, next: () => void) {
+  const seeker = getRequestSeeker(req);
+  if (!seeker) {
+    res.status(401).json({
+      error: AUTH_REQUIRED_MESSAGE,
+      requiresAuth: true,
+    });
+    return;
+  }
+  if (!isPlatformAuditor(seeker)) {
+    res.status(403).json({ error: PLATFORM_AUDITOR_REQUIRED_MESSAGE });
+    return;
+  }
+  next();
+}
+
 export function setSeekerCookie(res: Response, token: string) {
   res.append(
     'Set-Cookie',
