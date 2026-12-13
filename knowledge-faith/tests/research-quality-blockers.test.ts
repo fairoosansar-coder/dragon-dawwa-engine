@@ -109,6 +109,27 @@ describe('Blocker 1 — named references across corpora + structured match', () 
     assert.notEqual(hit!.status, 'verified');
   });
 
+  it('does not treat incidental Surah mentions in hadith body text as opened Qur’an', async () => {
+    const { openedRecordsFromPassages } = await import('../src/server/sevenAgentService.ts');
+    const records = openedRecordsFromPassages([
+      {
+        id: 'h1',
+        locator: 'Sahih Muslim 2089',
+        text: 'The Prophet forbade gold rings, citing the wisdom later echoed near Surah 2:255 in some notes.',
+        provider: 'dorar',
+      },
+    ]);
+    assert.equal(records[0]?.corpus, 'dorar');
+    assert.equal(records[0]?.surah, undefined);
+    const audit = validateNamedReferences('Explain Surah 2:255', {
+      evidencePacket: 'Hadith only',
+      openedRecords: records,
+    });
+    const hit = audit.statuses.find(s => /2:255/.test(s.cited));
+    assert.ok(hit);
+    assert.notEqual(hit!.status, 'verified');
+  });
+
   it('verifies only against structured opened Qur’an records', () => {
     const audit = validateNamedReferences('Explain Surah 2:255', {
       evidencePacket: 'noise 2:255 noise',
@@ -211,6 +232,25 @@ describe('Blocker 2 — part conclusions bind evidence IDs', () => {
     const qualified = qualifyPartConclusions(normalized, opened);
     assert.equal(qualified[0]!.status, 'answered');
     assert.ok(qualified[0]!.evidenceIds.includes('pass-df'));
+  });
+
+  it('does not rematch short evidence ids onto unrelated locators', () => {
+    const opened = [
+      { id: 'pass-2-255', text: 'Ayat al-Kursi', locator: 'Surah 2:255' },
+      { id: 'pass-21-107', text: 'Mercy to the worlds', locator: 'Surah 21:107' },
+    ];
+    const normalized = normalizePartConclusions(DEEPFAKE, [
+      {
+        id: 'part-1',
+        conclusion: 'Deepfake adultery is prohibited.',
+        evidenceIds: ['2'],
+        status: 'answered',
+      },
+    ]);
+    const qualified = qualifyPartConclusions(normalized, opened);
+    assert.notEqual(qualified[0]!.status, 'answered');
+    assert.ok(!qualified[0]!.evidenceIds.includes('pass-2-255'));
+    assert.ok(!qualified[0]!.evidenceIds.includes('pass-21-107'));
   });
 
   it('marks missing support unresolved and supported answers answered', () => {

@@ -195,7 +195,32 @@ function evidenceSupportsClaim(
   });
 }
 
-/** Remap model evidence ids that are actually locators / substrings of opened records. */
+const MIN_REMATCH_NEEDLE = 6;
+
+function normalizeLocatorKey(value: string): string {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[：.]/g, ':')
+    .trim();
+}
+
+/** True when a model id is a safe locator rematch for an opened record. */
+function locatorRematch(needleRaw: string, locatorRaw: string): boolean {
+  const needle = normalizeLocatorKey(needleRaw);
+  const loc = normalizeLocatorKey(locatorRaw);
+  if (!needle || !loc) return false;
+  if (needle === loc) return true;
+  // Reject short needles such as "2" that substring-match unrelated locators.
+  if (needle.length < MIN_REMATCH_NEEDLE || loc.length < MIN_REMATCH_NEEDLE) return false;
+  const ayah = /^(\d{1,3}):(\d{1,3})$/.exec(needle);
+  if (ayah) {
+    return new RegExp(`(?:^|\\D)${ayah[1]}:${ayah[2]}(?:\\D|$)`).test(loc);
+  }
+  return loc.includes(needle) || needle.includes(loc);
+}
+
+/** Remap model evidence ids that are actually locators of opened records. */
 function rematchEvidenceIds(
   rawIds: readonly string[],
   opened: readonly OpenedEvidenceRecord[],
@@ -209,15 +234,8 @@ function rematchEvidenceIds(
       matched.add(id);
       continue;
     }
-    const needle = id.toLowerCase();
     for (const rec of opened) {
-      const loc = String(rec.locator ?? '').toLowerCase();
-      const text = String(rec.text ?? '').toLowerCase();
-      if (loc && (loc === needle || loc.includes(needle) || needle.includes(loc))) {
-        matched.add(rec.id);
-        continue;
-      }
-      if (needle.length >= 8 && text.includes(needle)) {
+      if (locatorRematch(id, String(rec.locator ?? ''))) {
         matched.add(rec.id);
       }
     }

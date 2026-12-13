@@ -879,15 +879,17 @@ function formatOpenedPassageCatalog(
   ].join('\n');
 }
 
-function openedRecordsFromPassages(
+/** Build structured opened records from retrieved passages (locator-only Qur’an parse). */
+export function openedRecordsFromPassages(
   passages: readonly SevenAgentRetrievedPassage[] | undefined,
 ): OpenedSourceRecord[] {
   if (!passages?.length) return [];
   return passages.map(p => {
     const locator = String(p.locator || '');
-    const blob = `${locator} ${p.text || ''}`;
     const isPage = /\bpage\b/i.test(locator);
-    const quranLoc = /(?:surah|sura|qur['’ʼ]?an|குர்ஆன்|කුර්ආන|سورة|சூரா|සූරා)\s*(?:number|no\.?|#)?\s*(\d{1,3})\s*[:：.]\s*(\d{1,3})/iu.exec(blob);
+    // Only the locator field is the opened primary citation — never incidental
+    // Surah mentions inside hadith/tafsir body text.
+    const quranLoc = /(?:surah|sura|qur['’ʼ]?an|குர்ஆன்|කුර්ආන|سورة|சூரா|සූරා)\s*(?:number|no\.?|#)?\s*(\d{1,3})\s*[:：.]\s*(\d{1,3})/iu.exec(locator);
     const isQuran = Boolean(quranLoc) && !isPage;
     return {
       corpus: isQuran ? 'quran' : (p.provider || 'other'),
