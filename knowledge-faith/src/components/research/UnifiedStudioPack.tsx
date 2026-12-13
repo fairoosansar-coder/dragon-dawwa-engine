@@ -42,6 +42,7 @@ import {
 import { profileFontClass } from '../../lib/typography.ts';
 import {
   episodeMasterKey,
+  episodeMasterScriptDigest,
   loadEpisodeMaster,
   saveEpisodeMaster,
 } from '../../engine/utils/episodeAudio.ts';
@@ -202,6 +203,23 @@ export function UnifiedStudioPack({
     () => chapterPillsForTurns(roundtableTurns, lang),
     [roundtableTurns, lang],
   );
+  /** Invalidate IndexedDB masters when Bayan / Roundtable script text changes. */
+  const bayanScriptDigest = useMemo(
+    () =>
+      episodeMasterScriptDigest(
+        bayanSegments.map(s => `${s.id}|${s.text || s.displayText || ''}`).join('\n'),
+      ),
+    [bayanSegments],
+  );
+  const roundtableScriptDigest = useMemo(
+    () =>
+      episodeMasterScriptDigest(
+        roundtableTurns
+          .map((t, i) => `${t.id || `rt:${i}`}|${t.speaker}|${t.text}`)
+          .join('\n'),
+      ),
+    [roundtableTurns],
+  );
 
   const packSessionPrefix = `studio-pack:${dossier.id || 'episode'}:`;
   const bayanSessionId = `${packSessionPrefix}bayan`;
@@ -240,6 +258,9 @@ export function UnifiedStudioPack({
   const prefetchGenRef = useRef(0);
   const bayanPrefetchGenRef = useRef(0);
   const bayanPrefetchAbortRef = useRef<AbortController | null>(null);
+  /** Live LBL source index — async master handoff must not close over a stale render snap. */
+  const lblSourceIndexRef = useRef(-1);
+  lblSourceIndexRef.current = lineTts.currentSourceIndex;
 
   const [activeCard, setActiveCard] = useState<PackCard | null>(null);
   const [busyCard, setBusyCard] = useState<PackCard | null>(null);
@@ -807,7 +828,8 @@ export function UnifiedStudioPack({
     }
     if (cached) bayanMixRef.current = null;
     const disk = await loadEpisodeMaster(
-      episodeMasterKey('bayan', lang, dossier.id || 'episode', 'v21'),
+      episodeMasterKey('bayan', lang, dossier.id || 'episode', 'v21', bayanScriptDigest),
+      bayanScriptDigest,
     );
     if (disk?.audioBase64 && !signal?.aborted) {
       const payload = {
@@ -910,7 +932,14 @@ export function UnifiedStudioPack({
     }
     if (cached) roundtablePremixRef.current = null;
     const disk = await loadEpisodeMaster(
-      episodeMasterKey('roundtable', lang, dossier.id || 'episode', 'v21'),
+      episodeMasterKey(
+        'roundtable',
+        lang,
+        dossier.id || 'episode',
+        'v21',
+        roundtableScriptDigest,
+      ),
+      roundtableScriptDigest,
     );
     if (disk?.audioBase64 && !signal?.aborted) {
       const payload = {
@@ -1012,15 +1041,16 @@ export function UnifiedStudioPack({
 
 
   /** Map a Bayan segment / Roundtable turn index onto master speechTimings offset. */
+  /** Resolve source → master offset; `null` when no timing matches (do not fall back to 0). */
   const masterOffsetForSource = (
     card: PackCard,
     sourceIndex: number,
     timings: MixTiming[],
-  ): number => {
-    if (!timings.length) return 0;
+  ): number | null => {
+    if (!timings.length) return null;
     if (card === 'bayan') {
       const seg = bayanSegments[Math.max(0, sourceIndex)];
-      if (!seg) return timings[0]?.offsetSec ?? 0;
+      if (!seg) return null;
       const hit =
         timings.find(t => t.segmentId === seg.id)
         || timings.find(
@@ -1029,26 +1059,29 @@ export function UnifiedStudioPack({
             && (t.segmentId!.startsWith(`${seg.id}:`)
               || t.segmentId!.startsWith(`${seg.id}#`)),
         );
-      return hit?.offsetSec ?? 0;
+      return hit ? hit.offsetSec : null;
     }
     const turn = roundtableTurns[Math.max(0, sourceIndex)];
     const base = turn?.id || `rt:${Math.max(0, sourceIndex)}`;
     const hit =
       timings.find(t => t.lineId === base)
       || timings.find(t => Boolean(t.lineId) && t.lineId!.startsWith(`${base}#`));
-    return hit?.offsetSec ?? 0;
+    return hit ? hit.offsetSec : null;
   };
 
   /** Seek the mastered element to a source turn/segment without dropping beds. */
   const seekMasterToSource = (card: PackCard, sourceIndex: number): boolean => {
     const audio = audioRef.current;
     if (!audio || audioOwnerRef.current !== 'mix') return false;
+    // Only seek the mix that belongs to this card (don't reposition Bayan from Roundtable).
+    if (activeCardRef.current !== card) return false;
     const timings =
       card === 'bayan'
         ? bayanMixRef.current?.timings
         : roundtablePremixRef.current?.timings;
     if (!timings?.length) return false;
     const offset = masterOffsetForSource(card, sourceIndex, timings);
+    if (offset == null) return false;
     try {
       audio.currentTime = Math.max(0, offset);
     } catch {
@@ -1149,15 +1182,6 @@ export function UnifiedStudioPack({
       );
     };
 
-    // Seek by source turn/segment id → timing offset (not timings array index).
-    if (seekSourceIndex > 0 && timingsRef.current.length) {
-      try {
-        audio.currentTime = masterOffsetForSource(card, seekSourceIndex, timingsRef.current);
-      } catch {
-        /* ignore */
-      }
-    }
-
     // Claim others first, then register our stop — never claim inside onplay
     // (that would invoke our own stop and pause the master).
     claimPlayback(audio);
@@ -1188,17 +1212,43 @@ export function UnifiedStudioPack({
     };
     audio.onpause = () => setPlaying(false);
     audio.onplay = () => setPlaying(true);
-    void audio.play().then(() => setPlaying(true)).catch(() => {
-      if (urlRef.current) {
-        URL.revokeObjectURL(urlRef.current);
-        urlRef.current = null;
+
+    const seekSec =
+      seekSourceIndex > 0 && timingsRef.current.length
+        ? masterOffsetForSource(card, seekSourceIndex, timingsRef.current)
+        : null;
+
+    const beginPlayback = () => {
+      // Seek only after metadata is available — early currentTime throws InvalidStateError.
+      if (seekSec != null) {
+        try {
+          audio.currentTime = Math.max(0, seekSec);
+        } catch {
+          /* ignore */
+        }
       }
-      audioRef.current = null;
-      audioOwnerRef.current = null;
-      bindExternalStop(null);
-      if (card === 'bayan') startBayanLineByLine(seekSourceIndex);
-      else startRoundtableLineByLine(seekSourceIndex);
-    });
+      void audio.play().then(() => setPlaying(true)).catch(() => {
+        if (urlRef.current) {
+          URL.revokeObjectURL(urlRef.current);
+          urlRef.current = null;
+        }
+        audioRef.current = null;
+        audioOwnerRef.current = null;
+        bindExternalStop(null);
+        if (card === 'bayan') startBayanLineByLine(seekSourceIndex);
+        else startRoundtableLineByLine(seekSourceIndex);
+      });
+    };
+
+    if (seekSec != null && audio.readyState < HTMLMediaElement.HAVE_METADATA) {
+      const onMeta = () => {
+        audio.removeEventListener('loadedmetadata', onMeta);
+        beginPlayback();
+      };
+      audio.addEventListener('loadedmetadata', onMeta);
+    } else {
+      beginPlayback();
+    }
   };
 
   /** Persist + hydrate the shared master so Play and Download stay aligned. */
@@ -1212,12 +1262,14 @@ export function UnifiedStudioPack({
       detail?: string | null;
     },
   ) => {
+    const digest = card === 'bayan' ? bayanScriptDigest : roundtableScriptDigest;
     void saveEpisodeMaster(
-      episodeMasterKey(card, lang, dossier.id || 'episode', 'v21'),
+      episodeMasterKey(card, lang, dossier.id || 'episode', 'v21', digest),
       {
         audioBase64: payload.audioBase64,
         mimeType: payload.mimeType,
         detail: payload.detail,
+        scriptDigest: digest,
         timings: payload.timings,
         cueMarkers: payload.cueMarkers,
       },
@@ -1430,10 +1482,9 @@ export function UnifiedStudioPack({
             audioOwnerRef.current === 'lbl'
             && ownedLblSessionRef.current === bayanSessionId
           ) {
-            const srcIdx =
-              lineTts.currentSourceIndex >= 0
-                ? lineTts.currentSourceIndex
-                : Math.max(0, seekTurnIndex);
+            // Read live LBL progress from ref — not the Play-click render snapshot.
+            const live = lblSourceIndexRef.current;
+            const srcIdx = live >= 0 ? live : Math.max(0, seekTurnIndex);
             startMasterFromPayload('bayan', payload, srcIdx);
           }
         } catch {
@@ -1540,10 +1591,8 @@ export function UnifiedStudioPack({
             audioOwnerRef.current === 'lbl'
             && ownedLblSessionRef.current === roundtableLblSessionId
           ) {
-            const srcIdx =
-              lineTts.currentSourceIndex >= 0
-                ? lineTts.currentSourceIndex
-                : seekTurnIndex;
+            const live = lblSourceIndexRef.current;
+            const srcIdx = live >= 0 ? live : seekTurnIndex;
             startMasterFromPayload('roundtable', payload, srcIdx);
           }
         } catch {

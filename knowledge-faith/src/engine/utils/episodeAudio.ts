@@ -2,6 +2,7 @@ import {
   agentRegistryEntryForSpeaker,
   type AgentRegistryEntry,
 } from '../../shared/agentRegistry.ts';
+import { sha256Hex } from '../../shared/research/revision.ts';
 
 const DB_NAME = 'dragon-dawwa';
 const STORE = 'episode-audio';
@@ -107,19 +108,28 @@ export async function saveEpisodeClip(key: string, index: number, audio: string)
   });
 }
 
+/** Short digest of the speech script that produced a master MP3. */
+export function episodeMasterScriptDigest(scriptText: string): string {
+  return sha256Hex(String(scriptText || '').replace(/\s+/g, ' ').trim()).slice(0, 16);
+}
+
 export function episodeMasterKey(
   card: 'bayan' | 'roundtable',
   language: string,
   dossierId: string,
   revision: string,
+  scriptDigest?: string,
 ): string {
-  return `master:${card}:${language}:${revision}:${dossierId}`;
+  const digest = scriptDigest ? `:${scriptDigest}` : '';
+  return `master:${card}:${language}:${revision}:${dossierId}${digest}`;
 }
 
 export interface EpisodeMasterPayload {
   audioBase64: string;
   mimeType: string;
   detail?: string | null;
+  /** Digest of the script used to encode this master — reject stale edits. */
+  scriptDigest?: string;
   /** Speech timing map for Play seek / teleprompter sync. */
   timings?: Array<{
     lineId?: string;
@@ -133,8 +143,15 @@ export interface EpisodeMasterPayload {
   cueMarkers?: unknown[];
 }
 
-/** Cache the mastered episode MP3 so live Play and Download serve the same track. */
-export async function loadEpisodeMaster(key: string): Promise<EpisodeMasterPayload | null> {
+/**
+ * Cache the mastered episode MP3 so live Play and Download serve the same track.
+ * When `expectedDigest` is set, rows with a mismatched / missing digest or empty
+ * timings are treated as a miss so edited scripts remaster.
+ */
+export async function loadEpisodeMaster(
+  key: string,
+  expectedDigest?: string,
+): Promise<EpisodeMasterPayload | null> {
   const db = await openDb();
   if (!db) return null;
   return new Promise(resolve => {
@@ -147,7 +164,21 @@ export async function loadEpisodeMaster(key: string): Promise<EpisodeMasterPaylo
       const request = tx.objectStore(MASTER_STORE).get(key);
       request.onsuccess = () => {
         const value = request.result as EpisodeMasterPayload | undefined;
-        resolve(value?.audioBase64 ? value : null);
+        if (!value?.audioBase64) {
+          resolve(null);
+          return;
+        }
+        if (expectedDigest) {
+          if (!value.scriptDigest || value.scriptDigest !== expectedDigest) {
+            resolve(null);
+            return;
+          }
+          if (!Array.isArray(value.timings) || value.timings.length === 0) {
+            resolve(null);
+            return;
+          }
+        }
+        resolve(value);
       };
       request.onerror = () => resolve(null);
     } catch {
