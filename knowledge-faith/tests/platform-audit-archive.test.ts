@@ -849,4 +849,79 @@ describe('platform audit durable index + backfill', () => {
     assert.equal(after!.dossier.status, 'live_synthesis');
     assert.ok(after!.bayanPayload?.mp3Key || after!.bayanPayload?.audioUrl);
   });
+
+  it('language-variant audit row does not delete base save or worsen itself', async () => {
+    const { recordCompletedResearchForAudit } = await import('../src/server/research/platformAuditIndex.ts');
+    const dossier = sampleDossier('Modern benchmark shared id');
+    dossier.id = '7agent-modern-shared';
+    dossier.lang = 'en';
+    dossier.status = 'live_synthesis';
+    const base = upsertArchiveSession({
+      userId: 'seeker-lang',
+      userEmail: 'lang@example.com',
+      question: dossier.question,
+      language: 'en',
+      dossier,
+      bayanPayload: {
+        script: 'EN bayan',
+        audioBase64: Buffer.from('en-mp3').toString('base64'),
+        mimeType: 'audio/mpeg',
+        ready: true,
+      },
+      podcastPayload: {
+        script: 'EN podcast',
+        audioBase64: Buffer.from('en-pod').toString('base64'),
+        mimeType: 'audio/mpeg',
+        ready: true,
+      },
+    });
+    assert.ok(getArchiveSession(base.id));
+
+    // Owned bare-ID legacy row (no disk audio) — pre-fix cleanup deleted this on variant write.
+    const bareDir = path.join(persistDir, 'archive', 'sessions');
+    fs.mkdirSync(bareDir, { recursive: true });
+    const bareSession = {
+      id: dossier.id,
+      question: dossier.question,
+      language: 'en',
+      researchScope: 'islamic',
+      userId: 'seeker-lang',
+      userEmail: 'lang@example.com',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      status: 'partial',
+      dossier,
+      bayanPayload: null,
+      podcastPayload: null,
+    };
+    fs.writeFileSync(path.join(bareDir, `${dossier.id}.json`), JSON.stringify(bareSession));
+    assert.ok(getArchiveSession(dossier.id), 'bare-ID fixture must exist before variant write');
+
+    const taGood = { ...dossier, lang: 'ta' as const, question: 'தமிழ் கேள்வி', status: 'live_synthesis' as const };
+    recordCompletedResearchForAudit({
+      dossier: taGood,
+      userId: 'seeker-lang',
+      userEmail: 'lang@example.com',
+    });
+    assert.ok(getArchiveSession(base.id), 'base EN save must remain');
+    assert.equal(getArchiveSession(base.id)?.language, 'en');
+    assert.ok(readArchiveAudioBase64(base.id, 'bayan'));
+    assert.ok(getArchiveSession(dossier.id), 'owned bare-ID legacy row must survive variant write');
+
+    const variantId = ownerScopedArchiveId('seeker-lang', `${dossier.id}__lang_ta`);
+    const variant = getArchiveSession(variantId);
+    assert.ok(variant);
+    assert.equal(variant!.language, 'ta');
+
+    recordCompletedResearchForAudit({
+      dossier: { ...taGood, status: 'unavailable', agents: [] },
+      userId: 'seeker-lang',
+      userEmail: 'lang@example.com',
+    });
+    const afterFail = getArchiveSession(variantId);
+    assert.ok(afterFail);
+    assert.equal(afterFail!.dossier.status, 'live_synthesis');
+    assert.ok(getArchiveSession(base.id));
+    assert.ok(getArchiveSession(dossier.id), 'bare-ID legacy row must still survive after failed variant rerun');
+  });
 });
