@@ -64,7 +64,14 @@ export function PlatformAuditPanel({
   }, [language, email, status]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      // Clear the cross-user feed when the drawer closes (incl. auth switch).
+      setItems([]);
+      setTotal(0);
+      setOffset(0);
+      setError(null);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError(null);

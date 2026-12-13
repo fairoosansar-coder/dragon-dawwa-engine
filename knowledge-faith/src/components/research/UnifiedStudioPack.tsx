@@ -844,6 +844,17 @@ export function UnifiedStudioPack({
   useEffect(() => {
     if (disabled) return;
     if (!roundtableTurns.some(t => t.text.trim())) return;
+    // Saved Archive / Platform Audit already hydrated a podcast master — do not
+    // wipe it or POST /studio-mix again.
+    const hasArchivedPodcast = Boolean(
+      initialPodcastPayload
+      && (initialPodcastPayload.audioBase64
+        || initialPodcastPayload.audioUrl
+        || initialPodcastPayload.podcastAudioUrl
+        || initialPodcastPayload.mp3Key
+        || initialPodcastPayload.ready),
+    );
+    if (hasArchivedPodcast) return;
     const gen = ++prefetchGenRef.current;
     // Invalidate any previous episode immediately so Play never uses a stale premix.
     roundtablePremixRef.current = null;
@@ -895,7 +906,7 @@ export function UnifiedStudioPack({
         roundtablePremixRef.current = null;
       }
     };
-  }, [disabled, dossier.id, lang, roundtableTurns]);
+  }, [disabled, dossier.id, lang, roundtableTurns, initialPodcastPayload]);
 
   // Visible speed stretches playback only — Card A/B synthesize at 1.0 to avoid compounding.
   useEffect(() => {

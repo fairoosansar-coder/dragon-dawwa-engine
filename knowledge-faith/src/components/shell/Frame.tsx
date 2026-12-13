@@ -141,10 +141,15 @@ export function AppFrame({
     const refreshAuditor = () => {
       if (!isAuthenticated) {
         setIsPlatformAuditor(false);
+        setPlatformAuditOpen(false);
         return;
       }
       void fetchAuthMe().then(me => {
-        if (!cancelled) setIsPlatformAuditor(Boolean(me.isPlatformAuditor));
+        if (cancelled) return;
+        const auditor = Boolean(me.isPlatformAuditor);
+        setIsPlatformAuditor(auditor);
+        // Drop the cross-user feed when the signed-in account is no longer auditor.
+        if (!auditor) setPlatformAuditOpen(false);
       });
     };
     refreshAuditor();
