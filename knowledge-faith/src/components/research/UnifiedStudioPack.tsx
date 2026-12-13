@@ -815,11 +815,10 @@ export function UnifiedStudioPack({
         if (allowBayanHydrate) {
           const resolved = await resolveArchiveAudio(initialBayanPayload);
           if (!cancelled && resolved?.audioBase64) {
-            // Never stamp leftover audio-only MP3s with the live digest.
-            const digest =
-              digestMatches || scriptMatches
-                ? bayanScriptDigestRef.current
-                : (resolved.scriptDigest || incomingDigest || '');
+            // Board already refused leftover sessions. Stamp the live digest so
+            // Play / chapter seek / fetchBayanMix reuse this warm master instead
+            // of dropping an empty digest and remastering.
+            const digest = bayanScriptDigestRef.current;
             const payload: WarmMasterPayload = {
               audioBase64: resolved.audioBase64,
               mimeType: resolved.mimeType || 'audio/mpeg',

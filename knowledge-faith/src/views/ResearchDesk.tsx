@@ -294,7 +294,9 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       return researchQuestionsAlign(dossier.question, activeResearchQuery);
     }
     if (reportIdParam) {
-      return dossier.id === reportIdParam;
+      // Report GET is already keyed by reportId. Lookup can rewrite the dossier
+      // id (modern-world / gold-ring / lang), so do not require id equality.
+      return true;
     }
     return false;
   };

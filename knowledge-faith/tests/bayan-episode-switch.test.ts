@@ -61,7 +61,8 @@ describe('Bayan episode switch from Unified Research list (DD-292)', () => {
     assert.match(pack, /payloadScript === liveScript/);
     assert.match(pack, /audioOnlyLegacy/);
     assert.match(pack, /digestMatches \|\| scriptMatches \|\| audioOnlyLegacy/);
-    assert.match(pack, /Never stamp leftover audio-only/);
+    assert.match(pack, /Stamp the live digest so/);
+    assert.match(pack, /const digest = bayanScriptDigestRef\.current;/);
     // Podcast hydrate stays permissive — Roundtable already switches.
     assert.equal(pack.includes('incomingDigest === roundtableScriptDigestRef.current'), false);
   });
@@ -89,6 +90,8 @@ describe('Bayan episode switch from Unified Research list (DD-292)', () => {
     assert.match(desk, /archiveMatchesActiveBoard/);
     assert.match(desk, /researchQuestionsAlign\(hydratedArchive\.question, sevenAgentDossier\.question\)/);
     assert.match(desk, /Clicked `q` wins over reused report\/archive ids/);
+    assert.match(desk, /Lookup can rewrite the dossier/);
+    assert.equal(desk.includes('return dossier.id === reportIdParam'), false);
     assert.match(desk, /new URLSearchParams\(\)/);
     assert.match(desk, /next\.set\('archiveId', selected\.id\)/);
     assert.match(
