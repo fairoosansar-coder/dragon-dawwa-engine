@@ -21,6 +21,10 @@ import {
   synthesizeBayanVoice,
   type BayanTtsProvider,
 } from './bayanVoices.ts';
+import {
+  directProsodyBatch,
+  inferRoundtableBeat,
+} from './prosodyDirector.ts';
 import { mapWithConcurrency, ROUNDTABLE_TTS_CONCURRENCY } from './roundtableVoices.ts';
 import {
   normalizeTextForTts,
@@ -83,7 +87,7 @@ export async function buildMeditativeBayanPackage(input: {
         mimeType: 'audio/mpeg',
         audioBase64: null,
         loudnessTargetLufs: -16,
-        bedDb: -20.5,
+        bedDb: -19,
         headingChimeDb: -15,
         speechTimings: [],
         cuesUsed: [],
@@ -118,7 +122,7 @@ export async function buildMeditativeBayanPackage(input: {
           segmentId,
           role: segment.role,
           movementId: segment.movementId,
-          speakRate: 0.85,
+          speakRate: 0.86,
           text: part.text,
           displayText: segment.displayText || part.text,
           kind: 'arabic',
@@ -164,7 +168,7 @@ export async function buildMeditativeBayanPackage(input: {
         mimeType: 'audio/mpeg',
         audioBase64: null,
         loudnessTargetLufs: -16,
-        bedDb: -20.5,
+        bedDb: -19,
         headingChimeDb: -15,
         speechTimings: [],
         cuesUsed: [],
@@ -192,17 +196,72 @@ export async function buildMeditativeBayanPackage(input: {
     audioBase64: string;
     mimeType: string;
   }>;
+  // Episode-level clears-throat budget (≤1 in first 10s) — must survive parallel jobs.
+  let clearsThroatUsed = false;
+  let episodeElapsedSec = 0;
   try {
+    // Sequential prosody for verncular cue budget; TTS still parallelized below would
+    // re-race throat injection — direct each job here in order then synth in parallel.
+    const directedJobs: Array<{ job: BayanClipJob; speakText: string }> = [];
+    for (const job of jobs) {
+      if (job.kind === 'arabic') {
+        const directed = directProsodyBatch({
+          text: job.text,
+          beat: 'quran_tarteel',
+          lang: 'ar',
+          langKind: 'arabic',
+          role: 'narrator',
+          googlePath: true,
+          episodeElapsedSec,
+          allowClearsThroat: false,
+        });
+        const arabicText = String(directed.text || job.text)
+          .replace(/\[[^\]]*\]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        directedJobs.push({ job, speakText: arabicText || job.text });
+        episodeElapsedSec += Math.max(1.2, (arabicText || job.text).length / 14)
+          + (directed.preset.preSilenceMs + directed.preset.postSilenceMs) / 1000;
+        continue;
+      }
+      const beat = inferRoundtableBeat({
+        speaker: job.role === 'presenter' ? 'presenter' : 'Shaykh Yusuf al-Azhari',
+        text: job.text,
+        isHook: job.movementId === 'opening' && episodeElapsedSec < 10,
+        isClosing: job.movementId === 'naseehah',
+        isEmpathy: job.movementId === 'hikmah',
+      });
+      const allowThroat = !clearsThroatUsed && episodeElapsedSec <= 10;
+      const directed = directProsodyBatch({
+        text: job.text,
+        beat,
+        lang,
+        langKind: 'vernacular',
+        role: job.role,
+        episodeElapsedSec,
+        allowClearsThroat: allowThroat,
+      });
+      if (/\[\s*clears\s+throat\s*\]/i.test(directed.text)) {
+        clearsThroatUsed = true;
+      }
+      directedJobs.push({ job, speakText: directed.text });
+      episodeElapsedSec += Math.max(
+        1.5,
+        directed.text.replace(/\[[^\]]*\]/g, '').length / 14,
+      );
+    }
+
     synthResults = await mapWithConcurrency(
-      jobs,
+      directedJobs,
       ROUNDTABLE_TTS_CONCURRENCY,
-      async job => {
+      async directedJob => {
         if (input.signal?.aborted || poolAbort.signal.aborted) {
           throw Object.assign(new Error('aborted'), { name: 'AbortError' });
         }
+        const { job, speakText } = directedJob;
         if (job.kind === 'arabic') {
           const arabic = await synthesizeArabicVerseClip({
-            text: job.text,
+            text: speakText,
             signal: poolSignal,
           });
           if (arabic) {
@@ -218,11 +277,12 @@ export async function buildMeditativeBayanPackage(input: {
           // If ar-XA unavailable, fall through to narrator voice on the Arabic text.
         }
         const voice = await synthesizeBayanVoice({
-          text: job.text,
+          text: speakText,
           role: job.role,
           lang,
           speakRate: job.speakRate,
           signal: poolSignal,
+          alreadyDirected: true,
         });
         return {
           job,

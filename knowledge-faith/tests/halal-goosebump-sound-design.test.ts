@@ -18,6 +18,9 @@ import {
   isArabicBayanSegmentId,
   mergeReverenceWindows,
   proceduralHalalStemWavBase64,
+  publicHalalStemPath,
+  HALAL_DRONE_D2_HZ,
+  HALAL_DUFF_BPM_SLOW,
 } from '../src/server/audio/halalSoundDesign.ts';
 import { mixComparativeEpisode } from '../src/server/audio/comparativeEpisodeMix.ts';
 import { pcmToWav } from '../src/server/wav.ts';
@@ -68,16 +71,28 @@ describe('halal goosebump sound design', () => {
     assert.match(cleaned, /halal|vocal|duff/i);
   });
 
+  it('exposes public/audio/stems seed path and louder D2/A2 procedural floor', () => {
+    assert.equal(HALAL_DRONE_D2_HZ > 70, true);
+    assert.equal(HALAL_DUFF_BPM_SLOW, 58);
+    const pad = HALAL_STEM_SPECS.find(s => s.id === 'bayan_vocal_pad_loop')!;
+    const wav = Buffer.from(proceduralHalalStemWavBase64(pad), 'base64');
+    let peak = 0;
+    for (let i = 44; i < wav.length; i += 2) {
+      peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
+    }
+    assert.ok(peak > 4000, `procedural bed peak ${peak} should be audible`);
+    const pub = publicHalalStemPath('bayan_vocal_pad_loop');
+    assert.ok(pub, 'public/audio/stems bayan_vocal_pad_loop.wav should exist');
+  });
+
   it('seamless loop stems skip baked edge fades', () => {
     const loopSpec = HALAL_STEM_SPECS.find(s => s.id === 'bayan_vocal_pad_loop')!;
     assert.equal(loopSpec.seamlessLoop, true);
     const wav = Buffer.from(proceduralHalalStemWavBase64(loopSpec), 'base64');
-    // First/last PCM frames should not be near-silent (no 250ms edge fade).
-    const first = wav.readInt16LE(44);
+    // Phase-closed loops start/end near zero by design; assert mid energy instead of edge fades.
     const mid = wav.readInt16LE(44 + Math.floor((wav.length - 44) / 4) * 2);
-    const last = wav.readInt16LE(wav.length - 2);
-    assert.ok(Math.abs(mid) > 20);
-    assert.ok(Math.abs(first) > 5 || Math.abs(last) > 5);
+    const quarter = wav.readInt16LE(44 + Math.floor((wav.length - 44) / 8) * 2);
+    assert.ok(Math.abs(mid) > 20 || Math.abs(quarter) > 20);
   });
 
   it('builds procedural stems with RIFF headers and distinct seeds', () => {

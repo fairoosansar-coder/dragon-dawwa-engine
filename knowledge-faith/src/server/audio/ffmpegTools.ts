@@ -26,8 +26,12 @@ export type MixFailCode =
   | 'ALL_CLIPS_DECODE_FAILED'
   | 'CONCAT_FAILED'
   | 'NO_SPEECH'
+  | 'MASTER_ENCODE_FAILED'
   | 'CANCELLED'
   | 'UNKNOWN';
+
+/** FFmpeg masjid room echo applied to Arabic ar-XA speech clips before concat. */
+export const MASJID_AECHO_FILTER = 'aecho=0.8:0.88:45:0.28';
 
 const SAMPLE_RATE = 44100;
 /** Mix loop keeps clips with duration > this (seconds). */
@@ -471,6 +475,36 @@ export async function stitchMp3Parts(
       /* ignore */
     }
   }
+}
+
+/**
+ * Apply masjid spatial reverb (`aecho=0.8:0.88:45:0.28`) to a stereo PCM WAV.
+ * Returns false when ffmpeg is unavailable or the filter fails (caller keeps dry).
+ */
+export async function applyMasjidAecho(
+  inputWav: string,
+  outputWav: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (!ffmpegAvailable()) return false;
+  if (!existsSync(inputWav)) return false;
+  const result = await runFfmpeg(
+    [
+      '-i',
+      inputWav,
+      '-af',
+      MASJID_AECHO_FILTER,
+      '-ac',
+      '2',
+      '-ar',
+      String(SAMPLE_RATE),
+      '-c:a',
+      'pcm_s16le',
+      outputWav,
+    ],
+    signal,
+  );
+  return result.code === 0 && existsSync(outputWav);
 }
 
 export { SAMPLE_RATE as MIX_SAMPLE_RATE };

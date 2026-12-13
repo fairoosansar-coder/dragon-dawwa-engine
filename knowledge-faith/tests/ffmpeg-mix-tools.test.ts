@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 import {
   copyWavIfValid,
   ffmpegAvailable,
+  MASJID_AECHO_FILTER,
   runFfmpeg,
   wavHeaderDurationSeconds,
   writeSilenceWavNode,
@@ -363,5 +364,9 @@ describe('ffmpeg mix tools', () => {
     );
     assert.match(railpack, /"ffmpeg"/);
     assert.match(railpack, /aptPackages/);
+  });
+
+  it('masjid aecho filter matches DD-287 Tarteel spec', () => {
+    assert.equal(MASJID_AECHO_FILTER, 'aecho=0.8:0.88:45:0.28');
   });
 });

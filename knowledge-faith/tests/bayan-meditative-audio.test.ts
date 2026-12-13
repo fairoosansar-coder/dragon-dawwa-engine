@@ -309,7 +309,7 @@ describe('Classic roundtable cues + Studio Pack UI wiring', () => {
     );
     assert.match(mixSrc, /stream_loop/);
     assert.match(mixSrc, /bed-full\.wav|bedFull/);
-    assert.match(mixSrc, /bedDb:\s*-20\.5|-20\.5/);
+    assert.match(mixSrc, /bedDb:\s*-19|-19/);
     const rtVoices = readFileSync(
       path.join(process.cwd(), 'src/server/audio/roundtableVoices.ts'),
       'utf8',

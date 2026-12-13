@@ -2,9 +2,11 @@ import {
   agentRegistryEntryForSpeaker,
   type AgentRegistryEntry,
 } from '../../shared/agentRegistry.ts';
+import { sha256Hex } from '../../shared/research/revision.ts';
 
 const DB_NAME = 'dragon-dawwa';
 const STORE = 'episode-audio';
+const MASTER_STORE = 'episode-master-audio';
 
 export function episodeAudioKey(language: string, revision: string, question: string): string {
   return `${language}:${revision}:${question.trim().slice(0, 180)}`;
@@ -68,9 +70,11 @@ export function assertMaleOnlyBayanVoice(voiceName: string | null | undefined): 
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise(resolve => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+      if (!db.objectStoreNames.contains(MASTER_STORE)) db.createObjectStore(MASTER_STORE);
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => resolve(null);
@@ -101,5 +105,103 @@ export async function saveEpisodeClip(key: string, index: number, audio: string)
     tx.objectStore(STORE).put({ clips }, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => resolve();
+  });
+}
+
+/** Short digest of the speech script that produced a master MP3. */
+export function episodeMasterScriptDigest(scriptText: string): string {
+  return sha256Hex(String(scriptText || '').replace(/\s+/g, ' ').trim()).slice(0, 16);
+}
+
+export function episodeMasterKey(
+  card: 'bayan' | 'roundtable',
+  language: string,
+  dossierId: string,
+  revision: string,
+  scriptDigest?: string,
+): string {
+  const digest = scriptDigest ? `:${scriptDigest}` : '';
+  return `master:${card}:${language}:${revision}:${dossierId}${digest}`;
+}
+
+export interface EpisodeMasterPayload {
+  audioBase64: string;
+  mimeType: string;
+  detail?: string | null;
+  /** Digest of the script used to encode this master — reject stale edits. */
+  scriptDigest?: string;
+  /** Speech timing map for Play seek / teleprompter sync. */
+  timings?: Array<{
+    lineId?: string;
+    segmentId?: string;
+    offsetSec: number;
+    durationSec: number;
+    role?: string;
+    movementId?: string;
+  }>;
+  /** Opaque cue marker rows from the master mix (shape matches StudioCueMarker). */
+  cueMarkers?: unknown[];
+}
+
+/**
+ * Cache the mastered episode MP3 so live Play and Download serve the same track.
+ * When `expectedDigest` is set, rows with a mismatched / missing digest or empty
+ * timings are treated as a miss so edited scripts remaster.
+ */
+export async function loadEpisodeMaster(
+  key: string,
+  expectedDigest?: string,
+): Promise<EpisodeMasterPayload | null> {
+  const db = await openDb();
+  if (!db) return null;
+  return new Promise(resolve => {
+    try {
+      if (!db.objectStoreNames.contains(MASTER_STORE)) {
+        resolve(null);
+        return;
+      }
+      const tx = db.transaction(MASTER_STORE, 'readonly');
+      const request = tx.objectStore(MASTER_STORE).get(key);
+      request.onsuccess = () => {
+        const value = request.result as EpisodeMasterPayload | undefined;
+        if (!value?.audioBase64) {
+          resolve(null);
+          return;
+        }
+        if (expectedDigest) {
+          if (!value.scriptDigest || value.scriptDigest !== expectedDigest) {
+            resolve(null);
+            return;
+          }
+          if (!Array.isArray(value.timings) || value.timings.length === 0) {
+            resolve(null);
+            return;
+          }
+        }
+        resolve(value);
+      };
+      request.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function saveEpisodeMaster(key: string, payload: EpisodeMasterPayload): Promise<void> {
+  const db = await openDb();
+  if (!db || !payload.audioBase64) return;
+  await new Promise<void>(resolve => {
+    try {
+      if (!db.objectStoreNames.contains(MASTER_STORE)) {
+        resolve();
+        return;
+      }
+      const tx = db.transaction(MASTER_STORE, 'readwrite');
+      tx.objectStore(MASTER_STORE).put(payload, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
   });
 }
