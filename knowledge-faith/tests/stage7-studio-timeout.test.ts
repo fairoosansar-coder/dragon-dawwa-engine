@@ -9,6 +9,7 @@ import {
   STAGE7_MAX_OUTPUT_TOKENS,
 } from '../src/shared/research/sevenAgentAsync.ts';
 import { scholarlyMatrixReady, stage7StudioScriptsSettled } from '../src/shared/sevenAgentTypes.ts';
+import { shouldSkipPaidStudioMix } from '../src/shared/research/dossierLanguage.ts';
 import { toArchiveSummary } from '../src/shared/research/archiveSession.ts';
 import { fallbackBayanFromDossierText } from '../src/server/sevenAgentService.ts';
 import { classifyStage7Failure } from '../src/server/research/stage7Studio.ts';
@@ -126,12 +127,46 @@ describe('Stage 7 hang-at-96% surgical fixes', () => {
     assert.match(service, /AbortSignal\.timeout\(STAGE7_LLM_TIMEOUT_MS\)/);
     assert.match(service, /session lang unchanged for desk/);
     assert.match(service, /!dossierNeedsLocalization\(liveAudio, lang\)/);
-    assert.match(jobs, /!dossierNeedsLocalization\(dossier, input\.lang\)/);
+    assert.match(jobs, /!shouldSkipPaidStudioMix\(dossier, input\.lang\)/);
     assert.match(desk, /dossier\.lang !== researchLang/);
     assert.match(pack, /UNTRANSLATED_BOARD/);
-    assert.match(pack, /dossierNeedsLocalization\(dossier, lang\)/);
+    assert.match(pack, /shouldSkipPaidStudioMix\(dossier, lang\)/);
     const native = read('src/server/nativeRoundtable.ts');
     assert.match(native, /composeNativeRoundtableTurns\(\s*turns[\s\S]*signal\?: AbortSignal/);
+    const latin =
+      'Gold rings are prohibited for men according to classical scholarship and prophetic reports that remain decisive for seekers today. Empirical foresight also notes dermal chemistry pathways.';
+    const englishBody: SevenAgentResearchDossier = {
+      id: '7agent-mix-guard',
+      question: 'gold',
+      lang: 'si',
+      verdictHeadline: latin.slice(0, 80),
+      verdictClassification: 'SCHOLARLY SYNTHESIS',
+      confidenceScore: 98,
+      status: 'live_synthesis',
+      reportOrigin: 'live_synthesis',
+      executiveSummary: latin,
+      agents: Array.from({ length: 7 }, (_, i) => specialist(i + 1, latin)),
+      scienceForesight: {
+        headline: latin.slice(0, 40),
+        badge: 'b',
+        summary: latin,
+        empiricalPillars: [],
+        methodologicalNote: latin,
+      },
+      islamicBayan: {
+        openingInvocation: latin,
+        quranicPropheticAnchor: latin,
+        fiqhHikmah: latin,
+        modernForesightNaseehah: latin,
+      },
+      roundtableTurns: [{ speaker: 'Host', role: 'host', voiceProfile: 'tariq', text: latin }],
+      roundtableScriptText: latin,
+      createdAt: new Date().toISOString(),
+    };
+    assert.equal(shouldSkipPaidStudioMix(englishBody, 'si'), true);
+    assert.equal(shouldSkipPaidStudioMix(englishBody, 'ta'), true);
+    assert.equal(shouldSkipPaidStudioMix(englishBody, 'en'), false);
+    assert.equal(shouldSkipPaidStudioMix({ ...englishBody, lang: 'en' }, 'en'), false);
   });
 
   it('synthesizes a clean Bayan fallback from Agents 01–07 dossier text', () => {

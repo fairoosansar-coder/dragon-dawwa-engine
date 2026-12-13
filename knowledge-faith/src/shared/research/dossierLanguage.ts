@@ -71,6 +71,20 @@ export function dossierNeedsLocalization(
   return false;
 }
 
+/**
+ * Skip paid /bayan-mix and /studio-mix when the body is not in the mix language.
+ * Uses script in the prose, not dossier.lang vs UI lang (those can disagree).
+ * English mix of English fallback is allowed; ta/si mix of Latin-only body is not.
+ */
+export function shouldSkipPaidStudioMix(
+  dossier: SevenAgentResearchDossier,
+  mixLang: Lang,
+): boolean {
+  if (mixLang === 'en') return false;
+  const body = dossierBodyProseSample(dossier);
+  return bodyLacksTargetScript(body, mixLang) || bodyLooksMixedEnglish(body, mixLang);
+}
+
 export function roundtableBodyNeedsNativeComposition(
   turns: readonly RoundtableTurn[],
   language: Lang,
