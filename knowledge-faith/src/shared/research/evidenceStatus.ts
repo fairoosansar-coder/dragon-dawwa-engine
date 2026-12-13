@@ -79,9 +79,8 @@ export function deriveEvidenceStatus(input: {
   /** Legacy dossiers that only have a confidence % and no evidenceStatus. */
   hasLegacyConfidencePercent?: boolean;
 }): EvidenceStatus {
-  if (input.explicit) return input.explicit;
-
   const named = input.namedStatuses ?? [];
+  // Named-ref audit always wins over a model "verified" claim.
   if (named.some(s => s.status === 'invalid')) return 'invalid';
   if (
     input.synthesisStatus === 'sources_only'
@@ -92,6 +91,21 @@ export function deriveEvidenceStatus(input: {
   if (named.some(s => s.status === 'ambiguous')) return 'ambiguous';
   if (named.some(s => s.status === 'unavailable') && !input.hasOpenedEvidence) {
     return 'unavailable';
+  }
+  // Explicit status is trusted only after downgrade checks above.
+  // Never keep model "verified" when named refs are not all verified.
+  if (input.explicit) {
+    if (
+      input.explicit === 'verified'
+      && named.length > 0
+      && !named.every(s => s.status === 'verified')
+    ) {
+      return 'partial';
+    }
+    if (input.explicit === 'verified' && named.length > 0 && !input.hasOpenedEvidence) {
+      return 'partial';
+    }
+    return input.explicit;
   }
   if (named.every(s => s.status === 'verified') && named.length > 0 && input.hasOpenedEvidence) {
     return input.hasCorroboration ? 'corroborated' : 'verified';

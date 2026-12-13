@@ -37,10 +37,36 @@ export function normalizePartConclusions(
   const outline = outlineSeekerParts(question);
   if (!outline.length) return [];
   const rows = Array.isArray(raw) ? raw : [];
+  const used = new Set<number>();
+  const findRow = (i: number): Record<string, unknown> | undefined => {
+    const want = `part-${i + 1}`;
+    const byId = rows.findIndex((r: any, idx) => {
+      if (used.has(idx)) return false;
+      const id = String(r?.id ?? '').trim();
+      return id === want || Number(id) === i + 1 || Number(r?.part) === i + 1;
+    });
+    if (byId >= 0) {
+      used.add(byId);
+      return rows[byId] as Record<string, unknown>;
+    }
+    // Index fallback only when no rows carry part ids (ordered complete answers).
+    const anyIds = rows.some((r: any) => {
+      const id = String(r?.id ?? '').trim();
+      if (/^part-\d+$/i.test(id)) return true;
+      if (id !== '' && Number.isFinite(Number(id))) return true;
+      if (r?.part != null && String(r.part).trim() !== '' && Number.isFinite(Number(r.part))) {
+        return true;
+      }
+      return false;
+    });
+    if (!anyIds && rows[i] && !used.has(i)) {
+      used.add(i);
+      return rows[i] as Record<string, unknown>;
+    }
+    return undefined;
+  };
   return outline.map((partQuestion, i) => {
-    const row = (rows[i] ?? rows.find((r: any) => Number(r?.id) === i + 1 || r?.id === `part-${i + 1}`)) as
-      | Record<string, unknown>
-      | undefined;
+    const row = findRow(i);
     const conclusion = String(row?.conclusion ?? row?.answer ?? '').trim();
     const evidenceIds = Array.isArray(row?.evidenceIds)
       ? row!.evidenceIds.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)

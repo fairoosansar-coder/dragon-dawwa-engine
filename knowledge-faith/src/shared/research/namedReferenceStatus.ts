@@ -142,17 +142,25 @@ function packetMentions(cited: string, evidencePacket: string): boolean {
   const packet = evidencePacket.toLowerCase();
   if (!packet.trim()) return false;
   const digits = cited.match(/\d+/g) ?? [];
-  if (!digits.length) return packet.includes(cited.toLowerCase());
-  // Surah 2:255 → look for "2:255" or "2.255" or surah 2 + ayah 255 nearby.
+  if (!digits.length) {
+    const needle = cited.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^\\p{L}\\p{N}_])${needle}(?:$|[^\\p{L}\\p{N}_])`, 'iu').test(packet);
+  }
+  // Surah 2:255 → anchored "2:255" / "2.255" (not 12:255 or 2:2550).
   if (digits.length >= 2) {
     const [a, b] = digits;
-    return (
-      packet.includes(`${a}:${b}`)
-      || packet.includes(`${a}.${b}`)
-      || packet.includes(`${a} ${b}`)
+    const loc = new RegExp(
+      `(?:^|[^\\d])${a}\\s*[:：.]\\s*${b}(?:$|[^\\d])`,
+      'u',
     );
+    return loc.test(packet);
   }
-  return packet.includes(`surah ${digits[0]}`) || packet.includes(`sura ${digits[0]}`);
+  // Bare Surah N — require surah/sura marker + exact chapter digits (not surah 21 for surah 2).
+  const surah = digits[0]!;
+  return new RegExp(
+    `(?:^|[^\\p{L}\\p{N}_])(?:surah|sura|سورة|சூரா|සූරා)\\s*(?:number|no\\.?|#)?\\s*${surah}(?:$|[^\\d])`,
+    'iu',
+  ).test(packet);
 }
 
 /**

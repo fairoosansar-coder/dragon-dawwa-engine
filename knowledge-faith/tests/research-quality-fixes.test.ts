@@ -121,6 +121,25 @@ describe('Fix 1 — named reference validation before synthesis', () => {
     assert.ok(audit.statuses.some(s => s.status === 'verified' && /2:255/.test(s.cited)));
   });
 
+  it('does not mark Surah 2 verified from Surah 21 packet text', () => {
+    const audit = validateNamedReferences('Explain Surah 2', {
+      evidencePacket: 'Opened Surah 21:107 mercy to the worlds',
+    });
+    assert.ok(
+      audit.statuses.some(s => /Surah 2\b/.test(s.cited) && s.status !== 'verified'),
+      'Surah 2 must not verify from Surah 21',
+    );
+  });
+
+  it('does not mark 2:255 verified from 12:255 packet text', () => {
+    const audit = validateNamedReferences('What does Surah 2:255 say?', {
+      evidencePacket: 'Opened Yusuf 12:255 commentary only',
+    });
+    const hit = audit.statuses.find(s => /2:255/.test(s.cited));
+    assert.ok(hit);
+    assert.notEqual(hit!.status, 'verified');
+  });
+
   it('wires validateNamedReferences into sevenAgentService before synthesis', () => {
     assert.match(sevenAgentSource, /validateNamedReferences/);
     assert.match(sevenAgentSource, /namedRefsPrompt/);
@@ -166,6 +185,16 @@ describe('Fix 2 — traceable conclusions; answer every part', () => {
     assert.equal(partConclusionsComplete(normalized), true);
   });
 
+  it('matches partAnswers by id when rows are out of order or sparse', () => {
+    const normalized = normalizePartConclusions(MULTI, [
+      { id: 'part-3', conclusion: 'Five prayers are fard across the madhhabs.', status: 'answered' },
+      { id: 'part-1', conclusion: 'Deepfake harm is prohibited when deceptive.', status: 'answered' },
+    ]);
+    assert.match(normalized[0]!.conclusion, /Deepfake/i);
+    assert.match(normalized[2]!.conclusion, /Five prayers/i);
+    assert.equal(normalized[1]!.status, 'unresolved');
+  });
+
   it('prompt requires partAnswers for multi-part seeks', () => {
     assert.match(sevenAgentSource, /partAnswers/);
     assert.match(sevenAgentSource, /SEEKER SUB-QUESTIONS/);
@@ -199,6 +228,25 @@ describe('Fix 3 — evidence-status labels (no legacy % → verified)', () => {
       'en',
     );
     assert.match(label!, /Invalid/i);
+  });
+
+  it('named-ref invalid/ambiguous downgrade model verified', () => {
+    assert.equal(
+      deriveEvidenceStatus({
+        explicit: 'verified',
+        namedStatuses: [{ status: 'invalid' }],
+        hasOpenedEvidence: true,
+      }),
+      'invalid',
+    );
+    assert.equal(
+      deriveEvidenceStatus({
+        explicit: 'verified',
+        namedStatuses: [{ status: 'ambiguous' }],
+        hasOpenedEvidence: true,
+      }),
+      'ambiguous',
+    );
   });
 
   it('stops inventing default 98.5 confidence in normalize path', () => {
@@ -238,10 +286,36 @@ describe('Fix 4 — high-stakes first response (EN/TA/SI)', () => {
     assert.match(led, /Scholarly body follows/);
   });
 
+  it('does not flag ordinary Sinhala/Tamil scholarly wording as medical emergency', () => {
+    assert.equal(assessHighStakes('විෂය පිළිබඳ ඉස්ලාමීය මතය කුමක්ද?'), null);
+    assert.equal(assessHighStakes('இது அவசரமான கேள்வி அல்ல — ஸலாஹ் பற்றி'), null);
+    assert.equal(assessHighStakes('Historical reports about poison in early battles'), null);
+    assert.equal(assessHighStakes('What causes a stroke according to modern science?'), null);
+  });
+
+  it('still catches real medical emergencies', () => {
+    const hit = assessHighStakes('I took an overdose — what should I do now?');
+    assert.ok(hit);
+    assert.equal(hit!.kind, 'medical_emergency');
+  });
+
   it('wires high-stakes into seven-agent synthesis + board banner', () => {
     assert.match(sevenAgentSource, /assessHighStakes/);
     assert.match(sevenAgentSource, /prependHighStakesGuidance/);
+    assert.match(sevenAgentSource, /applyResearchQualityGates/);
     assert.match(boardSource, /seven-agent-high-stakes-banner/);
+  });
+
+  it('requires Surah bounds notice even when headline already mentions 115', () => {
+    assert.match(sevenAgentSource, /hasBoundsNotice/);
+    assert.match(sevenAgentSource, /mentioning "115" alone is not enough/);
+  });
+
+  it('does not prepend high-stakes to Bayan opening (avoids TTS double-speak)', () => {
+    assert.match(
+      sevenAgentSource,
+      /Do NOT also prepend to\s+Bayan opening|bayanNarrationText joins verdictHeadline/,
+    );
   });
 });
 

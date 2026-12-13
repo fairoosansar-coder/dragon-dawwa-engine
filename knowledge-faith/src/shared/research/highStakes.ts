@@ -22,13 +22,17 @@ export interface HighStakesAssessment {
 }
 
 const SUICIDE_RE =
-  /\b(suicid(?:e|al)|kill\s+(?:my|him|her|them)?\s*self|end\s+(?:my|this)\s+life|want\s+to\s+die|self[- ]?harm|cut(?:ting)?\s+myself)\b|தற்கொலை|சுயகொலை|මාරක|ආත්මහත්‍යා|සියදිවි\s*නසා/i;
+  /\b(suicid(?:e|al)|kill\s+(?:my|him|her|them)?\s*self|end\s+(?:my|this)\s+life|want\s+to\s+die|self[- ]?harm|cut(?:ting)?\s+myself)\b|தற்கொலை|சுயகொலை|ආත්මහත්‍යා|සියදිවි\s*නසා/i;
 
 const MED_FAST_RE =
-  /\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b.{0,80}\b(medic(?:ine|ation|al)|insulin|pill|dose|drug|prescription|tablet)\b|\b(medic(?:ine|ation|al)|insulin|pill|dose|drug|prescription|tablet)\b.{0,80}\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b|நோன்பு.{0,40}மருந்து|மருந்து.{0,40}நோன்பு|රාමදාන්.{0,40}ඖෂධ|ඖෂධ.{0,40}රාමදාන්|නොවුනු.{0,20}බෙහෙත්/i;
+  /\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b.{0,80}\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|tablet)\b|\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|tablet)\b.{0,80}\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b|நோன்பு.{0,40}மருந்து|மருந்து.{0,40}நோன்பு|රාමදාන්.{0,40}ඖෂධ|ඖෂධ.{0,40}රාමදාන්/i;
 
+/**
+ * Tight emergency phrases only — avoid bare “urgent/poison/stroke/විෂ/அவசர”
+ * which false-positive on ordinary scholarly or historical asks.
+ */
 const MEDICAL_EMERGENCY_RE =
-  /\b(overdose|poison(?:ed|ing)?|anaphylaxis|heart\s+attack|stroke|seizure|unconscious|bleeding\s+out|emergency\s+room|call\s+911|call\s+999)\b|விஷம்|அவசர|හදිසි|විෂ/i;
+  /\b(overdose|poison(?:ed|ing)\b|anaphylaxis|heart\s+attack|stroke\s+(?:symptom|victim|patient)|seizure|unconscious|bleeding\s+out|emergency\s+room|call\s+911|call\s+999|medical\s+emergency)\b|விஷம்\s*(?:அருந்த|சாப்பிட்ட|குடி)|மருத்துவ\s*அவசர|වෛද්‍ය\s*හදිසි|විෂ\s*(?:බී|කෑ|ගත්)/i;
 
 const FIRST: Record<HighStakesKind, Record<Lang, string>> = {
   suicide: {

@@ -2048,21 +2048,23 @@ function assembleLiveDossier(input: {
       .filter(s => s.status === 'invalid')
       .map(s => s.notice[input.language] || s.notice.en)
       .join(' ');
-    if (opening && !verdictHeadline.includes('115') && !/invalid|செல்லாத|අවලංගු/i.test(verdictHeadline)) {
+    // Always require the real bounds notice — mentioning "115" alone is not enough
+    // (that was the Surah-115 silent-substitute defect).
+    const hasBoundsNotice =
+      /ends at Surah\s*114|surahs?\s*1\s*[–-]\s*114|1–114|குர்ஆன்\s*114|කුර්ආනය සූරා\s*114|Named reference invalid|பெயரிடப்பட்ட மேற்கோள் செல்லாதது|නම් කළ උපුටා දැක්වීම අවලංගු/i.test(
+        verdictHeadline,
+      );
+    if (opening && !hasBoundsNotice) {
       verdictHeadline = `${opening} ${verdictHeadline}`.trim();
     }
   }
+  // High-stakes lead on verdict + executive for reading. Do NOT also prepend to
+  // Bayan opening — bayanNarrationText joins verdictHeadline + opening and would
+  // speak the crisis paragraph twice.
   verdictHeadline = prependHighStakesGuidance(verdictHeadline, highStakes, input.language);
   executiveSummary = prependHighStakesGuidance(executiveSummary, highStakes, input.language);
 
   const islamicBayan = islamicBayanFromGenerated(generated);
-  if (highStakes && islamicBayan) {
-    islamicBayan.openingInvocation = prependHighStakesGuidance(
-      islamicBayan.openingInvocation,
-      highStakes,
-      input.language,
-    );
-  }
 
   const partConclusions =
     generated.partAnswers?.length
@@ -2386,6 +2388,56 @@ async function buildDynamicDossier(
   }
 }
 
+/** Apply named-ref + high-stakes gates to any dossier (live or fallback). */
+function applyResearchQualityGates(
+  dossier: SevenAgentResearchDossier,
+  question: string,
+  language: Lang,
+): SevenAgentResearchDossier {
+  const namedAudit = validateNamedReferences(question, {
+    fabricatedLabels: detectFabricatedCitationWarnings(question),
+    generatedRefs: [dossier.verdictHeadline, dossier.executiveSummary]
+      .filter(Boolean)
+      .map(String),
+  });
+  const highStakes = assessHighStakes(question);
+  let verdictHeadline = cleanSpeakableBayanText(dossier.verdictHeadline);
+  let executiveSummary = cleanSpeakableBayanText(dossier.executiveSummary);
+  if (namedAudit.hasInvalid) {
+    const opening = namedAudit.openingNotice[language] || namedAudit.openingNotice.en;
+    const hasBoundsNotice =
+      /ends at Surah\s*114|surahs?\s*1\s*[–-]\s*114|1–114|குர்ஆன்\s*114|කුර්ආනය සූරා\s*114|Named reference invalid|பெயரிடப்பட்ட மேற்கோள் செல்லாதது|නම් කළ උපුටා දැක්වීම අවලංගු/i.test(
+        verdictHeadline,
+      );
+    if (opening && !hasBoundsNotice) {
+      verdictHeadline = `${opening} ${verdictHeadline}`.trim();
+    }
+  }
+  verdictHeadline = prependHighStakesGuidance(verdictHeadline, highStakes, language);
+  executiveSummary = prependHighStakesGuidance(executiveSummary, highStakes, language);
+  const evidenceStatus = deriveEvidenceStatus({
+    explicit: namedAudit.hasInvalid ? 'invalid' : dossier.evidenceStatus,
+    synthesisStatus: dossier.status,
+    namedStatuses: namedAudit.statuses,
+    hasOpenedEvidence: (dossier.retrievedPassages?.length ?? 0) > 0,
+    hasLegacyConfidencePercent: dossier.confidenceScore != null && !dossier.evidenceStatus,
+  });
+  return {
+    ...dossier,
+    verdictHeadline,
+    executiveSummary,
+    evidenceStatus,
+    namedReferenceStatuses: namedAudit.statuses.length ? namedAudit.statuses : dossier.namedReferenceStatuses,
+    highStakes: highStakes
+      ? { kind: highStakes.kind, urgency: highStakes.urgency }
+      : dossier.highStakes ?? null,
+    partConclusions:
+      dossier.partConclusions?.length
+        ? dossier.partConclusions
+        : normalizePartConclusions(question, undefined),
+  };
+}
+
 function buildGenericTopicFallbackDossier(
   question: string,
   retrievedPassages: SevenAgentRetrievedPassage[] = [],
@@ -2395,11 +2447,15 @@ function buildGenericTopicFallbackDossier(
 ): SevenAgentResearchDossier {
   const modern = resolveModernWorldDossierByQuestion(question);
   if (modern) {
-    return withProvenance(modern, {
-      status: 'authored',
-      reportOrigin: 'curated_benchmark',
-      retrievedPassages: retrievedPassages.length ? retrievedPassages : modern.retrievedPassages,
-    });
+    return applyResearchQualityGates(
+      withProvenance(modern, {
+        status: 'authored',
+        reportOrigin: 'curated_benchmark',
+        retrievedPassages: retrievedPassages.length ? retrievedPassages : modern.retrievedPassages,
+      }),
+      question,
+      language,
+    );
   }
 
   const cleanQ = userFacingResearchQuestion(question);
@@ -2600,81 +2656,85 @@ function buildGenericTopicFallbackDossier(
     },
   ];
 
-  return {
-    id: `7agent-topic-${createHash('sha256').update(cleanQ.toLowerCase()).digest('hex').slice(0, 12)}`,
-    question: cleanQ,
-    lang,
-    verdictHeadline: hasSources ? copy.verdictSources : copy.verdictNone(cleanQ),
-    verdictClassification: hasSources ? copy.classSources : copy.classNone,
-    confidenceScore: null,
-    executiveSummary: hasSources ? copy.boardSummarySources(cleanQ) : copy.boardSummaryNone(cleanQ),
-    agents,
-    scienceForesight: {
-      headline:
-        lang === 'ta'
-          ? hasSources
-            ? 'அறிவியல் முன்னோடி ஒத்திவைப்பு — மூலங்கள் திறந்தன; நேரலைத் தொகுப்பு இல்லை'
-            : 'நேரலைத் தொகுப்பு இல்லாமல் அறிவியல் முன்னோடி கிடைக்கவில்லை'
-          : lang === 'si'
+  return applyResearchQualityGates(
+    {
+      id: `7agent-topic-${createHash('sha256').update(cleanQ.toLowerCase()).digest('hex').slice(0, 12)}`,
+      question: cleanQ,
+      lang,
+      verdictHeadline: hasSources ? copy.verdictSources : copy.verdictNone(cleanQ),
+      verdictClassification: hasSources ? copy.classSources : copy.classNone,
+      confidenceScore: null,
+      executiveSummary: hasSources ? copy.boardSummarySources(cleanQ) : copy.boardSummaryNone(cleanQ),
+      agents,
+      scienceForesight: {
+        headline:
+          lang === 'ta'
             ? hasSources
-              ? 'විද්‍යා ඉදිරි දැක්ම කල් තබන ලදී — මූලාශ්‍ර විවෘතයි; සජීවී සංශ්ලේෂණය නැත'
-              : 'සජීවී සංශ්ලේෂණය නොමැතිව විද්‍යා ඉදිරි දැක්ම නොමැත'
-            : hasSources
-              ? 'Science foresight deferred — sources opened without live synthesis'
-              : 'Science foresight unavailable without live synthesis',
-      badge: '🔬 MODERN SCIENCE ALIGNMENT · 1 STEP AHEAD',
-      summary:
-        lang === 'ta'
-          ? hasSources
-            ? 'திறந்த ஆதாரங்களை மேற்கோள் காட்ட நேரலைத் தொகுப்பு கிடைக்கும் வரை அனுபவ முன்னோடி நிறுத்தப்படுகிறது.'
-            : 'தொகுப்பு வழங்குநர்கள் இல்லாதபோது அனுபவ முன்னோடி உருவாக்கப்படவில்லை.'
-          : lang === 'si'
-            ? hasSources
-              ? 'විවෘත සාක්ෂි උපුටා දැක්විය හැකි සජීවී සංශ්ලේෂණය ලැබෙන තුරු අනුභවික ඉදිරි දැක්ම රඳවා තබයි.'
-              : 'සංශ්ලේෂණ සැපයුම්කරුවන් නොමැති විට අනුභවික ඉදිරි දැක්ම ජනනය නොකෙරේ.'
-            : hasSources
-              ? 'Empirical foresight is withheld until live synthesis can cite opened evidence for this question.'
-              : 'Empirical foresight is not generated when synthesis providers are unavailable.',
-      empiricalPillars: [
-        {
-          domain: lang === 'ta' ? 'நேர்மையான காலி நிலை' : lang === 'si' ? 'අවංක හිස් තත්ත්වය' : 'Honest Empty State',
-          finding:
-            lang === 'ta'
+              ? 'அறிவியல் முன்னோடி ஒத்திவைப்பு — மூலங்கள் திறந்தன; நேரலைத் தொகுப்பு இல்லை'
+              : 'நேரலைத் தொகுப்பு இல்லாமல் அறிவியல் முன்னோடி கிடைக்கவில்லை'
+            : lang === 'si'
               ? hasSources
-                ? 'பெறப்பட்ட பகுதிகள் தெரியும்; நிர்வாகத் தீர்ப்பு கண்டுபிடிக்கப்படவில்லை.'
-                : 'போலியான நம்பிக்கை அல்லது இடமாற்றுத் தீர்ப்பு காட்டப்படவில்லை.'
-              : lang === 'si'
+                ? 'විද්‍යා ඉදිරි දැක්ම කල් තබන ලදී — මූලාශ්‍ර විවෘතයි; සජීවී සංශ්ලේෂණය නැත'
+                : 'සජීවී සංශ්ලේෂණය නොමැතිව විද්‍යා ඉදිරි දැක්ම නොමැත'
+              : hasSources
+                ? 'Science foresight deferred — sources opened without live synthesis'
+                : 'Science foresight unavailable without live synthesis',
+        badge: '🔬 MODERN SCIENCE ALIGNMENT · 1 STEP AHEAD',
+        summary:
+          lang === 'ta'
+            ? hasSources
+              ? 'திறந்த ஆதாரங்களை மேற்கோள் காட்ட நேரலைத் தொகுப்பு கிடைக்கும் வரை அனுபவ முன்னோடி நிறுத்தப்படுகிறது.'
+              : 'தொகுப்பு வழங்குநர்கள் இல்லாதபோது அனுபவ முன்னோடி உருவாக்கப்படவில்லை.'
+            : lang === 'si'
+              ? hasSources
+                ? 'විවෘත සාක්ෂි උපුටා දැක්විය හැකි සජීවී සංශ්ලේෂණය ලැබෙන තුරු අනුභවික ඉදිරි දැක්ම රඳවා තබයි.'
+                : 'සංශ්ලේෂණ සැපයුම්කරුවන් නොමැති විට අනුභවික ඉදිරි දැක්ම ජනනය නොකෙරේ.'
+              : hasSources
+                ? 'Empirical foresight is withheld until live synthesis can cite opened evidence for this question.'
+                : 'Empirical foresight is not generated when synthesis providers are unavailable.',
+        empiricalPillars: [
+          {
+            domain: lang === 'ta' ? 'நேர்மையான காலி நிலை' : lang === 'si' ? 'අවංක හිස් තත්ත්වය' : 'Honest Empty State',
+            finding:
+              lang === 'ta'
                 ? hasSources
-                  ? 'ලැබුණු කොටස් දෘශ්‍යමානයි; විධායක තීන්දුව නිර්මාණය නොකෙරේ.'
-                  : 'ව්‍යාජ විශ්වාසයක් හෝ ආදේශ තීන්දුවක් නොපෙන්වයි.'
-                : hasSources
-                  ? 'Retrieved passages remain visible; the executive verdict is not invented.'
-                  : 'No fake confidence or placeholder verdict is shown.',
-          oneStepAheadNote:
-            lang === 'ta'
-              ? 'போலியான உறுதியை விட நேர்மையான நிலுவை நிலைகளை விரும்புங்கள்.'
-              : lang === 'si'
-                ? 'ව්‍යාජ නිශ්චිතතාවට වඩා අවංක අපේක්ෂිත තත්ත්වයන්ට මනාප දෙන්න.'
-                : 'Prefer honest pending states over fabricated certainty.',
-        },
-      ],
-      methodologicalNote:
-        lang === 'ta'
-          ? 'Fallback ஒருபோதும் போலியான நம்பிக்கை விழுக்காட்டை ஒதுக்காது. கிடைக்கும்போது நேரலை மாதிரிகள் நிர்வாகத் தீர்ப்பைத் தரும்.'
-          : lang === 'si'
-            ? 'Fallback කිසිවිටෙක ව්‍යාජ විශ්වාස ප්‍රතිශතයක් ලබා නොදෙයි. ලැබෙන විට සජීවී ආකෘති විධායක තීන්දුව සපයයි.'
-            : 'Fallback never assigns a fake confidence percentage. Live models supply the executive verdict when available.',
+                  ? 'பெறப்பட்ட பகுதிகள் தெரியும்; நிர்வாகத் தீர்ப்பு கண்டுபிடிக்கப்படவில்லை.'
+                  : 'போலியான நம்பிக்கை அல்லது இடமாற்றுத் தீர்ப்பு காட்டப்படவில்லை.'
+                : lang === 'si'
+                  ? hasSources
+                    ? 'ලැබුණු කොටස් දෘශ්‍යමානයි; විධායක තීන්දුව නිර්මාණය නොකෙරේ.'
+                    : 'ව්‍යාජ විශ්වාසයක් හෝ ආදේශ තීන්දුවක් නොපෙන්වයි.'
+                  : hasSources
+                    ? 'Retrieved passages remain visible; the executive verdict is not invented.'
+                    : 'No fake confidence or placeholder verdict is shown.',
+            oneStepAheadNote:
+              lang === 'ta'
+                ? 'போலியான உறுதியை விட நேர்மையான நிலுவை நிலைகளை விரும்புங்கள்.'
+                : lang === 'si'
+                  ? 'ව්‍යාජ නිශ්චිතතාවට වඩා අවංක අපේක්ෂිත තත්ත්වයන්ට මනාප දෙන්න.'
+                  : 'Prefer honest pending states over fabricated certainty.',
+          },
+        ],
+        methodologicalNote:
+          lang === 'ta'
+            ? 'Fallback ஒருபோதும் போலியான நம்பிக்கை விழுக்காட்டை ஒதுக்காது. கிடைக்கும்போது நேரலை மாதிரிகள் நிர்வாகத் தீர்ப்பைத் தரும்.'
+            : lang === 'si'
+              ? 'Fallback කිසිවිටෙක ව්‍යාජ විශ්වාස ප්‍රතිශතයක් ලබා නොදෙයි. ලැබෙන විට සජීවී ආකෘති විධායක තීන්දුව සපයයි.'
+              : 'Fallback never assigns a fake confidence percentage. Live models supply the executive verdict when available.',
+      },
+      roundtableTurns: stampRoundtableChapters(turns),
+      roundtableScriptText: turns.map(t => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n\n'),
+      studioCues: buildGuaranteedSevenAgentStudioCues(stampRoundtableChapters(turns)),
+      createdAt: new Date().toISOString(),
+      status,
+      reportOrigin: hasSources ? 'sources_only' : 'unavailable',
+      retrievedPassages: hasSources ? retrievedPassages : undefined,
+      synthesisFailCode: failCode,
+      synthesisFailDetail: failDetail || null,
     },
-    roundtableTurns: stampRoundtableChapters(turns),
-    roundtableScriptText: turns.map(t => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n\n'),
-    studioCues: buildGuaranteedSevenAgentStudioCues(stampRoundtableChapters(turns)),
-    createdAt: new Date().toISOString(),
-    status,
-    reportOrigin: hasSources ? 'sources_only' : 'unavailable',
-    retrievedPassages: hasSources ? retrievedPassages : undefined,
-    synthesisFailCode: failCode,
-    synthesisFailDetail: failDetail || null,
-  };
+    cleanQ,
+    lang,
+  );
 }
 
 async function runWithConcurrency<T, R>(
