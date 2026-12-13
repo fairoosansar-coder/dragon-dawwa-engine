@@ -211,7 +211,7 @@ function unifiedDossierResearchHref(
   const params = new URLSearchParams({
     lang: dossierLang,
     q: selected.question.trim().slice(0, 4000),
-    reportId: selected.id,
+    archiveId: selected.id,
   });
   if (openRoundtable) params.set('roundtable', '1');
   return `#/hub/research?${params.toString()}`;

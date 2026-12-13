@@ -239,6 +239,10 @@ export function RecentSevenAgentDossiers({
                   <article
                     key={item.id}
                     data-testid={`recent-dossier-card-${item.id}`}
+                    onClick={event => {
+                      if ((event.target as HTMLElement).closest('button, a')) return;
+                      onSelectDossier(item);
+                    }}
                     style={
                       isObsidian
                         ? {
@@ -252,7 +256,7 @@ export function RecentSevenAgentDossiers({
                             borderColor: isCurrent ? '#F59E0B' : '#E5DEC9',
                           }
                     }
-                    className="flex flex-col justify-between rounded-2xl border p-3.5 shadow-2xs transition hover:shadow-xs"
+                    className="flex flex-col justify-between rounded-2xl border p-3.5 shadow-2xs transition hover:shadow-xs cursor-pointer"
                   >
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-1.5">

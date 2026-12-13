@@ -34,6 +34,7 @@ import {
 } from '../shared/sevenAgentTypes.ts';
 import type { ArchiveSession } from '../shared/research/archiveSession.ts';
 import { getArchiveSession, getPlatformResearch } from '../lib/archiveApi.ts';
+import { stopLeftoverBayanPlayback } from '../components/research/UnifiedStudioPack.tsx';
 import { DomainResearchForm } from './DomainResearchForm.tsx';
 import { questionsToResearch, separateQuestions } from '../shared/research/questions.ts';
 import { useApp } from '../lib/store.tsx';
@@ -307,10 +308,13 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
 
   useEffect(() => {
     let cancelled = false;
+    // Drop leftover Card A (Bayan) mix immediately so the next session cannot
+    // inherit Qul audio / orbs while copy already shows the new episode.
+    setHydratedArchive(null);
     if (!archiveIdParam) {
-      setHydratedArchive(null);
       return;
     }
+    stopLeftoverBayanPlayback();
     void (async () => {
       const session = platformAuditView
         ? await getPlatformResearch(archiveIdParam)
@@ -1535,6 +1539,18 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       : null;
   const supportedClaims = (dossier?.claims ?? []).filter(claim => claim.support === 'supported');
   const jumpToProofPassageIds = new Set(supportedClaims.flatMap(claim => claim.passageIds));
+  const archiveMatchesActiveBoard = Boolean(
+    hydratedArchive
+    && sevenAgentDossier
+    && (
+      (hydratedArchive.dossier?.id && hydratedArchive.dossier.id === sevenAgentDossier.id)
+      || researchQuestionsAlign(hydratedArchive.question, sevenAgentDossier.question)
+    ),
+  );
+
+  const stopLeftoverStudioPlayback = () => {
+    stopLeftoverBayanPlayback();
+  };
 
   return (
     <div className="space-y-6" data-testid="unified-research-command-center" data-research-desk={desk}>
@@ -1767,11 +1783,12 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
         researchMode !== 'comparative' &&
         (!isCountdownActive || sourcesOnlyBoard || sevenAgentAsyncBusy) && (
         <SevenAgentResearchBoard
+          key={`islamic:${sevenAgentDossier.id}:${researchLang}:${(sevenAgentDossier.question || '').trim()}:${archiveIdParam || reportIdParam || ''}`}
           dossier={sevenAgentDossier}
           lang={lang}
           researchScope={hydratedArchive?.researchScope || researchMode || 'islamic'}
           archiveSessionId={hydratedArchive?.id || archiveIdParam}
-          initialBayanPayload={hydratedArchive?.bayanPayload ?? null}
+          initialBayanPayload={archiveMatchesActiveBoard ? hydratedArchive?.bayanPayload ?? null : null}
           initialPodcastPayload={hydratedArchive?.podcastPayload ?? null}
           onArchiveSessionSaved={id => {
             setHydratedArchive(prev => (prev ? { ...prev, id } : prev));
@@ -2050,7 +2067,10 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             language: selected.lang || lang,
             research_scope: 'islamic',
           });
+          stopLeftoverStudioPlayback();
+          setHydratedArchive(null);
           // Prefer durable /api/archive hydrate (Card A/B masters) when a session exists.
+          // Fresh params — never keep leftover job/reportId that would keep the prior Bayan.
           const hashBase = window.location.hash.split('?')[0] || '#/hub/research';
           const next = new URLSearchParams();
           next.set('archiveId', selected.id);
@@ -2076,6 +2096,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
             language: selected.lang || lang,
             research_scope: 'islamic',
           });
+          stopLeftoverStudioPlayback();
+          setHydratedArchive(null);
           const hashBase = window.location.hash.split('?')[0] || '#/hub/research';
           const next = new URLSearchParams();
           next.set('archiveId', selected.id);

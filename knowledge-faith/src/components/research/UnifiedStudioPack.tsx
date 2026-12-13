@@ -183,6 +183,40 @@ export type StudioMasterReadyEvent = {
   payload: ArchiveStudioPayload;
 };
 
+/** Card A LBL ids are `…:bayan` or `…:bayan:<digest>` — never Roundtable's `…:roundtable-lbl`. */
+export function isBayanLblSessionId(id: string | null | undefined): boolean {
+  return Boolean(id && /(?:^|:)bayan(?::[^:]+)?$/.test(id));
+}
+
+/** Detached Card A mix <audio> survives React remount unless we keep a module handle. */
+let liveBayanMixEl: HTMLAudioElement | null = null;
+let liveBayanMixUrl: string | null = null;
+
+/** Stop leftover Bayan mix + Bayan LBL only. Does not touch Roundtable. */
+export function stopLeftoverBayanPlayback() {
+  if (liveBayanMixEl) {
+    try {
+      liveBayanMixEl.pause();
+      liveBayanMixEl.src = '';
+    } catch {
+      /* ignore */
+    }
+    liveBayanMixEl = null;
+  }
+  if (liveBayanMixUrl) {
+    try {
+      URL.revokeObjectURL(liveBayanMixUrl);
+    } catch {
+      /* ignore */
+    }
+    liveBayanMixUrl = null;
+  }
+  const liveId = sharedLineTts.getSnapshot().sessionId;
+  if (isBayanLblSessionId(liveId)) {
+    sharedLineTts.stop();
+  }
+}
+
 export function UnifiedStudioPack({
   dossier,
   lang,
@@ -242,8 +276,10 @@ export function UnifiedStudioPack({
   const roundtableScriptDigestRef = useRef(roundtableScriptDigest);
   roundtableScriptDigestRef.current = roundtableScriptDigest;
 
+  // Roundtable keeps the stable pack prefix. Card A LBL must include the Bayan
+  // digest so a leftover `…:bayan` session cannot match the newly selected script.
   const packSessionPrefix = `studio-pack:${dossier.id || 'episode'}:`;
-  const bayanSessionId = `${packSessionPrefix}bayan`;
+  const bayanSessionId = `${packSessionPrefix}bayan:${bayanScriptDigest}`;
   const roundtableLblSessionId = `${packSessionPrefix}roundtable-lbl`;
   const lineTts = useLineByLineTts(packSessionPrefix);
   /** Stable prefix for unmount cleanup — avoid stale null sessionId from initial render. */
@@ -651,6 +687,7 @@ export function UnifiedStudioPack({
     requestGenRef.current += 1;
     prefetchGenRef.current += 1;
     bayanPrefetchGenRef.current += 1;
+    masterPlayGenRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     bayanPrefetchAbortRef.current?.abort();
@@ -660,7 +697,7 @@ export function UnifiedStudioPack({
     timingsRef.current = [];
     roundtablePremixRef.current = null;
     bayanMixRef.current = null;
-    // Read live controller + ownership ref — unmount must not rely on stale lineTts snap.
+    stopLeftoverBayanPlayback();
     const prefix = packSessionPrefixRef.current;
     const owned = ownedLblSessionRef.current;
     const liveSessionId = sharedLineTts.getSnapshot().sessionId;
@@ -677,7 +714,40 @@ export function UnifiedStudioPack({
     setChapterLabel('');
     setSpeakerLabel('');
     setPodcastFocused(false);
+    setActiveTurn(-1);
+    setPlaying(false);
+    setActiveCard(null);
     audioOwnerRef.current = null;
+  };
+
+  /** Card A only — leftover mix, LBL orbs, and cached MP3. Roundtable stays put. */
+  const resetBayanTransport = () => {
+    bayanPrefetchGenRef.current += 1;
+    bayanPrefetchAbortRef.current?.abort();
+    bayanPrefetchAbortRef.current = null;
+    stopLeftoverBayanPlayback();
+    bayanMixRef.current = null;
+    setDownloadPayload(prev => (prev?.card === 'bayan' ? null : prev));
+    setBusyCard(prev => (prev === 'bayan' ? null : prev));
+    if (ownedLblSessionRef.current && isBayanLblSessionId(ownedLblSessionRef.current)) {
+      ownedLblSessionRef.current = null;
+      if (audioOwnerRef.current === 'lbl') audioOwnerRef.current = null;
+    }
+    if (activeCardRef.current === 'bayan') {
+      masterPlayGenRef.current += 1;
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      revokeUrl();
+      if (audioOwnerRef.current === 'mix') audioOwnerRef.current = null;
+      setPlaying(false);
+      setActiveTurn(-1);
+      setChapterLabel('');
+      setSpeakerLabel('');
+      setActiveCard(null);
+      activeCardRef.current = null;
+    }
   };
 
   useEffect(() => {
@@ -687,11 +757,12 @@ export function UnifiedStudioPack({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Archive/dossier swaps keep the board mounted — reset audio/download/in-flight mix.
+  // Same dossier.id across list sessions — reset Card A transport when the Bayan
+  // script / question changes. Do not tear down Roundtable LBL or premix.
   useEffect(() => {
-    resetPackState();
+    resetBayanTransport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dossier.id, lang]);
+  }, [dossier.id, lang, dossier.question, bayanScriptDigest]);
 
   const notifyMasterReady = (
     card: 'bayan' | 'roundtable',
@@ -722,29 +793,39 @@ export function UnifiedStudioPack({
     let cancelled = false;
     const hydrate = async () => {
       if (initialBayanPayload) {
-        const resolved = await resolveArchiveAudio(initialBayanPayload);
-        if (!cancelled && resolved?.audioBase64) {
-          const digest = resolved.scriptDigest || bayanScriptDigestRef.current;
-          const payload: WarmMasterPayload = {
-            audioBase64: resolved.audioBase64,
-            mimeType: resolved.mimeType || 'audio/mpeg',
-            timings: (Array.isArray(initialBayanPayload.timings)
-              ? initialBayanPayload.timings
-              : []) as MixTiming[],
-            cueMarkers: (Array.isArray(initialBayanPayload.cueMarkers)
-              ? initialBayanPayload.cueMarkers
-              : []) as StudioCueMarker[],
-            detail: null,
-            lang,
-            scriptDigest: digest,
-          };
-          bayanMixRef.current = payload;
-          setDownloadPayload({
-            card: 'bayan',
-            audioBase64: payload.audioBase64,
-            mimeType: payload.mimeType,
-          });
-          persistMasterPayload('bayan', payload);
+        const incomingDigest = initialBayanPayload.scriptDigest;
+        const liveScript = bayanSegments
+          .map(s => s.text || s.displayText || '')
+          .join('\n')
+          .trim();
+        const payloadScript = (initialBayanPayload.script || '').trim();
+        const digestMatches = incomingDigest === bayanScriptDigestRef.current;
+        const scriptMatches = !incomingDigest && Boolean(payloadScript) && payloadScript === liveScript;
+        if (digestMatches || scriptMatches) {
+          const resolved = await resolveArchiveAudio(initialBayanPayload);
+          if (!cancelled && resolved?.audioBase64) {
+            const digest = resolved.scriptDigest || bayanScriptDigestRef.current;
+            const payload: WarmMasterPayload = {
+              audioBase64: resolved.audioBase64,
+              mimeType: resolved.mimeType || 'audio/mpeg',
+              timings: (Array.isArray(initialBayanPayload.timings)
+                ? initialBayanPayload.timings
+                : []) as MixTiming[],
+              cueMarkers: (Array.isArray(initialBayanPayload.cueMarkers)
+                ? initialBayanPayload.cueMarkers
+                : []) as StudioCueMarker[],
+              detail: null,
+              lang,
+              scriptDigest: digest,
+            };
+            bayanMixRef.current = payload;
+            setDownloadPayload({
+              card: 'bayan',
+              audioBase64: payload.audioBase64,
+              mimeType: payload.mimeType,
+            });
+            persistMasterPayload('bayan', payload);
+          }
         }
       }
       if (initialPodcastPayload) {
@@ -778,8 +859,8 @@ export function UnifiedStudioPack({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- rehydrate when archive payloads / dossier change
-  }, [dossier.id, lang, initialBayanPayload, initialPodcastPayload]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- rehydrate when archive payloads / Bayan identity change
+  }, [dossier.id, lang, dossier.question, bayanScriptDigest, initialBayanPayload, initialPodcastPayload]);
 
   // Mirror line-by-line progress into Card A / Card B chapter + speaker badges.
   useEffect(() => {
@@ -1277,6 +1358,7 @@ export function UnifiedStudioPack({
     },
     seekSourceIndex = 0,
   ) => {
+    stopLeftoverBayanPlayback();
     sharedLineTts.stop();
     ownedLblSessionRef.current = null;
     if (audioOwnerRef.current === 'lbl') audioOwnerRef.current = null;
@@ -1296,6 +1378,13 @@ export function UnifiedStudioPack({
     const audio = new Audio(url);
     audio.playbackRate = card === 'bayan' ? bayanSpeed : rtSpeed;
     audioRef.current = audio;
+    if (card === 'bayan') {
+      liveBayanMixEl = audio;
+      liveBayanMixUrl = url;
+    } else if (liveBayanMixEl) {
+      liveBayanMixEl = null;
+      liveBayanMixUrl = null;
+    }
     audioOwnerRef.current = 'mix';
     activeCardRef.current = card;
     setActiveCard(card);
@@ -1474,6 +1563,7 @@ export function UnifiedStudioPack({
     if (!segmentRows.some(r => r.text.trim())) return;
 
     if (!opts?.keepMixFetch) cancelPendingMixPlayback();
+    stopLeftoverBayanPlayback();
     sharedLineTts.stop();
     ownedLblSessionRef.current = null;
     // Keep mix audio stopped, but do not clear busy/detail when a master fetch is live.
@@ -1516,6 +1606,7 @@ export function UnifiedStudioPack({
     if (!lines.some(t => t.trim())) return;
 
     if (!opts?.keepMixFetch) cancelPendingMixPlayback();
+    stopLeftoverBayanPlayback();
     sharedLineTts.stop();
     ownedLblSessionRef.current = null;
     if (audioRef.current) {
@@ -1944,6 +2035,9 @@ export function UnifiedStudioPack({
     <section
       data-testid="unified-studio-pack"
       id="unified-studio-pack"
+      data-bayan-session-id={bayanSessionId}
+      data-bayan-script-digest={bayanScriptDigest}
+      data-bayan-question={(dossier.question || '').trim()}
       className={`${profileFontClass(lang)} space-y-3`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2304,6 +2398,8 @@ export function UnifiedStudioPack({
       <article
         id="studio-pack-card-bayan"
         data-testid="studio-pack-card-bayan"
+        data-bayan-script-digest={bayanScriptDigest}
+        data-bayan-question={(dossier.question || '').trim()}
         style={{
           backgroundColor: '#FFFDF8',
           borderColor: '#D6C8A9',
