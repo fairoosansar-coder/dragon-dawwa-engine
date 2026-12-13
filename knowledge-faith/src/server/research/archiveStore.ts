@@ -362,7 +362,11 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
   }
 
   const dossierId = typeof dossier.id === 'string' && dossier.id ? dossier.id : dossierHint;
-  const sessionKey = String(input.sessionKey || '').trim() || dossierId;
+  const explicitSessionKey = String(input.sessionKey || '').trim();
+  const sessionKey = explicitSessionKey || dossierId;
+  // Language/variant forks use a distinct sessionKey — never migrate/delete the
+  // base-language row that still owns the bare dossier id.
+  const isVariantKey = Boolean(explicitSessionKey && dossierId && safeId(explicitSessionKey) !== safeId(dossierId));
   // Always write owner-scoped when we know the dossier id — never keep growing
   // the bare-id collision surface.
   const id =
@@ -373,23 +377,26 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
 
   // Only migrate audio/JSON from prior ids that belong to THIS dossier
   // (bare dossier id or same-dossier existing), never from an unrelated save.
+  // Variant sessionKey writes stay isolated — do not pull or delete the base row.
   const previousSessionIds: string[] = [];
-  const sameDossierExisting =
-    existing?.id
-    && existing.id !== id
-    && existing.userId === input.userId
-    && dossierId
-    && typeof existing.dossier?.id === 'string'
-    && safeId(existing.dossier.id) === safeId(dossierId);
-  if (sameDossierExisting) {
-    previousSessionIds.push(existing!.id);
-  }
-  if (dossierId) {
-    const legacyId = safeId(dossierId);
-    if (legacyId !== id && !previousSessionIds.includes(legacyId)) {
-      const legacy = readSessionFile(legacyId);
-      if (legacy && legacy.userId === input.userId) {
-        previousSessionIds.push(legacyId);
+  if (!isVariantKey) {
+    const sameDossierExisting =
+      existing?.id
+      && existing.id !== id
+      && existing.userId === input.userId
+      && dossierId
+      && typeof existing.dossier?.id === 'string'
+      && safeId(existing.dossier.id) === safeId(dossierId);
+    if (sameDossierExisting) {
+      previousSessionIds.push(existing!.id);
+    }
+    if (dossierId) {
+      const legacyId = safeId(dossierId);
+      if (legacyId !== id && !previousSessionIds.includes(legacyId)) {
+        const legacy = readSessionFile(legacyId);
+        if (legacy && legacy.userId === input.userId) {
+          previousSessionIds.push(legacyId);
+        }
       }
     }
   }

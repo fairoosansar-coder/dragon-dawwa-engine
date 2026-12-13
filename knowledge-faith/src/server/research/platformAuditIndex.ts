@@ -84,16 +84,28 @@ export function recordCompletedResearchForAudit(input: {
     // Language-independent dossier ids (e.g. modern benchmarks) must not clobber
     // a saved EN session with a TA/SI rerun — keep a lang-suffixed audit row.
     if (sameDossier && toLang(sameDossier.language) !== language) {
+      const variantKey = `${dossier.id}__lang_${language}`;
+      const variantExisting = getArchiveSession(ownerScopedArchiveId(userId, variantKey));
+      if (variantExisting) {
+        const incomingQ = dossierQuality(dossier);
+        const existingQ = dossierQuality(variantExisting.dossier);
+        const worsening =
+          incomingQ < existingQ
+          || (incomingQ <= 1 && (existingQ >= 2 || hasStudioMasters(variantExisting)));
+        if (worsening) return;
+      }
       upsertArchiveSession({
-        sessionKey: `${dossier.id}__lang_${language}`,
+        sessionKey: variantKey,
         userId,
         userEmail,
         question: dossier.question,
         language,
         researchScope: input.researchScope || sameDossier.researchScope || 'islamic',
-        createdAt: dossier.createdAt,
+        createdAt: variantExisting?.createdAt || dossier.createdAt,
         dossier,
-        // Intentionally omit studio payloads — they belong to the other language.
+        bayanPayload: variantExisting?.bayanPayload,
+        podcastPayload: variantExisting?.podcastPayload,
+        // Do not inherit studio payloads from the other-language base row.
       });
       return;
     }
