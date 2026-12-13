@@ -253,6 +253,22 @@ describe('Blocker 2 — part conclusions bind evidence IDs', () => {
     assert.ok(!qualified[0]!.evidenceIds.includes('pass-21-107'));
   });
 
+  it('rematches bare Surah:Ayah needles such as 2:255 onto opened locators', () => {
+    const opened = [
+      { id: 'pass-kursi', text: 'Ayat al-Kursi opened', locator: 'Surah 2:255' },
+    ];
+    const normalized = normalizePartConclusions('Explain Surah 2:255', [
+      {
+        id: 'part-1',
+        conclusion: 'Ayat al-Kursi affirms Allah’s protection.',
+        evidenceIds: ['2:255'],
+        status: 'answered',
+      },
+    ]);
+    const qualified = qualifyPartConclusions(normalized, opened);
+    assert.ok(qualified[0]!.evidenceIds.includes('pass-kursi'));
+  });
+
   it('marks missing support unresolved and supported answers answered', () => {
     const opened = [
       {

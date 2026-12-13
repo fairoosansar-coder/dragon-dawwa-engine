@@ -211,12 +211,19 @@ function locatorRematch(needleRaw: string, locatorRaw: string): boolean {
   const loc = normalizeLocatorKey(locatorRaw);
   if (!needle || !loc) return false;
   if (needle === loc) return true;
+  // Bare Surah:Ayah tokens (e.g. "2:255", "24:4") are short but precise — allow
+  // them before the generic length gate that blocks substring ids like "2".
+  const ayahNeedle = /(?:^|[^\d])(\d{1,3}):(\d{1,3})(?:$|[^\d])/.exec(` ${needle} `);
+  if (ayahNeedle) {
+    return new RegExp(`(?:^|\\D)${ayahNeedle[1]}:${ayahNeedle[2]}(?:\\D|$)`).test(loc);
+  }
+  const ayahLoc = /(?:^|[^\d])(\d{1,3}):(\d{1,3})(?:$|[^\d])/.exec(` ${loc} `);
+  if (ayahLoc && needle.length >= MIN_REMATCH_NEEDLE) {
+    // Fuller citation rematching a bare opened locator "2:255".
+    return new RegExp(`(?:^|\\D)${ayahLoc[1]}:${ayahLoc[2]}(?:\\D|$)`).test(needle);
+  }
   // Reject short needles such as "2" that substring-match unrelated locators.
   if (needle.length < MIN_REMATCH_NEEDLE || loc.length < MIN_REMATCH_NEEDLE) return false;
-  const ayah = /^(\d{1,3}):(\d{1,3})$/.exec(needle);
-  if (ayah) {
-    return new RegExp(`(?:^|\\D)${ayah[1]}:${ayah[2]}(?:\\D|$)`).test(loc);
-  }
   return loc.includes(needle) || needle.includes(loc);
 }
 
