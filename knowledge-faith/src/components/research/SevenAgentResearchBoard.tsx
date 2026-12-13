@@ -1002,10 +1002,10 @@ function IslamicSevenAgentResearchBoard({
   }, [archiveSessionId]);
   useEffect(() => {
     bayanPayloadRef.current = initialBayanPayload;
-  }, [initialBayanPayload]);
+  }, [initialBayanPayload, dossier.id, archiveSessionId]);
   useEffect(() => {
     podcastPayloadRef.current = initialPodcastPayload;
-  }, [initialPodcastPayload]);
+  }, [initialPodcastPayload, dossier.id, archiveSessionId]);
 
   const persistHydratedArchive = async (opts?: {
     bayanPayload?: import('../../shared/research/archiveSession.ts').ArchiveStudioPayload | null;
@@ -2007,13 +2007,15 @@ function IslamicSevenAgentResearchBoard({
             <>
           <div className="w-full" data-testid="board-studio-pack-slot">
             <UnifiedStudioPack
-              // Key only on dossier/lang — never remount on archive save id (would wipe warm masters).
-              key={`${dossier.id || 'dossier'}:${lang}`}
+              // Key on episode identity (id + question + lang). Never remount on archive
+              // save id (would wipe warm masters), but DO remount when list selection
+              // loads a different Bayan that reused a job/dossier id.
+              key={`${dossier.id || 'dossier'}:${lang}:${(dossier.question || '').trim()}`}
               dossier={dossier}
               lang={lang}
               disabled={sourcesOnly}
-              initialBayanPayload={bayanPayloadRef.current || initialBayanPayload}
-              initialPodcastPayload={podcastPayloadRef.current || initialPodcastPayload}
+              initialBayanPayload={initialBayanPayload}
+              initialPodcastPayload={initialPodcastPayload}
               onMasterReady={event => {
                 const next =
                   event.card === 'bayan'

@@ -211,6 +211,8 @@ function unifiedDossierResearchHref(
   const params = new URLSearchParams({
     lang: dossierLang,
     q: selected.question.trim().slice(0, 4000),
+    archiveId: selected.id,
+    // Same id as report fallback when /api/archive is missing for this user.
     reportId: selected.id,
   });
   if (openRoundtable) params.set('roundtable', '1');
