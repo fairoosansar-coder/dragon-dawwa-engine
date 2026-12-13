@@ -25,6 +25,8 @@ import {
   type SevenAgentSynthesisStatus,
   type SpecialistAgentFinding,
   type SynthesisFailCode,
+  type SevenAgentPipelineTiming,
+  stage7StudioScriptsSettled,
 } from '../shared/sevenAgentTypes.ts';
 import {
   AGENT_REGISTRY,
@@ -53,8 +55,22 @@ import type { ComparativeStudioCue } from '../shared/research/comparative.ts';
 import {
   SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS,
   SEVEN_AGENT_SYNTHESIS_BUDGET_MS,
+  STAGE7_LLM_TIMEOUT_MS,
   type SevenAgentAsyncStage,
 } from '../shared/research/sevenAgentAsync.ts';
+import {
+  classifyStage7Failure,
+  stage7FallbackLabel,
+  stage7GenerateJson,
+  type Stage7LlmFailure,
+} from './research/stage7Studio.ts';
+import {
+  dossierBodyProseSample,
+  dossierNeedsLocalization,
+  roundtableBodyNeedsNativeComposition,
+} from '../shared/research/dossierLanguage.ts';
+
+export { dossierBodyProseSample, dossierNeedsLocalization };
 
 /** Stamp ids/chapters and guarantee documentary studio cues on any dossier. */
 function withSevenAgentStudioAudio(
@@ -96,9 +112,6 @@ import { consultParallel } from './research/parallelTask.ts';
 import { matchFiqhCanonicalAnchors } from '../shared/research/fiqhCanonicalAnchors.ts';
 import { collectPrimarySourceEvidence } from './research/sources/primaryEvidence.ts';
 import {
-  CREATIVE_WRITER_TEMPERATURE,
-  resolveCreativeWriterAnthropicFallback,
-  resolveCreativeWriterModels,
   resolveGeminiSynthesisModels,
   SYNTHESIS_PREFERRED_PER_MODEL_MS,
 } from './synthesisModels.ts';
@@ -1310,17 +1323,66 @@ function islamicBayanFromGenerated(generated: GeneratedDossierPayload) {
   };
 }
 
+type Stage7CardResult<T> = {
+  value: T;
+  source: 'llm' | 'fallback';
+  reason: string | null;
+};
+
+/** Stitch a speakable 4-movement Bayan from Stage-1 / Agents 01–07 when Stage-7 JSON fails. */
+export function fallbackBayanFromDossierText(
+  generated: GeneratedDossierPayload,
+  agents: readonly SpecialistAgentFinding[] = [],
+): GeneratedDossierPayload {
+  const agentText = (agent?: SpecialistAgentFinding) =>
+    [agent?.detailedAnalysis, agent?.summary, ...(agent?.keyPoints ?? [])]
+      .map(part => String(part || '').trim())
+      .filter(Boolean)
+      .join(' ');
+  const keep = (current: string, fallback: string) => {
+    const live = String(current || '').trim();
+    if (live.length >= 24) return live;
+    return String(fallback || '').trim();
+  };
+  const a1 = agents.find(agent => agent.agentNumber === 1);
+  const a2 = agents.find(agent => agent.agentNumber === 2);
+  const a4 = agents.find(agent => agent.agentNumber === 4);
+  const a5 = agents.find(agent => agent.agentNumber === 5);
+  const a6 = agents.find(agent => agent.agentNumber === 6);
+  const a7 = agents.find(agent => agent.agentNumber === 7);
+  return {
+    ...generated,
+    bayanOpening: keep(
+      generated.bayanOpening,
+      [generated.executiveSummary, agentText(a7), agentText(a1)].filter(Boolean).join('\n\n'),
+    ),
+    bayanAnchor: keep(
+      generated.bayanAnchor,
+      [a1?.arabicQuote, agentText(a1), a2?.arabicQuote, agentText(a2)].filter(Boolean).join('\n\n'),
+    ),
+    bayanHikmah: keep(
+      generated.bayanHikmah,
+      [agentText(a4), agentText(a5), agentText(a6)].filter(Boolean).join('\n\n'),
+    ),
+    bayanNaseehah: keep(
+      generated.bayanNaseehah,
+      [agentText(a7), generated.executiveSummary, ...(generated.executivePoints ?? [])]
+        .filter(Boolean)
+        .join('\n\n'),
+    ),
+  };
+}
+
 /**
- * Stage-2 Master Bayan Screenwriter — rewrite the four Bayan movements with the
- * creative writer chain (gemini-2.5-pro → …, Claude sonnet-4-6 fallback) at
- * CREATIVE_WRITER_TEMPERATURE (0.72). Keeps Stage-1 dossier fields on the
- * ordinary synthesis models; only Bayan prose is creatively recomposed.
+ * Stage-7 Master Bayan Screenwriter — gemini-2.5-flash JSON @ 8192 tokens,
+ * hard 22s timeout. On timeout / malformed JSON, keep Agents 01–07 dossier Bayan.
  */
 async function rewriteBayanWithCreativeWriter(
   question: string,
   generated: GeneratedDossierPayload,
   language: Lang,
-): Promise<GeneratedDossierPayload> {
+  agents: readonly SpecialistAgentFinding[] = [],
+): Promise<Stage7CardResult<GeneratedDossierPayload>> {
   const evidenceBrief = [
     `Verdict: ${generated.verdictHeadline}`,
     `Executive: ${generated.executiveSummary}`,
@@ -1377,59 +1439,25 @@ async function rewriteBayanWithCreativeWriter(
     };
   };
 
-  // Stage-2 creative Bayan: Gemini CREATIVE_WRITER_MODEL @ 0.72, Claude fallback.
-  if (geminiConfigured()) {
-    try {
-      const { value } = await generateJsonWithModels<{
-        bayanOpening?: string;
-        bayanAnchor?: string;
-        bayanHikmah?: string;
-        bayanNaseehah?: string;
-      }>(
-        `${system}\n\n${user}`,
-        bayanCreativeWriterSchema,
-        resolveCreativeWriterModels(),
-        undefined,
-        { temperature: CREATIVE_WRITER_TEMPERATURE },
-      );
-      const rewritten = apply(value);
-      if (rewritten) {
-        console.info('Seven-agent Bayan: creative Gemini Master Screenwriter ok.');
-        return rewritten;
-      }
-    } catch (err) {
-      console.error('Creative Gemini Master Bayan Screenwriter failed:', (err as Error)?.message ?? err);
+  const fallback = fallbackBayanFromDossierText(generated, agents);
+  // Stage-7 Bayan: gemini-2.5-flash JSON @ 8192 tokens, 22s hard cap. No Claude hang.
+  const llm = await stage7GenerateJson<{
+    bayanOpening?: string;
+    bayanAnchor?: string;
+    bayanHikmah?: string;
+    bayanNaseehah?: string;
+  }>(`${system}\n\n${user}`, bayanCreativeWriterSchema);
+  if (llm.ok) {
+    const rewritten = apply(llm.value);
+    if (rewritten) {
+      console.info(`Seven-agent Bayan: Stage-7 Gemini flash Master Screenwriter ok (model=${llm.model}).`);
+      return { value: rewritten, source: 'llm', reason: null };
     }
+    console.info('Seven-agent Bayan: Stage-7 incomplete payload — using dossier fallback.');
+    return { value: fallback, source: 'fallback', reason: stage7FallbackLabel('bayan', 'incomplete') };
   }
-
-  if (anthropicConfigured()) {
-    try {
-      const { value } = await completeAnthropicJson<{
-        bayanOpening?: string;
-        bayanAnchor?: string;
-        bayanHikmah?: string;
-        bayanNaseehah?: string;
-      }>({
-        system,
-        user,
-        maxTokens: 8192,
-        models: resolveCreativeWriterAnthropicFallback(),
-      });
-      const rewritten = apply(value);
-      if (rewritten) {
-        console.info('Seven-agent Bayan: creative Claude Master Screenwriter ok.');
-        return rewritten;
-      }
-      console.error('Claude Master Bayan Screenwriter fallback reason: returned unusable Bayan fields.');
-    } catch (err) {
-      console.error('Claude Master Bayan Screenwriter fallback reason:', (err as Error)?.message ?? err);
-    }
-  } else {
-    console.error('Claude Master Bayan Screenwriter fallback reason: ANTHROPIC_API_KEY not configured');
-  }
-
-  console.info('Seven-agent Bayan: keeping Stage-1 synthesis Bayan fields after creative rewrite miss.');
-  return generated;
+  console.info(`Seven-agent Bayan: Stage-7 ${llm.reason} — using dossier fallback.`);
+  return { value: fallback, source: 'fallback', reason: stage7FallbackLabel('bayan', llm.reason) };
 }
 
 /** Deterministic post-synthesis roundtable that weaves opened citations into speech. */
@@ -1622,93 +1650,12 @@ export function citedRoundtableFromAgents(
   ]);
 }
 
-/**
- * Body prose only — never host-open roundtable intros.
- * Language-aware host templates inject ta/si script even when Claude/Gemini bodies stayed English.
- */
-export function dossierBodyProseSample(dossier: SevenAgentResearchDossier): string {
-  const bayan = dossier.islamicBayan;
-  return [
-    dossier.verdictHeadline,
-    dossier.executiveSummary,
-    dossier.verdictClassification,
-    bayan?.openingInvocation ?? '',
-    bayan?.quranicPropheticAnchor ?? '',
-    bayan?.fiqhHikmah ?? '',
-    bayan?.modernForesightNaseehah ?? '',
-    ...dossier.agents.flatMap(a => [
-      a.executiveHeadline ?? '',
-      a.summary,
-      a.detailedAnalysis ?? '',
-      ...(a.keyPoints ?? []),
-    ]),
-    dossier.scienceForesight?.headline ?? '',
-    dossier.scienceForesight?.summary ?? '',
-    ...(dossier.scienceForesight?.empiricalPillars ?? []).flatMap(p => [
-      p.domain,
-      p.finding,
-      p.oneStepAheadNote,
-    ]),
-    // Skip turn[0] host open (always language-aware templates).
-    ...dossier.roundtableTurns.slice(1).map(t => t.text),
-  ].join(' ');
-}
-
-function bodyLacksTargetScript(body: string, requestedLang: Lang): boolean {
-  if (requestedLang === 'ta') {
-    return !/[\u0B80-\u0BFF]/.test(body) && /[A-Za-z]{12,}/.test(body);
-  }
-  if (requestedLang === 'si') {
-    return !/[\u0D80-\u0DFF]/.test(body) && /[A-Za-z]{12,}/.test(body);
-  }
-  return false;
-}
-
-function bodyLooksMixedEnglish(body: string, requestedLang: Lang): boolean {
-  const latinChars = (body.match(/[A-Za-z]/g) ?? []).length;
-  const scriptRe = requestedLang === 'ta' ? /[\u0B80-\u0BFF]/g : /[\u0D80-\u0DFF]/g;
-  const scriptChars = (body.match(scriptRe) ?? []).length;
-  // Substantial Latin prose with little target script → still needs localization.
-  return latinChars >= 120 && scriptChars < Math.max(40, latinChars * 0.25);
-}
-
-/** True when a board is still English prose despite a non-English request (fallback / failed synthesis). */
-export function dossierNeedsLocalization(
-  dossier: SevenAgentResearchDossier,
-  requestedLang: Lang,
-): boolean {
-  if (requestedLang === 'en') return false;
-  if (dossier.lang === 'en') return true;
-  const body = dossierBodyProseSample(dossier);
-  if (
-    /AWAITING LIVE SYNTHESIS|board is prepared for|Retry when the live synthesis|executive verdict is unavailable until live|Opened sources were found for|Classical fiqh rulings are not asserted|Modern Science foresight is deferred|We report only the opened Hadith|Please review the opened passages below/i.test(
-      body,
-    )
-  ) {
-    return true;
-  }
-  if (bodyLacksTargetScript(body, requestedLang)) return true;
-  if (bodyLooksMixedEnglish(body, requestedLang)) return true;
-  return false;
-}
-
 /** Specialist + closing turns only — host open must not short-circuit native composition. */
 export function roundtableTurnsNeedNativeComposition(
   turns: readonly RoundtableTurn[],
   language: Lang,
 ): boolean {
-  if (language === 'en' || turns.length === 0) return false;
-  const body = turns.slice(1).map(t => t.text).join(' ');
-  if (
-    /Today's 7-Agent|We ground this in|Classical schools read|Assalamu Alaikum\. Today's|Assalamu Alaikum\. Opened sources were found|executive verdict is unavailable until live|Classical fiqh rulings are not asserted|Modern Science foresight is deferred|We report only the opened Hadith|Please review the opened passages below/i.test(
-      body,
-    )
-  ) {
-    return true;
-  }
-  if (bodyLacksTargetScript(body, language)) return true;
-  if (bodyLooksMixedEnglish(body, language)) return true;
-  return false;
+  return roundtableBodyNeedsNativeComposition(turns, language);
 }
 
 /**
@@ -1720,7 +1667,7 @@ async function generateRoundtableAfterSynthesis(
   generated: GeneratedDossierPayload,
   agents: readonly SpecialistAgentFinding[],
   language: Lang = 'en',
-): Promise<RoundtableTurn[]> {
+): Promise<Stage7CardResult<RoundtableTurn[]>> {
   const fallback = citedRoundtableFromAgents(question, generated, agents, language);
   const evidenceBrief = agents
     .map(agent => {
@@ -1760,57 +1707,23 @@ async function generateRoundtableAfterSynthesis(
     'Every turn text MUST be written natively in the active UI language (keep Arabic quotes in Arabic). Prefer [short pause]/[long pause] liberally plus allowlisted ElevenLabs delivery tags — no em/en dashes in speakable lines, no [whispering], no [SFX]/[MUSIC] or atmosphere prompts in speech.',
   ].join('\n');
 
-  async function finalizeTurns(turns: RoundtableTurn[]): Promise<RoundtableTurn[]> {
-    if (!roundtableTurnsNeedNativeComposition(turns, language)) return turns;
-    const native = await composeNativeRoundtableTurns(turns, language);
-    return native ?? turns;
-  }
-
-  // Stage-2 creative writer: Gemini CREATIVE_WRITER_MODEL @ 0.72, Claude fallback.
-  if (geminiConfigured()) {
-    try {
-      const { value } = await generateJsonWithModels<{ turns: Array<{ speaker: string; text: string }> }>(
-        `${system}\n\n${user}`,
-        roundtableAfterSynthesisSchema,
-        resolveCreativeWriterModels(),
-        undefined,
-        { temperature: CREATIVE_WRITER_TEMPERATURE },
-      );
-      const merged = mergePostSynthesisTurns(fallback, value?.turns, language);
-      if (merged) {
-        console.info('Seven-agent roundtable: creative Gemini post-synthesis script ok.');
-        return finalizeTurns(merged);
-      }
-    } catch (err) {
-      console.error('Creative Gemini post-synthesis roundtable failed:', (err as Error)?.message ?? err);
+  // Stage-7 Roundtable: gemini-2.5-flash JSON @ 8192 tokens, 22s hard cap.
+  // Skip extra native-composition LLM — that was a second hang on ta/si.
+  const llm = await stage7GenerateJson<{ turns: Array<{ speaker: string; text: string }> }>(
+    `${system}\n\n${user}`,
+    roundtableAfterSynthesisSchema,
+  );
+  if (llm.ok) {
+    const merged = mergePostSynthesisTurns(fallback, llm.value?.turns, language);
+    if (merged) {
+      console.info(`Seven-agent roundtable: Stage-7 Gemini flash post-synthesis script ok (model=${llm.model}).`);
+      return { value: merged, source: 'llm', reason: null };
     }
+    console.info('Seven-agent roundtable: Stage-7 incomplete turns — using citation-woven fallback.');
+    return { value: fallback, source: 'fallback', reason: stage7FallbackLabel('roundtable', 'incomplete') };
   }
-
-  if (anthropicConfigured()) {
-    try {
-      const { value } = await completeAnthropicJson<{ turns?: Array<{ speaker?: string; text?: string }> }>({
-        system,
-        user,
-        maxTokens: 8192,
-        models: resolveCreativeWriterAnthropicFallback(),
-      });
-      const merged = mergePostSynthesisTurns(fallback, value?.turns, language);
-      if (merged) {
-        console.info('Seven-agent roundtable: creative Claude post-synthesis script ok.');
-        return finalizeTurns(merged);
-      }
-      console.error(
-        'Claude creative roundtable fallback reason: returned unusable post-synthesis turns.',
-      );
-    } catch (err) {
-      console.error('Claude creative roundtable fallback reason:', (err as Error)?.message ?? err);
-    }
-  } else {
-    console.error('Claude creative roundtable fallback reason: ANTHROPIC_API_KEY not configured');
-  }
-
-  console.info('Seven-agent roundtable: using citation-woven deterministic script after synthesis.');
-  return finalizeTurns(fallback);
+  console.info(`Seven-agent roundtable: Stage-7 ${llm.reason} — using citation-woven dossier fallback.`);
+  return { value: fallback, source: 'fallback', reason: stage7FallbackLabel('roundtable', llm.reason) };
 }
 
 function roundtableVoiceProfileForCast(
@@ -2014,60 +1927,23 @@ function withProvenance(
   };
 }
 
-async function buildDynamicDossier(
-  question: string,
-  language: Lang = 'en',
-  retrievedPassages: SevenAgentRetrievedPassage[] = [],
-): Promise<SevenAgentResearchDossier> {
-  // Full custom-query path: Parallel retrieval → Claude Sonnet synthesis → Gemini fallback → post-synthesis roundtable.
-  if (!sevenAgentLiveSynthesisEnabled()) {
-    console.info(
-      'Seven-agent custom query: live synthesis skipped (unit test / SEVEN_AGENT_LIVE_SYNTHESIS=0); using topic-bound offline board.',
-    );
-    return buildGenericTopicFallbackDossier(
-      question,
-      retrievedPassages,
-      language,
-      'LIVE_OFF',
-      'SEVEN_AGENT_LIVE_SYNTHESIS disabled',
-    );
-  }
-
-  const evidencePacket = await retrieveSevenAgentEvidencePacket(question, language);
-  const synthesized = await synthesizeDynamicDossierPayload(question, evidencePacket, language);
-  if (!synthesized.ok) {
-    console.error('[7-agent-synthesis-failed]', {
-      code: synthesized.failCode,
-      detail: synthesized.detail,
-      stage: 'fell-through-to-static-board',
-    });
-    return buildGenericTopicFallbackDossier(
-      question,
-      retrievedPassages,
-      language,
-      synthesized.failCode,
-      synthesized.detail,
-    );
-  }
-
-  const { payload: synthesizedPayload } = synthesized;
-  // Stage-2 Master Bayan Screenwriter (creative models @ 0.72) before Roundtable.
-  const generated = await rewriteBayanWithCreativeWriter(
-    question,
-    synthesizedPayload,
-    language,
-  );
-  const agents = agentsFromGeneratedPayload(generated, language);
-  // Roundtable runs AFTER live synthesis so speakers can cite the completed cards.
-  const turns = stampRoundtableChapters(
-    await generateRoundtableAfterSynthesis(question, generated, agents, language),
-  );
-  const studioCues = buildGuaranteedSevenAgentStudioCues(turns);
-
+function assembleLiveDossier(input: {
+  question: string;
+  language: Lang;
+  generated: GeneratedDossierPayload;
+  retrievedPassages: SevenAgentRetrievedPassage[];
+  turns: RoundtableTurn[];
+  createdAt: string;
+  pipelineTiming?: SevenAgentPipelineTiming | null;
+}): SevenAgentResearchDossier {
+  const generated = input.generated;
+  const agents = agentsFromGeneratedPayload(generated, input.language);
+  const stamped = stampRoundtableChapters(input.turns);
+  const studioCues = buildGuaranteedSevenAgentStudioCues(stamped);
   return {
     id: `7agent-${Date.now()}`,
-    question,
-    lang: language,
+    question: input.question,
+    lang: input.language,
     verdictHeadline: generated.verdictHeadline,
     verdictClassification: generated.verdictClassification,
     // generated.confidenceScore is already percent-points from normalizeGeneratedDossier — do not re-scale.
@@ -2092,14 +1968,258 @@ async function buildDynamicDossier(
       methodologicalNote:
         'Believers follow revelation out of sincere devotion to Allah, while empirical science continually uncovers physiological, psychological, and ecological layers of wisdom in Prophetic guidance.',
     },
-    roundtableTurns: turns,
-    roundtableScriptText: turns.map(t => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n\n'),
+    roundtableTurns: stamped,
+    roundtableScriptText: stamped.map(t => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n\n'),
     studioCues,
-    createdAt: new Date().toISOString(),
+    createdAt: input.createdAt,
     status: 'live_synthesis',
     reportOrigin: 'live_synthesis',
-    retrievedPassages: retrievedPassages.length ? retrievedPassages : undefined,
+    retrievedPassages: input.retrievedPassages.length ? input.retrievedPassages : undefined,
+    pipelineTiming: input.pipelineTiming ?? null,
   };
+}
+
+type Stage7StudioPartial = {
+  generated: GeneratedDossierPayload;
+  turns: RoundtableTurn[];
+  fallbackReasons: string[];
+  bayanSource: 'llm' | 'fallback';
+  roundtableSource: 'llm' | 'fallback';
+};
+
+/**
+ * Card A (Bayan) + Card B (Roundtable) in parallel. Each LLM call is 22s-capped.
+ * Studio cards update as each Promise settles; never blocks the 01–06 dossier unlock.
+ */
+async function runStage7StudioScripts(
+  question: string,
+  generated: GeneratedDossierPayload,
+  agents: readonly SpecialistAgentFinding[],
+  language: Lang,
+  onCard?: (partial: Stage7StudioPartial) => void,
+): Promise<Stage7StudioPartial> {
+  let nextGenerated = fallbackBayanFromDossierText(generated, agents);
+  let nextTurns = stampRoundtableChapters(
+    citedRoundtableFromAgents(question, nextGenerated, agents, language),
+  );
+  const reasons: string[] = [];
+  let bayanSource: 'llm' | 'fallback' = 'fallback';
+  let roundtableSource: 'llm' | 'fallback' = 'fallback';
+
+  const snapshot = (): Stage7StudioPartial => ({
+    generated: nextGenerated,
+    turns: nextTurns,
+    fallbackReasons: [...reasons],
+    bayanSource,
+    roundtableSource,
+  });
+  const publishCard = () => {
+    try {
+      onCard?.(snapshot());
+    } catch {
+      /* card publish must never fail Stage 7 */
+    }
+  };
+
+  const bayanPromise = rewriteBayanWithCreativeWriter(question, generated, language, agents).then(
+    result => {
+      nextGenerated = result.value;
+      bayanSource = result.source;
+      if (result.reason) reasons.push(result.reason);
+      publishCard();
+      return result;
+    },
+  );
+  const roundtablePromise = generateRoundtableAfterSynthesis(
+    question,
+    generated,
+    agents,
+    language,
+  ).then(result => {
+    nextTurns = stampRoundtableChapters(result.value);
+    roundtableSource = result.source;
+    if (result.reason) reasons.push(result.reason);
+    publishCard();
+    return result;
+  });
+
+  const settled = await Promise.allSettled([bayanPromise, roundtablePromise]);
+  if (settled[0].status === 'rejected') {
+    nextGenerated = fallbackBayanFromDossierText(generated, agents);
+    bayanSource = 'fallback';
+    reasons.push(
+      stage7FallbackLabel('bayan', classifyStage7Failure(settled[0].reason) as Stage7LlmFailure),
+    );
+  }
+  if (settled[1].status === 'rejected') {
+    nextTurns = stampRoundtableChapters(
+      citedRoundtableFromAgents(question, nextGenerated, agents, language),
+    );
+    roundtableSource = 'fallback';
+    reasons.push(
+      stage7FallbackLabel('roundtable', classifyStage7Failure(settled[1].reason) as Stage7LlmFailure),
+    );
+  }
+  return snapshot();
+}
+
+async function buildDynamicDossier(
+  question: string,
+  language: Lang = 'en',
+  retrievedPassages: SevenAgentRetrievedPassage[] = [],
+  options?: {
+    onDossier?: (dossier: SevenAgentResearchDossier) => void;
+    signal?: AbortSignal | null;
+  },
+): Promise<SevenAgentResearchDossier> {
+  // Full custom-query path: Parallel retrieval → Claude Sonnet synthesis → Gemini fallback → Stage-7 studio.
+  if (!sevenAgentLiveSynthesisEnabled()) {
+    console.info(
+      'Seven-agent custom query: live synthesis skipped (unit test / SEVEN_AGENT_LIVE_SYNTHESIS=0); using topic-bound offline board.',
+    );
+    return buildGenericTopicFallbackDossier(
+      question,
+      retrievedPassages,
+      language,
+      'LIVE_OFF',
+      'SEVEN_AGENT_LIVE_SYNTHESIS disabled',
+    );
+  }
+
+  const stage1Started = Date.now();
+  const evidencePacket = await retrieveSevenAgentEvidencePacket(question, language);
+  const synthesized = await synthesizeDynamicDossierPayload(question, evidencePacket, language);
+  const stage1Ms = Date.now() - stage1Started;
+  if (!synthesized.ok) {
+    console.error('[7-agent-synthesis-failed]', {
+      code: synthesized.failCode,
+      detail: synthesized.detail,
+      stage: 'fell-through-to-static-board',
+    });
+    return buildGenericTopicFallbackDossier(
+      question,
+      retrievedPassages,
+      language,
+      synthesized.failCode,
+      synthesized.detail,
+    );
+  }
+
+  const createdAt = new Date().toISOString();
+  let generated = synthesized.payload;
+  const agents = agentsFromGeneratedPayload(generated, language);
+  generated = fallbackBayanFromDossierText(generated, agents);
+  let turns = stampRoundtableChapters(
+    citedRoundtableFromAgents(question, generated, agents, language),
+  );
+  let closed = false;
+
+  const timing = (
+    stage7Ms: number,
+    extra?: Partial<SevenAgentPipelineTiming>,
+  ): SevenAgentPipelineTiming => ({
+    stage1Ms,
+    stage7Ms,
+    totalMs: stage1Ms + stage7Ms,
+    fallbackReason: extra?.fallbackReason ?? null,
+    bayanSource: extra?.bayanSource,
+    roundtableSource: extra?.roundtableSource,
+    stage7Complete: extra?.stage7Complete === true,
+  });
+
+  const emit = (
+    stage7Ms: number,
+    extra?: Partial<SevenAgentPipelineTiming>,
+  ): SevenAgentResearchDossier => {
+    const dossier = assembleLiveDossier({
+      question,
+      language,
+      generated,
+      retrievedPassages,
+      turns,
+      createdAt,
+      pipelineTiming: timing(stage7Ms, extra),
+    });
+    if (!closed && !options?.signal?.aborted) {
+      options?.onDossier?.(dossier);
+    }
+    return dossier;
+  };
+
+  // Unlock the 7-Agent Dossier Matrix as soon as Agents 01–06 scholarly outputs exist.
+  emit(0, {
+    fallbackReason: null,
+    bayanSource: 'fallback',
+    roundtableSource: 'fallback',
+    stage7Complete: false,
+  });
+
+  const stage7Started = Date.now();
+  try {
+    const stage7Work = runStage7StudioScripts(
+      question,
+      generated,
+      agents,
+      language,
+      partial => {
+        generated = partial.generated;
+        turns = partial.turns;
+        emit(Date.now() - stage7Started, {
+          fallbackReason: partial.fallbackReasons.length
+            ? partial.fallbackReasons.join(' · ')
+            : null,
+          bayanSource: partial.bayanSource,
+          roundtableSource: partial.roundtableSource,
+          stage7Complete: false,
+        });
+      },
+    );
+    const raced = await Promise.race([
+      stage7Work.then(value => ({ kind: 'ok' as const, value })),
+      new Promise<{ kind: 'timeout' }>(resolve => {
+        setTimeout(() => resolve({ kind: 'timeout' }), STAGE7_LLM_TIMEOUT_MS + 2_000);
+      }),
+    ]);
+    if (raced.kind === 'timeout') {
+      generated = fallbackBayanFromDossierText(generated, agents);
+      turns = stampRoundtableChapters(
+        citedRoundtableFromAgents(question, generated, agents, language),
+      );
+      const dossier = emit(Date.now() - stage7Started, {
+        fallbackReason: 'Stage 7 hard timeout — used Agents 01–07 dossier fallback',
+        bayanSource: 'fallback',
+        roundtableSource: 'fallback',
+        stage7Complete: true,
+      });
+      closed = true;
+      return dossier;
+    }
+    generated = raced.value.generated;
+    turns = raced.value.turns;
+    const dossier = emit(Date.now() - stage7Started, {
+      fallbackReason: raced.value.fallbackReasons.length
+        ? raced.value.fallbackReasons.join(' · ')
+        : null,
+      bayanSource: raced.value.bayanSource,
+      roundtableSource: raced.value.roundtableSource,
+      stage7Complete: true,
+    });
+    closed = true;
+    return dossier;
+  } catch (err) {
+    generated = fallbackBayanFromDossierText(generated, agents);
+    turns = stampRoundtableChapters(
+      citedRoundtableFromAgents(question, generated, agents, language),
+    );
+    const dossier = emit(Date.now() - stage7Started, {
+      fallbackReason: `Stage 7 error — ${String((err as Error)?.message ?? err).slice(0, 160)}`,
+      bayanSource: 'fallback',
+      roundtableSource: 'fallback',
+      stage7Complete: true,
+    });
+    closed = true;
+    return dossier;
+  }
 }
 
 function buildGenericTopicFallbackDossier(
@@ -2509,8 +2629,11 @@ const GOLD_SCIENCE_FORESIGHT_BY_LANG: Record<Lang, ModernScienceForesight> = {
 async function localizeDossierToLanguage(
   enDossier: SevenAgentResearchDossier,
   targetLang: Lang,
+  signal?: AbortSignal,
 ): Promise<SevenAgentResearchDossier> {
   if (targetLang === 'en') return enDossier;
+  if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  const tr = (text: string) => translateTextToLanguage(text, targetLang, 'en', signal);
 
   const headers = LOCALIZED_AGENT_HEADERS[targetLang];
   const isGold = isGoldOrRingQuestion(enDossier.question);
@@ -2521,26 +2644,25 @@ async function localizeDossierToLanguage(
     : null;
 
   const [verdictHeadline, executiveSummary, agentSummaries, nativeTurns] = await Promise.all([
-    translateTextToLanguage(enDossier.verdictHeadline, targetLang, 'en'),
-    translateTextToLanguage(enDossier.executiveSummary, targetLang, 'en'),
-    runWithConcurrency(enDossier.agents, 4, a =>
-      translateTextToLanguage(a.summary, targetLang, 'en'),
-    ),
+    tr(enDossier.verdictHeadline),
+    tr(enDossier.executiveSummary),
+    runWithConcurrency(enDossier.agents, 4, a => tr(a.summary)),
     cannedNative
       ? Promise.resolve(cannedNative)
       : // Native composition — not per-line string MT (avoids Tamil transliteration like "டீசிங் புக்").
-        composeNativeRoundtableTurns(enDossier.roundtableTurns, targetLang),
+        composeNativeRoundtableTurns(enDossier.roundtableTurns, targetLang, signal),
   ]);
+  if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
 
   const localizedAgents = await runWithConcurrency(enDossier.agents, 3, async (agent, idx) => {
     const localizedHeader = headers[agent.agentId];
     const [translatedPoints, executiveHeadline, detailedAnalysis] = await Promise.all([
-      runWithConcurrency(agent.keyPoints, 4, pt => translateTextToLanguage(pt, targetLang, 'en')),
+      runWithConcurrency(agent.keyPoints, 4, pt => tr(pt)),
       agent.executiveHeadline?.trim()
-        ? translateTextToLanguage(agent.executiveHeadline, targetLang, 'en')
+        ? tr(agent.executiveHeadline)
         : Promise.resolve(undefined),
       agent.detailedAnalysis?.trim()
-        ? translateTextToLanguage(agent.detailedAnalysis, targetLang, 'en')
+        ? tr(agent.detailedAnalysis)
         : Promise.resolve(undefined),
     ]);
     return {
@@ -2559,10 +2681,10 @@ async function localizeDossierToLanguage(
     ? await (async () => {
         const [openingInvocation, quranicPropheticAnchor, fiqhHikmah, modernForesightNaseehah] =
           await Promise.all([
-            translateTextToLanguage(enDossier.islamicBayan!.openingInvocation, targetLang, 'en'),
-            translateTextToLanguage(enDossier.islamicBayan!.quranicPropheticAnchor, targetLang, 'en'),
-            translateTextToLanguage(enDossier.islamicBayan!.fiqhHikmah, targetLang, 'en'),
-            translateTextToLanguage(enDossier.islamicBayan!.modernForesightNaseehah, targetLang, 'en'),
+            tr(enDossier.islamicBayan!.openingInvocation),
+            tr(enDossier.islamicBayan!.quranicPropheticAnchor),
+            tr(enDossier.islamicBayan!.fiqhHikmah),
+            tr(enDossier.islamicBayan!.modernForesightNaseehah),
           ]);
         return {
           openingInvocation: openingInvocation || enDossier.islamicBayan!.openingInvocation,
@@ -2580,18 +2702,18 @@ async function localizeDossierToLanguage(
     localizedScience = GOLD_SCIENCE_FORESIGHT_BY_LANG[targetLang];
   } else {
     const [sciHeadline, sciSummary, sciMethodNote] = await Promise.all([
-      translateTextToLanguage(enDossier.scienceForesight.headline, targetLang, 'en'),
-      translateTextToLanguage(enDossier.scienceForesight.summary, targetLang, 'en'),
-      translateTextToLanguage(enDossier.scienceForesight.methodologicalNote, targetLang, 'en'),
+      tr(enDossier.scienceForesight.headline),
+      tr(enDossier.scienceForesight.summary),
+      tr(enDossier.scienceForesight.methodologicalNote),
     ]);
     const localizedPillars = await runWithConcurrency(
       enDossier.scienceForesight.empiricalPillars,
       3,
       async p => {
         const [domain, finding, oneStepAheadNote] = await Promise.all([
-          translateTextToLanguage(p.domain, targetLang, 'en'),
-          translateTextToLanguage(p.finding, targetLang, 'en'),
-          translateTextToLanguage(p.oneStepAheadNote, targetLang, 'en'),
+          tr(p.domain),
+          tr(p.finding),
+          tr(p.oneStepAheadNote),
         ]);
         return { domain, finding, oneStepAheadNote };
       },
@@ -2614,6 +2736,7 @@ async function localizeDossierToLanguage(
   }
 
   const stamped = stampRoundtableChapters(localizedTurns);
+  if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   return withSevenAgentStudioAudio({
     ...enDossier,
     lang: targetLang,
@@ -2647,6 +2770,8 @@ function cacheAcceptableForQuestion(
   if (dossierNeedsLocalization(cached, requestedLang)) return false;
   if (!isGoldOrRingQuestion(cleanQ) && looksLikeGoldRingDossierContent(cached)) return false;
   if (looksLikeMetaCacheIsolationDialogue(cached.roundtableTurns)) return false;
+  // Never treat a pre–Stage-7 unlock snapshot as a finished board.
+  if (!stage7StudioScriptsSettled(cached)) return false;
   const modern = matchModernWorldBenchmark(cleanQ);
   if (modern && looksLikeGoldRingDossierContent(cached)) return false;
   if (modern && looksLikeMetaCacheIsolationDialogue(cached.roundtableTurns)) return false;
@@ -2676,6 +2801,8 @@ export async function runSevenAgentResearch(
     jobId?: string | null;
     /** Progressive async-job stages (Islamic Deep Research poll UI). */
     onAsyncStage?: (stage: SevenAgentAsyncStage) => void;
+    /** Publish the 01–06 dossier (and later Stage-7 card updates) before the job is terminal. */
+    onDossier?: (dossier: SevenAgentResearchDossier) => void;
     /** When aborted, skip disk cache + history so Cancel does not leave a finished dossier. */
     signal?: AbortSignal | null;
   },
@@ -2746,7 +2873,28 @@ export async function runSevenAgentResearch(
     notify('classical_fiqh_kalam');
     notify('composing_spoken_bayan');
     assertNotCancelled();
-    const built = await buildDynamicDossier(cleanQ, lang, retrievedPassages);
+    const publishPartial = (dossier: SevenAgentResearchDossier) => {
+      if (options?.signal?.aborted) return;
+      const stamped = withSevenAgentStudioAudio({
+        ...dossier,
+        id: stableId,
+        question: cleanQ,
+        lang,
+      });
+      // Job poll / UI unlock only. Disk cache + history wait until Stage 7 settles
+      // so a crash/cancel cannot freeze fallback scripts as cached_dossier.
+      if (stage7StudioScriptsSettled(stamped)) {
+        if (stamped.status === 'live_synthesis' || stamped.status === 'authored') {
+          writeDiskDossier(hash, stamped);
+        }
+        recordInHistory(stamped);
+      }
+      options?.onDossier?.(stamped);
+    };
+    const built = await buildDynamicDossier(cleanQ, lang, retrievedPassages, {
+      onDossier: publishPartial,
+      signal: options?.signal,
+    });
     assertNotCancelled();
     // Synthesis can outlive job retrieval — re-hydrate so a finished job's passages stick.
     const freshPassages = hydrateRetrievedPassagesFromResearchJobs({
@@ -2771,9 +2919,34 @@ export async function runSevenAgentResearch(
         afterJob = { ...built, retrievedPassages: freshPassages };
       }
     }
-    const localized = dossierNeedsLocalization(afterJob, lang)
-      ? await localizeDossierToLanguage({ ...afterJob, lang: 'en' }, lang)
-      : afterJob;
+    let localized = afterJob;
+    if (dossierNeedsLocalization(afterJob, lang)) {
+      const locAbort = AbortSignal.timeout(STAGE7_LLM_TIMEOUT_MS);
+      try {
+        localized = await localizeDossierToLanguage({ ...afterJob, lang: 'en' }, lang, locAbort);
+      } catch {
+        // Keep session lang so ResearchDesk accepts the ready poll (dossier.lang
+        // must match). Skip cache/premix below — body is still English.
+        localized = {
+          ...afterJob,
+          lang,
+          pipelineTiming: {
+            totalMs: afterJob.pipelineTiming?.totalMs ?? 0,
+            stage1Ms: afterJob.pipelineTiming?.stage1Ms ?? 0,
+            stage7Ms: afterJob.pipelineTiming?.stage7Ms ?? 0,
+            fallbackReason: [
+              afterJob.pipelineTiming?.fallbackReason,
+              'Localization timeout — English body kept; session lang unchanged for desk',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            bayanSource: afterJob.pipelineTiming?.bayanSource ?? 'fallback',
+            roundtableSource: afterJob.pipelineTiming?.roundtableSource ?? 'fallback',
+            stage7Complete: true,
+          },
+        };
+      }
+    }
     assertNotCancelled();
     const live = {
       ...localized,
@@ -2794,11 +2967,15 @@ export async function runSevenAgentResearch(
     };
     const liveAudio = withSevenAgentStudioAudio(live);
     assertNotCancelled();
-    // Do not persist sources_only / unavailable stubs as if they were finished verdicts.
-    if (liveAudio.status === 'live_synthesis' || liveAudio.status === 'authored') {
+    // Do not persist sources_only / unavailable stubs or English prose stamped as ta/si.
+    const persistFinished =
+      (liveAudio.status === 'live_synthesis' || liveAudio.status === 'authored')
+      && stage7StudioScriptsSettled(liveAudio)
+      && !dossierNeedsLocalization(liveAudio, lang);
+    if (persistFinished) {
       writeDiskDossier(hash, liveAudio);
+      recordInHistory(liveAudio);
     }
-    recordInHistory(liveAudio);
     notify('ready');
     return liveAudio;
   }

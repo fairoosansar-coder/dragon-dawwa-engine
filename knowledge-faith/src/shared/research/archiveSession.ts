@@ -1,5 +1,8 @@
 import type { Lang } from '../sources.ts';
-import type { SevenAgentResearchDossier } from '../sevenAgentTypes.ts';
+import type {
+  SevenAgentPipelineTiming,
+  SevenAgentResearchDossier,
+} from '../sevenAgentTypes.ts';
 
 /** Desk mode when the session was saved. */
 export type ArchiveResearchScope = 'islamic' | 'comparative' | 'knowledge' | 'fiqh' | 'seerah' | string;
@@ -64,6 +67,8 @@ export interface ArchiveSessionSummary {
   bayanReady: boolean;
   podcastReady: boolean;
   dossierId?: string;
+  /** Stage-1 vs Stage-7 wall-clock for Platform Audit (copied from the dossier). */
+  pipelineTiming?: SevenAgentPipelineTiming | null;
 }
 
 export function deriveArchiveStatus(input: {
@@ -127,5 +132,6 @@ export function toArchiveSummary(session: ArchiveSession): ArchiveSessionSummary
     bayanReady,
     podcastReady,
     dossierId: session.dossier?.id,
+    pipelineTiming: session.dossier?.pipelineTiming ?? null,
   };
 }

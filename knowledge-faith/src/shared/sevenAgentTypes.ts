@@ -494,6 +494,46 @@ export interface SevenAgentResearchDossier {
   synthesisFailCode?: SynthesisFailCode | null;
   /** Optional one-line detail for Retry Synthesis UI (never spoken in TTS). */
   synthesisFailDetail?: string | null;
+  /** Stage-1 vs Stage-7 wall-clock + fallback/timeout reason (Platform Audit). */
+  pipelineTiming?: SevenAgentPipelineTiming | null;
+}
+
+/** Wall-clock of Islamic Deep Research: scholarly matrix (01–06) vs Stage-7 studio scripts. */
+export interface SevenAgentPipelineTiming {
+  totalMs: number;
+  stage1Ms: number;
+  stage7Ms: number;
+  /** Human-readable timeout / JSON / fallback reason, or null when both cards were LLM-ok. */
+  fallbackReason?: string | null;
+  bayanSource?: 'llm' | 'fallback';
+  roundtableSource?: 'llm' | 'fallback';
+  /**
+   * True only after Card A + Card B have settled (LLM, timeout, or dossier-text fallback).
+   * Absent on legacy caches written only after full synthesis — treat those as settled.
+   */
+  stage7Complete?: boolean;
+}
+
+/** True when Agents 01–06 have scholarly findings — unlock the dossier before Stage-7 audio. */
+export function scholarlyMatrixReady(
+  dossier: Pick<SevenAgentResearchDossier, 'agents' | 'status'> | null | undefined,
+): boolean {
+  if (!dossier?.agents?.length) return false;
+  if (dossier.status === 'sources_only' || dossier.status === 'unavailable') return false;
+  const scholarly = dossier.agents.filter(agent => agent.agentNumber >= 1 && agent.agentNumber <= 6);
+  return scholarly.filter(specialistHasFindings).length >= 6;
+}
+
+/**
+ * Disk-cache / history / paid studio-mix may run only after Stage-7 scripts settle.
+ * Missing pipelineTiming = pre-split-stage cache written at the end of synthesis.
+ */
+export function stage7StudioScriptsSettled(
+  dossier: Pick<SevenAgentResearchDossier, 'pipelineTiming'> | null | undefined,
+): boolean {
+  const timing = dossier?.pipelineTiming;
+  if (!timing) return true;
+  return timing.stage7Complete === true;
 }
 
 /** Classified live-synthesis failure codes for desk UI badges. */

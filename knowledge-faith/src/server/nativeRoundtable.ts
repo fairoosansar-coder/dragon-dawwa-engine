@@ -102,8 +102,10 @@ function userPrompt(turns: readonly RoundtableTurn[], lang: Lang): string {
 export async function composeNativeRoundtableTurns(
   turns: readonly RoundtableTurn[],
   lang: Lang,
+  signal?: AbortSignal,
 ): Promise<RoundtableTurn[] | null> {
   if (lang === 'en' || turns.length === 0) return turns.slice() as RoundtableTurn[];
+  if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
 
   const system = systemPrompt(lang);
   const user = userPrompt(turns, lang);
@@ -113,7 +115,7 @@ export async function composeNativeRoundtableTurns(
     try {
       const { value } = await generateJsonWithModels<{
         turns: Array<{ speaker: string; text: string }>;
-      }>(`${system}\n\n${user}`, turnSchema, resolveCreativeWriterModels(), undefined, {
+      }>(`${system}\n\n${user}`, turnSchema, resolveCreativeWriterModels(), signal, {
         temperature: CREATIVE_WRITER_TEMPERATURE,
       });
       const next = mergeNativeTurns(turns, value?.turns, lang);
@@ -131,6 +133,7 @@ export async function composeNativeRoundtableTurns(
         system,
         user,
         models: resolveCreativeWriterAnthropicFallback(),
+        signal,
       });
       const next = mergeNativeTurns(turns, value?.turns, lang);
       if (next) return next;

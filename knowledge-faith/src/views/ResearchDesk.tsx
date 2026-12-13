@@ -30,6 +30,7 @@ import type { SavedResearchRecord } from '../engine/utils/savedResearch.ts';
 import { researchQuestionsAlign } from '../shared/modernWorldBenchmarks.ts';
 import {
   isSourcesOnlyOrUnavailable,
+  scholarlyMatrixReady,
   type SevenAgentResearchDossier,
 } from '../shared/sevenAgentTypes.ts';
 import type { ArchiveSession } from '../shared/research/archiveSession.ts';
@@ -464,10 +465,11 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     researchMode === 'islamic' &&
     suggestedTraditions.length > 1;
 
+  const scholarlyReady = scholarlyMatrixReady(sevenAgentDossier);
   const isCountdownActive =
     researchMode === 'comparative'
       ? comparativeBusy || askPending
-      : sevenAgentAsyncBusy ||
+      : (sevenAgentAsyncBusy && !scholarlyReady) ||
         askPending ||
         (!sevenAgentDossier &&
           (researchInFlight || sevenAgentRemote.loading || jobIsLive));

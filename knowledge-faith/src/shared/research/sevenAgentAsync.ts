@@ -41,6 +41,15 @@ export const SEVEN_AGENT_SYNTHESIS_BUDGET_MS = 150_000;
 export const SEVEN_AGENT_ANTHROPIC_FIRST_ATTEMPT_MS = 75_000;
 
 /**
+ * Stage-7 Card A (Bayan) + Card B (Roundtable) generator.
+ * Sinhala/Tamil need ~2.5× tokens vs English — cap JSON output and fail closed
+ * onto a dossier-derived fallback instead of hanging the job at 96%.
+ */
+export const STAGE7_GEMINI_MODEL = 'gemini-2.5-flash';
+export const STAGE7_LLM_TIMEOUT_MS = 22_000;
+export const STAGE7_MAX_OUTPUT_TOKENS = 8192;
+
+/**
  * Show the “Still synthesizing…” notice after this many polls, but keep polling.
  * 90 × 2s ≈ 3 minutes — matches the old hard soft-timeout that abandoned jobs mid-failover.
  */

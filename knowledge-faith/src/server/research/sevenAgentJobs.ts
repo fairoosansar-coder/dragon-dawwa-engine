@@ -11,6 +11,7 @@ import {
   type SevenAgentAsyncStage,
 } from '../../shared/research/sevenAgentAsync.ts';
 import { scheduleRoundtablePremix } from '../audio/roundtablePremix.ts';
+import { shouldSkipPaidStudioMix } from '../../shared/research/dossierLanguage.ts';
 import {
   isSevenAgentResearchCancelled,
   runSevenAgentResearch,
@@ -175,19 +176,9 @@ export function startSevenAgentAsyncJob(input: {
   jobs.set(jobId, seed);
 
   const work = (async () => {
-    try {
-      const dossier = await advanceStages(jobId, () =>
-        runSevenAgentResearch(input.question, input.lang, {
-          jobId: input.researchJobId?.trim() || null,
-          signal: controller.signal,
-          onAsyncStage: stage => {
-            if (isCancelled(jobId)) return;
-            if (SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) return;
-            publish(jobId, { asyncStage: stage });
-          },
-        }),
-      );
-      if (!dossier || isCancelled(jobId)) return;
+    let lastDossier: SevenAgentResearchDossier | null = null;
+    const finishReady = (dossier: SevenAgentResearchDossier) => {
+      if (isCancelled(jobId)) return;
       publish(jobId, {
         asyncStage: 'ready',
         dossier,
@@ -200,13 +191,14 @@ export function startSevenAgentAsyncJob(input: {
         userEmail: input.userEmail,
         researchScope: input.researchScope || 'islamic',
       });
-      // Stage-2 complete → background Google TTS + ffmpeg premix for Card B (zero start delay).
+      // Stage-7 scripts complete → background Google TTS + ffmpeg premix for Card B.
       // Never premix sources_only / unavailable placeholder boards (paid TTS guard).
       const status = String(dossier.status || '').toLowerCase();
       const allowPremix =
         dossier.roundtableTurns?.length
         && status !== 'sources_only'
-        && status !== 'unavailable';
+        && status !== 'unavailable'
+        && !shouldSkipPaidStudioMix(dossier, input.lang);
       if (allowPremix) {
         scheduleRoundtablePremix({
           turns: dossier.roundtableTurns,
@@ -214,6 +206,29 @@ export function startSevenAgentAsyncJob(input: {
           dossierId: dossier.id,
         });
       }
+    };
+    try {
+      const dossier = await advanceStages(jobId, () =>
+        runSevenAgentResearch(input.question, input.lang, {
+          jobId: input.researchJobId?.trim() || null,
+          signal: controller.signal,
+          onAsyncStage: stage => {
+            if (isCancelled(jobId)) return;
+            if (SEVEN_AGENT_ASYNC_TERMINAL.has(stage)) return;
+            publish(jobId, { asyncStage: stage });
+          },
+          onDossier: partial => {
+            if (isCancelled(jobId)) return;
+            lastDossier = partial;
+            // Unlock the 7-Agent matrix while Stage-7 cards still run in the background.
+            publish(jobId, { dossier: partial });
+          },
+        }),
+      );
+      if (!dossier || isCancelled(jobId)) return;
+      lastDossier = dossier;
+      finishReady(dossier);
+      return;
     } catch (err) {
       if (isCancelled(jobId) || isSevenAgentResearchCancelled(err, jobs.get(jobId)?.controller.signal)) {
         if (!isCancelled(jobId)) {
@@ -226,6 +241,24 @@ export function startSevenAgentAsyncJob(input: {
         return;
       }
       const message = err instanceof Error ? err.message : String(err);
+      // Never leave the job running at 96% — complete with the Stage-1 dossier + fallback scripts.
+      if (lastDossier) {
+        console.error('[seven-agent-async-stage7-fallback]', { jobId, error: message });
+        const prior = lastDossier.pipelineTiming;
+        finishReady({
+          ...lastDossier,
+          pipelineTiming: {
+            totalMs: prior?.totalMs ?? Math.max(0, Date.now() - startedAt),
+            stage1Ms: prior?.stage1Ms ?? 0,
+            stage7Ms: prior?.stage7Ms ?? 0,
+            fallbackReason: prior?.fallbackReason || `Stage 7 error — ${message.slice(0, 160)}`,
+            bayanSource: prior?.bayanSource ?? 'fallback',
+            roundtableSource: prior?.roundtableSource ?? 'fallback',
+            stage7Complete: true,
+          },
+        });
+        return;
+      }
       console.error('[seven-agent-async-failed]', { jobId, error: message });
       publish(jobId, {
         asyncStage: 'failed',
