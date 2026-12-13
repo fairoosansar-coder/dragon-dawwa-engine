@@ -70,6 +70,7 @@ export async function translateTextToLanguage(
   sourceText: string,
   targetLang: Lang,
   sourceLang = 'auto',
+  signal?: AbortSignal,
 ): Promise<string> {
   const clean = (sourceText ?? '').trim();
   if (!clean) return '';
@@ -95,11 +96,15 @@ export async function translateTextToLanguage(
     const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
       sourceLang,
     )}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(clean.slice(0, 3600))}`;
+    const timeout = AbortSignal.timeout(8_000);
+    const fetchSignal =
+      signal && typeof AbortSignal.any === 'function' ? AbortSignal.any([signal, timeout]) : timeout;
+    if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
     const res = await fetch(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/124.0 Safari/537.36',
       },
-      signal: AbortSignal.timeout(8_000),
+      signal: fetchSignal,
     });
     if (res.ok) {
       const payload = (await res.json()) as unknown[];

@@ -122,6 +122,16 @@ describe('Stage 7 hang-at-96% surgical fixes', () => {
     );
   });
 
+  it('does not stamp English prose as ta/si after a localization timeout', () => {
+    assert.match(service, /AbortSignal\.timeout\(STAGE7_LLM_TIMEOUT_MS\)/);
+    assert.match(service, /kept English board \(not stamped as target language\)/);
+    assert.match(service, /stillNeedsTargetScript \? 'en' : lang/);
+    assert.match(service, /!dossierNeedsLocalization\(liveAudio, lang\)/);
+    assert.match(jobs, /!dossierNeedsLocalization\(dossier, input\.lang\)/);
+    const native = read('src/server/nativeRoundtable.ts');
+    assert.match(native, /composeNativeRoundtableTurns\(\s*turns[\s\S]*signal\?: AbortSignal/);
+  });
+
   it('synthesizes a clean Bayan fallback from Agents 01–07 dossier text', () => {
     const generated = {
       verdictHeadline: 'Verdict',

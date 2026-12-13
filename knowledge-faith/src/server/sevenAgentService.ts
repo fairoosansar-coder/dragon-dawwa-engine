@@ -2703,8 +2703,11 @@ const GOLD_SCIENCE_FORESIGHT_BY_LANG: Record<Lang, ModernScienceForesight> = {
 async function localizeDossierToLanguage(
   enDossier: SevenAgentResearchDossier,
   targetLang: Lang,
+  signal?: AbortSignal,
 ): Promise<SevenAgentResearchDossier> {
   if (targetLang === 'en') return enDossier;
+  if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  const tr = (text: string) => translateTextToLanguage(text, targetLang, 'en', signal);
 
   const headers = LOCALIZED_AGENT_HEADERS[targetLang];
   const isGold = isGoldOrRingQuestion(enDossier.question);
@@ -2715,26 +2718,25 @@ async function localizeDossierToLanguage(
     : null;
 
   const [verdictHeadline, executiveSummary, agentSummaries, nativeTurns] = await Promise.all([
-    translateTextToLanguage(enDossier.verdictHeadline, targetLang, 'en'),
-    translateTextToLanguage(enDossier.executiveSummary, targetLang, 'en'),
-    runWithConcurrency(enDossier.agents, 4, a =>
-      translateTextToLanguage(a.summary, targetLang, 'en'),
-    ),
+    tr(enDossier.verdictHeadline),
+    tr(enDossier.executiveSummary),
+    runWithConcurrency(enDossier.agents, 4, a => tr(a.summary)),
     cannedNative
       ? Promise.resolve(cannedNative)
       : // Native composition — not per-line string MT (avoids Tamil transliteration like "டீசிங் புக்").
-        composeNativeRoundtableTurns(enDossier.roundtableTurns, targetLang),
+        composeNativeRoundtableTurns(enDossier.roundtableTurns, targetLang, signal),
   ]);
+  if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
 
   const localizedAgents = await runWithConcurrency(enDossier.agents, 3, async (agent, idx) => {
     const localizedHeader = headers[agent.agentId];
     const [translatedPoints, executiveHeadline, detailedAnalysis] = await Promise.all([
-      runWithConcurrency(agent.keyPoints, 4, pt => translateTextToLanguage(pt, targetLang, 'en')),
+      runWithConcurrency(agent.keyPoints, 4, pt => tr(pt)),
       agent.executiveHeadline?.trim()
-        ? translateTextToLanguage(agent.executiveHeadline, targetLang, 'en')
+        ? tr(agent.executiveHeadline)
         : Promise.resolve(undefined),
       agent.detailedAnalysis?.trim()
-        ? translateTextToLanguage(agent.detailedAnalysis, targetLang, 'en')
+        ? tr(agent.detailedAnalysis)
         : Promise.resolve(undefined),
     ]);
     return {
@@ -2753,10 +2755,10 @@ async function localizeDossierToLanguage(
     ? await (async () => {
         const [openingInvocation, quranicPropheticAnchor, fiqhHikmah, modernForesightNaseehah] =
           await Promise.all([
-            translateTextToLanguage(enDossier.islamicBayan!.openingInvocation, targetLang, 'en'),
-            translateTextToLanguage(enDossier.islamicBayan!.quranicPropheticAnchor, targetLang, 'en'),
-            translateTextToLanguage(enDossier.islamicBayan!.fiqhHikmah, targetLang, 'en'),
-            translateTextToLanguage(enDossier.islamicBayan!.modernForesightNaseehah, targetLang, 'en'),
+            tr(enDossier.islamicBayan!.openingInvocation),
+            tr(enDossier.islamicBayan!.quranicPropheticAnchor),
+            tr(enDossier.islamicBayan!.fiqhHikmah),
+            tr(enDossier.islamicBayan!.modernForesightNaseehah),
           ]);
         return {
           openingInvocation: openingInvocation || enDossier.islamicBayan!.openingInvocation,
@@ -2774,18 +2776,18 @@ async function localizeDossierToLanguage(
     localizedScience = GOLD_SCIENCE_FORESIGHT_BY_LANG[targetLang];
   } else {
     const [sciHeadline, sciSummary, sciMethodNote] = await Promise.all([
-      translateTextToLanguage(enDossier.scienceForesight.headline, targetLang, 'en'),
-      translateTextToLanguage(enDossier.scienceForesight.summary, targetLang, 'en'),
-      translateTextToLanguage(enDossier.scienceForesight.methodologicalNote, targetLang, 'en'),
+      tr(enDossier.scienceForesight.headline),
+      tr(enDossier.scienceForesight.summary),
+      tr(enDossier.scienceForesight.methodologicalNote),
     ]);
     const localizedPillars = await runWithConcurrency(
       enDossier.scienceForesight.empiricalPillars,
       3,
       async p => {
         const [domain, finding, oneStepAheadNote] = await Promise.all([
-          translateTextToLanguage(p.domain, targetLang, 'en'),
-          translateTextToLanguage(p.finding, targetLang, 'en'),
-          translateTextToLanguage(p.oneStepAheadNote, targetLang, 'en'),
+          tr(p.domain),
+          tr(p.finding),
+          tr(p.oneStepAheadNote),
         ]);
         return { domain, finding, oneStepAheadNote };
       },
@@ -2808,6 +2810,7 @@ async function localizeDossierToLanguage(
   }
 
   const stamped = stampRoundtableChapters(localizedTurns);
+  if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   return withSevenAgentStudioAudio({
     ...enDossier,
     lang: targetLang,
@@ -2992,26 +2995,21 @@ export async function runSevenAgentResearch(
     }
     let localized = afterJob;
     if (dossierNeedsLocalization(afterJob, lang)) {
+      const locAbort = AbortSignal.timeout(STAGE7_LLM_TIMEOUT_MS);
       try {
-        localized = await Promise.race([
-          localizeDossierToLanguage({ ...afterJob, lang: 'en' }, lang),
-          new Promise<never>((_, reject) => {
-            setTimeout(
-              () => reject(new Error('localization_timeout')),
-              STAGE7_LLM_TIMEOUT_MS,
-            );
-          }),
-        ]);
+        localized = await localizeDossierToLanguage({ ...afterJob, lang: 'en' }, lang, locAbort);
       } catch {
+        // Keep English identity — never stamp ta/si onto untranslated prose.
         localized = {
           ...afterJob,
+          lang: 'en',
           pipelineTiming: {
             totalMs: afterJob.pipelineTiming?.totalMs ?? 0,
             stage1Ms: afterJob.pipelineTiming?.stage1Ms ?? 0,
             stage7Ms: afterJob.pipelineTiming?.stage7Ms ?? 0,
             fallbackReason: [
               afterJob.pipelineTiming?.fallbackReason,
-              'Localization timeout — kept native Stage-1/7 dossier text',
+              'Localization timeout — kept English board (not stamped as target language)',
             ]
               .filter(Boolean)
               .join(' · '),
@@ -3023,11 +3021,12 @@ export async function runSevenAgentResearch(
       }
     }
     assertNotCancelled();
+    const stillNeedsTargetScript = dossierNeedsLocalization(localized, lang);
     const live = {
       ...localized,
       id: stableId,
       question: cleanQ,
-      lang,
+      lang: stillNeedsTargetScript ? 'en' : lang,
       status: localized.status,
       reportOrigin: localized.reportOrigin,
       synthesisFailCode: afterJob.synthesisFailCode ?? localized.synthesisFailCode ?? null,
@@ -3042,11 +3041,15 @@ export async function runSevenAgentResearch(
     };
     const liveAudio = withSevenAgentStudioAudio(live);
     assertNotCancelled();
-    // Do not persist sources_only / unavailable stubs as if they were finished verdicts.
-    if (liveAudio.status === 'live_synthesis' || liveAudio.status === 'authored') {
+    // Do not persist sources_only / unavailable stubs or English prose stamped as ta/si.
+    const persistFinished =
+      (liveAudio.status === 'live_synthesis' || liveAudio.status === 'authored')
+      && stage7StudioScriptsSettled(liveAudio)
+      && !dossierNeedsLocalization(liveAudio, lang);
+    if (persistFinished) {
       writeDiskDossier(hash, liveAudio);
+      recordInHistory(liveAudio);
     }
-    recordInHistory(liveAudio);
     notify('ready');
     return liveAudio;
   }

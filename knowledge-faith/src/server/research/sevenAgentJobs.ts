@@ -12,6 +12,7 @@ import {
 } from '../../shared/research/sevenAgentAsync.ts';
 import { scheduleRoundtablePremix } from '../audio/roundtablePremix.ts';
 import {
+  dossierNeedsLocalization,
   isSevenAgentResearchCancelled,
   runSevenAgentResearch,
 } from '../sevenAgentService.ts';
@@ -196,7 +197,8 @@ export function startSevenAgentAsyncJob(input: {
       const allowPremix =
         dossier.roundtableTurns?.length
         && status !== 'sources_only'
-        && status !== 'unavailable';
+        && status !== 'unavailable'
+        && !dossierNeedsLocalization(dossier, input.lang);
       if (allowPremix) {
         scheduleRoundtablePremix({
           turns: dossier.roundtableTurns,
