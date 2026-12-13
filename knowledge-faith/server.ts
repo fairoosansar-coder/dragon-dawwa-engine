@@ -69,8 +69,8 @@ import {
   updateServerWallPost,
 } from './src/server/seekerAuth.ts';
 import {
-  findArchiveSessionForUserDossier,
   getArchiveSession,
+  resolveArchiveSessionForUser,
   listAllArchiveSessions,
   listArchiveSessionsForUser,
   readArchiveAudioBase64,
@@ -1235,10 +1235,19 @@ app.get(
   route(async (req, res) => {
     const seeker = getRequestSeeker(req)!;
     const rawId = String(req.params.id);
-    let session = getArchiveSession(rawId);
+    // Prefer the caller's owner-scoped / owned-legacy session before any bare-id
+    // file — bare dossier ids may still point at another account's leftover or
+    // a stale pre-scope save that lacks the latest masters.
+    let session = resolveArchiveSessionForUser(seeker.id, rawId);
     if (!session) {
-      // Allow reopen by bare dossier id → owner-scoped file.
-      session = findArchiveSessionForUserDossier(seeker.id, rawId);
+      const exact = getArchiveSession(rawId);
+      if (exact && isPlatformAuditor(seeker)) {
+        session = exact;
+      } else if (exact && exact.userId !== seeker.id) {
+        throw new UpstreamError('Archive session belongs to another account.', 403);
+      } else {
+        session = exact;
+      }
     }
     if (!session) throw new UpstreamError('Archive session not found.', 404);
     if (session.userId !== seeker.id && !isPlatformAuditor(seeker)) {

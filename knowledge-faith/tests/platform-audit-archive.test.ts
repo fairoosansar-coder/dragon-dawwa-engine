@@ -22,8 +22,12 @@ import {
   getArchiveSession,
   listAllArchiveSessions,
   ownerScopedArchiveId,
+  resolveArchiveSessionForUser,
   upsertArchiveSession,
 } from '../src/server/research/archiveStore.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { persistRoot } from '../src/server/persist.ts';
 import type { SevenAgentResearchDossier } from '../src/shared/sevenAgentTypes.ts';
 import { deriveArchiveStatus } from '../src/shared/research/archiveSession.ts';
 
@@ -305,6 +309,82 @@ describe('archive store hydration', () => {
     assert.equal(a.userId, 'user-a');
     assert.equal(b.userId, 'user-b');
   });
+
+  it('reopen by bare dossier id prefers owner-scoped session over stale/foreign bare file', () => {
+    const dossier = sampleDossier('Reopen preference');
+    // Simulate a leftover bare-id file owned by another account (pre-scope collision).
+    const sessionsDir = path.join(persistRoot(), 'archive', 'sessions');
+    fs.mkdirSync(sessionsDir, { recursive: true });
+    const foreignBare = {
+      id: dossier.id,
+      question: dossier.question,
+      language: 'en',
+      researchScope: 'islamic',
+      userId: 'foreign-user',
+      userEmail: 'foreign@example.com',
+      createdAt: '2020-01-01T00:00:00.000Z',
+      updatedAt: '2020-01-01T00:00:00.000Z',
+      status: 'partial',
+      dossier,
+      bayanPayload: { script: 'stale foreign', ready: false },
+      podcastPayload: null,
+    };
+    fs.writeFileSync(path.join(sessionsDir, `${dossier.id}.json`), JSON.stringify(foreignBare), 'utf8');
+
+    const saved = upsertArchiveSession({
+      userId: 'owner-user',
+      userEmail: 'owner@example.com',
+      dossier,
+      question: dossier.question,
+      language: 'en',
+      bayanPayload: {
+        script: 'fresh owner bayan',
+        audioBase64: Buffer.from('owner-audio').toString('base64'),
+        ready: true,
+      },
+    });
+    assert.equal(saved.id, ownerScopedArchiveId('owner-user', dossier.id));
+    assert.equal(saved.bayanPayload?.script, 'fresh owner bayan');
+
+    // Bare-id file for foreign user must remain (not ours to delete), but resolve
+    // for the owner must return the scoped session with fresh masters.
+    const resolved = resolveArchiveSessionForUser('owner-user', dossier.id);
+    assert.ok(resolved);
+    assert.equal(resolved!.id, saved.id);
+    assert.equal(resolved!.userId, 'owner-user');
+    assert.equal(resolved!.bayanPayload?.script, 'fresh owner bayan');
+
+    // Owner upserting again after a same-user legacy bare file: migrate + delete legacy.
+    const legacyOwned = {
+      ...foreignBare,
+      userId: 'owner-user',
+      userEmail: 'owner@example.com',
+      bayanPayload: { script: 'stale owned legacy', ready: false },
+    };
+    // Use a fresh dossier so we control both files.
+    const dossier2 = sampleDossier('Legacy migrate');
+    fs.writeFileSync(path.join(sessionsDir, `${dossier2.id}.json`), JSON.stringify({
+      ...legacyOwned,
+      id: dossier2.id,
+      question: dossier2.question,
+      dossier: dossier2,
+    }), 'utf8');
+    const migrated = upsertArchiveSession({
+      userId: 'owner-user',
+      userEmail: 'owner@example.com',
+      dossier: dossier2,
+      question: dossier2.question,
+      language: 'en',
+      bayanPayload: {
+        script: 'migrated masters',
+        audioBase64: Buffer.from('migrated').toString('base64'),
+        ready: true,
+      },
+    });
+    assert.equal(migrated.id, ownerScopedArchiveId('owner-user', dossier2.id));
+    assert.equal(getArchiveSession(dossier2.id), null, 'owned legacy bare file removed after migrate');
+    assert.equal(resolveArchiveSessionForUser('owner-user', dossier2.id)?.bayanPayload?.script, 'migrated masters');
+  });
 });
 
 describe('platform audit HTTP APIs', () => {
@@ -331,6 +411,7 @@ describe('platform audit HTTP APIs', () => {
       getArchiveSession: getSession,
       listAllArchiveSessions: listAll,
       listArchiveSessionsForUser,
+      resolveArchiveSessionForUser: resolveForUser,
       upsertArchiveSession: upsert,
     } = await import('../src/server/research/archiveStore.ts');
 
@@ -372,7 +453,18 @@ describe('platform audit HTTP APIs', () => {
 
     app.get('/api/archive/:id', requireSeekerAuth, route(async (req, res) => {
       const seeker = getRequestSeeker(req)!;
-      const session = getSession(String(req.params.id));
+      const rawId = String(req.params.id);
+      let session = resolveForUser(seeker.id, rawId);
+      if (!session) {
+        const exact = getSession(rawId);
+        if (exact && isAuditor(seeker)) {
+          session = exact;
+        } else if (exact && exact.userId !== seeker.id) {
+          throw new UpstreamError('Archive session belongs to another account.', 403);
+        } else {
+          session = exact;
+        }
+      }
       if (!session) throw new UpstreamError('Archive session not found.', 404);
       if (session.userId !== seeker.id && !isAuditor(seeker)) {
         throw new UpstreamError('Archive session belongs to another account.', 403);

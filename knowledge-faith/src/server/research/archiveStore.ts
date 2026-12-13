@@ -254,30 +254,62 @@ export function findArchiveSessionForUserDossier(
   return null;
 }
 
+/**
+ * Resolve an archive id for a requester: prefer the caller's owner-scoped
+ * session (and owned legacy bare-id) before any other file at that path.
+ * Prevents bare dossier ids from 403ing on another account's leftover file
+ * or serving a stale legacy session when the scoped file has newer masters.
+ */
+export function resolveArchiveSessionForUser(
+  userId: string,
+  rawId: string,
+): ArchiveSession | null {
+  const owned = findArchiveSessionForUserDossier(userId, rawId);
+  if (owned) return owned;
+  const exact = readSessionFile(rawId);
+  if (exact && exact.userId === userId) return exact;
+  return null;
+}
+
+function deleteSessionFile(id: string): void {
+  try {
+    const file = sessionPath(id);
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+  } catch {
+    /* ignore */
+  }
+}
+
 export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession {
   const dossierHint =
     input.dossier && typeof input.dossier === 'object' && typeof input.dossier.id === 'string'
       ? input.dossier.id
       : undefined;
-  const preferredId =
-    input.id
-    || (dossierHint ? ownerScopedArchiveId(input.userId, dossierHint) : undefined)
-    || undefined;
-  const existing = preferredId
-    ? readSessionFile(preferredId)
-    : dossierHint
-      ? findArchiveSessionForUserDossier(input.userId, dossierHint)
-      : null;
-  if (existing && existing.userId !== input.userId) {
-    const err = new Error('Archive session belongs to another account.') as Error & { status?: number };
-    err.status = 403;
-    throw err;
+
+  // Prefer the caller's owned scoped/legacy session over a bare-id file that
+  // may belong to another account or be a stale pre-scope leftover.
+  let existing: ArchiveSession | null = null;
+  if (dossierHint) {
+    existing = findArchiveSessionForUserDossier(input.userId, dossierHint);
+  }
+  if (!existing && input.id) {
+    existing = findArchiveSessionForUserDossier(input.userId, input.id);
+  }
+  if (!existing && input.id) {
+    const byId = readSessionFile(input.id);
+    if (byId && byId.userId === input.userId) {
+      existing = byId;
+    } else if (byId && byId.userId !== input.userId) {
+      // Shared bare dossier leftovers are skipped — we write owner-scoped below.
+      // Only forbid when the client names a foreign session with no dossier remapping.
+      if (!dossierHint) {
+        const err = new Error('Archive session belongs to another account.') as Error & { status?: number };
+        err.status = 403;
+        throw err;
+      }
+    }
   }
 
-  const id =
-    existing?.id
-    || preferredId
-    || (dossierHint ? ownerScopedArchiveId(input.userId, dossierHint) : newSessionId());
   const language = toLang(input.language ?? existing?.language ?? input.dossier?.lang ?? 'en');
   const dossier = (input.dossier ?? existing?.dossier) as SevenAgentResearchDossier | undefined;
   if (!dossier || typeof dossier !== 'object') {
@@ -291,6 +323,15 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
     err.status = 400;
     throw err;
   }
+
+  const dossierId = typeof dossier.id === 'string' && dossier.id ? dossier.id : dossierHint;
+  // Always write owner-scoped when we know the dossier id — never keep growing
+  // the bare-id collision surface.
+  const id =
+    (dossierId ? ownerScopedArchiveId(input.userId, dossierId) : undefined)
+    || (existing?.id && existing.userId === input.userId ? existing.id : undefined)
+    || (input.id ? safeId(input.id) : undefined)
+    || newSessionId();
 
   const bayanIn =
     input.bayanPayload !== undefined
@@ -322,7 +363,25 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
     bayanPayload,
     podcastPayload,
   };
-  return writeSessionFile(session);
+  const written = writeSessionFile(session);
+
+  // Drop the caller's stale bare-id leftover so reopen-by-dossier-id cannot
+  // serve an older masters payload ahead of this scoped session.
+  if (dossierId) {
+    const legacyId = safeId(dossierId);
+    if (legacyId !== id) {
+      const legacy = readSessionFile(legacyId);
+      if (legacy && legacy.userId === input.userId) {
+        deleteSessionFile(legacyId);
+      }
+    }
+  }
+  if (existing?.id && existing.id !== id && existing.userId === input.userId) {
+    // Migrated from a prior id (e.g. bare) onto scoped — remove the old file.
+    deleteSessionFile(existing.id);
+  }
+
+  return written;
 }
 
 export function getArchiveSession(id: string): ArchiveSession | null {
