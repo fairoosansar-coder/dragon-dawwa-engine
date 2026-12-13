@@ -2999,17 +2999,18 @@ export async function runSevenAgentResearch(
       try {
         localized = await localizeDossierToLanguage({ ...afterJob, lang: 'en' }, lang, locAbort);
       } catch {
-        // Keep English identity — never stamp ta/si onto untranslated prose.
+        // Keep session lang so ResearchDesk accepts the ready poll (dossier.lang
+        // must match). Skip cache/premix below — body is still English.
         localized = {
           ...afterJob,
-          lang: 'en',
+          lang,
           pipelineTiming: {
             totalMs: afterJob.pipelineTiming?.totalMs ?? 0,
             stage1Ms: afterJob.pipelineTiming?.stage1Ms ?? 0,
             stage7Ms: afterJob.pipelineTiming?.stage7Ms ?? 0,
             fallbackReason: [
               afterJob.pipelineTiming?.fallbackReason,
-              'Localization timeout — kept English board (not stamped as target language)',
+              'Localization timeout — English body kept; session lang unchanged for desk',
             ]
               .filter(Boolean)
               .join(' · '),
@@ -3021,12 +3022,11 @@ export async function runSevenAgentResearch(
       }
     }
     assertNotCancelled();
-    const stillNeedsTargetScript = dossierNeedsLocalization(localized, lang);
     const live = {
       ...localized,
       id: stableId,
       question: cleanQ,
-      lang: stillNeedsTargetScript ? 'en' : lang,
+      lang,
       status: localized.status,
       reportOrigin: localized.reportOrigin,
       synthesisFailCode: afterJob.synthesisFailCode ?? localized.synthesisFailCode ?? null,

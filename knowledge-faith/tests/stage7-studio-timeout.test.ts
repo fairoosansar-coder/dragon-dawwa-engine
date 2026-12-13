@@ -124,10 +124,10 @@ describe('Stage 7 hang-at-96% surgical fixes', () => {
 
   it('does not stamp English prose as ta/si after a localization timeout', () => {
     assert.match(service, /AbortSignal\.timeout\(STAGE7_LLM_TIMEOUT_MS\)/);
-    assert.match(service, /kept English board \(not stamped as target language\)/);
-    assert.match(service, /stillNeedsTargetScript \? 'en' : lang/);
+    assert.match(service, /session lang unchanged for desk/);
     assert.match(service, /!dossierNeedsLocalization\(liveAudio, lang\)/);
     assert.match(jobs, /!dossierNeedsLocalization\(dossier, input\.lang\)/);
+    assert.match(desk, /dossier\.lang !== researchLang/);
     const native = read('src/server/nativeRoundtable.ts');
     assert.match(native, /composeNativeRoundtableTurns\(\s*turns[\s\S]*signal\?: AbortSignal/);
   });
