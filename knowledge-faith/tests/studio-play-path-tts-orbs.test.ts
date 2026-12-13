@@ -31,6 +31,7 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /isCurrentMaster/);
     assert.match(pack, /loadedmetadata/); // seek after metadata
     assert.match(pack, /scriptDigest === bayanScriptDigest/); // warm cache digest guard
+    assert.match(pack, /bayanScriptDigestRef\.current/); // async completion uses live digest
     assert.match(pack, /activeCardRef\.current !== card/); // chapter seek card guard
     assert.match(pack, /offset == null/); // miss → fall through to LBL
     assert.match(pack, /fetchBayanMix/);

@@ -220,6 +220,11 @@ export function UnifiedStudioPack({
       ),
     [roundtableTurns],
   );
+  /** Live digests for async fetch completion — closed-over memo values stay stale. */
+  const bayanScriptDigestRef = useRef(bayanScriptDigest);
+  bayanScriptDigestRef.current = bayanScriptDigest;
+  const roundtableScriptDigestRef = useRef(roundtableScriptDigest);
+  roundtableScriptDigestRef.current = roundtableScriptDigest;
 
   const packSessionPrefix = `studio-pack:${dossier.id || 'episode'}:`;
   const bayanSessionId = `${packSessionPrefix}bayan`;
@@ -757,6 +762,9 @@ export function UnifiedStudioPack({
         const mix = json.mix;
         if (!mix?.ok || !mix.audioBase64) return;
         if (gen !== prefetchGenRef.current) return;
+        const digestAtStart = roundtableScriptDigest;
+        // Script may have edited while the mix was in flight.
+        if (digestAtStart !== roundtableScriptDigestRef.current) return;
         roundtablePremixRef.current = {
           audioBase64: mix.audioBase64,
           mimeType: mix.mimeType || 'audio/mpeg',
@@ -767,7 +775,7 @@ export function UnifiedStudioPack({
           cueMarkers: Array.isArray(mix.cueMarkers) ? mix.cueMarkers : [],
           detail: mix.detail || null,
           lang,
-          scriptDigest: roundtableScriptDigest,
+          scriptDigest: digestAtStart,
         };
       } catch {
         /* soft prefetch — Play path still requests on demand */
@@ -882,8 +890,12 @@ export function UnifiedStudioPack({
       lang: requestLang,
       scriptDigest: requestDigest,
     };
-    // Drop late responses after language / dossier / script reset.
-    if (signal?.aborted || requestLang !== lang || requestDigest !== bayanScriptDigest) {
+    // Drop late responses after language / dossier / script reset (live ref, not closed-over).
+    if (
+      signal?.aborted
+      || requestLang !== lang
+      || requestDigest !== bayanScriptDigestRef.current
+    ) {
       return payload;
     }
     bayanMixRef.current = payload;
@@ -1002,7 +1014,7 @@ export function UnifiedStudioPack({
     if (
       signal?.aborted
       || requestLang !== lang
-      || requestDigest !== roundtableScriptDigest
+      || requestDigest !== roundtableScriptDigestRef.current
     ) {
       return payload;
     }
@@ -1537,6 +1549,8 @@ export function UnifiedStudioPack({
         try {
           const payload = await fetchBayanMix(abort.signal);
           if (gen !== requestGenRef.current || abort.signal.aborted) return;
+          // Stale mix for a superseded script — do not warm-bind or hand off.
+          if (payload.scriptDigest !== bayanScriptDigestRef.current) return;
           persistMasterPayload('bayan', payload);
           if (
             audioOwnerRef.current === 'lbl'
@@ -1654,6 +1668,7 @@ export function UnifiedStudioPack({
         try {
           const payload = await fetchRoundtableMix(abort.signal);
           if (gen !== requestGenRef.current || abort.signal.aborted) return;
+          if (payload.scriptDigest !== roundtableScriptDigestRef.current) return;
           persistMasterPayload('roundtable', payload);
           if (
             audioOwnerRef.current === 'lbl'
