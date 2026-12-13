@@ -171,6 +171,12 @@ describe('per-agent full report + Bayan narration helpers', () => {
     const frame = readFileSync(`${root}/src/components/shell/Frame.tsx`, 'utf8');
     assert.match(frame, /t\.unifiedResearchDesk/);
     assert.match(frame, /Boolean\(onResearchDesk\)/);
+    // Mobile: Platform Audit lives in the research-desk dock beside Saved Archive
+    // (header chips stay sm+ so the account pill remains reachable).
+    assert.match(frame, /data-testid="platform-audit-btn"/);
+    assert.match(frame, /data-testid="platform-audit-dock-btn"/);
+    assert.match(frame, /data-testid="research-desk-dock-saved-archive"/);
+    assert.match(frame, /justify-start[\s\S]{0,80}overflow-x-auto/);
   });
 
   it('keeps isnad inline so question splitting cannot fork Research Again', () => {

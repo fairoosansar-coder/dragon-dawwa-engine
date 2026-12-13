@@ -132,6 +132,16 @@ describe('platform auditor allowlist', () => {
       } as never),
       false,
     );
+    // Legacy Google sessions that still carry googleSub still qualify.
+    assert.equal(
+      isPlatformAuditor({
+        email: 'ferozansarlk@gmail.com',
+        authProvider: 'password',
+        googleSub: 'google-sub-1',
+        verified: true,
+      } as never),
+      true,
+    );
     assert.equal(isPlatformAuditor({ email: 'other@example.com', authProvider: 'google', verified: true } as never), false);
   });
 

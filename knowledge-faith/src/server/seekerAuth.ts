@@ -679,11 +679,15 @@ export function platformAuditorEmails(): Set<string> {
  * Platform auditor = allowlisted email + Google-verified identity.
  * Password self-registration of an allowlisted address alone is not enough
  * (registerSeekerAccount does not prove email ownership).
+ * Accept googleSub / legacy provider=google so older Google sessions still gate in.
  */
 export function isPlatformAuditor(seeker: SeekerProfile | null | undefined): boolean {
   if (!seeker?.email) return false;
   if (!platformAuditorEmails().has(seeker.email.trim().toLowerCase())) return false;
-  if (seeker.authProvider !== 'google') return false;
+  const googleIdentity =
+    seeker.authProvider === 'google'
+    || Boolean(seeker.googleSub && String(seeker.googleSub).trim());
+  if (!googleIdentity) return false;
   if (seeker.verified !== true) return false;
   return true;
 }
