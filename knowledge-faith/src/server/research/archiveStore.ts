@@ -109,17 +109,52 @@ function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudio
   };
 }
 
+function studioAudioKey(sessionId: string, kind: 'bayan' | 'podcast'): string {
+  return `archive/${safeId(sessionId)}-${kind}.mp3.b64`;
+}
+
+/** Copy disk master from a prior session id when migrating onto owner-scoped ids. */
+function migrateStudioAudioFile(
+  fromId: string,
+  toId: string,
+  kind: 'bayan' | 'podcast',
+): boolean {
+  if (!fromId || !toId || fromId === toId) return false;
+  ensureDirs();
+  const src = audioPath(fromId, kind);
+  const dest = audioPath(toId, kind);
+  if (!fs.existsSync(src)) return false;
+  if (!fs.existsSync(dest)) {
+    try {
+      fs.copyFileSync(src, dest);
+    } catch {
+      return false;
+    }
+  }
+  return fs.existsSync(dest);
+}
+
+function deleteStudioAudioFile(sessionId: string, kind: 'bayan' | 'podcast'): void {
+  try {
+    const file = audioPath(sessionId, kind);
+    if (fs.existsSync(file)) fs.unlinkSync(file);
+  } catch {
+    /* ignore */
+  }
+}
+
 function writeStudioAudio(
   sessionId: string,
   kind: 'bayan' | 'podcast',
   payload: ArchiveStudioPayload | null | undefined,
+  previousSessionIds: string[] = [],
 ): ArchiveStudioPayload | null {
   if (!payload) return null;
   ensureDirs();
   let next = { ...payload };
   const canonicalUrl = `/api/archive/${encodeURIComponent(sessionId)}/audio/${kind}`;
+  const key = studioAudioKey(sessionId, kind);
   if (payload.audioBase64 && payload.audioBase64.length > 0) {
-    const key = `archive/${safeId(sessionId)}-${kind}.mp3.b64`;
     try {
       fs.writeFileSync(audioPath(sessionId, kind), payload.audioBase64, 'utf8');
       next = {
@@ -159,17 +194,36 @@ function writeStudioAudio(
     }
   }
 
+  // Id migration (bare → owner-scoped): copy prior disk masters before we rewrite URLs.
+  for (const priorId of previousSessionIds) {
+    if (migrateStudioAudioFile(priorId, sessionId, kind)) break;
+  }
+
+  const destExists = fs.existsSync(audioPath(sessionId, kind));
+  if (destExists) {
+    return {
+      ...next,
+      mp3Key: key,
+      audioUrl: canonicalUrl,
+      bayanAudioUrl: kind === 'bayan' ? canonicalUrl : undefined,
+      podcastAudioUrl: kind === 'podcast' ? canonicalUrl : undefined,
+      ready: true,
+      mimeType: next.mimeType || 'audio/mpeg',
+      audioBase64: undefined,
+    };
+  }
+
   const safeUrl =
     sanitizeArchiveAudioUrl(next.audioUrl, sessionId, kind)
     || sanitizeArchiveAudioUrl(kind === 'bayan' ? next.bayanAudioUrl : next.podcastAudioUrl, sessionId, kind);
-  const hasKey = Boolean(next.mp3Key);
-  if (hasKey || safeUrl) {
+  if (safeUrl) {
     next = {
       ...next,
-      audioUrl: safeUrl || (hasKey ? canonicalUrl : null),
-      bayanAudioUrl: kind === 'bayan' ? safeUrl || (hasKey ? canonicalUrl : null) : undefined,
-      podcastAudioUrl: kind === 'podcast' ? safeUrl || (hasKey ? canonicalUrl : null) : undefined,
-      ready: Boolean(hasKey || safeUrl),
+      mp3Key: next.mp3Key || null,
+      audioUrl: safeUrl,
+      bayanAudioUrl: kind === 'bayan' ? safeUrl : undefined,
+      podcastAudioUrl: kind === 'podcast' ? safeUrl : undefined,
+      ready: true,
       audioBase64: undefined,
     };
   } else {
@@ -178,6 +232,7 @@ function writeStudioAudio(
       audioUrl: null,
       bayanAudioUrl: kind === 'bayan' ? null : undefined,
       podcastAudioUrl: kind === 'podcast' ? null : undefined,
+      mp3Key: null,
       ready: false,
       audioBase64: undefined,
     };
@@ -333,6 +388,20 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
     || (input.id ? safeId(input.id) : undefined)
     || newSessionId();
 
+  const previousSessionIds: string[] = [];
+  if (existing?.id && existing.id !== id && existing.userId === input.userId) {
+    previousSessionIds.push(existing.id);
+  }
+  if (dossierId) {
+    const legacyId = safeId(dossierId);
+    if (legacyId !== id && !previousSessionIds.includes(legacyId)) {
+      const legacy = readSessionFile(legacyId);
+      if (legacy && legacy.userId === input.userId) {
+        previousSessionIds.push(legacyId);
+      }
+    }
+  }
+
   const bayanIn =
     input.bayanPayload !== undefined
       ? asStudioPayload(input.bayanPayload, 'bayan')
@@ -342,8 +411,8 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
       ? asStudioPayload(input.podcastPayload, 'podcast')
       : existing?.podcastPayload ?? null;
 
-  const bayanPayload = writeStudioAudio(id, 'bayan', bayanIn);
-  const podcastPayload = writeStudioAudio(id, 'podcast', podcastIn);
+  const bayanPayload = writeStudioAudio(id, 'bayan', bayanIn, previousSessionIds);
+  const podcastPayload = writeStudioAudio(id, 'podcast', podcastIn, previousSessionIds);
   const now = new Date().toISOString();
   const status =
     input.status
@@ -365,20 +434,12 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
   };
   const written = writeSessionFile(session);
 
-  // Drop the caller's stale bare-id leftover so reopen-by-dossier-id cannot
-  // serve an older masters payload ahead of this scoped session.
-  if (dossierId) {
-    const legacyId = safeId(dossierId);
-    if (legacyId !== id) {
-      const legacy = readSessionFile(legacyId);
-      if (legacy && legacy.userId === input.userId) {
-        deleteSessionFile(legacyId);
-      }
-    }
-  }
-  if (existing?.id && existing.id !== id && existing.userId === input.userId) {
-    // Migrated from a prior id (e.g. bare) onto scoped — remove the old file.
-    deleteSessionFile(existing.id);
+  // Drop the caller's stale bare-id leftover (JSON + audio) so reopen-by-dossier-id
+  // cannot serve an older masters payload ahead of this scoped session.
+  for (const priorId of previousSessionIds) {
+    deleteSessionFile(priorId);
+    deleteStudioAudioFile(priorId, 'bayan');
+    deleteStudioAudioFile(priorId, 'podcast');
   }
 
   return written;

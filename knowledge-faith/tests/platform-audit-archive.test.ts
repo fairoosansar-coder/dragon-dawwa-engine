@@ -22,6 +22,7 @@ import {
   getArchiveSession,
   listAllArchiveSessions,
   ownerScopedArchiveId,
+  readArchiveAudioBase64,
   resolveArchiveSessionForUser,
   upsertArchiveSession,
 } from '../src/server/research/archiveStore.ts';
@@ -384,6 +385,67 @@ describe('archive store hydration', () => {
     assert.equal(migrated.id, ownerScopedArchiveId('owner-user', dossier2.id));
     assert.equal(getArchiveSession(dossier2.id), null, 'owned legacy bare file removed after migrate');
     assert.equal(resolveArchiveSessionForUser('owner-user', dossier2.id)?.bayanPayload?.script, 'migrated masters');
+  });
+
+  it('migrating bare → scoped copies disk masters so Play/Download keep working', () => {
+    const dossier = sampleDossier('Audio migrate');
+    const audioBytes = Buffer.from('legacy-master-bytes').toString('base64');
+    // First save under bare id (simulate pre-scope artifact on disk).
+    const sessionsDir = path.join(persistRoot(), 'archive', 'sessions');
+    const audioDir = path.join(persistRoot(), 'archive', 'audio');
+    fs.mkdirSync(sessionsDir, { recursive: true });
+    fs.mkdirSync(audioDir, { recursive: true });
+    const bareId = dossier.id;
+    fs.writeFileSync(
+      path.join(audioDir, `${bareId}-bayan.mp3.b64`),
+      audioBytes,
+      'utf8',
+    );
+    fs.writeFileSync(
+      path.join(sessionsDir, `${bareId}.json`),
+      JSON.stringify({
+        id: bareId,
+        question: dossier.question,
+        language: 'en',
+        researchScope: 'islamic',
+        userId: 'migrate-user',
+        userEmail: 'migrate@example.com',
+        createdAt: '2020-01-01T00:00:00.000Z',
+        updatedAt: '2020-01-01T00:00:00.000Z',
+        status: 'complete',
+        dossier,
+        bayanPayload: {
+          script: 'legacy bayan',
+          mp3Key: `archive/${bareId}-bayan.mp3.b64`,
+          audioUrl: `/api/archive/${encodeURIComponent(bareId)}/audio/bayan`,
+          ready: true,
+          // base64 already stripped from JSON — only disk holds the master.
+        },
+        podcastPayload: null,
+      }),
+      'utf8',
+    );
+
+    // Re-save without new audioBase64 — must migrate the disk file onto scoped id.
+    const migrated = upsertArchiveSession({
+      userId: 'migrate-user',
+      userEmail: 'migrate@example.com',
+      dossier,
+      question: dossier.question,
+      language: 'en',
+    });
+    const scopedId = ownerScopedArchiveId('migrate-user', dossier.id);
+    assert.equal(migrated.id, scopedId);
+    assert.equal(migrated.bayanPayload?.ready, true);
+    assert.equal(
+      migrated.bayanPayload?.audioUrl,
+      `/api/archive/${encodeURIComponent(scopedId)}/audio/bayan`,
+    );
+    assert.equal(getArchiveSession(bareId), null);
+    assert.equal(fs.existsSync(path.join(audioDir, `${bareId}-bayan.mp3.b64`)), false);
+    const audio = readArchiveAudioBase64(scopedId, 'bayan');
+    assert.ok(audio);
+    assert.equal(audio!.audioBase64, audioBytes);
   });
 });
 
