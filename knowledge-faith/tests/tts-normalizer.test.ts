@@ -69,7 +69,7 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
   it('keeps ar-XA Wavenet-B / Standard-B reverent settings', () => {
     assert.equal(ARABIC_TTS_VOICE.primary, 'ar-XA-Wavenet-B');
     assert.equal(ARABIC_TTS_VOICE.fallback, 'ar-XA-Standard-B');
-    assert.equal(ARABIC_TTS_VOICE.speakingRate, 0.87);
+    assert.equal(ARABIC_TTS_VOICE.speakingRate, 0.86);
     assert.equal(ARABIC_TTS_VOICE.pitch, -2.0);
     assert.equal(BAYAN_ELEVENLABS_TIMEOUT_MS, 0);
   });

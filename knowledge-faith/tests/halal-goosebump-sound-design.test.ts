@@ -18,6 +18,9 @@ import {
   isArabicBayanSegmentId,
   mergeReverenceWindows,
   proceduralHalalStemWavBase64,
+  publicHalalStemPath,
+  HALAL_DRONE_D2_HZ,
+  HALAL_DUFF_BPM_SLOW,
 } from '../src/server/audio/halalSoundDesign.ts';
 import { mixComparativeEpisode } from '../src/server/audio/comparativeEpisodeMix.ts';
 import { pcmToWav } from '../src/server/wav.ts';
@@ -66,6 +69,20 @@ describe('halal goosebump sound design', () => {
     assert.equal(/\bsynth\b/i.test(residue), false);
     assert.equal(/\bpiano\b/i.test(residue), false);
     assert.match(cleaned, /halal|vocal|duff/i);
+  });
+
+  it('exposes public/audio/stems seed path and louder D2/A2 procedural floor', () => {
+    assert.equal(HALAL_DRONE_D2_HZ > 70, true);
+    assert.equal(HALAL_DUFF_BPM_SLOW, 58);
+    const pad = HALAL_STEM_SPECS.find(s => s.id === 'bayan_vocal_pad_loop')!;
+    const wav = Buffer.from(proceduralHalalStemWavBase64(pad), 'base64');
+    let peak = 0;
+    for (let i = 44; i < wav.length; i += 2) {
+      peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
+    }
+    assert.ok(peak > 4000, `procedural bed peak ${peak} should be audible`);
+    const pub = publicHalalStemPath('bayan_vocal_pad_loop');
+    assert.ok(pub, 'public/audio/stems bayan_vocal_pad_loop.wav should exist');
   });
 
   it('seamless loop stems skip baked edge fades', () => {

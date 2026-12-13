@@ -15,13 +15,14 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
   const audio = read('src/lib/audio.ts');
   const bayanAudio = read('src/shared/research/bayanAudio.ts');
 
-  it('plays Card A Bayan via shared ElevenLabs line-by-line (same as 7-agent Listen)', () => {
+  it('plays Card A Bayan via mastered mix with LBL fallback (same cast voices)', () => {
     assert.match(pack, /startBayanLineByLine/);
     assert.match(pack, /prepBayanElevenV3Speech/);
     assert.match(pack, /Shaykh Yusuf al-Azhari/);
     assert.match(pack, /studio-pack:\$\{dossier\.id/);
     assert.match(pack, /claimLblOwnership/);
-    assert.match(pack, /softPrefetchBayanMix/); // Download master only
+    assert.match(pack, /startMasterFromPayload/); // Live + Download share master
+    assert.match(pack, /fetchBayanMix/);
     assert.match(pack, /fetchBayanMix/);
     assert.match(pack, /cancelPendingMixPlayback/);
     assert.match(pack, /stopOwnedLblIfNeeded/);
@@ -34,9 +35,10 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(bayanAudio, /prepBayanElevenV3Speech/);
   });
 
-  it('plays Card B podcast via shared multi-speaker ElevenLabs line-by-line', () => {
+  it('plays Card B podcast via mastered mix with LBL fallback', () => {
     assert.match(pack, /startRoundtableLineByLine/);
-    assert.match(pack, /fetchRoundtableMix/); // Download / soft-prefetch master
+    assert.match(pack, /startMasterFromPayload/);
+    assert.match(pack, /fetchRoundtableMix/); // Live + Download share master
     assert.match(pack, /softRequestRoundtableMix/);
     assert.match(pack, /roundtable-studio-play-btn/);
     assert.match(pack, /play-path-podcast-btn/);

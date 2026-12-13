@@ -1,7 +1,7 @@
 /**
  * Meditative Bayan master mix (halal goosebump):
- * bayan_intro_swell (3s) · bayan_vocal_pad_loop bed (−20.5 dB) · Qur’an/Hadith reverence duck
- * to −48 dB 400ms before ar-XA (+ masjid aura) · bed back 500ms after · climax +4.5 dB pad
+ * bayan_intro_swell (3s) · bayan_vocal_pad_loop bed (−19 dB) · Qur’an/Hadith reverence duck
+ * to −48 dB 400ms before ar-XA (+ masjid aecho + aura) · bed back 500ms after · climax +4.5 dB pad
  * in last 15% with bayan_climax_choir_swell + 2.5s fade-out · −16 LUFS soft loudnorm (#163).
  */
 
@@ -35,12 +35,14 @@ import {
 import {
   MIX_SAMPLE_RATE as SAMPLE_RATE,
   type MixFailCode,
+  applyMasjidAecho,
   copyWavIfValid,
   ffmpegAvailable,
   runFfmpeg,
   runFfprobeDurationSeconds,
   writeSilenceWavNode,
 } from './ffmpegTools.ts';
+import { PROSODY_BEAT_PRESETS } from './prosodyDirector.ts';
 
 export interface BayanMixClip {
   segmentId: string;
@@ -78,13 +80,16 @@ export interface BayanMixReport {
 }
 
 const LOUDNESS_TARGET = -16;
-const BED_DB = -20.5;
+/** Narration bed under speech — aligned with Card B (−19 dB); +4.5 dB on climax pad. */
+const BED_DB = -19;
 const HEADING_CHIME_DB = -15;
 const MOVEMENT_CHIME_DB = -15;
 const INTRO_SEC = 3;
 const HEADING_BREATH_SEC = 0.6;
 const MOVEMENT_GAP_CHIME_SEC = 1.2;
 const OUTRO_FADE_SEC = 2.5;
+const TARTEEL_PRE_SEC = PROSODY_BEAT_PRESETS.quran_tarteel.preSilenceMs / 1000;
+const TARTEEL_POST_SEC = PROSODY_BEAT_PRESETS.quran_tarteel.postSilenceMs / 1000;
 
 function dbToLinear(db: number): number {
   return Math.pow(10, db / 20);
@@ -365,13 +370,29 @@ export async function mixMeditativeBayanEpisode(input: {
       if (!(await toPcmWav(raw, wav, input.signal))) continue;
       const norm = path.join(work, `speech-norm-${i}.wav`);
       const loud = await softNormalize(wav, norm, LOUDNESS_TARGET, input.signal);
-      const speechClip = loud.ok ? norm : wav;
-      const dur = await runFfprobeDurationSeconds(speechClip, input.signal);
-      if (!(dur > 0.1)) continue;
-
+      let speechClip = loud.ok ? norm : wav;
       const clipKind: 'arabic' | 'vernacular' =
         clip.kind
         || (isArabicBayanSegmentId(seg.id) || containsArabicScript(seg.text) ? 'arabic' : 'vernacular');
+
+      // Masjid aecho on Arabic ar-XA speech before timeline concat.
+      if (clipKind === 'arabic') {
+        const wet = path.join(work, `speech-aecho-${i}.wav`);
+        if (await applyMasjidAecho(speechClip, wet, input.signal)) {
+          speechClip = wet;
+        }
+        // Tarteel reverence pads (450ms pre / 650ms post).
+        if (TARTEEL_PRE_SEC > 0.05) {
+          const pre = path.join(work, `tarteel-pre-${i}.wav`);
+          await writeSilenceWav(pre, TARTEEL_PRE_SEC, input.signal);
+          timelineParts.push(pre);
+          cursor += TARTEEL_PRE_SEC;
+        }
+      }
+
+      const dur = await runFfprobeDurationSeconds(speechClip, input.signal);
+      if (!(dur > 0.1)) continue;
+
       speechTimings.push({
         segmentId: seg.id,
         role: seg.role,
@@ -382,6 +403,13 @@ export async function mixMeditativeBayanEpisode(input: {
       });
       timelineParts.push(speechClip);
       cursor += dur;
+
+      if (clipKind === 'arabic' && TARTEEL_POST_SEC > 0.05) {
+        const post = path.join(work, `tarteel-post-${i}.wav`);
+        await writeSilenceWav(post, TARTEEL_POST_SEC, input.signal);
+        timelineParts.push(post);
+        cursor += TARTEEL_POST_SEC;
+      }
 
       if (seg.role === 'presenter' && headingChime) {
         const breath = path.join(work, `breath-${i}.wav`);
@@ -668,9 +696,10 @@ export async function mixMeditativeBayanEpisode(input: {
     ], input.signal);
 
     if (mix.code !== 0 || !existsSync(mastered)) {
+      // Fail closed when beds/aura were expected — do not ship speech-only as a goosebump success.
       const wav = readFileSync(speechForMix);
       return {
-        ok: true,
+        ok: false,
         engine: 'ffmpeg',
         mimeType: 'audio/wav',
         audioBase64: wav.toString('base64'),
@@ -680,7 +709,8 @@ export async function mixMeditativeBayanEpisode(input: {
         speechTimings,
         cuesUsed,
         cueMarkers,
-        detail: `Master encode skipped; returned ${loudness.filter}-normalized speech. ${mix.stderr.slice(0, 160)}`,
+        failCode: 'MASTER_ENCODE_FAILED',
+        detail: `Master encode failed [MASTER_ENCODE_FAILED]; speech-only returned for debug. ${mix.stderr.slice(0, 160)}`,
       };
     }
 

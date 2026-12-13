@@ -1,7 +1,9 @@
 /**
  * Prosodic Performance Director — sanitize excess bracket tags, inject ≤1–2
  * micro-cues per TTS batch at sentence boundaries, and apply beat presets
- * (hook_hype, firm_challenge, warm_wit, thoughtful_reflection, quran_tarteel).
+ * (hook_hype, firm_challenge, warm_wit, deep_empathy, thoughtful_reflection,
+ * closing_dua, quran_tarteel). Hard-caps `[clears throat]` to ≤1 in the first
+ * 10s of an episode arc and 0 thereafter.
  */
 
 import {
@@ -18,7 +20,9 @@ export type ProsodyBeatId =
   | 'hook_hype'
   | 'firm_challenge'
   | 'warm_wit'
+  | 'deep_empathy'
   | 'thoughtful_reflection'
+  | 'closing_dua'
   | 'quran_tarteel';
 
 export interface ProsodyBeatPreset {
@@ -43,7 +47,8 @@ export interface ProsodyBeatPreset {
 export const PROSODY_BEAT_PRESETS: Record<ProsodyBeatId, ProsodyBeatPreset> = {
   hook_hype: {
     id: 'hook_hype',
-    microCues: ['[thoughtful]', '[clears throat]'],
+    // No [clears throat] here — hard-capped separately (≤1 in first 10s).
+    microCues: ['[thoughtful]', '[earnestly]'],
     voiceSettings: { stability: 0.52, style: 0.4, speed: 1 },
     preSilenceMs: 0,
     postSilenceMs: 0,
@@ -65,6 +70,14 @@ export const PROSODY_BEAT_PRESETS: Record<ProsodyBeatId, ProsodyBeatPreset> = {
     postSilenceMs: 0,
     forbidEmotionTags: false,
   },
+  deep_empathy: {
+    id: 'deep_empathy',
+    microCues: ['[softly]', '[warmly]'],
+    voiceSettings: { stability: 0.6, style: 0.32, speed: 0.95 },
+    preSilenceMs: 0,
+    postSilenceMs: 0,
+    forbidEmotionTags: false,
+  },
   thoughtful_reflection: {
     id: 'thoughtful_reflection',
     microCues: ['[thoughtful]', '[softly]'],
@@ -73,12 +86,20 @@ export const PROSODY_BEAT_PRESETS: Record<ProsodyBeatId, ProsodyBeatPreset> = {
     postSilenceMs: 0,
     forbidEmotionTags: false,
   },
+  closing_dua: {
+    id: 'closing_dua',
+    microCues: ['[reverent]', '[softly]'],
+    voiceSettings: { stability: 0.68, style: 0.22, speed: 0.9 },
+    preSilenceMs: 120,
+    postSilenceMs: 280,
+    forbidEmotionTags: false,
+  },
   quran_tarteel: {
     id: 'quran_tarteel',
     microCues: [],
     voiceSettings: {
       // Dedicated Arabic / tarteel seat — slower, stable, restrained style.
-      speed: 0.87,
+      speed: 0.86,
       stability: 0.65,
       style: 0.25,
     },
@@ -104,6 +125,10 @@ const EMOTION_HUMOR_TAGS = new Set([
 const ALLOWED_TAG_SET = new Set<string>(ELEVEN_AUDIO_DELIVERY_TAGS as readonly string[]);
 
 const BRACKET_TAG_RE = /\[([^\]]+)\]/g;
+const CLEARS_THROAT_RE = /\[\s*clears\s+throat\s*\]/gi;
+
+/** Episode-wall-clock window where a single clears-throat cue is allowed. */
+export const CLEARS_THROAT_WINDOW_SEC = 10;
 
 export function sanitizeProsodyTags(
   raw: string,
@@ -153,13 +178,45 @@ function countDeliveryTags(text: string): number {
 }
 
 /**
+ * Hard-cap `[clears throat]`: ≤1 when episodeElapsedSec ≤ 10, else 0.
+ * Keeps the first occurrence inside the window; strips the rest.
+ */
+export function capClearsThroat(
+  text: string,
+  opts?: { episodeElapsedSec?: number; allowClearsThroat?: boolean },
+): string {
+  const elapsed = opts?.episodeElapsedSec;
+  const allow =
+    opts?.allowClearsThroat === true
+    || (typeof elapsed === 'number' ? elapsed <= CLEARS_THROAT_WINDOW_SEC : false);
+
+  if (!allow) {
+    return text.replace(CLEARS_THROAT_RE, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  let kept = 0;
+  return text
+    .replace(CLEARS_THROAT_RE, () => {
+      kept += 1;
+      return kept === 1 ? '[clears throat]' : ' ';
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
  * Keep ≤1–2 micro-cues per batch. Prefer existing authored tags; otherwise
  * inject beat cues at the first 1–2 sentence boundaries.
  */
 export function applyMicroCuesToBatch(
   batchText: string,
   beat: ProsodyBeatId,
-  opts?: { lang?: string; langKind?: TtsLangKind },
+  opts?: {
+    lang?: string;
+    langKind?: TtsLangKind;
+    episodeElapsedSec?: number;
+    allowClearsThroat?: boolean;
+  },
 ): string {
   const preset = PROSODY_BEAT_PRESETS[beat];
   const langKind = opts?.langKind ?? (opts?.lang === 'ar' ? 'arabic' : 'vernacular');
@@ -174,24 +231,47 @@ export function applyMicroCuesToBatch(
     if (!/\[reverent\]/i.test(text) && /[\u0600-\u06FF]/.test(text)) {
       text = `[reverent] ${text}`.replace(/\s+/g, ' ').trim();
     }
-    // Cap to 1 cue on Arabic.
-    return capTags(text, 1);
+    // Cap to 1 cue on Arabic — never clears throat on tarteel.
+    return capTags(capClearsThroat(text, { allowClearsThroat: false }), 1);
   }
+
+  text = capClearsThroat(text, {
+    episodeElapsedSec: opts?.episodeElapsedSec,
+    allowClearsThroat: opts?.allowClearsThroat,
+  });
 
   const existing = countDeliveryTags(text);
   if (existing >= 2) return capTags(text, 2);
   if (existing === 1) return text;
 
-  const cues = preset.microCues.filter(c => {
+  let cues = preset.microCues.filter(c => {
     const label = c.replace(/^\[|\]$/g, '');
     return isElevenAudioDeliveryTag(label);
   });
+
+  // Opening hook only: optionally place a single clears-throat as the first cue
+  // when still inside the first 10s and none is present yet.
+  const allowThroat =
+    opts?.allowClearsThroat === true
+    || (typeof opts?.episodeElapsedSec === 'number'
+      && opts.episodeElapsedSec <= CLEARS_THROAT_WINDOW_SEC);
+  if (
+    beat === 'hook_hype'
+    && allowThroat
+    && !CLEARS_THROAT_RE.test(text)
+  ) {
+    cues = ['[clears throat]', ...cues].slice(0, 2);
+  }
+
   if (!cues.length) return text;
 
   // Split on sentence end; place up to 2 cues at boundaries.
   const parts = text.split(/(?<=[.!?۔؟।])\s+/).filter(Boolean);
   if (parts.length <= 1) {
-    return `${cues[0]} ${text}`.replace(/\s+/g, ' ').trim();
+    return capClearsThroat(`${cues[0]} ${text}`.replace(/\s+/g, ' ').trim(), {
+      episodeElapsedSec: opts?.episodeElapsedSec,
+      allowClearsThroat: opts?.allowClearsThroat ?? allowThroat,
+    });
   }
 
   const out: string[] = [];
@@ -204,7 +284,10 @@ export function applyMicroCuesToBatch(
       out.push(parts[i]!);
     }
   }
-  return capTags(out.join(' ').replace(/\s+/g, ' ').trim(), 2);
+  return capClearsThroat(capTags(out.join(' ').replace(/\s+/g, ' ').trim(), 2), {
+    episodeElapsedSec: opts?.episodeElapsedSec,
+    allowClearsThroat: opts?.allowClearsThroat ?? allowThroat,
+  });
 }
 
 function capTags(text: string, max: number): string {
@@ -229,6 +312,9 @@ export type ProsodyDeliveryRole = BayanVoiceRole | 'host' | 'scholar' | 'narrato
 /**
  * Full director pass for one TTS batch: sanitize → optional beat micro-cues →
  * shared ElevenLabs / Google prep.
+ *
+ * Pass `episodeElapsedSec` (speech timeline offset) so clears-throat can be
+ * hard-capped to the first 10 seconds of the episode.
  */
 export function directProsodyBatch(input: {
   text: string;
@@ -238,6 +324,10 @@ export function directProsodyBatch(input: {
   role?: ProsodyDeliveryRole;
   /** When true, strip tags for Google / Chirp. */
   googlePath?: boolean;
+  /** Wall-clock offset of this batch in the episode (seconds). */
+  episodeElapsedSec?: number;
+  /** Force-allow one clears throat even without elapsed (first hook only). */
+  allowClearsThroat?: boolean;
 }): {
   text: string;
   beat: ProsodyBeatId;
@@ -254,20 +344,25 @@ export function directProsodyBatch(input: {
   let text = applyMicroCuesToBatch(input.text, beat, {
     lang: input.lang,
     langKind,
+    episodeElapsedSec: input.episodeElapsedSec,
+    allowClearsThroat: input.allowClearsThroat,
   });
 
   if (input.googlePath) {
     text = prepSpokenBroadcastProsody(text);
   } else {
     const role: ProsodyDeliveryRole = input.role ?? 'narrator';
-    // Avoid re-injecting a flood of role-default tags — director already capped cues.
-    text = prepElevenLabsDeliverySpeech(text, role);
+    // Director already capped cues — prep must not re-flood clears throat.
+    text = prepElevenLabsDeliverySpeech(text, role, { skipClearsThroatInject: true });
     text = sanitizeProsodyTags(text, {
       lang: input.lang,
       langKind,
       forbidEmotionTags: preset.forbidEmotionTags,
     });
-    text = capTags(text, langKind === 'arabic' ? 1 : 2);
+    text = capClearsThroat(capTags(text, langKind === 'arabic' ? 1 : 2), {
+      episodeElapsedSec: input.episodeElapsedSec,
+      allowClearsThroat: input.allowClearsThroat,
+    });
   }
 
   return { text, beat, preset };
@@ -281,15 +376,41 @@ export function inferRoundtableBeat(input: {
   isHost?: boolean;
   isPushback?: boolean;
   isHook?: boolean;
+  isClosing?: boolean;
+  isEmpathy?: boolean;
+  actId?: string | null;
+  chapter?: string | null;
 }): ProsodyBeatId {
   if (input.isArabic || /[\u0600-\u06FF]{2,}/.test(String(input.text || ''))) {
     return 'quran_tarteel';
   }
-  if (input.isHook) return 'hook_hype';
-  if (input.isPushback || /feroz|host/i.test(String(input.speaker || ''))) {
-    return input.isPushback ? 'firm_challenge' : 'warm_wit';
+  const act = String(input.actId || '').toLowerCase();
+  const chapter = String(input.chapter || '').toLowerCase();
+  const body = String(input.text || '');
+  if (
+    input.isClosing
+    || act === 'closing'
+    || /dua|du'?a|closing|naseehah|sign[- ]?off|ameen|āmīn/i.test(chapter)
+    || /\b(ameen|āmīn|oh allah|ya allah|make dua|closing)\b/i.test(body)
+  ) {
+    return 'closing_dua';
   }
-  if (/yusuf|amina|zainab/i.test(String(input.speaker || ''))) {
+  if (input.isHook) return 'hook_hype';
+  if (input.isPushback || (/feroz|host/i.test(String(input.speaker || '')) && input.isPushback)) {
+    return 'firm_challenge';
+  }
+  if (
+    input.isEmpathy
+    || /amina|zainab|mercy|heart|grief|comfort|empathy|softly/i.test(
+      `${input.speaker || ''} ${body}`,
+    )
+  ) {
+    return 'deep_empathy';
+  }
+  if (/feroz|host/i.test(String(input.speaker || ''))) {
+    return 'warm_wit';
+  }
+  if (/yusuf|layla|imran/i.test(String(input.speaker || ''))) {
     return 'thoughtful_reflection';
   }
   return 'warm_wit';

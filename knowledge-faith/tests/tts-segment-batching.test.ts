@@ -20,7 +20,9 @@ import {
 } from '../src/lib/lineByLineTts.ts';
 import {
   applyMicroCuesToBatch,
+  capClearsThroat,
   directProsodyBatch,
+  inferRoundtableBeat,
   PROSODY_BEAT_PRESETS,
   sanitizeProsodyTags,
 } from '../src/server/audio/prosodyDirector.ts';
@@ -120,7 +122,7 @@ test('computeProportionalEndFractions is monotonic and ends at 1', () => {
 
 test('prosodyDirector quran_tarteel strips emotion tags and caps cues', () => {
   const preset = PROSODY_BEAT_PRESETS.quran_tarteel;
-  assert.equal(preset.voiceSettings.speed, 0.87);
+  assert.equal(preset.voiceSettings.speed, 0.86);
   assert.equal(preset.voiceSettings.stability, 0.65);
   assert.equal(preset.voiceSettings.style, 0.25);
   assert.equal(preset.preSilenceMs, 450);
@@ -290,4 +292,30 @@ test('jumpToMemberLine maps global member index onto containing batch', async ()
   await controller.jumpToMemberLine(5);
   await new Promise(r => setTimeout(r, 15));
   assert.ok(controller.getSnapshot().currentIndex >= 1);
+});
+
+
+test('prosodyDirector hard-caps clears throat after first 10s and maps new beats', () => {
+  const early = directProsodyBatch({
+    text: 'A seeker walks into the paradox of modern noise.',
+    beat: 'hook_hype',
+    lang: 'en',
+    episodeElapsedSec: 0,
+    allowClearsThroat: true,
+  });
+  assert.ok((early.text.match(/\[clears throat\]/gi) || []).length <= 1);
+
+  const late = directProsodyBatch({
+    text: '[clears throat] Later batch still tries to clear the throat again.',
+    beat: 'warm_wit',
+    lang: 'en',
+    episodeElapsedSec: 14,
+  });
+  assert.equal(/\[clears throat\]/i.test(late.text), false);
+
+  assert.equal(capClearsThroat('[clears throat] a [clears throat] b', { episodeElapsedSec: 1 }).match(/clears throat/gi)?.length, 1);
+  assert.equal(inferRoundtableBeat({ text: 'Ameen. Closing dua for the seeker.', isClosing: true }), 'closing_dua');
+  assert.equal(inferRoundtableBeat({ speaker: 'Ustadha Amina', text: 'Soft comfort for a grieving heart.' }), 'deep_empathy');
+  assert.ok(PROSODY_BEAT_PRESETS.deep_empathy);
+  assert.ok(PROSODY_BEAT_PRESETS.closing_dua);
 });

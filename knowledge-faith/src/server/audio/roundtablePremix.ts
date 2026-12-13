@@ -72,7 +72,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / model / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v20-batch4-prosody-silence';
+const PREMIX_CACHE_VERSION = 'rt-premix-v21-master-aecho-beds';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -249,6 +249,7 @@ async function buildClassicRoundtablePremixUncached(input: {
   const cues = buildGuaranteedSevenAgentStudioCues(stamped);
 
   const jobs: ClipJob[] = [];
+  let episodeElapsedSec = 0;
   for (let turnIdx = 0; turnIdx < stamped.length; turnIdx++) {
     const turn = stamped[turnIdx]!;
     const lineId = turn.id || `rt:${turnIdx}`;
@@ -271,6 +272,7 @@ async function buildClassicRoundtablePremixUncached(input: {
           langKind: 'arabic',
           role: 'narrator',
           googlePath: true,
+          episodeElapsedSec,
         });
         const text = String(directed.text || rawAr)
           .replace(/\[[^\]]*\]/g, ' ')
@@ -285,6 +287,9 @@ async function buildClassicRoundtablePremixUncached(input: {
           // quran_tarteel post-silence (650ms) overrides the 500ms after-Qur’an schedule.
           gapAfterMs: directed.preset.postSilenceMs || TURN_GAP_QURAN_TARTEEL_POST_MS,
         });
+        // Approximate wall-clock for clears-throat hard-cap (speech ≈ 14 chars/sec).
+        episodeElapsedSec += Math.max(1.2, text.length / 14)
+          + (directed.preset.preSilenceMs + directed.preset.postSilenceMs) / 1000;
         clipIdx += 1;
         continue;
       }
@@ -313,6 +318,10 @@ async function buildClassicRoundtablePremixUncached(input: {
             speaker: turn.speaker,
             text: batch.text,
             isHost: /feroz|host/i.test(turn.speaker),
+            isHook: turnIdx === 0 && episodeElapsedSec < 10,
+            isClosing: turn.actId === 'closing' || /closing|dua/i.test(String(turn.chapter || '')),
+            actId: turn.actId,
+            chapter: turn.chapter,
           });
           const directed = directProsodyBatch({
             text: batch.text,
@@ -320,6 +329,8 @@ async function buildClassicRoundtablePremixUncached(input: {
             lang,
             langKind: 'vernacular',
             role: /feroz|host/i.test(turn.speaker) ? 'host' : 'scholar',
+            episodeElapsedSec,
+            allowClearsThroat: turnIdx === 0 && episodeElapsedSec <= 10,
           });
           const text = String(directed.text || '').trim();
           // Skip tag-only remnants (Google strips tags → empty abort).
@@ -332,6 +343,7 @@ async function buildClassicRoundtablePremixUncached(input: {
             alreadyDirected: true,
             voiceSettings: directed.preset.voiceSettings,
           });
+          episodeElapsedSec += Math.max(1.5, text.replace(/\[[^\]]*\]/g, '').length / 14);
           clipIdx += 1;
         }
       }

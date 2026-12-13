@@ -106,7 +106,7 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(bayan, /prepBayanElevenV3Speech/);
     assert.match(bayan, /forEleven/);
     assert.match(bayan, /forGoogle/);
-    assert.match(premix, /rt-premix-v20-batch4-prosody-silence/);
+    assert.match(premix, /rt-premix-v21-master-aecho-beds/);
     assert.match(premix, /coalesceSpeechPartsForSynthesis/);
   });
 

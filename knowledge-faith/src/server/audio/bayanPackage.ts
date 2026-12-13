@@ -21,6 +21,10 @@ import {
   synthesizeBayanVoice,
   type BayanTtsProvider,
 } from './bayanVoices.ts';
+import {
+  directProsodyBatch,
+  inferRoundtableBeat,
+} from './prosodyDirector.ts';
 import { mapWithConcurrency, ROUNDTABLE_TTS_CONCURRENCY } from './roundtableVoices.ts';
 import {
   normalizeTextForTts,
@@ -83,7 +87,7 @@ export async function buildMeditativeBayanPackage(input: {
         mimeType: 'audio/mpeg',
         audioBase64: null,
         loudnessTargetLufs: -16,
-        bedDb: -20.5,
+        bedDb: -19,
         headingChimeDb: -15,
         speechTimings: [],
         cuesUsed: [],
@@ -118,7 +122,7 @@ export async function buildMeditativeBayanPackage(input: {
           segmentId,
           role: segment.role,
           movementId: segment.movementId,
-          speakRate: 0.85,
+          speakRate: 0.86,
           text: part.text,
           displayText: segment.displayText || part.text,
           kind: 'arabic',
@@ -164,7 +168,7 @@ export async function buildMeditativeBayanPackage(input: {
         mimeType: 'audio/mpeg',
         audioBase64: null,
         loudnessTargetLufs: -16,
-        bedDb: -20.5,
+        bedDb: -19,
         headingChimeDb: -15,
         speechTimings: [],
         cuesUsed: [],
@@ -201,8 +205,20 @@ export async function buildMeditativeBayanPackage(input: {
           throw Object.assign(new Error('aborted'), { name: 'AbortError' });
         }
         if (job.kind === 'arabic') {
-          const arabic = await synthesizeArabicVerseClip({
+          const directed = directProsodyBatch({
             text: job.text,
+            beat: 'quran_tarteel',
+            lang: 'ar',
+            langKind: 'arabic',
+            role: 'narrator',
+            googlePath: true,
+          });
+          const arabicText = String(directed.text || job.text)
+            .replace(/\[[^\]]*\]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          const arabic = await synthesizeArabicVerseClip({
+            text: arabicText || job.text,
             signal: poolSignal,
           });
           if (arabic) {
@@ -217,12 +233,29 @@ export async function buildMeditativeBayanPackage(input: {
           }
           // If ar-XA unavailable, fall through to narrator voice on the Arabic text.
         }
-        const voice = await synthesizeBayanVoice({
+        const beat = inferRoundtableBeat({
+          speaker: job.role === 'presenter' ? 'presenter' : 'Shaykh Yusuf al-Azhari',
           text: job.text,
+          isHook: job.movementId === 'opening',
+          isClosing: job.movementId === 'naseehah',
+          isEmpathy: job.movementId === 'hikmah',
+        });
+        const directed = directProsodyBatch({
+          text: job.text,
+          beat,
+          lang,
+          langKind: 'vernacular',
+          role: job.role,
+          episodeElapsedSec: job.movementId === 'opening' ? 0 : 12,
+          allowClearsThroat: job.movementId === 'opening',
+        });
+        const voice = await synthesizeBayanVoice({
+          text: directed.text,
           role: job.role,
           lang,
           speakRate: job.speakRate,
           signal: poolSignal,
+          alreadyDirected: true,
         });
         return {
           job,

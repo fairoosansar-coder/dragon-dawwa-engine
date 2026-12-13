@@ -489,13 +489,23 @@ export async function synthesizeBayanVoice(input: {
   signal?: AbortSignal;
   /** Verification fixtures only — production mixes must not emit beep tones. */
   allowOffline?: boolean;
+  /**
+   * When true, Prosody Director already capped cues — skip re-prep that would
+   * re-inject `[clears throat]` on every long segment.
+   */
+  alreadyDirected?: boolean;
 }): Promise<BayanVoiceClip> {
   const lang = toLang(input.lang);
   const role = input.role;
   const profile = bayanGoogleProfile(role, lang);
   const normalized = normalizeTextForTts(input.text, lang) || input.text;
   // Keep allowlisted EL delivery tags for eleven_v4; strip before Google/Gemini.
-  const forEleven = prepBayanElevenV3Speech(normalized, role).slice(0, STUDIO_TTS_MAX_CHARS);
+  // Directed batches already carry capped cues — do not re-run role prep.
+  const forEleven = (
+    input.alreadyDirected
+      ? normalized
+      : prepBayanElevenV3Speech(normalized, role)
+  ).slice(0, STUDIO_TTS_MAX_CHARS);
   const forGoogle = prepSpokenBroadcastProsody(normalized).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!forEleven && !forGoogle) {
     throw new Error('Bayan text is required for voice synthesis.');

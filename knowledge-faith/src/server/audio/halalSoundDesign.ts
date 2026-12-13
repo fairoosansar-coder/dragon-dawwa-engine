@@ -70,11 +70,19 @@ export interface HalalStemResult {
   mimeType: string;
   durationSeconds: number;
   cached: boolean;
-  engine: 'elevenlabs-sound' | 'procedural-fallback' | 'disk-cache';
+  engine: 'elevenlabs-sound' | 'procedural-fallback' | 'disk-cache' | 'public-stem';
   absolutePath: string | null;
 }
 
-const STEM_CACHE_VERSION = 'halal-goosebump-v1';
+/** Bumped when procedural DSP floor / public-stem seed changes (invalidate quiet caches). */
+const STEM_CACHE_VERSION = 'halal-goosebump-v2-d2a2';
+
+/** D2 ≈ 73.42 Hz · A2 ≈ 110 Hz — audible a cappella drone under speech. */
+export const HALAL_DRONE_D2_HZ = 73.42;
+export const HALAL_DRONE_A2_HZ = 110;
+/** Duff pulse tempos (BPM) used by procedural beds. */
+export const HALAL_DUFF_BPM_SLOW = 58;
+export const HALAL_DUFF_BPM_HOOK = 84;
 
 export const HALAL_STEM_SPECS: readonly HalalStemSpec[] = [
   {
@@ -256,8 +264,57 @@ export function enforceHalalGoosebumpPrompt(prompt: string): string {
 }
 
 /**
- * Procedural halal stem: a cappella-ish harmonic stack + optional soft duff pulse.
+ * Resolve `public/audio/stems/<file>` when present (repo seed or deploy bake).
+ * Prefers exact fileName, then `.wav` sibling.
+ */
+export function publicHalalStemPath(id: HalalStemId): string | null {
+  const spec = halalStemSpec(id);
+  const roots = [
+    path.join(process.cwd(), 'public', 'audio', 'stems'),
+    path.join(process.cwd(), 'knowledge-faith', 'public', 'audio', 'stems'),
+  ];
+  const names = [
+    spec.fileName,
+    spec.fileName.replace(/\.mp3$/i, '.wav'),
+    `${id}.wav`,
+    `${id}.mp3`,
+  ];
+  for (const root of roots) {
+    for (const name of names) {
+      const candidate = path.join(root, name);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+function readPublicHalalStem(id: HalalStemId): HalalStemResult | null {
+  const cachedPath = publicHalalStemPath(id);
+  if (!cachedPath) return null;
+  try {
+    const buf = readFileSync(cachedPath);
+    if (buf.length <= 64) return null;
+    const isWav = cachedPath.endsWith('.wav');
+    const spec = halalStemSpec(id);
+    return {
+      id,
+      fileName: isWav ? spec.fileName.replace(/\.mp3$/i, '.wav') : spec.fileName,
+      audioBase64: buf.toString('base64'),
+      mimeType: isWav ? 'audio/wav' : 'audio/mpeg',
+      durationSeconds: spec.durationSeconds,
+      cached: true,
+      engine: 'public-stem',
+      absolutePath: cachedPath,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Procedural halal stem: D2/A2 a cappella drone + 58/84 BPM Duff pulse.
  * Loops are phase-closed (integer cycles) so 16s beds can seamless-loop.
+ * Amplitude floor is high enough to stay audible after −19 dB bed gain.
  */
 export function proceduralHalalStemWavBase64(
   spec: Pick<HalalStemSpec, 'durationSeconds' | 'seamlessLoop' | 'proceduralSeed' | 'kind' | 'id'>,
@@ -287,25 +344,14 @@ export function proceduralHalalStemWavBase64(
     return (seed / 0xffffffff) * 2 - 1;
   };
 
-  // Distinct harmonic centers per stem family (integer cycles across duration for loops).
-  const cycles = Math.max(1, Math.round(duration * (spec.id.includes('agent_01') ? 110
-    : spec.id.includes('agent_02') ? 98
-      : spec.id.includes('agent_03') ? 87
-        : spec.id.includes('agent_04') ? 78
-          : spec.id.includes('agent_05') ? 131
-            : spec.id.includes('agent_06') ? 147
-              : spec.id.includes('agent_07') ? 92
-                : spec.id.includes('hook') ? 72
-                  : spec.id.includes('whoosh') ? 55
-                    : spec.id.includes('aura') ? 65
-                      : spec.id.includes('climax') ? 84
-                        : spec.id.includes('intro') ? 76
-                          : 64)));
-  const fundamental = cycles / duration;
-  const fifth = fundamental * 1.5;
-  const octave = fundamental * 2;
-  const duffHz = 62 + (spec.proceduralSeed % 17);
-  const pulseHz = spec.seamlessLoop ? 1.25 : spec.kind === 'music' ? 1.1 : 2.4;
+  const bpm =
+    spec.id.includes('hook') || spec.id.includes('climax') || spec.id.includes('intro')
+      ? HALAL_DUFF_BPM_HOOK
+      : HALAL_DUFF_BPM_SLOW;
+  const pulseHz = bpm / 60;
+  const duffHz = 58 + (spec.proceduralSeed % 11);
+  // Phase-closed upper partials around the D2/A2 drone for a cappella color.
+  const colorHz = Math.max(1, Math.round(duration * (spec.id.includes('whoosh') ? 55 : 92))) / duration;
 
   for (let i = 0; i < samples; i++) {
     const t = i / sampleRate;
@@ -318,23 +364,24 @@ export function proceduralHalalStemWavBase64(
       : Math.min(1, (duration - t) / Math.min(0.35, duration * 0.2));
     const env = fadeIn * fadeOut;
 
-    const vocal =
-      Math.sin(2 * Math.PI * fundamental * t) * 0.11
-      + Math.sin(2 * Math.PI * fifth * t) * 0.07
-      + Math.sin(2 * Math.PI * octave * t) * 0.045;
-    const air = next() * 0.018;
-    const duffPulse = 0.5 + 0.5 * Math.sin(2 * Math.PI * pulseHz * t);
+    const drone =
+      Math.sin(2 * Math.PI * HALAL_DRONE_D2_HZ * t) * 0.22
+      + Math.sin(2 * Math.PI * HALAL_DRONE_A2_HZ * t) * 0.18
+      + Math.sin(2 * Math.PI * colorHz * t) * 0.07
+      + Math.sin(2 * Math.PI * colorHz * 1.5 * t) * 0.045;
+    const air = next() * 0.022;
+    const beatPhase = t % (1 / pulseHz);
+    const duffPulse = Math.exp(-(beatPhase * (spec.id.includes('whoosh') ? 14 : 8)));
     const duff =
       Math.sin(2 * Math.PI * duffHz * t)
-      * Math.exp(-((t % (1 / pulseHz)) * (spec.id.includes('whoosh') ? 14 : 9)))
       * duffPulse
-      * (spec.id.includes('aura') ? 0.012 : 0.045);
+      * (spec.id.includes('aura') ? 0.03 : 0.14);
     const whoosh =
       spec.id.includes('whoosh')
-        ? next() * 0.06 * Math.sin(Math.PI * (t / duration))
+        ? next() * 0.08 * Math.sin(Math.PI * (t / duration))
         : 0;
-    const sample = Math.max(-1, Math.min(1, (vocal + air + duff + whoosh) * env));
-    buffer.writeInt16LE((sample * 0.85 * 32767) | 0, 44 + i * 2);
+    const sample = Math.max(-1, Math.min(1, (drone + air + duff + whoosh) * env));
+    buffer.writeInt16LE((sample * 0.92 * 32767) | 0, 44 + i * 2);
   }
   return buffer.toString('base64');
 }
@@ -450,6 +497,8 @@ export async function ensureHalalStem(
     if (!options.forceRefresh) {
       const cached = readHalalStemDiskCache(id);
       if (cached) return cached;
+      const fromPublic = readPublicHalalStem(id);
+      if (fromPublic) return fromPublic;
     }
     return ephemeralProceduralStem(id);
   }
@@ -457,6 +506,9 @@ export async function ensureHalalStem(
   if (!options?.forceRefresh) {
     const cached = readHalalStemDiskCache(id);
     if (cached) return cached;
+    // Repo / deploy seed under public/audio/stems — use when disk cache is cold.
+    const fromPublic = readPublicHalalStem(id);
+    if (fromPublic) return fromPublic;
   }
 
   const inflightKey = String(id);

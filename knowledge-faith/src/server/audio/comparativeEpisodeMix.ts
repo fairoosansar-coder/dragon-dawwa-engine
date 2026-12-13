@@ -33,6 +33,7 @@ import {
 import {
   MIX_SAMPLE_RATE as SAMPLE_RATE,
   type MixFailCode,
+  applyMasjidAecho,
   copyWavIfValid,
   ffmpegAvailable,
   runFfmpeg,
@@ -489,16 +490,23 @@ export async function mixComparativeEpisode(input: {
       // Per-clip loudness with soft fallbacks — never abort the episode on short-clip loudnorm.
       const clipNorm = path.join(work, `speech-norm-${String(i).padStart(3, '0')}.wav`);
       const clipLoud = await normalizeSpeechLoudness(wav, clipNorm, loudnessTargetLufs);
-      const speechClip = clipLoud.ok ? clipNorm : wav;
+      let speechClip = clipLoud.ok ? clipNorm : wav;
       if (!clipLoud.ok) {
         console.error(
           `[studio-mix] clip ${i} (${clip.lineId}) loudness normalize soft-failed (${clipLoud.filter}); keeping PCM wav.`,
         );
       }
+      const kind = clip.kind === 'arabic' ? 'arabic' : 'vernacular';
+      // Masjid aecho on Arabic ar-XA speech before concat (additive to aura stem).
+      if (kind === 'arabic') {
+        const wet = path.join(work, `speech-aecho-${String(i).padStart(3, '0')}.wav`);
+        if (await applyMasjidAecho(speechClip, wet)) {
+          speechClip = wet;
+        }
+      }
       dur = (await runFfprobeDurationSeconds(speechClip)) || dur;
 
       if (!usedSilencePad) decodedSpeechCount += 1;
-      const kind = clip.kind === 'arabic' ? 'arabic' : 'vernacular';
       speechTimings.push({
         lineId: clip.lineId,
         offsetSec: cursorSec,
@@ -920,7 +928,7 @@ export async function mixComparativeEpisode(input: {
     if (mix.code !== 0 || !existsSync(mastered)) {
       const wav = readFileSync(speechForMix);
       return {
-        ok: true,
+        ok: false,
         engine: 'ffmpeg',
         mimeType: 'audio/wav',
         audioBase64: wav.toString('base64'),
@@ -929,7 +937,8 @@ export async function mixComparativeEpisode(input: {
         cuesUsed,
         speechTimings,
         cueMarkers,
-        detail: `Master encode skipped; returned ${loudness.filter}-normalized speech concat.${skipNote} ${mix.stderr.slice(0, 160)}`,
+        failCode: 'MASTER_ENCODE_FAILED',
+        detail: `Master encode failed [MASTER_ENCODE_FAILED]; speech-only returned for debug.${skipNote} ${mix.stderr.slice(0, 160)}`,
       };
     }
 

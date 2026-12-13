@@ -339,19 +339,27 @@ export type ElevenDeliverySpeechRole = BayanVoiceRole | 'host' | 'scholar';
 export function prepElevenLabsDeliverySpeech(
   raw: string,
   role: ElevenDeliverySpeechRole = 'narrator',
+  opts?: {
+    /**
+     * When true (Prosody Director path), do not auto-inject `[clears throat]`.
+     * Director hard-caps throat cues to ≤1 in the first 10s of an episode.
+     */
+    skipClearsThroatInject?: boolean;
+  },
 ): string {
   let text = cleanBayanTextKeepingExpressiveCues(raw);
   if (!text) return '';
   text = applyBreathProsody(text, 'eleven');
   const hasArabic = /[\u0600-\u06FF]/.test(text);
+  const skipThroat = opts?.skipClearsThroatInject === true;
 
   // Prefer [reverent] immediately before the first Arabic span when absent.
   if (hasArabic && !/\[reverent\]/i.test(text)) {
     text = text.replace(/([\u0600-\u06FF])/, '[reverent] $1');
   }
 
-  // Arabic ayah/hadith handoffs: pair [clears throat] with [reverent] when missing.
-  if (hasArabic && !/\[clears\s+throat\]/i.test(text)) {
+  // Arabic ayah/hadith handoffs: optional clears-throat pair (skipped when director owns cues).
+  if (!skipThroat && hasArabic && !/\[clears\s+throat\]/i.test(text)) {
     if (/\[reverent\]/i.test(text)) {
       text = text.replace(/\[reverent\]/i, '[reverent] [clears throat]');
     } else {
@@ -374,9 +382,10 @@ export function prepElevenLabsDeliverySpeech(
     text = `${cue} ${text}`;
   }
 
-  // Long vernacular hooks: thoughtful + clears throat (matches natural Bayan openings).
+  // Long vernacular hooks: thoughtful + clears throat — only when director is not owning cues.
   if (
-    text.length > 160
+    !skipThroat
+    && text.length > 160
     && !/\[clears\s+throat\]/i.test(text)
     && (role === 'narrator' || role === 'host' || role === 'scholar')
   ) {
