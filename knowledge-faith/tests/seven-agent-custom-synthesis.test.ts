@@ -40,7 +40,10 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /parallelRequestForDesk\('knowledge'/);
     assert.match(sevenAgentSource, /generateRoundtableAfterSynthesis/);
     assert.match(sevenAgentSource, /sevenAgentLiveSynthesisEnabled/);
-    assert.match(sevenAgentSource, /Claude creative roundtable fallback reason|creative Gemini post-synthesis/);
+    assert.match(
+      sevenAgentSource,
+      /Stage-7 Gemini flash post-synthesis|citation-woven dossier fallback/,
+    );
     assert.match(sevenAgentSource, /seven-agent-v14/);
     assert.match(sevenAgentSource, /ta-bayan-pechu-v7/);
     assert.match(sevenAgentSource, /maxTokens:\s*16384/);

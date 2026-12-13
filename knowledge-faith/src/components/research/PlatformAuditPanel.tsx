@@ -4,6 +4,7 @@ import {
   listPlatformResearches,
   type ArchiveSessionSummary,
 } from '../../lib/archiveApi.ts';
+import type { SevenAgentPipelineTiming } from '../../shared/sevenAgentTypes.ts';
 
 function langBadge(language: string): string {
   const lang = language.toLowerCase();
@@ -16,6 +17,27 @@ function statusLabel(status: string): string {
   if (status === 'complete') return 'Complete';
   if (status === 'error') return 'Error';
   return 'Partial';
+}
+
+function formatDurationMs(ms: number | null | undefined): string {
+  if (ms == null || !Number.isFinite(ms) || ms < 0) return '—';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const seconds = ms / 1000;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  const rest = Math.round(seconds - minutes * 60);
+  return `${minutes}m ${rest}s`;
+}
+
+function pipelineTimingLine(timing: SevenAgentPipelineTiming | null | undefined): string | null {
+  if (!timing) return null;
+  const parts = [
+    `${formatDurationMs(timing.totalMs)} total`,
+    `S1 ${formatDurationMs(timing.stage1Ms)}`,
+    `S7 ${formatDurationMs(timing.stage7Ms)}`,
+  ];
+  if (timing.fallbackReason) parts.push(timing.fallbackReason);
+  return parts.join(' · ');
 }
 
 function formatWhen(iso: string): string {
@@ -227,6 +249,18 @@ export function PlatformAuditPanel({
                     </span>
                   </div>
                   <p className="mt-1 text-[10px] text-stone-500">{formatWhen(item.createdAt)}</p>
+                  {(() => {
+                    const timing = pipelineTimingLine(item.pipelineTiming);
+                    if (!timing) return null;
+                    return (
+                      <p
+                        className="mt-0.5 text-[10px] text-stone-600"
+                        data-testid={`platform-audit-timing-${item.id}`}
+                      >
+                        {timing}
+                      </p>
+                    );
+                  })()}
                 </button>
               </li>
             ))}

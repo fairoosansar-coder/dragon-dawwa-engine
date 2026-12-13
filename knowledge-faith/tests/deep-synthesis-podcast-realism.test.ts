@@ -304,7 +304,9 @@ describe('two-stage deep synthesis + podcast realism', () => {
     assert.match(premix, /chimeDb: -15/);
     assert.match(premix, /mapWithConcurrency|ROUNDTABLE_TTS_CONCURRENCY/);
     assert.match(service, /maxTokens:\s*16384/);
-    assert.match(service, /maxTokens:\s*8192/);
+    assert.match(service, /STAGE7_LLM_TIMEOUT_MS|stage7GenerateJson/);
+    const stage7 = read('src/server/research/stage7Studio.ts');
+    assert.match(stage7, /STAGE7_MAX_OUTPUT_TOKENS/);
     assert.match(service, /seven-agent-v14/);
     assert.match(service, /LOGICAL_DISCOVERY_ARC/);
     assert.match(dossierLanguageInstruction('en'), /Logical Discovery Arc|LOGICAL DISCOVERY ARC/);

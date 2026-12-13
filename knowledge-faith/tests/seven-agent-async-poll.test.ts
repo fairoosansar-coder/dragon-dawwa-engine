@@ -111,6 +111,8 @@ describe('seven-agent async poll — Islamic Deep Research', () => {
     assert.match(deskSource, /!sevenAgentDossier/);
     assert.match(deskSource, /keepBoard/);
     assert.match(deskSource, /sourcesOnlyBoard \|\| sevenAgentAsyncBusy/);
+    assert.match(deskSource, /scholarlyMatrixReady/);
+    assert.match(serviceSource, /onDossier/);
     assert.match(deskSource, /knowledge · quran card/);
     assert.equal(
       /showCompletedJobReport = Boolean\(\s*liveModel && finished && !isCountdownActive && \(!sevenAgentDossier \|\| sourcesOnlyBoard\)/.test(

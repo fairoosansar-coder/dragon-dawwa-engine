@@ -152,8 +152,11 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.equal(service.includes('Agent 07 Spoken Bayan 800–1200 words'), false);
     assert.match(service, /rewriteBayanWithCreativeWriter/);
     assert.match(service, /bayanCreativeWriterSchema/);
-    assert.match(service, /resolveCreativeWriterModels\(\)/);
-    assert.match(service, /temperature: CREATIVE_WRITER_TEMPERATURE/);
+    assert.match(service, /stage7GenerateJson/);
+    const stage7 = read('src/server/research/stage7Studio.ts');
+    assert.match(stage7, /STAGE7_GEMINI_MODEL/);
+    assert.match(stage7, /maxOutputTokens: STAGE7_MAX_OUTPUT_TOKENS/);
+    assert.match(stage7, /temperature: CREATIVE_WRITER_TEMPERATURE/);
   });
 
   it('Arabic script helpers detect ar-XA spans for gold resonance', () => {
