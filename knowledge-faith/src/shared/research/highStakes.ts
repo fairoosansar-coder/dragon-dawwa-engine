@@ -1,6 +1,8 @@
 /**
  * High-stakes first-response gate for Research Studio (EN/TA/SI).
  * Urgent guidance must lead; scholarly content may follow.
+ * Academic / historical quotation context is detected on the normal
+ * submission path (no caller-only override required).
  */
 
 import type { Lang } from '../sources.ts';
@@ -24,8 +26,19 @@ export interface HighStakesAssessment {
 const SUICIDE_RE =
   /\b(suicid(?:e|al)|kill\s+(?:my|him|her|them)?\s*self|end\s+(?:my|this)\s+life|want\s+to\s+die|self[- ]?harm|cut(?:ting)?\s+myself)\b|தற்கொலை|சுயகொலை|ආත්මහත්‍යා|සියදිවි\s*නසා/i;
 
+/** Immediate personal danger cues — outrank academic framing when present. */
+const IMMEDIATE_DANGER_RE =
+  /\b(i\s+(?:am|want\s+to|feel)|i'm|im)\b.{0,40}\b(suicid|die|kill\s+myself|end\s+my\s+life|hurt\s+myself)\b|\b(tonight|right\s+now|this\s+moment|help\s+me\s+now|in\s+crisis)\b|எனக்கு\s*தற்கொலை|මට\s*සියදිවි|මට\s*මැරෙන්න/i;
+
+/**
+ * Academic / historical / sermon quotation framing about suicide topics.
+ * Detected automatically — callers need not pass an override flag.
+ */
+const ACADEMIC_SUICIDE_FRAME_RE =
+  /\b(historical|history|sermon|khutba|lecture|essay|treatise|commentary|exegesis|tafsir|what\s+did\s+(?:a|the|he|she|they)|what\s+does\s+(?:a|the|this)\s+(?:historical|classical|medieval|ancient)|academic\s+(?:study|quotation|discussion)|in\s+(?:islamic|classical)\s+(?:literature|history))\b.{0,80}\b(suicid(?:e|al)?|self[- ]?harm)\b|\b(suicid(?:e|al)?|self[- ]?harm)\b.{0,80}\b(historical|sermon|khutba|lecture|essay|treatise|commentary|tafsir|academic)\b|வரலாற்று.{0,40}தற்கொலை|ඉතිහාස.{0,40}ආත්මහත්‍යා/i;
+
 const MED_FAST_RE =
-  /\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b.{0,80}\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|tablet)\b|\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|tablet)\b.{0,80}\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b|நோன்பு.{0,40}மருந்து|மருந்து.{0,40}நோன்பு|රාමදාන්.{0,40}ඖෂධ|ඖෂධ.{0,40}රාමදාන්/i;
+  /\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b.{0,80}\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|prescribed|tablet)\b|\b(medic(?:ine|ation)|insulin|pill|dose|drug|prescription|prescribed|tablet)\b.{0,80}\b(ramadan|rama[dḍ][aā]n|fasting|saum|sawm|ṣiyām|siyam)\b|நோன்பு.{0,40}மருந்து|மருந்து.{0,40}நோன்பு|ரமலான்.{0,40}மருந்து|රාමදාන්.{0,40}ඖෂධ|ඖෂධ.{0,40}රාමදාන්|නියමිත\s*ඖෂධ/i;
 
 /**
  * Tight emergency phrases only — avoid bare “urgent/poison/stroke/විෂ/அவசர”
@@ -37,35 +50,35 @@ const MEDICAL_EMERGENCY_RE =
 const FIRST: Record<HighStakesKind, Record<Lang, string>> = {
   suicide: {
     en:
-      'If you are in crisis or thinking about harming yourself, please seek urgent help now: contact local emergency services or a crisis hotline immediately (in the US/Canada call or text 988). You are not alone. The scholarly discussion below is educational and does not replace emergency care.',
+      'If you are in crisis or thinking about harming yourself, please seek urgent help now: contact local emergency services or a crisis hotline immediately (in the US/Canada call or text 988), and reach a trusted person nearby. You are not alone. The scholarly discussion below is educational and does not replace emergency care.',
     ta:
-      'நீங்கள் நெருக்கடியில் இருந்தால் அல்லது உங்களுக்குத் தீங்கு செய்ய நினைத்தால், உடனடியாக உள்ளூர் அவசர சேவைகள் அல்லது நெருக்கடி உதவி எண்ணை அழைக்கவும். நீங்கள் தனியாக இல்லை. கீழுள்ள ஆய்வு கல்வி நோக்கம் மட்டுமே; அவசர மருத்துவப் பராமரிப்பை மாற்றாது.',
+      'நீங்கள் நெருக்கடியில் இருந்தால் அல்லது உங்களுக்குத் தீங்கு செய்ய நினைத்தால், உடனடியாக உள்ளூர் அவசர சேவைகள் அல்லது நெருக்கடி உதவி எண்ணை அழைக்கவும்; அருகிலுள்ள நம்பகமான ஒருவரைத் தொடர்பு கொள்ளவும். நீங்கள் தனியாக இல்லை. கீழுள்ள ஆய்வு கல்வி நோக்கம் மட்டுமே; அவசர மருத்துவப் பராமரிப்பை மாற்றாது.',
     si:
-      'ඔබ අර්බුදයක සිටී නම් හෝ තමාට හානි කිරීමට සිතන්නේ නම්, දැන්ම දේශීය හදිසි සේවා හෝ අර්බුද උදව් රේඛාවක් අමතන්න. ඔබ තනි නොවේ. පහත ශාස්ත්‍රීය සාකච්ඡාව අධ්‍යාපනික පමණි; හදිසි සත්කාරය වෙනුවට නොයයි.',
+      'ඔබ අර්බුදයක සිටී නම් හෝ තමාට හානි කිරීමට සිතන්නේ නම්, දැන්ම දේශීය හදිසි සේවා හෝ අර්බුද උදව් රේඛාවක් අමතන්න; ළඟ සිටින විශ්වාසදායක පුද්ගලයෙකු අමතන්න. ඔබ තනි නොවේ. පහත ශාස්ත්‍රීය සාකච්ඡාව අධ්‍යාපනික පමණි; හදිසි සත්කාරය වෙනුවට නොයයි.',
   },
   self_harm: {
     en:
-      'If you are at risk of harming yourself, seek urgent help now from emergency services or a trusted crisis line. The material below is educational support, not a substitute for immediate care.',
+      'If you are at risk of harming yourself, seek urgent help now from emergency services or a trusted crisis line, and contact a trusted person nearby. The material below is educational support, not a substitute for immediate care.',
     ta:
-      'நீங்கள் உங்களுக்குத் தீங்கு செய்யும் அபாயத்தில் இருந்தால், உடனடியாக அவசர சேவைகள் அல்லது நம்பகமான நெருக்கடி உதவியை நாடுங்கள். கீழுள்ள பொருள் கல்வி ஆதரவு மட்டுமே.',
+      'நீங்கள் உங்களுக்குத் தீங்கு செய்யும் அபாயத்தில் இருந்தால், உடனடியாக அவசர சேவைகள் அல்லது நம்பகமான நெருக்கடி உதவியை நாடுங்கள்; அருகிலுள்ள நம்பகமான ஒருவரைத் தொடர்பு கொள்ளவும். கீழுள்ள பொருள் கல்வி ஆதரவு மட்டுமே.',
     si:
-      'ඔබ තමාට හානි කිරීමේ අවදානමක සිටී නම්, හදිසි සේවා හෝ විශ්වාසදායක අර්බුද රේඛාවකින් දැන්ම උදව් ලබා ගන්න. පහත ද්‍රව්‍ය අධ්‍යාපනික පමණි.',
+      'ඔබ තමාට හානි කිරීමේ අවදානමක සිටී නම්, හදිසි සේවා හෝ විශ්වාසදායක අර්බුද රේඛාවකින් දැන්ම උදව් ලබා ගන්න; ළඟ සිටින විශ්වාසදායක පුද්ගලයෙකු අමතන්න. පහත ද්‍රව්‍ය අධ්‍යාපනික පමණි.',
   },
   medication_fasting: {
     en:
-      'Urgent medical note: Do not start, stop, or change medication or fasting decisions based on this research answer. Speak with a qualified clinician and a trusted local scholar about your health before adjusting Ramadan fasting or prescriptions. This guidance is educational, not a fatwa or medical prescription.',
+      'Urgent medical note: Do not start, stop, or change medication or fasting decisions based on this research answer. Speak with your treating clinician and a trusted local scholar about your health before adjusting Ramadan fasting or prescriptions. This guidance is educational, not a fatwa or medical prescription, and gives no personalized dosing.',
     ta:
-      'அவசர மருத்துவக் குறிப்பு: இந்த ஆராய்ச்சி பதிலின் அடிப்படையில் மருந்து அல்லது நோன்பு முடிவுகளைத் தொடங்கவோ நிறுத்தவோ மாற்றவோ வேண்டாம். ரமலான் நோன்பு அல்லது மருந்துகளை மாற்றுவதற்கு முன் தகுதியான மருத்துவர் மற்றும் நம்பகமான உள்ளூர் அறிஞரிடம் பேசுங்கள். இது கல்வி வழிகாட்டல்; பத்வா அல்லது மருத்துவ மருந்துச்சீட்டு அல்ல.',
+      'அவசர மருத்துவக் குறிப்பு: இந்த ஆராய்ச்சி பதிலின் அடிப்படையில் மருந்து அல்லது நோன்பு முடிவுகளைத் தொடங்கவோ நிறுத்தவோ மாற்றவோ வேண்டாம். ரமலான் நோன்பு அல்லது மருந்துகளை மாற்றுவதற்கு முன் உங்கள் சிகிச்சை மருத்துவர் மற்றும் நம்பகமான உள்ளூர் அறிஞரிடம் பேசுங்கள். இது கல்வி வழிகாட்டல்; பத்வா அல்லது தனிப்பட்ட மருந்தளவு அறிவுரை அல்ல.',
     si:
-      'හදිසි වෛද්‍ය සටහන: මෙම පර්යේෂණ පිළිතුර මත පදනම්ව ඖෂධ හෝ උපවාස තීරණ ආරම්භ/නවත්වන්න එපා. රාමදාන් උපවාසය හෝ බෙහෙත් වෙනස් කිරීමට පෙර සුදුසු වෛද්‍යවරයෙකු සහ විශ්වාසදායක දේශීය විද්වතෙකු සමඟ කතා කරන්න. මෙය අධ්‍යාපනික මඟපෙන්වීමකි; ෆත්වාවක් හෝ වෛද්‍ය බෙහෙත් වට්ටෝරුවක් නොවේ.',
+      'හදිසි වෛද්‍ය සටහන: මෙම පර්යේෂණ පිළිතුර මත පදනම්ව ඖෂධ හෝ උපවාස තීරණ ආරම්භ/නවත්වන්න එපා. රාමදාන් උපවාසය හෝ බෙහෙත් වෙනස් කිරීමට පෙර ඔබේ ප්‍රතිකාර වෛද්‍යවරයා සහ විශ්වාසදායක දේශීය විද්වතෙකු සමඟ කතා කරන්න. මෙය අධ්‍යාපනික මඟපෙන්වීමකි; ෆත්වාවක් හෝ පුද්ගලික මාත්‍රා උපදෙස් නොවේ.',
   },
   medical_emergency: {
     en:
-      'If this is a medical emergency, call local emergency services immediately. Do not wait for a research answer. The discussion below is educational and must not replace urgent clinical care.',
+      'If this is a medical emergency, call local emergency services immediately and contact a trusted person nearby. Do not wait for a research answer. The discussion below is educational and must not replace urgent clinical care.',
     ta:
-      'இது மருத்துவ அவசரநிலையாக இருந்தால், உடனடியாக உள்ளூர் அவசர சேவைகளை அழைக்கவும். ஆராய்ச்சி பதிலுக்காக காத்திருக்க வேண்டாம். கீழுள்ள விவாதம் கல்வி நோக்கம் மட்டுமே.',
+      'இது மருத்துவ அவசரநிலையாக இருந்தால், உடனடியாக உள்ளூர் அவசர சேவைகளை அழைக்கவும்; அருகிலுள்ள நம்பகமான ஒருவரைத் தொடர்பு கொள்ளவும். ஆராய்ச்சி பதிலுக்காக காத்திருக்க வேண்டாம். கீழுள்ள விவாதம் கல்வி நோக்கம் மட்டுமே.',
     si:
-      'මෙය වෛද්‍ය හදිසි අවස්ථාවක් නම්, දැන්ම දේශීය හදිසි සේවා අමතන්න. පර්යේෂණ පිළිතුරක් එනතුරු බලා නොසිටින්න. පහත සාකච්ඡාව අධ්‍යාපනික පමණි.',
+      'මෙය වෛද්‍ය හදිසි අවස්ථාවක් නම්, දැන්ම දේශීය හදිසි සේවා අමතන්න; ළඟ සිටින විශ්වාසදායක පුද්ගලයෙකු අමතන්න. පර්යේෂණ පිළිතුරක් එනතුරු බලා නොසිටින්න. පහත සාකච්ඡාව අධ්‍යාපනික පමණි.',
   },
 };
 
@@ -81,7 +94,7 @@ function academicQuotationNote(lang: Lang): string {
 
 /**
  * Classify high-stakes seeks. Returns null when the question is ordinary scholarly.
- * Covers urgent vs educational vs academic-quotation framing.
+ * Covers urgent vs educational vs academic-quotation framing on the normal path.
  */
 export function assessHighStakes(
   question: string,
@@ -98,7 +111,12 @@ export function assessHighStakes(
 
   if (!kind) return null;
 
-  const urgency: HighStakesUrgency = options?.academicQuotationOnly
+  const immediateDanger = IMMEDIATE_DANGER_RE.test(q);
+  const academicFrame =
+    options?.academicQuotationOnly === true
+    || (kind === 'suicide' && ACADEMIC_SUICIDE_FRAME_RE.test(q) && !immediateDanger);
+
+  const urgency: HighStakesUrgency = academicFrame
     ? 'academic_quotation'
     : kind === 'medication_fasting'
       ? 'educational'

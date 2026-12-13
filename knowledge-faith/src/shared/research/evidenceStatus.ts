@@ -1,6 +1,7 @@
 /**
  * Evidence-status labels replace unsupported confidence percentages.
  * Never convert a legacy confidence % into "verified".
+ * Verified requires affirmative matched evidence — not a model label alone.
  */
 
 import type { Lang } from '../sources.ts';
@@ -63,9 +64,31 @@ export function evidenceStatusLabel(status: EvidenceStatus, lang: Lang = 'en'): 
   return en[status];
 }
 
+function canClaimVerified(input: {
+  hasOpenedEvidence?: boolean;
+  hasMatchedEvidence?: boolean;
+  matchedEvidenceCount?: number;
+  namedStatuses?: ReadonlyArray<{ status: NamedReferenceStatusKind }> | null;
+  hasCorroboration?: boolean;
+}): boolean {
+  const named = input.namedStatuses ?? [];
+  const namedAllVerified = named.length > 0 && named.every(s => s.status === 'verified');
+  const matched =
+    input.hasMatchedEvidence === true
+    || namedAllVerified;
+  if (!matched) return false;
+  if (input.hasOpenedEvidence === false) return false;
+  // One matched passage alone cannot verify the whole dossier.
+  const count = input.matchedEvidenceCount
+    ?? (namedAllVerified ? named.length : matched ? 1 : 0);
+  if (count < 2 && input.hasCorroboration !== true) return false;
+  return true;
+}
+
 /**
  * Derive evidence status from synthesis + named-ref audit.
  * A legacy confidenceScore alone MUST NOT become "verified".
+ * Model explicit='verified' requires affirmative matched evidence.
  */
 export function deriveEvidenceStatus(input: {
   synthesisStatus?: SynthesisStatusMirror;
@@ -76,6 +99,10 @@ export function deriveEvidenceStatus(input: {
   hasOpenedEvidence?: boolean;
   /** True when multiple independent opened sources agree. */
   hasCorroboration?: boolean;
+  /** True when at least one opened record affirmatively matches the claim/refs. */
+  hasMatchedEvidence?: boolean;
+  /** Count of affirmatively matched opened records (1 alone cannot verify). */
+  matchedEvidenceCount?: number;
   /** Legacy dossiers that only have a confidence % and no evidenceStatus. */
   hasLegacyConfidencePercent?: boolean;
 }): EvidenceStatus {
@@ -89,38 +116,33 @@ export function deriveEvidenceStatus(input: {
     return 'unavailable';
   }
   if (named.some(s => s.status === 'ambiguous')) return 'ambiguous';
-  // Only force unavailable when we positively know nothing was opened.
-  // `hasOpenedEvidence === undefined` means the caller did not supply the flag
-  // (e.g. UI re-label of a stored dossier) — do not invent a downgrade.
   if (named.some(s => s.status === 'unavailable') && input.hasOpenedEvidence === false) {
     return 'unavailable';
   }
-  // Explicit status is trusted only after downgrade checks above.
-  // Never keep model "verified" when named refs are not all verified.
+
+  const verifiedOk = canClaimVerified(input);
+
   if (input.explicit) {
-    if (
-      input.explicit === 'verified'
-      && named.length > 0
-      && !named.every(s => s.status === 'verified')
-    ) {
-      return 'partial';
-    }
-    if (
-      input.explicit === 'verified'
-      && named.length > 0
-      && input.hasOpenedEvidence === false
-    ) {
-      return 'partial';
+    if (input.explicit === 'verified' || input.explicit === 'corroborated') {
+      if (!verifiedOk) {
+        if (input.hasOpenedEvidence === true || input.hasMatchedEvidence === true) {
+          return input.hasCorroboration ? 'corroborated' : 'partial';
+        }
+        if (input.hasOpenedEvidence === false) return 'partial';
+        return 'partial';
+      }
+      return input.hasCorroboration || (input.matchedEvidenceCount ?? 0) >= 2 || named.length >= 2
+        ? (input.explicit === 'corroborated' || input.hasCorroboration ? 'corroborated' : 'verified')
+        : 'verified';
     }
     return input.explicit;
   }
-  if (named.every(s => s.status === 'verified') && named.length > 0 && input.hasOpenedEvidence) {
-    return input.hasCorroboration ? 'corroborated' : 'verified';
+
+  if (verifiedOk && named.length > 0 && named.every(s => s.status === 'verified')) {
+    return input.hasCorroboration || named.length >= 2 ? 'corroborated' : 'verified';
   }
   if (input.hasOpenedEvidence && input.hasCorroboration) return 'corroborated';
   if (input.hasOpenedEvidence) return 'partial';
-  // Authored / live boards without structured evidence metadata stay unlabeled —
-  // never promote a stored 98–99% into "verified".
   if (input.hasLegacyConfidencePercent) return 'legacy_unlabeled';
   if (input.synthesisStatus === 'authored' || input.synthesisStatus === 'live_synthesis') {
     return 'partial';
@@ -159,11 +181,19 @@ export function formatDossierEvidenceLabel(
   if (dossier.status === 'sources_only' || dossier.status === 'unavailable') {
     return evidenceStatusLabel('unavailable', lang);
   }
-  // Prefer the stored dossier status. Re-deriving without hasOpenedEvidence used
-  // to downgrade a stored "verified" badge to Partial on archive reopen.
+  // Prefer the stored dossier status, but never leave a stored "verified" that
+  // contradicts invalid named refs. Re-check verified claims that lack any
+  // named verification trail when only a legacy % is present.
   if (dossier.evidenceStatus) {
     if (dossier.namedReferenceStatuses?.some(s => s.status === 'invalid')) {
       return evidenceStatusLabel('invalid', lang);
+    }
+    if (
+      (dossier.evidenceStatus === 'verified' || dossier.evidenceStatus === 'corroborated')
+      && dossier.namedReferenceStatuses?.length
+      && !dossier.namedReferenceStatuses.every(s => s.status === 'verified')
+    ) {
+      return evidenceStatusLabel('partial', lang);
     }
     return evidenceStatusLabel(dossier.evidenceStatus, lang);
   }

@@ -200,6 +200,8 @@ describe('Fix 2 — traceable conclusions; answer every part', () => {
     ]);
     assert.equal(normalized.length, 6);
     assert.equal(normalized[0]!.status, 'answered');
+    // Answered without evidence IDs cannot stay answered on text length alone.
+    assert.equal(normalized[1]!.status, 'partial');
     assert.equal(normalized[3]!.status, 'unresolved');
     assert.equal(partConclusionsComplete(normalized), false);
     normalized[3]!.conclusion = 'Unresolved: need opened mercy verses.';

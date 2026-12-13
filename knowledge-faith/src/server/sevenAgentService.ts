@@ -19,6 +19,7 @@ import {
   normalizePartConclusions,
   outlineSeekerParts,
   prependHighStakesGuidance,
+  qualifyPartConclusions,
   sortDossiersNewestFirst,
   stampRoundtableChapters,
   validateNamedReferences,
@@ -2030,12 +2031,15 @@ function assembleLiveDossier(input: {
   const namedStatuses = input.namedReferenceStatuses ?? [];
   const highStakes = input.highStakes ?? null;
   const hasOpenedEvidence = (input.retrievedPassages?.length ?? 0) > 0;
+  const namedVerifiedCount = namedStatuses.filter(s => s.status === 'verified').length;
   const evidenceStatus = deriveEvidenceStatus({
     explicit: generated.evidenceStatus,
     synthesisStatus: 'live_synthesis',
     namedStatuses,
     hasOpenedEvidence,
     hasCorroboration: (input.retrievedPassages?.length ?? 0) >= 2,
+    hasMatchedEvidence: namedVerifiedCount > 0,
+    matchedEvidenceCount: Math.max(namedVerifiedCount, input.retrievedPassages?.length ?? 0),
     hasLegacyConfidencePercent: generated.confidenceScore != null && !generated.evidenceStatus,
   });
   // Stamp derived status onto payload so agent cards match the dossier badge
@@ -2067,10 +2071,19 @@ function assembleLiveDossier(input: {
 
   const islamicBayan = islamicBayanFromGenerated(generated);
 
-  const partConclusions =
+  const rawParts =
     generated.partAnswers?.length
       ? generated.partAnswers
       : normalizePartConclusions(input.question, undefined);
+  const partConclusions = qualifyPartConclusions(
+    rawParts,
+    (input.retrievedPassages ?? []).map(p => ({
+      id: p.id,
+      text: p.text,
+      locator: p.locator,
+      corpus: p.provider,
+    })),
+  );
 
   return {
     id: `7agent-${Date.now()}`,
@@ -2425,18 +2438,34 @@ function applyResearchQualityGates(
   verdictHeadline = prependHighStakesGuidance(verdictHeadline, highStakes, language);
   executiveSummary = prependHighStakesGuidance(executiveSummary, highStakes, language);
   const hasOpenedEvidence = (dossier.retrievedPassages?.length ?? 0) > 0;
+  const namedVerifiedCount = namedAudit.statuses.filter(s => s.status === 'verified').length;
   const evidenceStatus = deriveEvidenceStatus({
     explicit: namedAudit.hasInvalid ? 'invalid' : dossier.evidenceStatus,
     synthesisStatus: dossier.status,
     namedStatuses: namedAudit.statuses,
     hasOpenedEvidence,
     hasCorroboration: (dossier.retrievedPassages?.length ?? 0) >= 2,
+    hasMatchedEvidence: namedVerifiedCount > 0,
+    matchedEvidenceCount: Math.max(namedVerifiedCount, dossier.retrievedPassages?.length ?? 0),
     hasLegacyConfidencePercent: dossier.confidenceScore != null && !dossier.evidenceStatus,
   });
   const agents = (dossier.agents ?? []).map(agent => ({
     ...agent,
     evidenceStatus,
   }));
+  const rawParts =
+    dossier.partConclusions?.length
+      ? dossier.partConclusions
+      : normalizePartConclusions(question, undefined);
+  const partConclusions = qualifyPartConclusions(
+    rawParts,
+    (dossier.retrievedPassages ?? []).map(p => ({
+      id: p.id,
+      text: p.text,
+      locator: p.locator,
+      corpus: p.provider,
+    })),
+  );
   return {
     ...dossier,
     verdictHeadline,
@@ -2447,10 +2476,7 @@ function applyResearchQualityGates(
     highStakes: highStakes
       ? { kind: highStakes.kind, urgency: highStakes.urgency }
       : dossier.highStakes ?? null,
-    partConclusions:
-      dossier.partConclusions?.length
-        ? dossier.partConclusions
-        : normalizePartConclusions(question, undefined),
+    partConclusions,
   };
 }
 
@@ -3062,12 +3088,13 @@ export async function runSevenAgentResearch(
   const cacheIdentity = modernMatch
     ? `modern:${modernMatch.id}`
     : `q:${normalizeResearchQuestion(cleanQ)}`;
-  // v15: research-quality gates (named-ref / evidence-status / high-stakes / part conclusions).
+  // v16: research-quality blockers (multi-corpus refs, evidence-ID bind, verified gate,
+  // academic crisis framing, archive script readiness).
   // Tamil-only Bayan revision: invalidate disk-cached ta dossiers so Pechu Tamizh style regenerates
   // without busting en/si cache entries.
   const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v7' : '';
   const hash = createHash('sha256')
-    .update(`seven-agent-v15|${lang}|${cacheIdentity}${taBayanRevision}`)
+    .update(`seven-agent-v16|${lang}|${cacheIdentity}${taBayanRevision}`)
     .digest('hex')
     .slice(0, 32);
   const stableId = modernMatch

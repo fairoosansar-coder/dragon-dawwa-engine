@@ -44,7 +44,7 @@ describe('custom seven-agent synthesis path', () => {
       sevenAgentSource,
       /Stage-7 Gemini flash post-synthesis|citation-woven dossier fallback/,
     );
-    assert.match(sevenAgentSource, /seven-agent-v15/);
+    assert.match(sevenAgentSource, /seven-agent-v16/);
     assert.match(sevenAgentSource, /ta-bayan-pechu-v7/);
     assert.match(sevenAgentSource, /maxTokens:\s*16384/);
     assert.match(sevenAgentSource, /outlineSeekerParts/);

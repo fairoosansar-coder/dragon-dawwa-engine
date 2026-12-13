@@ -2,14 +2,18 @@
  * Pre-synthesis named-reference validation for 7-agent research.
  * Statuses: invalid | ambiguous | unavailable | verified.
  * Never silently substitutes a thematic verse for a fake citation (e.g. Surah 115).
+ * Validates Qur’an, Dhammapada, and Bhagavad Gita against each work’s bounds.
  */
 
 import type { Lang } from '../sources.ts';
 import {
   auditCanonicalBounds,
+  BHAGAVAD_GITA_CHAPTER_MAX,
+  DHAMMAPADA_CHAPTER_MAX,
   findInvalidQuranCitations,
   isValidQuranRef,
   QURAN_SURAH_MAX,
+  type CanonicalCorpus,
   type InvalidCitation,
 } from './canonicalBounds.ts';
 
@@ -19,7 +23,7 @@ export type NamedReferenceStatusKind =
   | 'unavailable'
   | 'verified';
 
-export type NamedReferenceCorpus = 'quran' | 'hadith' | 'other';
+export type NamedReferenceCorpus = 'quran' | 'hadith' | 'dhammapada' | 'bhagavad_gita' | 'other';
 
 export interface NamedReferenceStatus {
   cited: string;
@@ -29,6 +33,17 @@ export interface NamedReferenceStatus {
   detail: string;
   /** Localized reader notice (opening-ready). */
   notice: Record<Lang, string>;
+}
+
+export interface OpenedSourceRecord {
+  corpus: NamedReferenceCorpus | CanonicalCorpus | string;
+  locator?: string;
+  surah?: number;
+  ayah?: number;
+  chapter?: number;
+  verse?: number;
+  page?: number;
+  kind?: 'verse' | 'page' | 'chapter' | 'other' | string;
 }
 
 export interface NamedReferenceAudit {
@@ -44,6 +59,17 @@ const FABRICATED_HADITH_HINTS: Array<{ re: RegExp; label: string }> = [
   { re: /\bbukhari\s*7999\b/i, label: 'Bukhari 7999' },
   { re: /seek\s+knowledge\s+(?:even\s+)?(?:unto|to)\s+china/i, label: 'Seek knowledge unto China' },
 ];
+
+const UB = String.raw`(?<![\p{L}\p{N}_])`;
+const UE = String.raw`(?![\p{L}\p{N}_])`;
+
+function corpusToNamed(corpus: CanonicalCorpus | string): NamedReferenceCorpus {
+  if (corpus === 'quran') return 'quran';
+  if (corpus === 'dhammapada') return 'dhammapada';
+  if (corpus === 'bhagavad_gita') return 'bhagavad_gita';
+  if (corpus === 'hadith') return 'hadith';
+  return 'other';
+}
 
 function quranInvalidNotice(citation: InvalidCitation, lang: Lang): string {
   if (lang === 'ta') {
@@ -64,6 +90,45 @@ function quranInvalidNotice(citation: InvalidCitation, lang: Lang): string {
     `Named reference invalid: “${citation.cited}”. `
     + `The Qur’an ends at Surah ${QURAN_SURAH_MAX} (surahs 1–${QURAN_SURAH_MAX}). `
     + `No silent substitution of another verse was made for this fake citation.`
+  );
+}
+
+function otherCorpusInvalidNotice(citation: InvalidCitation, lang: Lang): string {
+  if (citation.corpus === 'dhammapada') {
+    if (lang === 'ta') {
+      return (
+        `பெயரிடப்பட்ட மேற்கோள் செல்லாதது: “${citation.cited}”. `
+        + `தம்மாபதம் அத்தியாயங்கள் 1–${DHAMMAPADA_CHAPTER_MAX} மட்டுமே.`
+      );
+    }
+    if (lang === 'si') {
+      return (
+        `නම් කළ උපුටා දැක්වීම අවලංගුයි: “${citation.cited}”. `
+        + `ධම්මපදය පරිච්ඡේද 1–${DHAMMAPADA_CHAPTER_MAX} පමණි.`
+      );
+    }
+    return (
+      `Named reference invalid: “${citation.cited}”. `
+      + `The Dhammapada has chapters 1–${DHAMMAPADA_CHAPTER_MAX} only. `
+      + `No silent substitution was made for this out-of-range chapter.`
+    );
+  }
+  if (lang === 'ta') {
+    return (
+      `பெயரிடப்பட்ட மேற்கோள் செல்லாதது: “${citation.cited}”. `
+      + `பகவத்கீதை அத்தியாயங்கள் 1–${BHAGAVAD_GITA_CHAPTER_MAX} மட்டுமே.`
+    );
+  }
+  if (lang === 'si') {
+    return (
+      `නම් කළ උපුටා දැක්වීම අවලංගුයි: “${citation.cited}”. `
+      + `භගවද් ගීතාව පරිච්ඡේද 1–${BHAGAVAD_GITA_CHAPTER_MAX} පමණි.`
+    );
+  }
+  return (
+    `Named reference invalid: “${citation.cited}”. `
+    + `The Bhagavad Gita has chapters 1–${BHAGAVAD_GITA_CHAPTER_MAX} only. `
+    + `No silent substitution was made for this out-of-range chapter.`
   );
 }
 
@@ -117,12 +182,12 @@ function ambiguousNotice(cited: string, lang: Lang): string {
 
 function unavailableNotice(cited: string, lang: Lang): string {
   if (lang === 'ta') {
-    return `பெயரிடப்பட்ட மேற்கோள் கிடைக்கவில்லை: “${cited}” — திறந்த தொகுப்பில் இல்லை.`;
+    return `பெயரிடப்பட்ட மேற்கோள் கிடைக்கவில்லை (வழங்குநர்/தொகுப்பு): “${cited}”.`;
   }
   if (lang === 'si') {
-    return `නම් කළ උපුටා දැක්වීම නොමැත: “${cited}” — විවෘත ඇසුරුමේ නැත.`;
+    return `නම් කළ උපුටා දැක්වීම නොමැත (සැපයුම්කරු/ඇසුරුම): “${cited}”.`;
   }
-  return `Named reference unavailable: “${cited}” — not present in the opened evidence packet.`;
+  return `Named reference unavailable (provider): “${cited}” — evidence provider/packet not available.`;
 }
 
 function verifiedNotice(cited: string, lang: Lang): string {
@@ -135,51 +200,89 @@ function verifiedNotice(cited: string, lang: Lang): string {
   return `Named reference verified: “${cited}”.`;
 }
 
-/** Extract bare Surah N / Surah N:A mentions that are in-range (for verified/unavailable). */
-function findNamedInRangeQuranCitations(text: string): string[] {
-  const out: string[] = [];
+interface NamedQuranCite {
+  cited: string;
+  surah: number;
+  ayah: number | null;
+}
+
+/** Extract in-range Qur’an locators including “Qur’an 24:4” and multilingual Surah forms. */
+function findNamedInRangeQuranCitations(text: string): NamedQuranCite[] {
+  const out: NamedQuranCite[] = [];
+  const push = (surah: number, ayah: number | null) => {
+    if (!isValidQuranRef(surah, ayah)) return;
+    const cited = ayah != null ? `Surah ${surah}:${ayah}` : `Surah ${surah}`;
+    if (out.some(r => r.cited === cited)) return;
+    out.push({ cited, surah, ayah });
+  };
   const normalised = text.replace(/\s+/g, ' ').trim();
   if (!normalised) return out;
-  const UB = String.raw`(?<![\p{L}\p{N}_])`;
-  const UE = String.raw`(?![\p{L}\p{N}_])`;
-  const re = new RegExp(
-    `${UB}(?:surah|sura|سورة|சூரா|සූරා)${UE}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})(?:\\s*[:：.]\\s*(\\d{1,3}))?${UE}`,
-    'giu',
-  );
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(normalised)) !== null) {
-    const surah = Number(m[1]);
-    const ayah = m[2] != null ? Number(m[2]) : null;
-    if (!isValidQuranRef(surah, ayah)) continue;
-    const cited = ayah != null ? `Surah ${surah}:${ayah}` : `Surah ${surah}`;
-    if (!out.includes(cited)) out.push(cited);
+
+  const patterns: Array<{ re: RegExp; surahIdx: number; ayahIdx?: number }> = [
+    {
+      re: new RegExp(
+        `${UB}(?:surah|sura|سورة|சூரா|සූරා)${UE}\\s*(?:number|no\\.?|#)?\\s*(\\d{1,3})(?:\\s*[:：.]\\s*(\\d{1,3}))?${UE}`,
+        'giu',
+      ),
+      surahIdx: 1,
+      ayahIdx: 2,
+    },
+    {
+      re: new RegExp(
+        `${UB}(?:qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)${UE}\\s+(?:surah|sura|سورة|சூரா|සූරා)?\\s*(\\d{1,3})\\s*[:：.]\\s*(\\d{1,3})${UE}`,
+        'giu',
+      ),
+      surahIdx: 1,
+      ayahIdx: 2,
+    },
+  ];
+  for (const { re, surahIdx, ayahIdx } of patterns) {
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(normalised)) !== null) {
+      const surah = Number(m[surahIdx]);
+      const ayah = ayahIdx != null && m[ayahIdx] != null ? Number(m[ayahIdx]) : null;
+      push(surah, ayah);
+    }
   }
   return out;
 }
 
-function packetMentions(cited: string, evidencePacket: string): boolean {
-  const packet = evidencePacket.toLowerCase();
+/** Require a Qur’an/Surah marker near the locator — reject bare “page 2:255”. */
+function packetMentionsQuran(
+  surah: number,
+  ayah: number | null,
+  evidencePacket: string,
+): boolean {
+  const packet = evidencePacket;
   if (!packet.trim()) return false;
-  const digits = cited.match(/\d+/g) ?? [];
-  if (!digits.length) {
-    const needle = cited.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(?:^|[^\\p{L}\\p{N}_])${needle}(?:$|[^\\p{L}\\p{N}_])`, 'iu').test(packet);
-  }
-  // Surah 2:255 → anchored "2:255" / "2.255" (not 12:255 or 2:2550).
-  if (digits.length >= 2) {
-    const [a, b] = digits;
+  const marker = String.raw`(?:surah|sura|سورة|சூரா|සූරා|qur['’ʼ]?an|quran|குர்ஆன்|කුර්ආන)`;
+  if (ayah != null) {
     const loc = new RegExp(
-      `(?:^|[^\\d])${a}\\s*[:：.]\\s*${b}(?:$|[^\\d])`,
-      'u',
+      `${marker}[^\\n]{0,40}(?:^|[^\\d])${surah}\\s*[:：.]\\s*${ayah}(?:$|[^\\d])` +
+        `|(?:^|[^\\d])${surah}\\s*[:：.]\\s*${ayah}(?:$|[^\\d])[^\\n]{0,40}${marker}`,
+      'iu',
     );
     return loc.test(packet);
   }
-  // Bare Surah N — require surah/sura marker + exact chapter digits (not surah 21 for surah 2).
-  const surah = digits[0]!;
   return new RegExp(
-    `(?:^|[^\\p{L}\\p{N}_])(?:surah|sura|سورة|சூரா|සූරා)\\s*(?:number|no\\.?|#)?\\s*${surah}(?:$|[^\\d])`,
+    `(?:^|[^\\p{L}\\p{N}_])${marker}\\s*(?:number|no\\.?|#)?\\s*${surah}(?:$|[^\\d])`,
     'iu',
   ).test(packet);
+}
+
+function recordMatchesQuran(
+  records: readonly OpenedSourceRecord[] | undefined,
+  surah: number,
+  ayah: number | null,
+): boolean {
+  if (!records?.length) return false;
+  return records.some(r => {
+    if (corpusToNamed(r.corpus) !== 'quran') return false;
+    if (r.kind === 'page') return false;
+    if (Number(r.surah) !== surah) return false;
+    if (ayah == null) return true;
+    return Number(r.ayah) === ayah;
+  });
 }
 
 /**
@@ -192,6 +295,9 @@ export function validateNamedReferences(
     evidencePacket?: string;
     generatedRefs?: string[];
     fabricatedLabels?: string[];
+    openedRecords?: readonly OpenedSourceRecord[];
+    /** False when the retrieval provider/packet could not be opened. */
+    providerAvailable?: boolean;
   },
 ): NamedReferenceAudit {
   const statuses: NamedReferenceStatus[] = [];
@@ -205,16 +311,18 @@ export function validateNamedReferences(
 
   const bounds = auditCanonicalBounds(question);
   for (const citation of bounds.invalid) {
-    if (citation.corpus !== 'quran') continue;
+    const corpus = corpusToNamed(citation.corpus);
+    const noticeFn =
+      citation.corpus === 'quran' ? quranInvalidNotice : otherCorpusInvalidNotice;
     push({
       cited: citation.cited,
-      corpus: 'quran',
+      corpus,
       status: 'invalid',
       detail: citation.trueBounds,
       notice: {
-        en: quranInvalidNotice(citation, 'en'),
-        ta: quranInvalidNotice(citation, 'ta'),
-        si: quranInvalidNotice(citation, 'si'),
+        en: noticeFn(citation, 'en'),
+        ta: noticeFn(citation, 'ta'),
+        si: noticeFn(citation, 'si'),
       },
     });
   }
@@ -241,8 +349,6 @@ export function validateNamedReferences(
     ...FABRICATED_HADITH_HINTS.filter(row => row.re.test(question)).map(row => row.label),
   ];
   for (const label of [...new Set(fabricated)]) {
-    // Dorar seeker warnings mix confirmed fabrications with unverified/misattributed
-    // reports — only treat clear fabrication / impossible locators as invalid.
     const uncertain =
       /unverified|misattributed|suspect|do not cite as sahih|without dorar grade/i.test(label);
     const noticeFn = uncertain ? unverifiedHadithNotice : fabricatedNotice;
@@ -259,46 +365,68 @@ export function validateNamedReferences(
     });
   }
 
+  const providerAvailable = options?.providerAvailable !== false
+    || Boolean(options?.evidencePacket?.trim())
+    || Boolean(options?.openedRecords?.length);
+  // Explicit false wins even if a stale packet string was passed.
+  const providerOk = options?.providerAvailable === false ? false : providerAvailable;
+
   const packet = options?.evidencePacket ?? '';
-  for (const cited of findNamedInRangeQuranCitations(question)) {
-    if (statuses.some(s => s.cited === cited && s.status === 'invalid')) continue;
-    if (!packet.trim()) {
+  const records = options?.openedRecords;
+
+  for (const cite of findNamedInRangeQuranCitations(question)) {
+    if (statuses.some(s => s.cited === cite.cited && s.status === 'invalid')) continue;
+    if (!providerOk) {
       push({
-        cited,
+        cited: cite.cited,
         corpus: 'quran',
         status: 'unavailable',
-        detail: 'no_opened_packet',
+        detail: 'provider_unavailable',
         notice: {
-          en: unavailableNotice(cited, 'en'),
-          ta: unavailableNotice(cited, 'ta'),
-          si: unavailableNotice(cited, 'si'),
+          en: unavailableNotice(cite.cited, 'en'),
+          ta: unavailableNotice(cite.cited, 'ta'),
+          si: unavailableNotice(cite.cited, 'si'),
         },
       });
       continue;
     }
-    if (packetMentions(cited, packet)) {
+    const matchedRecord = recordMatchesQuran(records, cite.surah, cite.ayah);
+    const matchedPacket =
+      !records?.length && packetMentionsQuran(cite.surah, cite.ayah, packet);
+    if (matchedRecord || matchedPacket) {
       push({
-        cited,
+        cited: cite.cited,
         corpus: 'quran',
         status: 'verified',
-        detail: 'opened_in_evidence_packet',
+        detail: matchedRecord ? 'opened_structured_record' : 'opened_in_evidence_packet',
         notice: {
-          en: verifiedNotice(cited, 'en'),
-          ta: verifiedNotice(cited, 'ta'),
-          si: verifiedNotice(cited, 'si'),
+          en: verifiedNotice(cite.cited, 'en'),
+          ta: verifiedNotice(cite.cited, 'ta'),
+          si: verifiedNotice(cite.cited, 'si'),
+        },
+      });
+    } else if (!packet.trim() && !records?.length) {
+      push({
+        cited: cite.cited,
+        corpus: 'quran',
+        status: 'unavailable',
+        detail: 'provider_unavailable',
+        notice: {
+          en: unavailableNotice(cite.cited, 'en'),
+          ta: unavailableNotice(cite.cited, 'ta'),
+          si: unavailableNotice(cite.cited, 'si'),
         },
       });
     } else {
-      // Named and in-range but not opened — ambiguous until retrieval confirms.
       push({
-        cited,
+        cited: cite.cited,
         corpus: 'quran',
         status: 'ambiguous',
         detail: 'named_but_not_confirmed_in_packet',
         notice: {
-          en: ambiguousNotice(cited, 'en'),
-          ta: ambiguousNotice(cited, 'ta'),
-          si: ambiguousNotice(cited, 'si'),
+          en: ambiguousNotice(cite.cited, 'en'),
+          ta: ambiguousNotice(cite.cited, 'ta'),
+          si: ambiguousNotice(cite.cited, 'si'),
         },
       });
     }
@@ -318,7 +446,7 @@ export function validateNamedReferences(
       s => `- ${s.cited} [${s.corpus}] → ${s.status.toUpperCase()} (${s.detail})`,
     ),
     hasInvalid
-      ? `OPENING REQUIREMENT: The Core Verdict / verdictHeadline FIRST sentence MUST identify the invalid citation(s) and state that the Qur’an ends at Surah ${QURAN_SURAH_MAX}. Do not open with a thematic substitute.`
+      ? `OPENING REQUIREMENT: The Core Verdict / verdictHeadline FIRST sentence MUST identify the invalid citation(s) and state true corpus bounds (Qur’an ends at Surah ${QURAN_SURAH_MAX}; Dhammapada chapters 1–${DHAMMAPADA_CHAPTER_MAX}; Bhagavad Gita chapters 1–${BHAGAVAD_GITA_CHAPTER_MAX}). Do not open with a thematic substitute.`
       : 'No invalid named citations detected in the seeker question.',
   ].join('\n');
 

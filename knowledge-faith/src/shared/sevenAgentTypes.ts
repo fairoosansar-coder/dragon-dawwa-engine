@@ -11,16 +11,26 @@ export {
   formatAgentEvidenceLabel,
   formatDossierEvidenceLabel,
 } from './research/evidenceStatus.ts';
-export type { NamedReferenceStatus, NamedReferenceStatusKind } from './research/namedReferenceStatus.ts';
+export type {
+  NamedReferenceStatus,
+  NamedReferenceStatusKind,
+  OpenedSourceRecord,
+} from './research/namedReferenceStatus.ts';
 export { namedReferenceStatusLabel, validateNamedReferences } from './research/namedReferenceStatus.ts';
-export type { PartConclusion, PartConclusionStatus } from './research/partConclusions.ts';
+export type {
+  OpenedEvidenceRecord,
+  PartConclusion,
+  PartConclusionStatus,
+} from './research/partConclusions.ts';
 export {
+  bindPartEvidenceIds,
   emptyPartConclusions,
   normalizePartConclusions,
   outlineSeekerParts,
   partConclusionStatusLabel,
   partConclusionsComplete,
   partConclusionsHeading,
+  qualifyPartConclusions,
 } from './research/partConclusions.ts';
 export type {
   HighStakesAssessment,

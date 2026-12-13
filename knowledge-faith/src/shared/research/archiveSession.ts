@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Lang } from '../sources.ts';
 import type {
   SevenAgentPipelineTiming,
@@ -9,6 +10,10 @@ import { islamicBayanSectionsComplete, scholarlyMatrixReady } from '../sevenAgen
 export type ArchiveResearchScope = 'islamic' | 'comparative' | 'knowledge' | 'fiqh' | 'seerah' | string;
 
 export type ArchiveSessionStatus = 'complete' | 'partial' | 'error';
+
+export type StudioTrackKind = 'bayan' | 'roundtable';
+
+export type StudioAudioReadiness = 'ready' | 'mismatch' | 'unknown';
 
 /** Card A / Card B mastered audio envelope (script + playable URL or MP3 key). */
 export interface ArchiveStudioPayload {
@@ -36,6 +41,12 @@ export interface ArchiveStudioPayload {
   cueMarkers?: unknown[];
   ready?: boolean;
   updatedAt?: string;
+  /** Language the mastered audio was generated for. */
+  language?: Lang | string | null;
+  /** Episode / programme id the master belongs to. */
+  episodeId?: string | null;
+  /** Which studio track this payload masters. */
+  trackKind?: StudioTrackKind | string | null;
 }
 
 /** Full hydrated research session for Saved Archive + Platform Audit. */
@@ -94,30 +105,84 @@ export interface ArchiveSessionSummary {
   pipelineTiming?: SevenAgentPipelineTiming | null;
 }
 
-function payloadHasAudio(payload?: ArchiveStudioPayload | null): boolean {
+function payloadHasAudioArtifact(payload?: ArchiveStudioPayload | null): boolean {
   return Boolean(
     payload?.audioUrl
       || payload?.bayanAudioUrl
       || payload?.podcastAudioUrl
       || payload?.mp3Key
       || payload?.audioBase64
-      // Legacy: `ready: true` only when an artifact existed (archiveStore).
       || (payload?.ready && (payload?.audioUrl || payload?.mp3Key || payload?.audioBase64)),
   );
 }
 
-function payloadHasScript(payload?: ArchiveStudioPayload | null): boolean {
+function payloadHasUsableScript(payload?: ArchiveStudioPayload | null): boolean {
   return Boolean(String(payload?.script ?? '').trim().length >= 24);
+}
+
+export function computeScriptDigest(script: string): string {
+  return createHash('sha256').update(String(script || '')).digest('hex').slice(0, 16);
+}
+
+/**
+ * Validate mastered audio against the expected episode / track / language /
+ * current script digest. Legacy payloads missing metadata return `unknown`
+ * (do not rewrite or trigger paid backfill).
+ */
+export function validateStudioAudioReadiness(
+  payload: ArchiveStudioPayload | null | undefined,
+  expected: {
+    language?: Lang | string | null;
+    scriptDigest?: string | null;
+    episodeId?: string | null;
+    trackKind?: StudioTrackKind | string | null;
+  },
+): StudioAudioReadiness {
+  if (!payload || !payloadHasAudioArtifact(payload)) return 'unknown';
+  const hasMeta = Boolean(
+    payload.language
+      || payload.scriptDigest
+      || payload.episodeId
+      || payload.trackKind,
+  );
+  if (!hasMeta) return 'unknown';
+
+  if (expected.trackKind && payload.trackKind && payload.trackKind !== expected.trackKind) {
+    return 'mismatch';
+  }
+  if (expected.language && payload.language && payload.language !== expected.language) {
+    return 'mismatch';
+  }
+  if (expected.episodeId && payload.episodeId && payload.episodeId !== expected.episodeId) {
+    return 'mismatch';
+  }
+  if (expected.scriptDigest && payload.scriptDigest && payload.scriptDigest !== expected.scriptDigest) {
+    return 'mismatch';
+  }
+  // Script present: digest must match current script when both sides known.
+  if (payload.script && expected.scriptDigest) {
+    const live = payload.scriptDigest || computeScriptDigest(payload.script);
+    if (live !== expected.scriptDigest) return 'mismatch';
+  }
+  return 'ready';
 }
 
 /**
  * Derive five independent readiness flags at read time from dossier + studio
  * payloads. Safe for legacy rows that lack the new fields on disk.
+ * Executive summary alone must NOT unlock Bayan script readiness.
  */
 export function deriveArchiveReadiness(input: {
   dossier?: SevenAgentResearchDossier | null;
   bayanPayload?: ArchiveStudioPayload | null;
   podcastPayload?: ArchiveStudioPayload | null;
+  /** Optional expected audio validation context (language / digest / episode). */
+  audioExpected?: {
+    language?: Lang | string | null;
+    bayanDigest?: string | null;
+    roundtableDigest?: string | null;
+    episodeId?: string | null;
+  };
 }): ArchiveReadinessFlags {
   const dossier = input.dossier;
   const writtenReady = Boolean(
@@ -128,16 +193,34 @@ export function deriveArchiveReadiness(input: {
   );
   const bayanScriptReady = Boolean(
     islamicBayanSectionsComplete(dossier?.islamicBayan)
-      || payloadHasScript(input.bayanPayload)
-      || Boolean(dossier?.executiveSummary?.trim()),
+      || payloadHasUsableScript(input.bayanPayload),
   );
-  const bayanAudioReady = payloadHasAudio(input.bayanPayload);
   const roundtableScriptReady = Boolean(
     (dossier?.roundtableTurns ?? []).some(t => t.text?.trim())
       || Boolean(dossier?.roundtableScriptText?.trim())
-      || payloadHasScript(input.podcastPayload),
+      || payloadHasUsableScript(input.podcastPayload),
   );
-  const roundtableAudioReady = payloadHasAudio(input.podcastPayload);
+
+  const bayanExpected = {
+    language: input.audioExpected?.language ?? dossier?.lang,
+    scriptDigest: input.audioExpected?.bayanDigest,
+    episodeId: input.audioExpected?.episodeId,
+    trackKind: 'bayan' as const,
+  };
+  const rtExpected = {
+    language: input.audioExpected?.language ?? dossier?.lang,
+    scriptDigest: input.audioExpected?.roundtableDigest,
+    episodeId: input.audioExpected?.episodeId,
+    trackKind: 'roundtable' as const,
+  };
+
+  // Presence of an audio artifact counts for the boolean flag; validation
+  // state (ready/mismatch/unknown) is available via validateStudioAudioReadiness.
+  const bayanAudioReady = payloadHasAudioArtifact(input.bayanPayload)
+    && validateStudioAudioReadiness(input.bayanPayload, bayanExpected) !== 'mismatch';
+  const roundtableAudioReady = payloadHasAudioArtifact(input.podcastPayload)
+    && validateStudioAudioReadiness(input.podcastPayload, rtExpected) !== 'mismatch';
+
   return {
     writtenReady,
     bayanScriptReady,
@@ -165,7 +248,6 @@ export function deriveArchiveStatus(input: {
       || flags.roundtableScriptReady
       || flags.bayanScriptReady;
   if (agentsOk && synthOk && (anyStudio || Boolean(dossier.roundtableTurns?.length))) {
-    // Complete only when written + both audio tracks exist (scripts alone stay partial).
     if (
       flags.writtenReady
       && flags.bayanAudioReady
@@ -180,7 +262,10 @@ export function deriveArchiveStatus(input: {
 }
 
 export function toArchiveSummary(session: ArchiveSession): ArchiveSessionSummary {
-  const flags = deriveArchiveReadiness(session);
+  const flags = deriveArchiveReadiness({
+    ...session,
+    audioExpected: { language: session.language },
+  });
   // Legacy chips: "ready" meant script∪audio — preserve that union for old UI.
   const bayanReady = flags.bayanScriptReady || flags.bayanAudioReady;
   const podcastReady = flags.roundtableScriptReady || flags.roundtableAudioReady;

@@ -1936,9 +1936,8 @@ export function UnifiedStudioPack({
 
   /** Five independent readiness states (written / Bayan script / Bayan audio / RT script / RT audio). */
   const writtenReady = scholarlyMatrixReady(dossier);
-  const bayanReady =
-    islamicBayanSectionsComplete(dossier.islamicBayan)
-    || Boolean(dossier.executiveSummary?.trim());
+  // Executive summary alone must not unlock Bayan script readiness.
+  const bayanReady = islamicBayanSectionsComplete(dossier.islamicBayan);
   const roundtableReady = roundtableTurns.some(t => t.text.trim());
   const bayanMp3Ready =
     Boolean(downloadPayload?.card === 'bayan')
