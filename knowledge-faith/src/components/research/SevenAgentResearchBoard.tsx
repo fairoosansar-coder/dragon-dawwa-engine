@@ -2007,12 +2007,13 @@ function IslamicSevenAgentResearchBoard({
             <>
           <div className="w-full" data-testid="board-studio-pack-slot">
             <UnifiedStudioPack
-              key={`${dossier.id || 'dossier'}:${lang}:${linkedArchiveId || 'live'}`}
+              // Key only on dossier/lang — never remount on archive save id (would wipe warm masters).
+              key={`${dossier.id || 'dossier'}:${lang}`}
               dossier={dossier}
               lang={lang}
               disabled={sourcesOnly}
-              initialBayanPayload={initialBayanPayload}
-              initialPodcastPayload={initialPodcastPayload}
+              initialBayanPayload={bayanPayloadRef.current || initialBayanPayload}
+              initialPodcastPayload={podcastPayloadRef.current || initialPodcastPayload}
               onMasterReady={event => {
                 const next =
                   event.card === 'bayan'

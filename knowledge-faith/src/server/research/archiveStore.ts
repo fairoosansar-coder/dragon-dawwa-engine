@@ -14,7 +14,8 @@ import {
   type ArchiveStudioPayload,
 } from '../../shared/research/archiveSession.ts';
 
-const MAX_INLINE_AUDIO_CHARS = 6_000_000; // ~4.5MB base64 ceiling
+/** Cap for keeping base64 inside the session JSON (after disk write we always strip it). */
+const MAX_INLINE_AUDIO_CHARS = 6_000_000; // ~4.5MB base64 ceiling for emergency inline fallback
 
 function sessionsDir(): string {
   return path.join(persistRoot(), 'archive', 'sessions');
@@ -45,6 +46,22 @@ function newSessionId(): string {
   return `arc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
 }
 
+/** Only same-app archive audio routes — never store off-origin URLs that could exfiltrate auth. */
+function sanitizeArchiveAudioUrl(raw: string | null | undefined, sessionId: string, kind: 'bayan' | 'podcast'): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!value) return null;
+  const expected = `/api/archive/${encodeURIComponent(sessionId)}/audio/${kind}`;
+  const expectedAlt = `/api/archive/${sessionId}/audio/${kind}`;
+  if (value === expected || value === expectedAlt) return expected;
+  if (value.startsWith('/api/archive/') && value.includes(`/audio/${kind}`)) {
+    // Re-canonicalize to the session we are writing.
+    return expected;
+  }
+  // Reject absolute / off-origin / unrelated paths.
+  return null;
+}
+
 function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudioPayload | null {
   if (!raw || typeof raw !== 'object') return null;
   const body = raw as Record<string, unknown>;
@@ -52,6 +69,7 @@ function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudio
   const scriptDigest = typeof body.scriptDigest === 'string' ? body.scriptDigest : undefined;
   const mimeType = typeof body.mimeType === 'string' ? body.mimeType : undefined;
   const mp3Key = typeof body.mp3Key === 'string' ? body.mp3Key : null;
+  // Keep inbound URLs provisional — writeStudioAudio sanitizes against session id.
   const audioUrl = typeof body.audioUrl === 'string' ? body.audioUrl : null;
   const bayanAudioUrl =
     kind === 'bayan'
@@ -65,18 +83,12 @@ function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudio
         ? body.podcastAudioUrl
         : audioUrl
       : undefined;
-  let audioBase64 =
-    typeof body.audioBase64 === 'string' && body.audioBase64.length <= MAX_INLINE_AUDIO_CHARS
-      ? body.audioBase64
-      : null;
-  if (typeof body.audioBase64 === 'string' && body.audioBase64.length > MAX_INLINE_AUDIO_CHARS) {
-    audioBase64 = null; // oversized — persist to disk via writeStudioAudio instead
-  }
-  const ready =
-    body.ready === true
-    || Boolean(audioBase64)
-    || Boolean(audioUrl || bayanAudioUrl || podcastAudioUrl || mp3Key);
-  if (!script && !scriptDigest && !audioBase64 && !audioUrl && !bayanAudioUrl && !podcastAudioUrl && !mp3Key) {
+  // Always keep inbound base64 (including large masters) so writeStudioAudio can persist to disk.
+  const audioBase64 = typeof body.audioBase64 === 'string' && body.audioBase64.length > 0 ? body.audioBase64 : null;
+  const hasArtifact = Boolean(audioBase64 || audioUrl || bayanAudioUrl || podcastAudioUrl || mp3Key);
+  // Never trust client `ready: true` alone — requires an actual audio artifact.
+  const ready = hasArtifact;
+  if (!script && !scriptDigest && !hasArtifact) {
     return null;
   }
   return {
@@ -86,7 +98,7 @@ function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudio
     bayanAudioUrl: kind === 'bayan' ? bayanAudioUrl || audioUrl || null : undefined,
     podcastAudioUrl: kind === 'podcast' ? podcastAudioUrl || audioUrl || null : undefined,
     mp3Key,
-    mimeType: mimeType || (audioBase64 || mp3Key || audioUrl ? 'audio/mpeg' : undefined),
+    mimeType: mimeType || (hasArtifact ? 'audio/mpeg' : undefined),
     audioBase64,
     ready,
     updatedAt: typeof body.updatedAt === 'string' ? body.updatedAt : new Date().toISOString(),
@@ -101,6 +113,7 @@ function writeStudioAudio(
   if (!payload) return null;
   ensureDirs();
   let next = { ...payload };
+  const canonicalUrl = `/api/archive/${encodeURIComponent(sessionId)}/audio/${kind}`;
   if (payload.audioBase64 && payload.audioBase64.length > 0) {
     const key = `archive/${safeId(sessionId)}-${kind}.mp3.b64`;
     try {
@@ -108,38 +121,61 @@ function writeStudioAudio(
       next = {
         ...next,
         mp3Key: key,
-        audioBase64: undefined, // keep JSON lean — serve via audio route
-        audioUrl: `/api/archive/${encodeURIComponent(sessionId)}/audio/${kind}`,
-        bayanAudioUrl:
-          kind === 'bayan' ? `/api/archive/${encodeURIComponent(sessionId)}/audio/bayan` : next.bayanAudioUrl,
-        podcastAudioUrl:
-          kind === 'podcast'
-            ? `/api/archive/${encodeURIComponent(sessionId)}/audio/podcast`
-            : next.podcastAudioUrl,
+        // Always strip base64 from JSON after a successful disk write (including large masters).
+        audioBase64: undefined,
+        audioUrl: canonicalUrl,
+        bayanAudioUrl: kind === 'bayan' ? canonicalUrl : undefined,
+        podcastAudioUrl: kind === 'podcast' ? canonicalUrl : undefined,
         ready: true,
         mimeType: next.mimeType || 'audio/mpeg',
         updatedAt: new Date().toISOString(),
       };
+      return next;
     } catch {
-      /* keep inline if disk write fails */
+      // Disk write failed — keep a small inline only if it fits; otherwise mark not ready.
+      if (payload.audioBase64.length <= MAX_INLINE_AUDIO_CHARS) {
+        return {
+          ...next,
+          audioUrl: null,
+          bayanAudioUrl: kind === 'bayan' ? null : undefined,
+          podcastAudioUrl: kind === 'podcast' ? null : undefined,
+          mp3Key: null,
+          ready: true,
+        };
+      }
+      return {
+        ...next,
+        audioBase64: undefined,
+        audioUrl: null,
+        bayanAudioUrl: kind === 'bayan' ? null : undefined,
+        podcastAudioUrl: kind === 'podcast' ? null : undefined,
+        mp3Key: null,
+        ready: false,
+      };
     }
-  } else if (next.mp3Key || next.audioUrl || next.bayanAudioUrl || next.podcastAudioUrl) {
+  }
+
+  const safeUrl =
+    sanitizeArchiveAudioUrl(next.audioUrl, sessionId, kind)
+    || sanitizeArchiveAudioUrl(kind === 'bayan' ? next.bayanAudioUrl : next.podcastAudioUrl, sessionId, kind);
+  const hasKey = Boolean(next.mp3Key);
+  if (hasKey || safeUrl) {
     next = {
       ...next,
-      audioUrl:
-        next.audioUrl
-        || next.bayanAudioUrl
-        || next.podcastAudioUrl
-        || `/api/archive/${encodeURIComponent(sessionId)}/audio/${kind}`,
-      bayanAudioUrl:
-        kind === 'bayan'
-          ? next.bayanAudioUrl || next.audioUrl || `/api/archive/${encodeURIComponent(sessionId)}/audio/bayan`
-          : next.bayanAudioUrl,
-      podcastAudioUrl:
-        kind === 'podcast'
-          ? next.podcastAudioUrl || next.audioUrl || `/api/archive/${encodeURIComponent(sessionId)}/audio/podcast`
-          : next.podcastAudioUrl,
-      ready: true,
+      audioUrl: safeUrl || (hasKey ? canonicalUrl : null),
+      bayanAudioUrl: kind === 'bayan' ? safeUrl || (hasKey ? canonicalUrl : null) : undefined,
+      podcastAudioUrl: kind === 'podcast' ? safeUrl || (hasKey ? canonicalUrl : null) : undefined,
+      ready: Boolean(hasKey || safeUrl),
+      audioBase64: undefined,
+    };
+  } else {
+    next = {
+      ...next,
+      audioUrl: null,
+      bayanAudioUrl: kind === 'bayan' ? null : undefined,
+      podcastAudioUrl: kind === 'podcast' ? null : undefined,
+      ready: false,
+      audioBase64: undefined,
     };
   }
   return next;

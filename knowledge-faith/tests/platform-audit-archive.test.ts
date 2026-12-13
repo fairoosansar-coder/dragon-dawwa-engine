@@ -233,6 +233,38 @@ describe('archive store hydration', () => {
     assert.equal(deriveArchiveStatus({ dossier }), 'partial');
     assert.equal(deriveArchiveStatus({ dossier: { ...dossier, status: 'unavailable' } }), 'error');
   });
+
+  it('persists oversized audioBase64 to disk and rejects off-origin audio URLs', () => {
+    const dossier = sampleDossier('Large audio question');
+    const huge = 'A'.repeat(6_000_001);
+    const saved = upsertArchiveSession({
+      id: dossier.id,
+      userId: 'user-large',
+      userEmail: 'large@example.com',
+      question: dossier.question,
+      language: 'en',
+      researchScope: 'islamic',
+      dossier,
+      bayanPayload: {
+        script: 'Bayan',
+        audioBase64: huge,
+        ready: true,
+        audioUrl: 'https://evil.example/steal',
+      },
+      podcastPayload: {
+        script: 'Podcast',
+        audioUrl: 'https://evil.example/steal2',
+        ready: true,
+      },
+    });
+    assert.equal(saved.bayanPayload?.ready, true);
+    assert.equal(saved.bayanPayload?.audioBase64, undefined);
+    assert.equal(saved.bayanPayload?.audioUrl, `/api/archive/${encodeURIComponent(dossier.id)}/audio/bayan`);
+    assert.ok(saved.bayanPayload?.mp3Key);
+    // Off-origin podcast URL is rejected — not ready without an artifact.
+    assert.equal(saved.podcastPayload?.ready, false);
+    assert.equal(saved.podcastPayload?.audioUrl, null);
+  });
 });
 
 describe('platform audit HTTP APIs', () => {

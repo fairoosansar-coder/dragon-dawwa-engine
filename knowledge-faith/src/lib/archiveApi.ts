@@ -103,7 +103,14 @@ export async function getPlatformResearch(id: string): Promise<ArchiveSession | 
   return (await res.json()) as ArchiveSession;
 }
 
-/** Resolve warm master from archive payload (inline base64 or audio URL). */
+/** Same-origin archive audio routes only — never attach Bearer to off-origin URLs. */
+function isTrustedArchiveAudioPath(url: string): boolean {
+  const value = url.trim();
+  if (!value.startsWith('/api/archive/')) return false;
+  return /\/audio\/(bayan|podcast)(?:\?|$)/.test(value);
+}
+
+/** Resolve warm master from archive payload (inline base64 or trusted audio URL). */
 export async function resolveArchiveAudio(
   payload: ArchiveStudioPayload | null | undefined,
 ): Promise<{ audioBase64: string; mimeType: string; scriptDigest?: string } | null> {
@@ -116,8 +123,9 @@ export async function resolveArchiveAudio(
     };
   }
   const url = payload.audioUrl || payload.bayanAudioUrl || payload.podcastAudioUrl;
-  if (!url) return null;
+  if (!url || !isTrustedArchiveAudioPath(url)) return null;
   try {
+    // authFetch is safe here: path is relative same-origin /api/archive/... only.
     const res = await authFetch(url);
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
