@@ -341,19 +341,20 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
       ? input.dossier.id
       : undefined;
 
-  // Prefer the caller's owned scoped/legacy session over a bare-id file that
-  // may belong to another account or be a stale pre-scope leftover.
+  // Prefer the caller's owned scoped/legacy session for THIS dossier over a
+  // bare-id leftover. Never treat an unrelated older archive id as the source
+  // session when the payload carries a different dossier.
   let existing: ArchiveSession | null = null;
   if (dossierHint) {
     existing = findArchiveSessionForUserDossier(input.userId, dossierHint);
   }
   if (!existing && input.id) {
-    existing = findArchiveSessionForUserDossier(input.userId, input.id);
-  }
-  if (!existing && input.id) {
     const byId = readSessionFile(input.id);
     if (byId && byId.userId === input.userId) {
-      existing = byId;
+      const byDossierId = typeof byId.dossier?.id === 'string' ? byId.dossier.id : '';
+      if (!dossierHint || !byDossierId || safeId(byDossierId) === safeId(dossierHint)) {
+        existing = byId;
+      }
     } else if (byId && byId.userId !== input.userId) {
       // Shared bare dossier leftovers are skipped — we write owner-scoped below.
       // Only forbid when the client names a foreign session with no dossier remapping.
@@ -388,9 +389,18 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
     || (input.id ? safeId(input.id) : undefined)
     || newSessionId();
 
+  // Only migrate audio/JSON from prior ids that belong to THIS dossier
+  // (bare dossier id or same-dossier existing), never from an unrelated save.
   const previousSessionIds: string[] = [];
-  if (existing?.id && existing.id !== id && existing.userId === input.userId) {
-    previousSessionIds.push(existing.id);
+  const sameDossierExisting =
+    existing?.id
+    && existing.id !== id
+    && existing.userId === input.userId
+    && dossierId
+    && typeof existing.dossier?.id === 'string'
+    && safeId(existing.dossier.id) === safeId(dossierId);
+  if (sameDossierExisting) {
+    previousSessionIds.push(existing!.id);
   }
   if (dossierId) {
     const legacyId = safeId(dossierId);
@@ -434,12 +444,17 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
   };
   const written = writeSessionFile(session);
 
-  // Drop the caller's stale bare-id leftover (JSON + audio) so reopen-by-dossier-id
-  // cannot serve an older masters payload ahead of this scoped session.
+  // Drop same-dossier leftovers only after the new master is on disk for that kind
+  // (or there was never a prior master). Never unlink the last copy on write failure.
   for (const priorId of previousSessionIds) {
     deleteSessionFile(priorId);
-    deleteStudioAudioFile(priorId, 'bayan');
-    deleteStudioAudioFile(priorId, 'podcast');
+    for (const kind of ['bayan', 'podcast'] as const) {
+      const priorHad = fs.existsSync(audioPath(priorId, kind));
+      if (!priorHad) continue;
+      if (fs.existsSync(audioPath(id, kind))) {
+        deleteStudioAudioFile(priorId, kind);
+      }
+    }
   }
 
   return written;

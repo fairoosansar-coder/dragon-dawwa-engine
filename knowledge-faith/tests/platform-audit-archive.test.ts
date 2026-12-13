@@ -447,6 +447,42 @@ describe('archive store hydration', () => {
     assert.ok(audio);
     assert.equal(audio!.audioBase64, audioBytes);
   });
+
+  it('does not migrate or delete audio from an unrelated older archive id', () => {
+    const older = { ...sampleDossier('Older archive'), id: '7agent-older-distinct' };
+    const newer = { ...sampleDossier('Newer archive'), id: '7agent-newer-distinct' };
+    const olderSaved = upsertArchiveSession({
+      userId: 'cross-user',
+      userEmail: 'cross@example.com',
+      dossier: older,
+      question: older.question,
+      language: 'en',
+      bayanPayload: {
+        script: 'older bayan',
+        audioBase64: Buffer.from('older-audio').toString('base64'),
+        ready: true,
+      },
+    });
+    const olderAudio = readArchiveAudioBase64(olderSaved.id, 'bayan');
+    assert.ok(olderAudio);
+
+    const newerSaved = upsertArchiveSession({
+      id: olderSaved.id, // stale linked id from a previous desk session
+      userId: 'cross-user',
+      userEmail: 'cross@example.com',
+      dossier: newer,
+      question: newer.question,
+      language: 'en',
+    });
+    assert.equal(newerSaved.id, ownerScopedArchiveId('cross-user', newer.id));
+    assert.notEqual(newerSaved.id, olderSaved.id);
+    // Older master must remain; newer must not inherit it.
+    const olderStill = readArchiveAudioBase64(olderSaved.id, 'bayan');
+    assert.ok(olderStill);
+    assert.equal(olderStill!.audioBase64, olderAudio!.audioBase64);
+    assert.equal(readArchiveAudioBase64(newerSaved.id, 'bayan'), null);
+    assert.equal(getArchiveSession(olderSaved.id)?.bayanPayload?.script, 'older bayan');
+  });
 });
 
 describe('platform audit HTTP APIs', () => {
