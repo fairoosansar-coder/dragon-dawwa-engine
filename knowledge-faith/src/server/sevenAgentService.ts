@@ -2025,7 +2025,6 @@ function assembleLiveDossier(input: {
   highStakes?: HighStakesAssessment | null;
 }): SevenAgentResearchDossier {
   const generated = input.generated;
-  const agents = agentsFromGeneratedPayload(generated, input.language);
   const stamped = stampRoundtableChapters(input.turns);
   const studioCues = buildGuaranteedSevenAgentStudioCues(stamped);
   const namedStatuses = input.namedReferenceStatuses ?? [];
@@ -2039,6 +2038,10 @@ function assembleLiveDossier(input: {
     hasCorroboration: (input.retrievedPassages?.length ?? 0) >= 2,
     hasLegacyConfidencePercent: generated.confidenceScore != null && !generated.evidenceStatus,
   });
+  // Stamp derived status onto payload so agent cards match the dossier badge
+  // (not only when invalid — ambiguous/partial downgrades too).
+  generated.evidenceStatus = evidenceStatus;
+  const agents = agentsFromGeneratedPayload(generated, input.language);
 
   // Reader-facing prose: strip delivery tags; keep tagged Bayan/RT for TTS via generated fields.
   let verdictHeadline = cleanSpeakableBayanText(generated.verdictHeadline);
@@ -2048,13 +2051,11 @@ function assembleLiveDossier(input: {
       .filter(s => s.status === 'invalid')
       .map(s => s.notice[input.language] || s.notice.en)
       .join(' ');
-    // Always require the real bounds notice — mentioning "115" alone is not enough
-    // (that was the Surah-115 silent-substitute defect).
-    const hasBoundsNotice =
-      /ends at Surah\s*114|surahs?\s*1\s*[–-]\s*114|1–114|குர்ஆன்\s*114|කුර්ආනය සූරා\s*114|Named reference invalid|பெயரிடப்பட்ட மேற்கோள் செல்லாதது|නම් කළ උපුටා දැක්වීම අවලංගු/i.test(
-        verdictHeadline,
-      );
-    if (opening && !hasBoundsNotice) {
+    // Skip prepend only when this exact notice (or its lead) is already present —
+    // mentioning "1–114" alone must NOT suppress the invalid-citation opening.
+    const noticeLead = opening.slice(0, Math.min(48, opening.length));
+    const hasExactNotice = Boolean(noticeLead && verdictHeadline.includes(noticeLead));
+    if (opening && !hasExactNotice) {
       verdictHeadline = `${opening} ${verdictHeadline}`.trim();
     }
   }
@@ -2398,7 +2399,13 @@ function applyResearchQualityGates(
   question: string,
   language: Lang,
 ): SevenAgentResearchDossier {
+  // Rebuild a packet from opened passages so in-range Surahs are not marked
+  // unavailable just because Stage-1 synthesis failed.
+  const evidencePacket = (dossier.retrievedPassages ?? [])
+    .map(p => [p.locator, p.text, p.arabic, p.collection, p.number].filter(Boolean).join(' '))
+    .join('\n');
   const namedAudit = validateNamedReferences(question, {
+    evidencePacket,
     fabricatedLabels: detectFabricatedCitationWarnings(question),
     generatedRefs: [dossier.verdictHeadline, dossier.executiveSummary]
       .filter(Boolean)
@@ -2409,28 +2416,33 @@ function applyResearchQualityGates(
   let executiveSummary = cleanSpeakableBayanText(dossier.executiveSummary);
   if (namedAudit.hasInvalid) {
     const opening = namedAudit.openingNotice[language] || namedAudit.openingNotice.en;
-    const hasBoundsNotice =
-      /ends at Surah\s*114|surahs?\s*1\s*[–-]\s*114|1–114|குர்ஆன்\s*114|කුර්ආනය සූරා\s*114|Named reference invalid|பெயரிடப்பட்ட மேற்கோள் செல்லாதது|නම් කළ උපුටා දැක්වීම අවලංගු/i.test(
-        verdictHeadline,
-      );
-    if (opening && !hasBoundsNotice) {
+    const noticeLead = opening.slice(0, Math.min(48, opening.length));
+    const hasExactNotice = Boolean(noticeLead && verdictHeadline.includes(noticeLead));
+    if (opening && !hasExactNotice) {
       verdictHeadline = `${opening} ${verdictHeadline}`.trim();
     }
   }
   verdictHeadline = prependHighStakesGuidance(verdictHeadline, highStakes, language);
   executiveSummary = prependHighStakesGuidance(executiveSummary, highStakes, language);
+  const hasOpenedEvidence = (dossier.retrievedPassages?.length ?? 0) > 0;
   const evidenceStatus = deriveEvidenceStatus({
     explicit: namedAudit.hasInvalid ? 'invalid' : dossier.evidenceStatus,
     synthesisStatus: dossier.status,
     namedStatuses: namedAudit.statuses,
-    hasOpenedEvidence: (dossier.retrievedPassages?.length ?? 0) > 0,
+    hasOpenedEvidence,
+    hasCorroboration: (dossier.retrievedPassages?.length ?? 0) >= 2,
     hasLegacyConfidencePercent: dossier.confidenceScore != null && !dossier.evidenceStatus,
   });
+  const agents = (dossier.agents ?? []).map(agent => ({
+    ...agent,
+    evidenceStatus,
+  }));
   return {
     ...dossier,
     verdictHeadline,
     executiveSummary,
     evidenceStatus,
+    agents,
     namedReferenceStatuses: namedAudit.statuses.length ? namedAudit.statuses : dossier.namedReferenceStatuses,
     highStakes: highStakes
       ? { kind: highStakes.kind, urgency: highStakes.urgency }

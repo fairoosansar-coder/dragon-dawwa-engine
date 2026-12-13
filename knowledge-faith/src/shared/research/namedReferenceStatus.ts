@@ -86,6 +86,25 @@ function fabricatedNotice(label: string, lang: Lang): string {
   );
 }
 
+function unverifiedHadithNotice(label: string, lang: Lang): string {
+  if (lang === 'ta') {
+    return (
+      `பெயரிடப்பட்ட ஹதீஸ் மேற்கோள் தெளிவற்றது/உறுதிப்படுத்தப்படவில்லை: “${label}”. `
+      + `போலியென உறுதிப்படுத்தப்படும் வரை சஹீஹ் எனக் கருதவில்லை.`
+    );
+  }
+  if (lang === 'si') {
+    return (
+      `නම් කළ හදීස් උපුටා දැක්වීම අපැහැදිලි/තහවුරු නොවී ඇත: “${label}”. `
+      + `ව්‍යාජ බව තහවුරු වන තුරු සහීහ් ලෙස නොගනී.`
+    );
+  }
+  return (
+    `Named Hadith reference ambiguous/unverified: “${label}”. `
+    + `It was not treated as Sahih without a Dorar grade.`
+  );
+}
+
 function ambiguousNotice(cited: string, lang: Lang): string {
   if (lang === 'ta') {
     return `பெயரிடப்பட்ட மேற்கோள் தெளிவற்றது: “${cited}” — திறந்த மூலங்களில் உறுதிப்படுத்த முடியவில்லை.`;
@@ -226,15 +245,16 @@ export function validateNamedReferences(
     // reports — only treat clear fabrication / impossible locators as invalid.
     const uncertain =
       /unverified|misattributed|suspect|do not cite as sahih|without dorar grade/i.test(label);
+    const noticeFn = uncertain ? unverifiedHadithNotice : fabricatedNotice;
     push({
       cited: label,
       corpus: 'hadith',
       status: uncertain ? 'ambiguous' : 'invalid',
       detail: uncertain ? 'unverified_or_misattributed' : 'fabricated_or_fake_locator',
       notice: {
-        en: fabricatedNotice(label, 'en'),
-        ta: fabricatedNotice(label, 'ta'),
-        si: fabricatedNotice(label, 'si'),
+        en: noticeFn(label, 'en'),
+        ta: noticeFn(label, 'ta'),
+        si: noticeFn(label, 'si'),
       },
     });
   }

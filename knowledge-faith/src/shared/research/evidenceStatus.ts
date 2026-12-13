@@ -89,7 +89,10 @@ export function deriveEvidenceStatus(input: {
     return 'unavailable';
   }
   if (named.some(s => s.status === 'ambiguous')) return 'ambiguous';
-  if (named.some(s => s.status === 'unavailable') && !input.hasOpenedEvidence) {
+  // Only force unavailable when we positively know nothing was opened.
+  // `hasOpenedEvidence === undefined` means the caller did not supply the flag
+  // (e.g. UI re-label of a stored dossier) — do not invent a downgrade.
+  if (named.some(s => s.status === 'unavailable') && input.hasOpenedEvidence === false) {
     return 'unavailable';
   }
   // Explicit status is trusted only after downgrade checks above.
@@ -102,7 +105,11 @@ export function deriveEvidenceStatus(input: {
     ) {
       return 'partial';
     }
-    if (input.explicit === 'verified' && named.length > 0 && !input.hasOpenedEvidence) {
+    if (
+      input.explicit === 'verified'
+      && named.length > 0
+      && input.hasOpenedEvidence === false
+    ) {
       return 'partial';
     }
     return input.explicit;
@@ -151,6 +158,14 @@ export function formatDossierEvidenceLabel(
 ): string | null {
   if (dossier.status === 'sources_only' || dossier.status === 'unavailable') {
     return evidenceStatusLabel('unavailable', lang);
+  }
+  // Prefer the stored dossier status. Re-deriving without hasOpenedEvidence used
+  // to downgrade a stored "verified" badge to Partial on archive reopen.
+  if (dossier.evidenceStatus) {
+    if (dossier.namedReferenceStatuses?.some(s => s.status === 'invalid')) {
+      return evidenceStatusLabel('invalid', lang);
+    }
+    return evidenceStatusLabel(dossier.evidenceStatus, lang);
   }
   const status = deriveEvidenceStatus({
     explicit: dossier.evidenceStatus,

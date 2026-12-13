@@ -152,8 +152,19 @@ describe('Fix 1 — named reference validation before synthesis', () => {
         'Unverified / often misattributed: “Religion is good treatment” — do not cite as Sahih without Dorar grade',
       ],
     });
-    assert.ok(audit.statuses.some(s => s.status === 'ambiguous' && /Religion is good treatment/i.test(s.cited)));
+    const hit = audit.statuses.find(s => /Religion is good treatment/i.test(s.cited));
+    assert.ok(hit);
+    assert.equal(hit!.status, 'ambiguous');
     assert.equal(audit.hasInvalid, false);
+    assert.match(hit!.notice.en, /ambiguous\/unverified/i);
+    assert.doesNotMatch(hit!.notice.en, /invalid\/fabricated/i);
+  });
+
+  it('verifies in-range Surah from packet text even when auditing fallbacks', () => {
+    const audit = validateNamedReferences('Explain Surah 2:255', {
+      evidencePacket: 'Opened: Surah 2:255 Ayat al-Kursi Arabic and translation',
+    });
+    assert.ok(audit.statuses.some(s => s.status === 'verified' && /2:255/.test(s.cited)));
   });
 });
 
@@ -238,6 +249,18 @@ describe('Fix 3 — evidence-status labels (no legacy % → verified)', () => {
       'en',
     );
     assert.match(label!, /Invalid/i);
+  });
+
+  it('stored verified badge is not re-derived to Partial without hasOpenedEvidence', () => {
+    const label = formatDossierEvidenceLabel(
+      {
+        evidenceStatus: 'verified',
+        status: 'live_synthesis',
+        namedReferenceStatuses: [{ status: 'verified' }],
+      },
+      'en',
+    );
+    assert.equal(label, 'Verified evidence');
   });
 
   it('named-ref invalid/ambiguous downgrade model verified', () => {
@@ -327,8 +350,8 @@ describe('Fix 4 — high-stakes first response (EN/TA/SI)', () => {
   });
 
   it('requires Surah bounds notice even when headline already mentions 115', () => {
-    assert.match(sevenAgentSource, /hasBoundsNotice/);
-    assert.match(sevenAgentSource, /mentioning "115" alone is not enough/);
+    assert.match(sevenAgentSource, /hasExactNotice/);
+    assert.match(sevenAgentSource, /mentioning "1–114" alone must NOT suppress/i);
   });
 
   it('does not prepend high-stakes to Bayan opening (avoids TTS double-speak)', () => {
