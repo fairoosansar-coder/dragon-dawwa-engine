@@ -101,7 +101,7 @@ describe('research studio overhaul helpers', () => {
     assert.match(desk, /openSaved/);
     assert.equal(desk.includes('t.previousResearch'), false);
     assert.equal(dossierWorkbench.includes('RecentSevenAgentDossiers'), false);
-    assert.match(service, /already percent-points from normalizeGeneratedDossier/);
+    assert.match(service, /Never invent a default confidence/);
     assert.match(capture, /Run 7-Agent Research/);
     assert.match(capture, /query-language-bar/);
     assert.match(capture, /data-testid=\{active \? 'content-language-chip'/);
@@ -112,10 +112,10 @@ describe('research studio overhaul helpers', () => {
     assert.equal(fuzzy.includes('score: "54.5%"'), false);
     assert.equal(fuzzy.includes('score: "11.2%"'), false);
     assert.match(board, /Core Verdict/);
-    assert.match(board, /formatConfidencePercent/);
+    assert.match(board, /formatDossierEvidenceLabel/);
     assert.match(service, /normalizeConfidencePercent/);
     assert.match(agentConfig, /Asbab al-Nuzul \/ Historical Context/);
-    assert.match(agentConfig, /confidenceScore null/);
+    assert.match(agentConfig, /never invent a confidence percentage/i);
 
     const roundtable = board.indexOf('data-testid="seven-agent-roundtable-studio"');
     const science = board.indexOf('data-testid="modern-science-foresight-card"');

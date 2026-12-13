@@ -1,4 +1,43 @@
 import type { Lang } from './sources.ts';
+import type { EvidenceStatus } from './research/evidenceStatus.ts';
+import type { NamedReferenceStatus } from './research/namedReferenceStatus.ts';
+import type { PartConclusion } from './research/partConclusions.ts';
+import type { HighStakesKind, HighStakesUrgency } from './research/highStakes.ts';
+
+export type { EvidenceStatus } from './research/evidenceStatus.ts';
+export {
+  deriveEvidenceStatus,
+  evidenceStatusLabel,
+  formatAgentEvidenceLabel,
+  formatDossierEvidenceLabel,
+} from './research/evidenceStatus.ts';
+export type {
+  NamedReferenceStatus,
+  NamedReferenceStatusKind,
+  OpenedSourceRecord,
+} from './research/namedReferenceStatus.ts';
+export { namedReferenceStatusLabel, validateNamedReferences } from './research/namedReferenceStatus.ts';
+export type {
+  OpenedEvidenceRecord,
+  PartConclusion,
+  PartConclusionStatus,
+} from './research/partConclusions.ts';
+export {
+  bindPartEvidenceIds,
+  emptyPartConclusions,
+  normalizePartConclusions,
+  outlineSeekerParts,
+  partConclusionStatusLabel,
+  partConclusionsComplete,
+  partConclusionsHeading,
+  qualifyPartConclusions,
+} from './research/partConclusions.ts';
+export type {
+  HighStakesAssessment,
+  HighStakesKind,
+  HighStakesUrgency,
+} from './research/highStakes.ts';
+export { assessHighStakes, prependHighStakesGuidance } from './research/highStakes.ts';
 
 /** Synthesis completion state — never invent a confidence % for incomplete work. */
 export type SevenAgentSynthesisStatus =
@@ -85,7 +124,13 @@ export interface SpecialistAgentFinding {
   personaName: string;
   roleBadge: string;
   verdictBadge: string;
+  /**
+   * Legacy percent string from older caches. Prefer `evidenceStatus`.
+   * Never convert a legacy % into "verified".
+   */
   confidenceScore: string;
+  /** Evidence-status label (EN/TA/SI via evidenceStatusLabel). */
+  evidenceStatus?: EvidenceStatus | null;
   /** Short executive headline shown above the detailed analysis. */
   executiveHeadline?: string;
   arabicQuote?: string;
@@ -458,8 +503,23 @@ export interface SevenAgentResearchDossier {
   lang: Lang;
   verdictHeadline: string;
   verdictClassification: string;
-  /** Null when live synthesis has not completed (sources_only / unavailable). */
+  /**
+   * Legacy percent points from older caches. Prefer `evidenceStatus`.
+   * Null when live synthesis has not completed (sources_only / unavailable).
+   * Never convert a legacy % into "verified".
+   */
   confidenceScore: number | null;
+  /** Evidence-status label replacing unsupported confidence %. */
+  evidenceStatus?: EvidenceStatus | null;
+  /** Named Qur’an/Hadith reference validation (invalid / ambiguous / unavailable / verified). */
+  namedReferenceStatuses?: NamedReferenceStatus[];
+  /** Traceable conclusions for every seeker sub-question. */
+  partConclusions?: PartConclusion[];
+  /** High-stakes first-response metadata when crisis / medication-fasting detected. */
+  highStakes?: {
+    kind: HighStakesKind;
+    urgency: HighStakesUrgency;
+  } | null;
   executiveSummary: string;
   /** Agent 07 Islamic Bayan master discourse (when synthesized). */
   islamicBayan?: IslamicBayanDiscourse;

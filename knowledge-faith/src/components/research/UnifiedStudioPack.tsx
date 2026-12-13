@@ -61,6 +61,7 @@ import { activeHalalCueMarker } from '../../shared/research/halalCueMarkers.ts';
 import {
   actIdForRoundtableChapter,
   islamicBayanSectionsComplete,
+  scholarlyMatrixReady,
   stage7StudioScriptsSettled,
   stampRoundtableChapters,
   type SevenAgentResearchDossier,
@@ -1933,9 +1934,10 @@ export function UnifiedStudioPack({
     }
   };
 
-  const bayanReady =
-    islamicBayanSectionsComplete(dossier.islamicBayan)
-    || Boolean(dossier.executiveSummary?.trim());
+  /** Five independent readiness states (written / Bayan script / Bayan audio / RT script / RT audio). */
+  const writtenReady = scholarlyMatrixReady(dossier);
+  // Executive summary alone must not unlock Bayan script readiness.
+  const bayanReady = islamicBayanSectionsComplete(dossier.islamicBayan);
   const roundtableReady = roundtableTurns.some(t => t.text.trim());
   const bayanMp3Ready =
     Boolean(downloadPayload?.card === 'bayan')
@@ -2090,6 +2092,35 @@ export function UnifiedStudioPack({
             {detail}
           </p>
         )}
+      </div>
+
+      <div
+        data-testid="studio-readiness-flags"
+        className="flex flex-wrap gap-1.5 text-[10px] font-bold text-stone-600"
+        role="status"
+        aria-label={
+          label === 'ta'
+            ? 'ஸ்டுடியோ தயார்நிலை'
+            : label === 'si'
+              ? 'ස්ටුඩියෝ සූදානම'
+              : 'Studio readiness'
+        }
+      >
+        <span data-testid="studio-ready-written" data-ready={writtenReady ? '1' : '0'}>
+          Written {writtenReady ? 'ready' : '—'}
+        </span>
+        <span data-testid="studio-ready-bayan-script" data-ready={bayanReady ? '1' : '0'}>
+          Bayan script {bayanReady ? 'ready' : '—'}
+        </span>
+        <span data-testid="studio-ready-bayan-audio" data-ready={bayanMp3Ready ? '1' : '0'}>
+          Bayan audio {bayanMp3Ready ? 'ready' : '—'}
+        </span>
+        <span data-testid="studio-ready-rt-script" data-ready={roundtableReady ? '1' : '0'}>
+          RT script {roundtableReady ? 'ready' : '—'}
+        </span>
+        <span data-testid="studio-ready-rt-audio" data-ready={roundtableMp3Ready ? '1' : '0'}>
+          RT audio {roundtableMp3Ready ? 'ready' : '—'}
+        </span>
       </div>
 
       {/* Exclusive mode tabs — Bayan | Podcast | 7 agent individual voice-over */}

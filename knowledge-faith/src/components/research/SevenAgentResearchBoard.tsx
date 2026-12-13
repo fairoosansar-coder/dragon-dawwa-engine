@@ -55,10 +55,13 @@ import {
   actIdForRoundtableChapter,
   agentReportBody,
   bayanNarrationText,
-  formatAgentConfidenceLabel,
-  formatConfidencePercent,
+  formatAgentEvidenceLabel,
+  formatDossierEvidenceLabel,
   hikmahProofPillars,
   isSourcesOnlyOrUnavailable,
+  namedReferenceStatusLabel,
+  partConclusionStatusLabel,
+  partConclusionsHeading,
   pillarsOfProofHeading,
   reportOriginLabel,
   stampRoundtableChapters,
@@ -1193,12 +1196,9 @@ function IslamicSevenAgentResearchBoard({
   const listenLabel = t.listen;
   const sourcesOnly = isSourcesOnlyOrUnavailable(dossier);
   const proofPillars = sourcesOnly ? [] : hikmahProofPillars(dossier.agents, lang);
-  // Dossier confidence is already percent-points from normalizeGeneratedDossier;
-  // sources_only / unavailable keep a null badge (no invented %).
-  const confidenceLabel =
-    sourcesOnly || dossier.confidenceScore == null
-      ? null
-      : formatConfidencePercent(dossier.confidenceScore);
+  // Evidence-status labels replace unsupported confidence %. Never map legacy % → verified.
+  const evidenceLabel = formatDossierEvidenceLabel(dossier, labelLang);
+  const showEvidenceBadge = !sourcesOnly && evidenceLabel != null;
   const visibleAgents = visibleSpecialistAgents(
     dossier.agents,
     dossier.retrievedPassages,
@@ -1854,7 +1854,7 @@ function IslamicSevenAgentResearchBoard({
                       : 'The Hikmah Synthesis'}
               </span>
             </span>
-            {confidenceLabel == null ? (
+            {!showEvidenceBadge ? (
               <span
                 data-testid="seven-agent-sources-only-banner"
                 style={{ backgroundColor: '#FEF3C7', color: '#78350F', borderColor: '#F59E0B' }}
@@ -1870,11 +1870,11 @@ function IslamicSevenAgentResearchBoard({
               </span>
             ) : (
               <span
-                data-testid="seven-agent-confidence-badge"
+                data-testid="seven-agent-evidence-status-badge"
                 style={{ backgroundColor: '#FEF3C7', color: '#78350F', borderColor: '#F59E0B' }}
-                className="rounded-full border px-3 py-1 font-mono text-xs font-extrabold"
+                className="rounded-full border px-3 py-1 text-xs font-extrabold"
               >
-                {confidenceLabel} · {dossier.verdictClassification}
+                {evidenceLabel} · {dossier.verdictClassification}
               </span>
             )}
             <span
@@ -1927,7 +1927,7 @@ function IslamicSevenAgentResearchBoard({
           style={{ color: 'var(--color-pine)' }}
           className={`${wallFontClass(lang, dossier.verdictHeadline)} mt-1.5 text-xl font-extrabold leading-snug sm:text-2xl`}
         >
-          {dossier.verdictHeadline}
+          {cleanSpeakableBayanText(dossier.verdictHeadline)}
         </h2>
 
         <p
@@ -1935,8 +1935,87 @@ function IslamicSevenAgentResearchBoard({
           style={{ color: 'var(--color-muted)' }}
           className={`${profileFontClass(lang, dossier.executiveSummary)} mt-2.5 max-w-4xl text-[13px] leading-relaxed sm:text-[14px]`}
         >
-          {dossier.executiveSummary}
+          {cleanSpeakableBayanText(dossier.executiveSummary)}
         </p>
+
+        {dossier.highStakes && (
+          <div
+            data-testid="seven-agent-high-stakes-banner"
+            className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[13px] font-semibold text-red-900"
+          >
+            {labelLang === 'ta'
+              ? 'அவசர / உயர்-பங்கு வழிகாட்டல் மேலே உள்ளது — மருத்துவ அல்லது நெருக்கடி பராமரிப்பை மாற்றாது.'
+              : labelLang === 'si'
+                ? 'හදිසි / ඉහළ අවදානම් මඟපෙන්වීම ඉහත ඇත — වෛද්‍ය හෝ අර්බුද සත්කාරය වෙනුවට නොයයි.'
+                : 'Urgent / high-stakes guidance leads above — it does not replace clinical or crisis care.'}
+          </div>
+        )}
+
+        {(dossier.namedReferenceStatuses?.length ?? 0) > 0 && (
+          <div
+            data-testid="seven-agent-named-ref-statuses"
+            className="mt-3 flex flex-wrap gap-1.5"
+          >
+            {dossier.namedReferenceStatuses!.map(ref => (
+              <span
+                key={`${ref.corpus}-${ref.cited}-${ref.status}`}
+                data-testid={`named-ref-${ref.status}`}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                  ref.status === 'invalid'
+                    ? 'border-red-300 bg-red-50 text-red-900'
+                    : ref.status === 'verified'
+                      ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                      : 'border-amber-300 bg-amber-50 text-amber-900'
+                }`}
+                title={ref.notice[labelLang] || ref.notice.en}
+              >
+                {namedReferenceStatusLabel(ref.status, labelLang)} · {ref.cited}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {(dossier.partConclusions?.length ?? 0) > 1 && (
+          <div
+            data-testid="seven-agent-part-conclusions"
+            className="mt-4 space-y-2 rounded-xl border border-[#E7E0D2] bg-[#FFFDF8] p-3"
+          >
+            <p
+              style={{ color: '#B45309' }}
+              className="text-[11px] font-extrabold uppercase tracking-widest"
+            >
+              {partConclusionsHeading(labelLang)}
+            </p>
+            {dossier.partConclusions!.map(part => (
+              <div
+                key={part.id}
+                data-testid={`part-conclusion-${part.id}`}
+                className="rounded-lg border border-[#E7E0D2] bg-white px-3 py-2"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold text-stone-700">{part.id}</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      part.status === 'answered'
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : part.status === 'partial'
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-stone-100 text-stone-700'
+                    }`}
+                  >
+                    {partConclusionStatusLabel(part.status, labelLang)}
+                  </span>
+                </div>
+                <p className={`${profileFontClass(lang, part.question)} mt-1 text-[12px] font-semibold text-stone-800`}>
+                  {part.question}
+                </p>
+                <p className={`${profileFontClass(lang, part.conclusion)} mt-1 text-[13px] text-stone-700`}>
+                  {cleanSpeakableBayanText(part.conclusion) || '—'}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
 
         {!sourcesOnly && proofPillars.length > 0 && (
           <div
@@ -2545,7 +2624,7 @@ function IslamicSevenAgentResearchBoard({
                   style={{ color: '#292524', lineHeight: 1.8 }}
                   className="mt-2 text-sm sm:text-[15px]"
                 >
-                  “{turn.text}”
+                  “{cleanSpeakableBayanText(turn.text)}”
                 </p>
               </div>
             );
@@ -2595,7 +2674,7 @@ function IslamicSevenAgentResearchBoard({
                   }}
                   className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold"
                 >
-                  {formatAgentConfidenceLabel(bayanAgent.confidenceScore)}
+                  {formatAgentEvidenceLabel(bayanAgent, labelLang)}
                 </span>
                 <button
                   type="button"
@@ -3068,9 +3147,9 @@ function IslamicSevenAgentResearchBoard({
                           borderColor: spec.badgeBorder,
                         }}
                         className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold"
-                        data-testid={`agent-${agent.agentNumber}-confidence`}
+                        data-testid={`agent-${agent.agentNumber}-evidence-status`}
                       >
-                        {formatAgentConfidenceLabel(agent.confidenceScore)}
+                        {formatAgentEvidenceLabel(agent, labelLang)}
                       </span>
                       <button
                         type="button"

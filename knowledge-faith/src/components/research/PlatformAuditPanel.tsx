@@ -241,11 +241,35 @@ export function PlatformAuditPanel({
                     >
                       {statusLabel(item.status)}
                     </span>
-                    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-700">
-                      Bayan {item.bayanReady ? 'ready' : '—'}
+                    <span
+                      className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-700"
+                      data-testid={`audit-written-${item.id}`}
+                    >
+                      Written {(item.writtenReady ?? item.bayanReady) ? 'ready' : '—'}
                     </span>
-                    <span className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-700">
-                      Podcast {item.podcastReady ? 'ready' : '—'}
+                    <span
+                      className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-700"
+                      data-testid={`audit-bayan-script-${item.id}`}
+                    >
+                      Bayan script {(item.bayanScriptReady ?? item.bayanReady) ? 'ready' : '—'}
+                    </span>
+                    <span
+                      className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-700"
+                      data-testid={`audit-bayan-audio-${item.id}`}
+                    >
+                      Bayan audio {item.bayanAudioReady ? 'ready' : '—'}
+                    </span>
+                    <span
+                      className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-700"
+                      data-testid={`audit-rt-script-${item.id}`}
+                    >
+                      RT script {(item.roundtableScriptReady ?? item.podcastReady) ? 'ready' : '—'}
+                    </span>
+                    <span
+                      className="rounded-full bg-stone-100 px-2 py-0.5 text-stone-700"
+                      data-testid={`audit-rt-audio-${item.id}`}
+                    >
+                      RT audio {item.roundtableAudioReady ? 'ready' : '—'}
                     </span>
                   </div>
                   <p className="mt-1 text-[10px] text-stone-500">{formatWhen(item.createdAt)}</p>

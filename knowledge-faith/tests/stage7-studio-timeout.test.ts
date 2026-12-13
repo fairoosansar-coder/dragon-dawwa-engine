@@ -174,6 +174,7 @@ describe('Stage 7 hang-at-96% surgical fixes', () => {
       verdictHeadline: 'Verdict',
       verdictClassification: 'Fard',
       confidenceScore: 98,
+      evidenceStatus: 'partial' as const,
       executiveSummary: 'The executive verdict is spoken as naseehah when Bayan fields are empty.',
       quransummary: 'q',
       quranPoints: [],

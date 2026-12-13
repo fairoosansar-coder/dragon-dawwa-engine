@@ -175,10 +175,10 @@ describe('desk hygiene — empty turns + saved history dedupe', () => {
     assert.match(archive, /normalizeResearchQuestion/);
     assert.match(archive, /t\.priorDeskResearch/);
     assert.match(archive, /isSourcesOnlyOrUnavailable/);
-    // Archive formats already-normalized percent points — do not re-normalize.
+    // Archive uses evidence-status labels — never re-normalize a legacy % into verified.
     assert.equal(archive.includes('normalizeConfidencePercent(item.confidenceScore)'), false);
     assert.equal(archive.includes('formatAgentConfidenceLabel(item.confidenceScore)'), false);
-    assert.match(archive, /formatConfidencePercent\(item\.confidenceScore\)/);
+    assert.match(archive, /formatDossierEvidenceLabel\(item/);
     assert.equal(archive.includes('Hadith desk · device-saved reports'), false);
     assert.match(archive, /Device-saved workbench reports/);
     assert.match(archive, /uniqueLocalSaved/);
