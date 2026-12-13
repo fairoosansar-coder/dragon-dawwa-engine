@@ -15,6 +15,7 @@ import {
   isSevenAgentResearchCancelled,
   runSevenAgentResearch,
 } from '../sevenAgentService.ts';
+import { recordCompletedResearchForAudit } from './platformAuditIndex.ts';
 
 const MAX_JOBS = 40;
 const TTL_MS = 15 * 60 * 1000;
@@ -151,6 +152,9 @@ export function startSevenAgentAsyncJob(input: {
   question: string;
   lang: Lang;
   researchJobId?: string | null;
+  userId?: string | null;
+  userEmail?: string | null;
+  researchScope?: string;
 }): { job: SevenAgentAsyncJobRecord; created: boolean } {
   prune();
   const jobId = randomUUID();
@@ -188,6 +192,13 @@ export function startSevenAgentAsyncJob(input: {
         asyncStage: 'ready',
         dossier,
         error: null,
+      });
+      // Durable Platform Audit row — every completed research, not only Save.
+      recordCompletedResearchForAudit({
+        dossier,
+        userId: input.userId,
+        userEmail: input.userEmail,
+        researchScope: input.researchScope || 'islamic',
       });
       // Stage-2 complete → background Google TTS + ffmpeg premix for Card B (zero start delay).
       // Never premix sources_only / unavailable placeholder boards (paid TTS guard).

@@ -20,6 +20,7 @@ import {
 import {
   clearArchiveSessionsForTests,
   getArchiveSession,
+  hasArchiveSessionForDossier,
   listAllArchiveSessions,
   ownerScopedArchiveId,
   readArchiveAudioBase64,
@@ -716,5 +717,136 @@ describe('platform audit HTTP APIs', () => {
       headers: { Authorization: `Bearer ${other.token}` },
     });
     assert.equal(blocked.status, 403);
+  });
+});
+
+describe('platform audit durable index + backfill', () => {
+  let persistDir = '';
+  const prevPersist = process.env.DD_PERSIST_DIR;
+
+  before(() => {
+    persistDir = mkdtempSync(join(tmpdir(), 'dd-audit-index-'));
+    process.env.DD_PERSIST_DIR = persistDir;
+  });
+
+  after(() => {
+    if (prevPersist == null) delete process.env.DD_PERSIST_DIR;
+    else process.env.DD_PERSIST_DIR = prevPersist;
+    rmSync(persistDir, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    clearArchiveSessionsForTests();
+    // Prior tests leave seven-agent-cache JSON; wipe so backfill counts stay deterministic.
+    const cacheDir = path.join(persistDir, 'seven-agent-cache');
+    rmSync(cacheDir, { recursive: true, force: true });
+  });
+
+  it('records completed research into archive without Save', async () => {
+    const {
+      recordCompletedResearchForAudit,
+      listPlatformAuditSessions,
+      resetPlatformAuditBackfillFlagForTests,
+    } = await import('../src/server/research/platformAuditIndex.ts');
+    resetPlatformAuditBackfillFlagForTests();
+    const dossier = sampleDossier('Auto-logged research');
+    recordCompletedResearchForAudit({
+      dossier,
+      userId: 'seeker-1',
+      userEmail: 'seeker1@example.com',
+      researchScope: 'islamic',
+    });
+    const page = listPlatformAuditSessions({ limit: 20 });
+    assert.equal(page.total, 1);
+    assert.equal(page.items[0]?.userEmail, 'seeker1@example.com');
+    assert.equal(page.items[0]?.question, 'Auto-logged research');
+    assert.ok(page.items[0]?.status === 'partial' || page.items[0]?.status === 'complete');
+  });
+
+  it('backfills archive rows from seven-agent-cache history/saved', async () => {
+    const {
+      backfillPlatformAuditFromLocalCaches,
+      listPlatformAuditSessions,
+      resetPlatformAuditBackfillFlagForTests,
+    } = await import('../src/server/research/platformAuditIndex.ts');
+    resetPlatformAuditBackfillFlagForTests();
+    const cacheDir = path.join(persistDir, 'seven-agent-cache');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const history = [
+      sampleDossier('History question one'),
+      sampleDossier('History question two'),
+    ];
+    history[0]!.id = '7agent-hist-1';
+    history[1]!.id = '7agent-hist-2';
+    fs.writeFileSync(path.join(cacheDir, 'history-index.json'), JSON.stringify(history));
+    fs.writeFileSync(
+      path.join(cacheDir, 'saved-dossiers.json'),
+      JSON.stringify([sampleDossier('Saved question')]),
+    );
+    const result = backfillPlatformAuditFromLocalCaches();
+    assert.ok(result.scanned >= 3);
+    assert.ok(result.created >= 3);
+    const page = listPlatformAuditSessions({ limit: 50 });
+    assert.ok(page.total >= 3);
+    assert.ok(page.items.some(row => row.question === 'History question one'));
+    assert.ok(page.items.some(row => row.userEmail === 'legacy@local'));
+  });
+
+  it('backfill skips dossiers already owned; failed rerun does not wipe save', async () => {
+    const {
+      backfillPlatformAuditFromLocalCaches,
+      recordCompletedResearchForAudit,
+      resetPlatformAuditBackfillFlagForTests,
+    } = await import('../src/server/research/platformAuditIndex.ts');
+    resetPlatformAuditBackfillFlagForTests();
+
+    const dossier = sampleDossier('Owned research');
+    dossier.id = '7agent-owned-1';
+    dossier.status = 'live_synthesis';
+    const saved = upsertArchiveSession({
+      userId: 'seeker-own',
+      userEmail: 'own@example.com',
+      question: dossier.question,
+      language: 'en',
+      dossier,
+      bayanPayload: {
+        script: 'Saved bayan',
+        audioBase64: Buffer.from('saved-mp3').toString('base64'),
+        mimeType: 'audio/mpeg',
+        ready: true,
+      },
+      podcastPayload: {
+        script: 'Saved podcast',
+        audioBase64: Buffer.from('saved-pod').toString('base64'),
+        mimeType: 'audio/mpeg',
+        ready: true,
+      },
+    });
+    assert.equal(saved.status, 'complete');
+    assert.equal(hasArchiveSessionForDossier(dossier.id), true);
+
+    const cacheDir = path.join(persistDir, 'seven-agent-cache');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, 'history-index.json'), JSON.stringify([dossier]));
+    const result = backfillPlatformAuditFromLocalCaches();
+    assert.equal(result.created, 0, `unexpected backfill create; total=${listAllArchiveSessions({ limit: 20 }).total}`);
+    assert.equal(listAllArchiveSessions({ limit: 20 }).total, 1);
+
+    const failed = {
+      ...dossier,
+      status: 'unavailable' as const,
+      agents: [],
+      createdAt: new Date().toISOString(),
+    };
+    recordCompletedResearchForAudit({
+      dossier: failed,
+      userId: 'seeker-own',
+      userEmail: 'own@example.com',
+    });
+    const after = getArchiveSession(saved.id);
+    assert.ok(after);
+    assert.equal(after!.status, 'complete');
+    assert.equal(after!.dossier.status, 'live_synthesis');
+    assert.ok(after!.bayanPayload?.mp3Key || after!.bayanPayload?.audioUrl);
   });
 });
