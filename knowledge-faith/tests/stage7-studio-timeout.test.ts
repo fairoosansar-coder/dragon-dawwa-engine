@@ -128,6 +128,8 @@ describe('Stage 7 hang-at-96% surgical fixes', () => {
     assert.match(service, /!dossierNeedsLocalization\(liveAudio, lang\)/);
     assert.match(jobs, /!dossierNeedsLocalization\(dossier, input\.lang\)/);
     assert.match(desk, /dossier\.lang !== researchLang/);
+    assert.match(pack, /UNTRANSLATED_BOARD/);
+    assert.match(pack, /dossierNeedsLocalization\(dossier, lang\)/);
     const native = read('src/server/nativeRoundtable.ts');
     assert.match(native, /composeNativeRoundtableTurns\(\s*turns[\s\S]*signal\?: AbortSignal/);
   });

@@ -11,8 +11,8 @@ import {
   type SevenAgentAsyncStage,
 } from '../../shared/research/sevenAgentAsync.ts';
 import { scheduleRoundtablePremix } from '../audio/roundtablePremix.ts';
+import { dossierNeedsLocalization } from '../../shared/research/dossierLanguage.ts';
 import {
-  dossierNeedsLocalization,
   isSevenAgentResearchCancelled,
   runSevenAgentResearch,
 } from '../sevenAgentService.ts';

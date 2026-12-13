@@ -65,6 +65,7 @@ import {
   stampRoundtableChapters,
   type SevenAgentResearchDossier,
 } from '../../shared/sevenAgentTypes.ts';
+import { dossierNeedsLocalization } from '../../shared/research/dossierLanguage.ts';
 import type { ArchiveStudioPayload } from '../../shared/research/archiveSession.ts';
 import type { Lang } from '../../shared/sources.ts';
 import { resolveArchiveAudio } from '../../lib/archiveApi.ts';
@@ -954,6 +955,7 @@ export function UnifiedStudioPack({
     // Scholarly matrix unlocks early — do not fire paid /studio-mix on provisional
     // fallback turns. Wait until Card A+B settle (LLM, timeout, or dossier fallback).
     if (!stage7StudioScriptsSettled(dossier)) return;
+    if (dossierNeedsLocalization(dossier, lang)) return;
     const gen = ++prefetchGenRef.current;
     // Invalidate any previous episode immediately so Play never uses a stale premix.
     roundtablePremixRef.current = null;
@@ -1044,6 +1046,9 @@ export function UnifiedStudioPack({
 
   /** Fetch continuous Card A MP3 for Download / soft-prefetch (not live Play). */
   const fetchBayanMix = async (signal?: AbortSignal) => {
+    if (dossierNeedsLocalization(dossier, lang)) {
+      throw new Error('UNTRANSLATED_BOARD');
+    }
     const cached = bayanMixRef.current;
     if (cached?.lang === lang && cached.scriptDigest === bayanScriptDigest) {
       setDownloadPayload({
@@ -1134,6 +1139,7 @@ export function UnifiedStudioPack({
 
   const softPrefetchBayanMix = () => {
     if (disabled || !bayanSegments.length) return;
+    if (dossierNeedsLocalization(dossier, lang)) return;
     const cached = bayanMixRef.current;
     if (cached?.lang === lang && cached.scriptDigest === bayanScriptDigest) {
       setDownloadPayload({
@@ -1160,6 +1166,9 @@ export function UnifiedStudioPack({
 
   /** Fetch continuous Card B MP3 (shared by soft-prefetch + Play await). */
   const fetchRoundtableMix = async (signal?: AbortSignal) => {
+    if (dossierNeedsLocalization(dossier, lang)) {
+      throw new Error('UNTRANSLATED_BOARD');
+    }
     const cached = roundtablePremixRef.current;
     if (cached?.lang === lang && cached.scriptDigest === roundtableScriptDigest) {
       setDownloadPayload({
