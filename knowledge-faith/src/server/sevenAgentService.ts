@@ -12,12 +12,21 @@ import {
   userFacingResearchQuestion,
 } from '../shared/modernWorldBenchmarks.ts';
 import {
+  assessHighStakes,
   capByInsertOrder,
-  formatConfidencePercent,
+  deriveEvidenceStatus,
   normalizeConfidencePercent,
+  normalizePartConclusions,
+  outlineSeekerParts,
+  prependHighStakesGuidance,
   sortDossiersNewestFirst,
   stampRoundtableChapters,
+  validateNamedReferences,
+  type EvidenceStatus,
+  type HighStakesAssessment,
   type ModernScienceForesight,
+  type NamedReferenceStatus,
+  type PartConclusion,
   type RoundtableTurn,
   type SevenAgentReportOrigin,
   type SevenAgentResearchDossier,
@@ -28,6 +37,8 @@ import {
   type SevenAgentPipelineTiming,
   stage7StudioScriptsSettled,
 } from '../shared/sevenAgentTypes.ts';
+import { cleanSpeakableBayanText } from '../shared/research/bayanAudio.ts';
+import { detectFabricatedCitationWarnings } from './research/sources/dorarClient.ts';
 import {
   AGENT_REGISTRY,
   SPECIALIST_CAST_ORDER,
@@ -103,7 +114,6 @@ import {
   RATIONAL_CIVILIZATIONAL_PROOF_DNA,
   sevenAgentLiveSynthesisSystemPrompt,
 } from './research/agentConfig.ts';
-import { seekerSubQuestionOutline } from '../shared/research/questions.ts';
 import {
   findSharedResearchJobByQuestion,
   getSharedResearchJob,
@@ -538,7 +548,9 @@ const geminiDossierSchema: Schema = {
   properties: {
     verdictHeadline: { type: Type.STRING },
     verdictClassification: { type: Type.STRING },
+    /** @deprecated Prefer evidenceStatus — never invent an unsupported %. */
     confidenceScore: { type: Type.NUMBER },
+    evidenceStatus: { type: Type.STRING },
     executiveSummary: { type: Type.STRING },
     quransummary: { type: Type.STRING },
     quranArabic: { type: Type.STRING },
@@ -578,6 +590,19 @@ const geminiDossierSchema: Schema = {
       },
     },
     executivePoints: { type: Type.ARRAY, items: { type: Type.STRING } },
+    partAnswers: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          id: { type: Type.STRING },
+          conclusion: { type: Type.STRING },
+          evidenceIds: { type: Type.ARRAY, items: { type: Type.STRING } },
+          status: { type: Type.STRING },
+        },
+        required: ['conclusion', 'status'],
+      },
+    },
     quranAnalysis: { type: Type.STRING },
     hadithAnalysis: { type: Type.STRING },
     isnadAnalysis: { type: Type.STRING },
@@ -592,7 +617,7 @@ const geminiDossierSchema: Schema = {
   required: [
     'verdictHeadline',
     'verdictClassification',
-    'confidenceScore',
+    'evidenceStatus',
     'executiveSummary',
     'quransummary',
     'quranPoints',
@@ -625,7 +650,9 @@ const geminiDossierSchema: Schema = {
 type GeneratedDossierPayload = {
   verdictHeadline: string;
   verdictClassification: string;
-  confidenceScore: number;
+  /** Legacy only — prefer evidenceStatus. Null when unsupported. */
+  confidenceScore: number | null;
+  evidenceStatus: EvidenceStatus;
   executiveSummary: string;
   quransummary: string;
   quranArabic?: string;
@@ -660,11 +687,30 @@ type GeneratedDossierPayload = {
   scienceAnalysis: string;
   sciencePillars: Array<{ domain: string; finding: string; oneStepAheadNote: string }>;
   executivePoints: string[];
+  partAnswers?: PartConclusion[];
   bayanOpening: string;
   bayanAnchor: string;
   bayanHikmah: string;
   bayanNaseehah: string;
 };
+
+const EVIDENCE_STATUS_VALUES: readonly EvidenceStatus[] = [
+  'verified',
+  'corroborated',
+  'partial',
+  'ambiguous',
+  'unavailable',
+  'invalid',
+  'legacy_unlabeled',
+] as const;
+
+function parseEvidenceStatus(raw: unknown): EvidenceStatus | null {
+  const value = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, '_');
+  if ((EVIDENCE_STATUS_VALUES as readonly string[]).includes(value)) {
+    return value as EvidenceStatus;
+  }
+  return null;
+}
 
 /** Stage-2 Master Bayan Screenwriter JSON — creative models @ CREATIVE_WRITER_TEMPERATURE. */
 const bayanCreativeWriterSchema: Schema = {
@@ -701,7 +747,10 @@ function asStringList(value: unknown, fallback: string[] = []): string[] {
   return value.map(item => String(item ?? '').trim()).filter(Boolean);
 }
 
-function normalizeGeneratedDossier(raw: Partial<GeneratedDossierPayload> | null | undefined): GeneratedDossierPayload | null {
+function normalizeGeneratedDossier(
+  raw: Partial<GeneratedDossierPayload> | null | undefined,
+  options?: { question?: string },
+): GeneratedDossierPayload | null {
   if (!raw || !String(raw.verdictHeadline ?? '').trim()) return null;
   const pillars = Array.isArray(raw.sciencePillars)
     ? raw.sciencePillars
@@ -712,14 +761,25 @@ function normalizeGeneratedDossier(raw: Partial<GeneratedDossierPayload> | null 
         }))
         .filter(p => p.domain && p.finding && p.oneStepAheadNote)
     : [];
-  const rawConfidence = Number(raw.confidenceScore);
-  const confidenceScore = normalizeConfidencePercent(
-    Number.isFinite(rawConfidence) ? rawConfidence : 98.5,
-  ) ?? 98.5;
+  // Never invent a default confidence % (legacy path used 98.5). Keep null when absent.
+  const rawConfidence = Number((raw as { confidenceScore?: unknown }).confidenceScore);
+  const confidenceScore = Number.isFinite(rawConfidence)
+    ? normalizeConfidencePercent(rawConfidence)
+    : null;
+  const evidenceStatus =
+    parseEvidenceStatus((raw as { evidenceStatus?: unknown }).evidenceStatus)
+    ?? (confidenceScore != null ? 'legacy_unlabeled' : 'partial');
+  const partAnswers = options?.question
+    ? normalizePartConclusions(
+        options.question,
+        (raw as { partAnswers?: unknown }).partAnswers,
+      )
+    : undefined;
   return {
     verdictHeadline: String(raw.verdictHeadline).trim(),
     verdictClassification: String(raw.verdictClassification ?? 'SCHOLARLY SYNTHESIS').trim() || 'SCHOLARLY SYNTHESIS',
     confidenceScore,
+    evidenceStatus,
     executiveSummary: String(raw.executiveSummary ?? '').trim(),
     quransummary: String(raw.quransummary ?? '').trim(),
     quranArabic: raw.quranArabic ? String(raw.quranArabic).trim() : undefined,
@@ -748,6 +808,7 @@ function normalizeGeneratedDossier(raw: Partial<GeneratedDossierPayload> | null 
     sciencePoints: asStringList(raw.sciencePoints),
     sciencePillars: pillars,
     executivePoints: asStringList(raw.executivePoints),
+    partAnswers,
     // Empty-string analysis must fall through to summary (?? alone keeps "").
     quranAnalysis: String(raw.quranAnalysis ?? '').trim() || String(raw.quransummary ?? '').trim(),
     hadithAnalysis: String(raw.hadithAnalysis ?? '').trim() || String(raw.hadithSummary ?? '').trim(),
@@ -803,25 +864,36 @@ function dossierPayloadComplete(payload: GeneratedDossierPayload | null | undefi
   return true;
 }
 
-function dossierSynthesisUserPrompt(question: string, evidencePacket: string, language: Lang): string {
+function dossierSynthesisUserPrompt(
+  question: string,
+  evidencePacket: string,
+  language: Lang,
+  quality?: {
+    namedRefsPrompt?: string;
+    highStakesPrompt?: string;
+  },
+): string {
   const seekerQ = userFacingResearchQuestion(question);
   // Outline the raw question first (preserves newlines), then the user-facing form
   // (flattened after whitespace collapse) so numbered lists survive either path.
   const subQuestions = (() => {
-    const fromRaw = seekerSubQuestionOutline(question);
+    const fromRaw = outlineSeekerParts(question);
     if (fromRaw.length > 1) return fromRaw;
-    return seekerSubQuestionOutline(seekerQ);
+    return outlineSeekerParts(seekerQ);
   })();
   const subQuestionBlock =
     subQuestions.length > 1
       ? [
           'SEEKER SUB-QUESTIONS (answer EVERY item explicitly across Agents 01–07 — never skip or collapse):',
           ...subQuestions.map((q, i) => `${i + 1}. ${q}`),
+          'Also return partAnswers: [{id:"part-1", conclusion, evidenceIds[], status:"answered"|"partial"|"unresolved"}, …] with one row per sub-question. Trace each conclusion to opened evidenceIds when available.',
         ].join('\n')
-      : 'SEEKER SUB-QUESTIONS: Treat the seeker question as one primary ask; still cover every clarifying clause inside it.';
+      : 'SEEKER SUB-QUESTIONS: Treat the seeker question as one primary ask; still cover every clarifying clause inside it. Optionally return partAnswers with a single answered row.';
   return [
     'Produce the Dragon Dawwa TWO-STAGE deep-synthesis dossier as JSON (Stage 1 = Agents 01–06 primary-text depth; Stage 2 = Agent 07 Spoken Bayan ~700–1000 words across four movements).',
     'Lead the Hikmah Synthesis with a direct Core Verdict / Core Insight sentence that answers the seeker first — no throat-clearing.',
+    quality?.highStakesPrompt || '',
+    quality?.namedRefsPrompt || '',
     subQuestionBlock,
     'Agent 01: exact Surah:Ayah + Arabic + translation + Ibn Kathīr / al-Ṭabarī / al-Qurṭubī when opened + Asbab al-Nuzul / Historical Context; when DIRECT MORAL & LEGAL CLARITY applies, lead with the Qur’anic Halal/Haram ruling (cite Al-Ma’idah 5:2 when opened; otherwise state not-cooperating-in-sin substance without inventing an unopened quote).',
     'Agent 02: Bukhari / Muslim / Sunan (or Kutub al-Sittah) numbers + Arabic Hadith matn + transmission context + grade/locator when opened; apply AGENT 02 TOPIC-SPECIFIC HADITH ANCHORS (prefer Bukhari 1395/1458 for Zakat and Bukhari 5885 / Abu Dawud 4462 for same-sex / gender imitation when opened — never invent numbers; never generic pillar padding).',
@@ -840,7 +912,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     LIVE_DOSSIER_OUTPUT_SCHEMA,
     dossierLanguageInstruction(language),
     'Cite specific Qur’an ayahs, Hadiths, Dorar/Turath/PubMed openings, and classical sources from the OPENED EVIDENCE PACKET when present. Flag fabricated/weak citations before answering. DIRECT MORAL clarity still requires stating the classical ruling in prose when applicable, but never invent a collection number, Arabic matn, or Surah:Ayah quote that was not opened.',
-    'confidenceScore: return a 0–100 percent (e.g. 98.5). If you return a fraction ≤1 (e.g. 0.98), it will be treated as 98%. Never invent a score when synthesis is incomplete.',
+    'evidenceStatus (REQUIRED): one of verified | corroborated | partial | ambiguous | unavailable | invalid. Do NOT invent a confidenceScore percentage. Omit confidenceScore entirely. Never claim verified without opened packet support. Never convert a guessed percent into verified.',
     `Seeker Question (user-facing only): ${JSON.stringify(seekerQ)}`,
     `Active UI language code: ${language} (${LANGUAGE_NAMES[language]?.english ?? language}).`,
     `Internal evidence rubric (follow silently; never paste into spoken Host lines): ${JSON.stringify(
@@ -850,7 +922,7 @@ function dossierSynthesisUserPrompt(question: string, evidencePacket: string, la
     'OPENED EVIDENCE PACKET (retrieval / Parallel findings — prefer these; Parallel for non-hadith, HadeethEnc for hadith):',
     evidencePacket || '(No Parallel excerpts returned yet — still produce a rigorous synthesis; mark uncertainty honestly and avoid fabricating collection numbers.)',
     '',
-    'Return JSON with keys: verdictHeadline, verdictClassification, confidenceScore, executiveSummary, quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadArabic, isnadRef, isnadPoints, isnadAnalysis, fiqhSummary, fiqhArabic, fiqhRef, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidArabic, maqasidRef, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceArabic, scienceRef, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
+    'Return JSON with keys: verdictHeadline, verdictClassification, evidenceStatus, executiveSummary, partAnswers[{id,conclusion,evidenceIds,status}], quransummary, quranArabic, quranRef, quranPoints, quranAnalysis, hadithSummary, hadithArabic, hadithRef, hadithPoints, hadithAnalysis, isnadSummary, isnadArabic, isnadRef, isnadPoints, isnadAnalysis, fiqhSummary, fiqhArabic, fiqhRef, fiqhPoints, fiqhAnalysis, maqasidSummary, maqasidArabic, maqasidRef, maqasidPoints, maqasidAnalysis, scienceHeadline, scienceArabic, scienceRef, scienceSummary, sciencePoints, scienceAnalysis, sciencePillars[{domain,finding,oneStepAheadNote}], executivePoints, bayanOpening, bayanAnchor, bayanHikmah, bayanNaseehah.',
     'Agents 01–06: each *Analysis field MUST be a detailed multi-paragraph scholarly exposition (context, classical tafsir/sharh, rijal, madhhab consensus, or scientific alignment) — not a one-liner. Summaries stay concise; Analysis is the full report body.',
     'Agent 07 Islamic Bayan — Shaykh Yusuf al-Azhari as Master Bayan Screenwriter (spoken discourse for Listen-to-Full-Bayan TTS). Compose NATIVELY in spoken Tamil / spoken Sinhala / eloquent English — no translationese. Four movements (~700–1000 words): bayanOpening = Human Hook & Spiritual Awakening (Bismillah/Alhamdulillah spirit + vivid human dilemma + rhetorical questions); bayanAnchor = Primary Revelation Anchor (verified Arabic verses/Hadith + vernacular + isnad certainty); bayanHikmah = Deep Logical & Maqasid Unpacking + 1 Step Ahead of Modern Science (fiqh + maqasid answering the skeptic, then prophetic foresight); bayanNaseehah = Practical Transformation & Closing Du’a. NEVER restate Agents 01–06 as a committee bullet list — weave them into one heart-stirring spoken story. When DIRECT MORAL & LEGAL CLARITY applies, Opening / Revelation Anchor MUST state the classical Halal/Haram ruling and not-cooperating-in-sin principle before financial or humanitarian exceptions (cite Al-Ma’idah 5:2 only when opened by Agents 01–06). Anchor every moral takeaway to verified verses and Hadiths opened by Agents 01–06. executiveSummary must weave the full Bayan as continuous spoken discourse. Prefer breath pauses (...) and em dashes (—) in spoken Bayan/Roundtable phrasing.',
     AGENT07_ORATOR_BAYAN_CRAFT,
@@ -983,12 +1055,16 @@ async function synthesizeDynamicDossierPayload(
   question: string,
   evidencePacket: string,
   language: Lang = 'en',
+  quality?: {
+    namedRefsPrompt?: string;
+    highStakesPrompt?: string;
+  },
 ): Promise<SynthesisAttempt> {
   const system = [
     sevenAgentLiveSynthesisSystemPrompt(language),
     'You are also the Dragon Dawwa 7-Agent Research Engine. Output ONLY the dossier JSON object described by the user.',
   ].join('\n\n');
-  const user = dossierSynthesisUserPrompt(question, evidencePacket, language);
+  const user = dossierSynthesisUserPrompt(question, evidencePacket, language, quality);
   const prompt = `${system}\n\n${user}`;
   const deadlineMs = Date.now() + SEVEN_AGENT_SYNTHESIS_TIMEOUT_MS;
   const remainingMs = () => Math.max(8_000, deadlineMs - Date.now());
@@ -1010,7 +1086,7 @@ async function synthesizeDynamicDossierPayload(
         maxTokens: 16384,
         signal: AbortSignal.timeout(anthBudget),
       });
-      const payload = normalizeGeneratedDossier(value);
+      const payload = normalizeGeneratedDossier(value, { question });
       if (dossierPayloadComplete(payload)) {
         console.info(`Seven-agent synthesis: Anthropic ok (model=${model}).`);
         return { ok: true, payload, provider: 'anthropic', model };
@@ -1061,7 +1137,7 @@ async function synthesizeDynamicDossierPayload(
           overallBudgetMs: gemBudget,
         },
       );
-      const payload = normalizeGeneratedDossier(value);
+      const payload = normalizeGeneratedDossier(value, { question });
       if (dossierPayloadComplete(payload)) {
         console.info(`Seven-agent synthesis: Gemini ok (model=${model}).`);
         return { ok: true, payload, provider: 'gemini', model };
@@ -1135,13 +1211,17 @@ function agentsFromGeneratedPayload(
     .map(part => part.trim())
     .filter(Boolean)
     .join('\n\n');
+  const status = generated.evidenceStatus;
+  // Legacy % strings removed — agents carry evidenceStatus; confidenceScore kept as "—" for stubs.
+  const statusScore = '—';
   return [
     {
       agentNumber: 1,
       agentId: 'quran_tafsir',
       ...headers.quran_tafsir,
       verdictBadge: 'QUR’ANIC FOUNDATION',
-      confidenceScore: '98.5%',
+      confidenceScore: statusScore,
+      evidenceStatus: status,
       executiveHeadline: generated.quransummary.slice(0, 160),
       arabicQuote: generated.quranArabic || 'وَقُل رَّبِّ زِدْنِى عِلْمًا',
       arabicReference: generated.quranRef || 'Primary Qur’anic Guidance',
@@ -1155,7 +1235,8 @@ function agentsFromGeneratedPayload(
       agentId: 'hadith_sunnah',
       ...headers.hadith_sunnah,
       verdictBadge: 'PROPHETIC SUNNAH EVIDENCE',
-      confidenceScore: '99.0%',
+      confidenceScore: statusScore,
+      evidenceStatus: status,
       executiveHeadline: generated.hadithSummary.slice(0, 160),
       arabicQuote: generated.hadithArabic,
       arabicReference: generated.hadithRef || 'Kutub al-Sittah',
@@ -1178,7 +1259,8 @@ function agentsFromGeneratedPayload(
         agentId: 'isnad_rijal' as const,
         ...headers.isnad_rijal,
         verdictBadge: 'CHAIN & AUTHENTICITY AUDIT',
-        confidenceScore: '98.0%',
+        confidenceScore: statusScore,
+        evidenceStatus: status,
         executiveHeadline: generated.isnadSummary.slice(0, 160),
         arabicQuote: isnadQuote.quote,
         arabicReference: isnadQuote.ref,
@@ -1202,7 +1284,8 @@ function agentsFromGeneratedPayload(
         agentId: 'fiqh_consensus' as const,
         ...headers.fiqh_consensus,
         verdictBadge: 'CLASSICAL FIQH & CONSENSUS',
-        confidenceScore: '98.4%',
+        confidenceScore: statusScore,
+        evidenceStatus: status,
         executiveHeadline: generated.fiqhSummary.slice(0, 160),
         arabicQuote: fiqhQuote.quote,
         arabicReference: fiqhQuote.ref,
@@ -1226,7 +1309,8 @@ function agentsFromGeneratedPayload(
         agentId: 'linguistic_maqasid' as const,
         ...headers.linguistic_maqasid,
         verdictBadge: 'MAQASID AL-SHARIAH',
-        confidenceScore: '97.5%',
+        confidenceScore: statusScore,
+        evidenceStatus: status,
         executiveHeadline: generated.maqasidSummary.slice(0, 160),
         arabicQuote: maqasidQuote.quote,
         arabicReference: maqasidQuote.ref,
@@ -1250,7 +1334,8 @@ function agentsFromGeneratedPayload(
         agentId: 'modern_science' as const,
         ...headers.modern_science,
         verdictBadge: '🔬 1 STEP AHEAD OF MODERN SCIENCE',
-        confidenceScore: '98.2%',
+        confidenceScore: statusScore,
+        evidenceStatus: status,
         isScienceSpotlight: true,
         executiveHeadline: generated.scienceHeadline || generated.scienceSummary.slice(0, 160),
         arabicQuote: scienceQuote.quote,
@@ -1266,7 +1351,8 @@ function agentsFromGeneratedPayload(
       agentId: 'executive_synthesis',
       ...headers.executive_synthesis,
       verdictBadge: generated.verdictClassification,
-      confidenceScore: formatConfidencePercent(generated.confidenceScore) ?? '98.5%',
+      confidenceScore: statusScore,
+      evidenceStatus: status,
       executiveHeadline: generated.verdictHeadline,
       summary: generated.executiveSummary,
       detailedAnalysis: bayanBody || generated.executiveSummary,
@@ -1935,21 +2021,70 @@ function assembleLiveDossier(input: {
   turns: RoundtableTurn[];
   createdAt: string;
   pipelineTiming?: SevenAgentPipelineTiming | null;
+  namedReferenceStatuses?: NamedReferenceStatus[];
+  highStakes?: HighStakesAssessment | null;
 }): SevenAgentResearchDossier {
   const generated = input.generated;
   const agents = agentsFromGeneratedPayload(generated, input.language);
   const stamped = stampRoundtableChapters(input.turns);
   const studioCues = buildGuaranteedSevenAgentStudioCues(stamped);
+  const namedStatuses = input.namedReferenceStatuses ?? [];
+  const highStakes = input.highStakes ?? null;
+  const hasOpenedEvidence = (input.retrievedPassages?.length ?? 0) > 0;
+  const evidenceStatus = deriveEvidenceStatus({
+    explicit: generated.evidenceStatus,
+    synthesisStatus: 'live_synthesis',
+    namedStatuses,
+    hasOpenedEvidence,
+    hasCorroboration: (input.retrievedPassages?.length ?? 0) >= 2,
+    hasLegacyConfidencePercent: generated.confidenceScore != null && !generated.evidenceStatus,
+  });
+
+  // Reader-facing prose: strip delivery tags; keep tagged Bayan/RT for TTS via generated fields.
+  let verdictHeadline = cleanSpeakableBayanText(generated.verdictHeadline);
+  let executiveSummary = cleanSpeakableBayanText(generated.executiveSummary);
+  if (namedStatuses.some(s => s.status === 'invalid')) {
+    const opening = namedStatuses
+      .filter(s => s.status === 'invalid')
+      .map(s => s.notice[input.language] || s.notice.en)
+      .join(' ');
+    if (opening && !verdictHeadline.includes('115') && !/invalid|செல்லாத|අවලංගු/i.test(verdictHeadline)) {
+      verdictHeadline = `${opening} ${verdictHeadline}`.trim();
+    }
+  }
+  verdictHeadline = prependHighStakesGuidance(verdictHeadline, highStakes, input.language);
+  executiveSummary = prependHighStakesGuidance(executiveSummary, highStakes, input.language);
+
+  const islamicBayan = islamicBayanFromGenerated(generated);
+  if (highStakes && islamicBayan) {
+    islamicBayan.openingInvocation = prependHighStakesGuidance(
+      islamicBayan.openingInvocation,
+      highStakes,
+      input.language,
+    );
+  }
+
+  const partConclusions =
+    generated.partAnswers?.length
+      ? generated.partAnswers
+      : normalizePartConclusions(input.question, undefined);
+
   return {
     id: `7agent-${Date.now()}`,
     question: input.question,
     lang: input.language,
-    verdictHeadline: generated.verdictHeadline,
+    verdictHeadline,
     verdictClassification: generated.verdictClassification,
-    // generated.confidenceScore is already percent-points from normalizeGeneratedDossier — do not re-scale.
-    confidenceScore: generated.confidenceScore ?? 98.5,
-    executiveSummary: generated.executiveSummary,
-    islamicBayan: islamicBayanFromGenerated(generated),
+    // Prefer evidenceStatus; keep legacy % only when the model still returned one (never invent 98.5).
+    confidenceScore: generated.confidenceScore,
+    evidenceStatus,
+    namedReferenceStatuses: namedStatuses.length ? namedStatuses : undefined,
+    partConclusions: partConclusions.length ? partConclusions : undefined,
+    highStakes: highStakes
+      ? { kind: highStakes.kind, urgency: highStakes.urgency }
+      : null,
+    executiveSummary,
+    islamicBayan,
     agents,
     scienceForesight: {
       headline: generated.scienceHeadline || generated.verdictHeadline,
@@ -2088,7 +2223,17 @@ async function buildDynamicDossier(
 
   const stage1Started = Date.now();
   const evidencePacket = await retrieveSevenAgentEvidencePacket(question, language);
-  const synthesized = await synthesizeDynamicDossierPayload(question, evidencePacket, language);
+  // Pre-synthesis named-ref + high-stakes gates (Surah 115 → invalid; crisis first).
+  const fabricatedLabels = detectFabricatedCitationWarnings(question);
+  const namedAudit = validateNamedReferences(question, {
+    evidencePacket,
+    fabricatedLabels,
+  });
+  const highStakes = assessHighStakes(question);
+  const synthesized = await synthesizeDynamicDossierPayload(question, evidencePacket, language, {
+    namedRefsPrompt: namedAudit.promptBlock,
+    highStakesPrompt: highStakes?.promptBlock,
+  });
   const stage1Ms = Date.now() - stage1Started;
   if (!synthesized.ok) {
     console.error('[7-agent-synthesis-failed]', {
@@ -2107,6 +2252,23 @@ async function buildDynamicDossier(
 
   const createdAt = new Date().toISOString();
   let generated = synthesized.payload;
+  // Re-audit generated Qur’an refs so synthesis cannot invent Surah 115 quietly.
+  const postNamedAudit = validateNamedReferences(question, {
+    evidencePacket,
+    fabricatedLabels,
+    generatedRefs: [generated.quranRef, generated.hadithRef, generated.verdictHeadline]
+      .filter(Boolean)
+      .map(String),
+  });
+  const namedStatuses = postNamedAudit.statuses.length
+    ? postNamedAudit.statuses
+    : namedAudit.statuses;
+  if (namedStatuses.some(s => s.status === 'invalid')) {
+    generated = {
+      ...generated,
+      evidenceStatus: 'invalid',
+    };
+  }
   const agents = agentsFromGeneratedPayload(generated, language);
   generated = fallbackBayanFromDossierText(generated, agents);
   let turns = stampRoundtableChapters(
@@ -2139,6 +2301,8 @@ async function buildDynamicDossier(
       turns,
       createdAt,
       pipelineTiming: timing(stage7Ms, extra),
+      namedReferenceStatuses: namedStatuses,
+      highStakes,
     });
     if (!closed && !options?.signal?.aborted) {
       options?.onDossier?.(dossier);

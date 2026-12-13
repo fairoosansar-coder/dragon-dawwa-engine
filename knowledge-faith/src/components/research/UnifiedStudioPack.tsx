@@ -61,6 +61,7 @@ import { activeHalalCueMarker } from '../../shared/research/halalCueMarkers.ts';
 import {
   actIdForRoundtableChapter,
   islamicBayanSectionsComplete,
+  scholarlyMatrixReady,
   stage7StudioScriptsSettled,
   stampRoundtableChapters,
   type SevenAgentResearchDossier,
@@ -1933,6 +1934,8 @@ export function UnifiedStudioPack({
     }
   };
 
+  /** Five independent readiness states (written / Bayan script / Bayan audio / RT script / RT audio). */
+  const writtenReady = scholarlyMatrixReady(dossier);
   const bayanReady =
     islamicBayanSectionsComplete(dossier.islamicBayan)
     || Boolean(dossier.executiveSummary?.trim());
@@ -2090,6 +2093,28 @@ export function UnifiedStudioPack({
             {detail}
           </p>
         )}
+      </div>
+
+      <div
+        data-testid="studio-readiness-flags"
+        className="flex flex-wrap gap-1.5 text-[10px] font-bold text-stone-600"
+        aria-hidden
+      >
+        <span data-testid="studio-ready-written" data-ready={writtenReady ? '1' : '0'}>
+          Written {writtenReady ? 'ready' : '—'}
+        </span>
+        <span data-testid="studio-ready-bayan-script" data-ready={bayanReady ? '1' : '0'}>
+          Bayan script {bayanReady ? 'ready' : '—'}
+        </span>
+        <span data-testid="studio-ready-bayan-audio" data-ready={bayanMp3Ready ? '1' : '0'}>
+          Bayan audio {bayanMp3Ready ? 'ready' : '—'}
+        </span>
+        <span data-testid="studio-ready-rt-script" data-ready={roundtableReady ? '1' : '0'}>
+          RT script {roundtableReady ? 'ready' : '—'}
+        </span>
+        <span data-testid="studio-ready-rt-audio" data-ready={roundtableMp3Ready ? '1' : '0'}>
+          RT audio {roundtableMp3Ready ? 'ready' : '—'}
+        </span>
       </div>
 
       {/* Exclusive mode tabs — Bayan | Podcast | 7 agent individual voice-over */}

@@ -25,6 +25,7 @@ import { useApp } from '../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../lib/typography.ts';
 import { shownVerses, translationRequest } from '../shared/quranenc.ts';
 import {
+  formatDossierEvidenceLabel,
   preferNewerDossier,
   sortDossiersNewestFirst,
   type SevenAgentResearchDossier,
@@ -300,9 +301,7 @@ export function SavedLibraryView() {
                         style={{ backgroundColor: '#FEF3C7', color: '#78350F', borderColor: '#F59E0B' }}
                         className="rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold"
                       >
-                        {dossier.confidenceScore == null
-                          ? 'Sources only'
-                          : `${dossier.confidenceScore}% · Verdict`}
+                        {formatDossierEvidenceLabel(dossier, contentLang) ?? 'Sources only'}
                       </span>
                       <span
                         style={

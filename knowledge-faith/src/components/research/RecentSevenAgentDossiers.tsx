@@ -15,7 +15,7 @@ import { useRemote } from '../../lib/api.ts';
 import { useApp } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import {
-  formatConfidencePercent,
+  formatDossierEvidenceLabel,
   isSourcesOnlyOrUnavailable,
   preferNewerDossier,
   sortDossiersNewestFirst,
@@ -228,12 +228,10 @@ export function RecentSevenAgentDossiers({
                 const isCurrent =
                   activeQuestion?.trim().toLowerCase() === item.question.trim().toLowerCase();
                 const itemLang: Lang = item.lang ?? lang;
-                // Dossier confidenceScore is already percent-points from
-                // normalizeGeneratedDossier — format as-is (never re-scale ≤1 → 100%).
-                // sources_only / unavailable keep a null badge.
-                const confidenceLabel = isSourcesOnlyOrUnavailable(item)
+                // Evidence-status labels replace unsupported confidence %.
+                const evidenceLabel = isSourcesOnlyOrUnavailable(item)
                   ? null
-                  : formatConfidencePercent(item.confidenceScore);
+                  : formatDossierEvidenceLabel(item, itemLang);
 
                 return (
                   <article
@@ -269,9 +267,9 @@ export function RecentSevenAgentDossiers({
                             }}
                             className="rounded-full border px-2 py-0.5 font-mono text-[10px] font-extrabold"
                           >
-                            {confidenceLabel == null
+                            {evidenceLabel == null
                               ? 'Sources only · no verdict %'
-                              : `${confidenceLabel} · 7/7 Agents`}
+                              : `${evidenceLabel} · 7/7 Agents`}
                           </span>
                           <span
                             style={{ backgroundColor: '#CCFBF1', color: '#115E59' }}

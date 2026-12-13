@@ -47,7 +47,7 @@ describe('custom seven-agent synthesis path', () => {
     assert.match(sevenAgentSource, /seven-agent-v14/);
     assert.match(sevenAgentSource, /ta-bayan-pechu-v7/);
     assert.match(sevenAgentSource, /maxTokens:\s*16384/);
-    assert.match(sevenAgentSource, /seekerSubQuestionOutline/);
+    assert.match(sevenAgentSource, /outlineSeekerParts/);
     assert.match(sevenAgentSource, /Ibn Kath/);
     assert.match(sevenAgentSource, /Hifz al-Din/);
     assert.match(sevenAgentSource, /8-voice|8-Voice/);
