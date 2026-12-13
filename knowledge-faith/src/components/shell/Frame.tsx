@@ -349,7 +349,7 @@ export function AppFrame({
                 <a
                   href="#/hub/saved"
                   data-testid="research-desk-saved-archive"
-                  className="hidden min-h-11 items-center rounded-full border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800 shadow-2xs hover:border-[#073C30]/40 sm:inline-flex"
+                  className="inline-flex min-h-11 max-w-[7.5rem] items-center truncate rounded-full border border-stone-300 bg-white px-2 py-1 text-[10px] font-semibold text-stone-800 shadow-2xs hover:border-[#073C30]/40 sm:max-w-none sm:px-2.5 sm:text-[11px]"
                 >
                   {t.savedArchive}
                 </a>
@@ -361,11 +361,12 @@ export function AppFrame({
                   title="Platform Audit"
                   aria-label="Platform Audit"
                   onClick={() => setPlatformAuditOpen(true)}
-                  className="hidden min-h-11 items-center gap-1 rounded-full border border-emerald-800/30 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-950 shadow-2xs hover:border-emerald-800/60 sm:inline-flex"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-full border-2 border-emerald-800/50 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-950 shadow-2xs hover:border-emerald-800/80 sm:px-2.5 sm:text-[11px]"
                 >
-                  <Shield className="h-3.5 w-3.5 text-emerald-900" aria-hidden />
-                  <Radar className="h-3 w-3 text-emerald-800" aria-hidden />
-                  <span>Platform Audit</span>
+                  <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-900" aria-hidden />
+                  <Radar className="hidden h-3 w-3 shrink-0 text-emerald-800 sm:inline" aria-hidden />
+                  <span className="sm:hidden">Audit</span>
+                  <span className="hidden sm:inline">Platform Audit</span>
                 </button>
               )}
               <button
@@ -971,19 +972,33 @@ export function AppFrame({
               })}
             </ul>
             ) : (
-              <div className="mx-auto flex min-w-0 flex-1 max-w-[680px] items-center justify-center gap-2 py-2 md:w-full md:justify-self-center">
+              <div className="mx-auto flex min-w-0 flex-1 max-w-[680px] items-center justify-center gap-1.5 overflow-x-auto py-2 no-scrollbar md:w-full md:justify-self-center sm:gap-2">
                 <a
                   href="#/hub/research"
-                  className="rounded-full bg-[#D4AF37]/15 px-3 py-1 text-[11px] font-bold text-[#F9E7B9]"
+                  className="shrink-0 rounded-full bg-[#D4AF37]/15 px-2.5 py-1 text-[10px] font-bold text-[#F9E7B9] sm:px-3 sm:text-[11px]"
                 >
                   {t.unifiedResearchDesk}
                 </a>
                 <a
                   href="#/hub/saved"
-                  className="rounded-full border border-[#D4AF37]/35 px-3 py-1 text-[11px] font-semibold text-[#C8D6CE] hover:text-[#F9E7B9]"
+                  data-testid="research-desk-dock-saved-archive"
+                  className="shrink-0 rounded-full border border-[#D4AF37]/35 px-2.5 py-1 text-[10px] font-semibold text-[#C8D6CE] hover:text-[#F9E7B9] sm:px-3 sm:text-[11px]"
                 >
                   {t.savedArchive}
                 </a>
+                {isPlatformAuditor && (
+                  <button
+                    type="button"
+                    data-testid="platform-audit-dock-btn"
+                    title="Platform Audit"
+                    aria-label="Platform Audit"
+                    onClick={() => setPlatformAuditOpen(true)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border-2 border-[#D4AF37]/70 bg-[#D4AF37]/20 px-2.5 py-1 text-[10px] font-bold text-[#F9E7B9] sm:px-3 sm:text-[11px]"
+                  >
+                    <Shield className="h-3 w-3 shrink-0" aria-hidden />
+                    <span>Platform Audit</span>
+                  </button>
+                )}
               </div>
             )}
 

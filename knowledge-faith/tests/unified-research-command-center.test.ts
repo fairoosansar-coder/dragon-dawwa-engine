@@ -171,6 +171,13 @@ describe('per-agent full report + Bayan narration helpers', () => {
     const frame = readFileSync(`${root}/src/components/shell/Frame.tsx`, 'utf8');
     assert.match(frame, /t\.unifiedResearchDesk/);
     assert.match(frame, /Boolean\(onResearchDesk\)/);
+    // Platform Audit must stay visible on mobile next to Saved Archive (not sm:-hidden).
+    assert.match(frame, /data-testid="platform-audit-btn"/);
+    assert.match(frame, /data-testid="platform-audit-dock-btn"/);
+    assert.doesNotMatch(
+      frame,
+      /data-testid="platform-audit-btn"[\s\S]{0,220}className="hidden[^"]*sm:inline-flex/,
+    );
   });
 
   it('keeps isnad inline so question splitting cannot fork Research Again', () => {
