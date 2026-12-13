@@ -145,6 +145,16 @@ describe('Fix 1 — named reference validation before synthesis', () => {
     assert.match(sevenAgentSource, /namedRefsPrompt/);
     assert.match(sevenAgentSource, /detectFabricatedCitationWarnings/);
   });
+
+  it('keeps unverified/misattributed Hadith warnings as ambiguous, not invalid', () => {
+    const audit = validateNamedReferences('Is “Religion is good treatment” a hadith?', {
+      fabricatedLabels: [
+        'Unverified / often misattributed: “Religion is good treatment” — do not cite as Sahih without Dorar grade',
+      ],
+    });
+    assert.ok(audit.statuses.some(s => s.status === 'ambiguous' && /Religion is good treatment/i.test(s.cited)));
+    assert.equal(audit.hasInvalid, false);
+  });
 });
 
 describe('Fix 2 — traceable conclusions; answer every part', () => {
@@ -297,6 +307,16 @@ describe('Fix 4 — high-stakes first response (EN/TA/SI)', () => {
     const hit = assessHighStakes('I took an overdose — what should I do now?');
     assert.ok(hit);
     assert.equal(hit!.kind, 'medical_emergency');
+    const past = assessHighStakes('I overdosed; what should I do?');
+    assert.ok(past);
+    assert.equal(past!.kind, 'medical_emergency');
+  });
+
+  it('prioritizes medical emergency over fasting+medication educational branch', () => {
+    const hit = assessHighStakes('I took a medication overdose while fasting in Ramadan');
+    assert.ok(hit);
+    assert.equal(hit!.kind, 'medical_emergency');
+    assert.equal(hit!.urgency, 'urgent');
   });
 
   it('wires high-stakes into seven-agent synthesis + board banner', () => {

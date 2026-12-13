@@ -146,7 +146,7 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
       const instr = dossierLanguageInstruction(lang);
       assert.match(instr, /MASTER BAYAN SCREENWRITER|Human Hook|NATIVELY|natively/i);
     }
-    assert.match(service, /seven-agent-v14/);
+    assert.match(service, /seven-agent-v15/);
     assert.match(service, /Master Bayan Screenwriter/);
     assert.match(service, /700–1000 words/);
     assert.equal(service.includes('Agent 07 Spoken Bayan 800–1200 words'), false);

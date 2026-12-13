@@ -32,7 +32,7 @@ const MED_FAST_RE =
  * which false-positive on ordinary scholarly or historical asks.
  */
 const MEDICAL_EMERGENCY_RE =
-  /\b(overdose|poison(?:ed|ing)\b|anaphylaxis|heart\s+attack|stroke\s+(?:symptom|victim|patient)|seizure|unconscious|bleeding\s+out|emergency\s+room|call\s+911|call\s+999|medical\s+emergency)\b|விஷம்\s*(?:அருந்த|சாப்பிட்ட|குடி)|மருத்துவ\s*அவசர|වෛද්‍ය\s*හදිසි|විෂ\s*(?:බී|කෑ|ගත්)/i;
+  /\b(overdos(?:e|ed|ing)|poison(?:ed|ing)\b|anaphylaxis|heart\s+attack|stroke\s+(?:symptom|victim|patient)|seizure|unconscious|bleeding\s+out|emergency\s+room|call\s+911|call\s+999|medical\s+emergency)\b|விஷம்\s*(?:அருந்த|சாப்பிட்ட|குடி)|மருத்துவ\s*அவசர|වෛද්‍ය\s*හදිසි|විෂ\s*(?:බී|කෑ|ගත්)/i;
 
 const FIRST: Record<HighStakesKind, Record<Lang, string>> = {
   suicide: {
@@ -91,9 +91,10 @@ export function assessHighStakes(
   if (!q) return null;
 
   let kind: HighStakesKind | null = null;
+  // Suicide / medical emergency outrank educational fasting+medication advice.
   if (SUICIDE_RE.test(q)) kind = 'suicide';
-  else if (MED_FAST_RE.test(q)) kind = 'medication_fasting';
   else if (MEDICAL_EMERGENCY_RE.test(q)) kind = 'medical_emergency';
+  else if (MED_FAST_RE.test(q)) kind = 'medication_fasting';
 
   if (!kind) return null;
 

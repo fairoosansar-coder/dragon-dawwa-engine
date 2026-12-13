@@ -222,11 +222,15 @@ export function validateNamedReferences(
     ...FABRICATED_HADITH_HINTS.filter(row => row.re.test(question)).map(row => row.label),
   ];
   for (const label of [...new Set(fabricated)]) {
+    // Dorar seeker warnings mix confirmed fabrications with unverified/misattributed
+    // reports — only treat clear fabrication / impossible locators as invalid.
+    const uncertain =
+      /unverified|misattributed|suspect|do not cite as sahih|without dorar grade/i.test(label);
     push({
       cited: label,
       corpus: 'hadith',
-      status: 'invalid',
-      detail: 'fabricated_or_fake_locator',
+      status: uncertain ? 'ambiguous' : 'invalid',
+      detail: uncertain ? 'unverified_or_misattributed' : 'fabricated_or_fake_locator',
       notice: {
         en: fabricatedNotice(label, 'en'),
         ta: fabricatedNotice(label, 'ta'),

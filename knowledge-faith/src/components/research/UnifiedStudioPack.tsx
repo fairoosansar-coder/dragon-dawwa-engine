@@ -2098,7 +2098,14 @@ export function UnifiedStudioPack({
       <div
         data-testid="studio-readiness-flags"
         className="flex flex-wrap gap-1.5 text-[10px] font-bold text-stone-600"
-        aria-hidden
+        role="status"
+        aria-label={
+          label === 'ta'
+            ? 'ஸ்டுடியோ தயார்நிலை'
+            : label === 'si'
+              ? 'ස්ටුඩියෝ සූදානම'
+              : 'Studio readiness'
+        }
       >
         <span data-testid="studio-ready-written" data-ready={writtenReady ? '1' : '0'}>
           Written {writtenReady ? 'ready' : '—'}

@@ -2258,9 +2258,13 @@ async function buildDynamicDossier(
   const postNamedAudit = validateNamedReferences(question, {
     evidencePacket,
     fabricatedLabels,
+    // Bare "115:1" / "2:255" locators need a Surah marker for bounds parsing.
     generatedRefs: [generated.quranRef, generated.hadithRef, generated.verdictHeadline]
       .filter(Boolean)
-      .map(String),
+      .map(ref => {
+        const text = String(ref);
+        return /^\s*\d{1,3}\s*[:：.]\s*\d{1,3}\s*$/u.test(text) ? `Surah ${text.trim()}` : text;
+      }),
   });
   const namedStatuses = postNamedAudit.statuses.length
     ? postNamedAudit.statuses
@@ -3046,12 +3050,12 @@ export async function runSevenAgentResearch(
   const cacheIdentity = modernMatch
     ? `modern:${modernMatch.id}`
     : `q:${normalizeResearchQuestion(cleanQ)}`;
-  // v14: Master Bayan Screenwriter (native EN/TA/SI, 700–1000w 4-movement arc) @ temp 0.72.
+  // v15: research-quality gates (named-ref / evidence-status / high-stakes / part conclusions).
   // Tamil-only Bayan revision: invalidate disk-cached ta dossiers so Pechu Tamizh style regenerates
   // without busting en/si cache entries.
   const taBayanRevision = lang === 'ta' ? '|ta-bayan-pechu-v7' : '';
   const hash = createHash('sha256')
-    .update(`seven-agent-v14|${lang}|${cacheIdentity}${taBayanRevision}`)
+    .update(`seven-agent-v15|${lang}|${cacheIdentity}${taBayanRevision}`)
     .digest('hex')
     .slice(0, 32);
   const stableId = modernMatch
