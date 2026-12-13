@@ -197,6 +197,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
   );
   /** Hydrated Saved Archive / Platform Audit session (dossier + Card A/B masters). */
   const [hydratedArchive, setHydratedArchive] = useState<ArchiveSession | null>(null);
+  /** Re-clicking the current archiveId still needs a fetch after we drop leftover masters. */
+  const [archiveHydrateGen, setArchiveHydrateGen] = useState(0);
   /** True from Ask click until route/remotes take over the new run. */
   const [askPending, setAskPending] = useState(false);
   /** Question for the Ask in flight — invalidates a prior board until the new run matches. */
@@ -339,8 +341,8 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- hydrate once per archiveId/audit flag
-  }, [archiveIdParam, platformAuditView]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hydrate per archiveId / list reselection
+  }, [archiveIdParam, platformAuditView, archiveHydrateGen]);
 
   useEffect(() => {
     // One-shot open from ?roundtable=1 (Hadith dossier reopen). Never force-close when absent —
@@ -2069,6 +2071,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           });
           stopLeftoverStudioPlayback();
           setHydratedArchive(null);
+          if (selected.id === archiveIdParam) setArchiveHydrateGen(n => n + 1);
           // Prefer durable /api/archive hydrate (Card A/B masters) when a session exists.
           // Fresh params — never keep leftover job/reportId that would keep the prior Bayan.
           const hashBase = window.location.hash.split('?')[0] || '#/hub/research';
@@ -2098,6 +2101,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           });
           stopLeftoverStudioPlayback();
           setHydratedArchive(null);
+          if (selected.id === archiveIdParam) setArchiveHydrateGen(n => n + 1);
           const hashBase = window.location.hash.split('?')[0] || '#/hub/research';
           const next = new URLSearchParams();
           next.set('archiveId', selected.id);

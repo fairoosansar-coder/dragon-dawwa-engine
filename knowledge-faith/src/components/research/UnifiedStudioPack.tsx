@@ -799,9 +799,22 @@ export function UnifiedStudioPack({
           .join('\n')
           .trim();
         const payloadScript = (initialBayanPayload.script || '').trim();
-        const digestMatches = incomingDigest === bayanScriptDigestRef.current;
-        const scriptMatches = !incomingDigest && Boolean(payloadScript) && payloadScript === liveScript;
-        if (digestMatches || scriptMatches) {
+        const digestMatches =
+          Boolean(incomingDigest) && incomingDigest === bayanScriptDigestRef.current;
+        const scriptMatches = Boolean(payloadScript) && payloadScript === liveScript;
+        const hasPlayableAudio = Boolean(
+          initialBayanPayload.audioBase64
+          || initialBayanPayload.audioUrl
+          || initialBayanPayload.bayanAudioUrl
+          || initialBayanPayload.mp3Key,
+        );
+        // Matching board already gated leftover sessions. Audio-only archive rows
+        // (URL/key, no digest/script) are valid Saved Archive / Platform Audit masters.
+        const audioOnlyLegacy = !incomingDigest && !payloadScript && hasPlayableAudio;
+        const allowBayanHydrate = incomingDigest
+          ? digestMatches
+          : scriptMatches || audioOnlyLegacy;
+        if (allowBayanHydrate) {
           const resolved = await resolveArchiveAudio(initialBayanPayload);
           if (!cancelled && resolved?.audioBase64) {
             const digest = resolved.scriptDigest || bayanScriptDigestRef.current;
