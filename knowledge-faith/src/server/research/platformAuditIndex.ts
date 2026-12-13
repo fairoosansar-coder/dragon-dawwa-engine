@@ -8,11 +8,14 @@ import { persistRoot } from '../persist.ts';
 import type { SevenAgentResearchDossier } from '../../shared/sevenAgentTypes.ts';
 import { toLang, type Lang } from '../../shared/sources.ts';
 import {
+  findArchiveSessionForUserDossier,
   getArchiveSession,
+  hasArchiveSessionForDossier,
   listAllArchiveSessions,
   ownerScopedArchiveId,
   upsertArchiveSession,
 } from './archiveStore.ts';
+import type { ArchiveSession } from '../../shared/research/archiveSession.ts';
 
 const LEGACY_USER_ID = 'legacy-unattributed';
 const LEGACY_USER_EMAIL = 'legacy@local';
@@ -39,6 +42,31 @@ function isDossier(value: unknown): value is SevenAgentResearchDossier {
   return typeof body.id === 'string' && typeof body.question === 'string' && Array.isArray(body.agents);
 }
 
+function dossierQuality(dossier: SevenAgentResearchDossier | null | undefined): number {
+  if (!dossier) return -1;
+  const status = String(dossier.status || '').toLowerCase();
+  if (status === 'unavailable') return 0;
+  if (status === 'sources_only') return 1;
+  const agentsOk = Array.isArray(dossier.agents) && dossier.agents.length >= 6;
+  if (status === 'live_synthesis' || status === 'authored') return agentsOk ? 4 : 3;
+  if (agentsOk) return 2;
+  return 1;
+}
+
+function hasStudioMasters(session: ArchiveSession | null | undefined): boolean {
+  if (!session) return false;
+  const ready = (payload: ArchiveSession['bayanPayload']) =>
+    Boolean(
+      payload?.ready
+        || payload?.audioUrl
+        || payload?.bayanAudioUrl
+        || payload?.podcastAudioUrl
+        || payload?.mp3Key
+        || payload?.audioBase64,
+    );
+  return ready(session.bayanPayload) || ready(session.podcastPayload);
+}
+
 /** Persist a completed (or partial) research run into the Platform Audit archive index. */
 export function recordCompletedResearchForAudit(input: {
   dossier: SevenAgentResearchDossier;
@@ -50,20 +78,51 @@ export function recordCompletedResearchForAudit(input: {
   if (!dossier?.id || !dossier.question) return;
   const userId = String(input.userId || '').trim() || LEGACY_USER_ID;
   const userEmail = String(input.userEmail || '').trim().toLowerCase() || LEGACY_USER_EMAIL;
+  const language = toLang(dossier.lang || 'en');
   try {
-    // Preserve any existing studio masters when re-logging the same dossier.
-    const existingId = ownerScopedArchiveId(userId, dossier.id);
+    const sameDossier = findArchiveSessionForUserDossier(userId, dossier.id);
+    // Language-independent dossier ids (e.g. modern benchmarks) must not clobber
+    // a saved EN session with a TA/SI rerun — keep a lang-suffixed audit row.
+    if (sameDossier && toLang(sameDossier.language) !== language) {
+      upsertArchiveSession({
+        sessionKey: `${dossier.id}__lang_${language}`,
+        userId,
+        userEmail,
+        question: dossier.question,
+        language,
+        researchScope: input.researchScope || sameDossier.researchScope || 'islamic',
+        createdAt: dossier.createdAt,
+        dossier,
+        // Intentionally omit studio payloads — they belong to the other language.
+      });
+      return;
+    }
+
     const existing =
-      getArchiveSession(existingId)
+      sameDossier
+      || getArchiveSession(ownerScopedArchiveId(userId, dossier.id))
       || (userId !== LEGACY_USER_ID ? null : getArchiveSession(dossier.id));
+
+    if (existing) {
+      const incomingQ = dossierQuality(dossier);
+      const existingQ = dossierQuality(existing.dossier);
+      const worsening =
+        incomingQ < existingQ
+        || (incomingQ <= 1 && (existingQ >= 2 || hasStudioMasters(existing)));
+      if (worsening) {
+        // Failed / empty rerun must not wipe a saved complete/partial session.
+        return;
+      }
+    }
+
     upsertArchiveSession({
       id: existing?.id,
       userId,
       userEmail,
       question: dossier.question,
-      language: toLang(dossier.lang || 'en'),
-      researchScope: input.researchScope || 'islamic',
-      createdAt: dossier.createdAt,
+      language,
+      researchScope: input.researchScope || existing?.researchScope || 'islamic',
+      createdAt: existing?.createdAt || dossier.createdAt,
       dossier,
       bayanPayload: existing?.bayanPayload,
       podcastPayload: existing?.podcastPayload,
@@ -83,6 +142,13 @@ function collectCachedDossiers(): SevenAgentResearchDossier[] {
       byId.set(dossier.id, dossier);
       return;
     }
+    const prevQ = dossierQuality(prev);
+    const nextQ = dossierQuality(dossier);
+    if (nextQ > prevQ) {
+      byId.set(dossier.id, dossier);
+      return;
+    }
+    if (nextQ < prevQ) return;
     const prevAt = Date.parse(prev.createdAt || '') || 0;
     const nextAt = Date.parse(dossier.createdAt || '') || 0;
     if (nextAt >= prevAt) byId.set(dossier.id, dossier);
@@ -112,14 +178,13 @@ function collectCachedDossiers(): SevenAgentResearchDossier[] {
 /**
  * Materialize missing archive sessions from seven-agent-cache so Platform Audit
  * lists historical completed/partial research even when Save was never clicked.
- * Safe to call repeatedly; only writes when the owner-scoped (or legacy) file is absent.
+ * Safe to call repeatedly; skips any dossier already indexed under any owner.
  */
 export function backfillPlatformAuditFromLocalCaches(): { scanned: number; created: number } {
   const dossiers = collectCachedDossiers();
   let created = 0;
   for (const dossier of dossiers) {
-    const scoped = ownerScopedArchiveId(LEGACY_USER_ID, dossier.id);
-    if (getArchiveSession(scoped) || getArchiveSession(dossier.id)) continue;
+    if (hasArchiveSessionForDossier(dossier.id)) continue;
     try {
       upsertArchiveSession({
         userId: LEGACY_USER_ID,

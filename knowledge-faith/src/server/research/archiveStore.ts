@@ -250,6 +250,12 @@ export function readArchiveAudioBase64(
 
 export interface UpsertArchiveInput {
   id?: string;
+  /**
+   * Optional key used for owner-scoped file naming instead of `dossier.id`.
+   * Keeps language variants (same modern-benchmark dossier id, different lang)
+   * from colliding while leaving `dossier.id` unchanged for hydrate/reopen.
+   */
+  sessionKey?: string;
   question?: string;
   language?: Lang | string;
   researchScope?: ArchiveResearchScope;
@@ -314,9 +320,14 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
   // Prefer the caller's owned scoped/legacy session for THIS dossier over a
   // bare-id leftover. Never treat an unrelated older archive id as the source
   // session when the payload carries a different dossier.
+  // sessionKey rows are language/variant forks — do not inherit the base dossier file.
   let existing: ArchiveSession | null = null;
-  if (dossierHint) {
+  if (dossierHint && !String(input.sessionKey || '').trim()) {
     existing = findArchiveSessionForUserDossier(input.userId, dossierHint);
+  }
+  if (!existing && input.sessionKey) {
+    const keyed = readSessionFile(ownerScopedArchiveId(input.userId, String(input.sessionKey).trim()));
+    if (keyed && keyed.userId === input.userId) existing = keyed;
   }
   if (!existing && input.id) {
     const byId = readSessionFile(input.id);
@@ -351,10 +362,11 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
   }
 
   const dossierId = typeof dossier.id === 'string' && dossier.id ? dossier.id : dossierHint;
+  const sessionKey = String(input.sessionKey || '').trim() || dossierId;
   // Always write owner-scoped when we know the dossier id — never keep growing
   // the bare-id collision surface.
   const id =
-    (dossierId ? ownerScopedArchiveId(input.userId, dossierId) : undefined)
+    (sessionKey ? ownerScopedArchiveId(input.userId, sessionKey) : undefined)
     || (existing?.id && existing.userId === input.userId ? existing.id : undefined)
     || (input.id ? safeId(input.id) : undefined)
     || newSessionId();
@@ -438,6 +450,24 @@ export function upsertArchiveSession(input: UpsertArchiveInput): ArchiveSession 
 
 export function getArchiveSession(id: string): ArchiveSession | null {
   return readSessionFile(id);
+}
+
+/** True when any archive session (any owner) already indexes this dossier id. */
+export function hasArchiveSessionForDossier(dossierId: string): boolean {
+  const id = String(dossierId || '').trim();
+  if (!id) return false;
+  if (readSessionFile(id)) return true;
+  ensureDirs();
+  try {
+    for (const name of fs.readdirSync(sessionsDir())) {
+      if (!name.endsWith('.json')) continue;
+      const session = readSessionFile(name.replace(/\.json$/, ''));
+      if (session?.dossier?.id && safeId(session.dossier.id) === safeId(id)) return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return false;
 }
 
 export function listArchiveSessionsForUser(userId: string): ArchiveSessionSummary[] {
