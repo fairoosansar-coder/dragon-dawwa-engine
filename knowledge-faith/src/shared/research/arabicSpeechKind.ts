@@ -6,10 +6,10 @@
 export type ArabicSpeechKind = 'quran' | 'hadith_or_dua' | 'prose_arabic';
 
 const QURAN_HINT_RE =
-  /\b(?:Qur[’']?an|Quran|Surah|Sura|ayah|آية|سورة|القرآن)\b|\b\d{1,3}\s*[:：]\s*\d{1,3}\b/i;
+  /\b(?:Qur[’']?an|Quran|Surah|Sura|ayah|آية|سورة|القرآن)\b|(?:Qur[’']?an|Surah|Sura)\s+\d{1,3}\s*[:：]\s*\d{1,3}\b/i;
 
 const HADITH_OR_DUA_HINT_RE =
-  /\b(?:Hadith|Hadeeth|Hadīth|Bukhari|Muslim|Tirmidhi|Abu\s+Dawud|Nasa'?i|Ibn\s+Majah|du[’']?a|duaa|دعاء|حديث|صحيح)\b/i;
+  /\b(?:Hadith|Hadeeth|Hadīth|Bukhari|Tirmidhi|Abu\s+Dawud|Nasa'?i|Ibn\s+Majah|du[’‘']?a|duaa|دعاء|حديث)\b|\bSahih\s+Muslim\b|\bصحيح\b/i;
 
 /** Strip tashkeel + unify letter forms for exact ayah matching. */
 export function normalizeArabicForMatch(raw: string): string {
@@ -42,9 +42,8 @@ export function classifyArabicSpeechKind(input: {
   const context = `${input.surroundingText || ''} ${input.quranLocator || ''} ${input.hadithOrDuaLocator || ''}`;
   if (QURAN_HINT_RE.test(context)) return 'quran';
   if (HADITH_OR_DUA_HINT_RE.test(context)) return 'hadith_or_dua';
-  // Short Arabic alone is often a basmala / du‘ā fragment — keep off mushaf path.
-  const normalized = normalizeArabicForMatch(input.arabicText);
-  if (normalized.length > 0 && normalized.length < 40) return 'hadith_or_dua';
+  // Ambiguous short Arabic without locators stays prose — exact mushaf match
+  // may still win upstream; do not force the hadith path.
   return 'prose_arabic';
 }
 
@@ -91,10 +90,10 @@ export function splitArabicAndVernacular(raw: string): SpeechClipPart[] {
   return parts.length ? parts : [{ kind: 'vernacular', text }];
 }
 
-/** Parse first Surah:Ayah pair from prose (e.g. "Qur’an 4:103", "2:238"). */
+/** Parse Surah:Ayah pairs that carry an explicit Qur’an / Surah label (never bare clock times). */
 export function extractSurahAyahRefs(text: string): Array<{ surah: number; ayah: number }> {
   const out: Array<{ surah: number; ayah: number }> = [];
-  const re = /\b(?:Surah\s+|Sura\s+|Qur[’']?an\s+)?(\d{1,3})\s*[:：]\s*(\d{1,3})\b/gi;
+  const re = /\b(?:Surah|Sura|Qur[’']?an)\s+(\d{1,3})\s*[:：]\s*(\d{1,3})\b/gi;
   let match: RegExpExecArray | null;
   while ((match = re.exec(String(text || ''))) !== null) {
     const surah = Number(match[1]);

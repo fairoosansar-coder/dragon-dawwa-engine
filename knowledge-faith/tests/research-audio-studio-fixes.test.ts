@@ -52,10 +52,11 @@ describe('Research audio studio fixes', () => {
       }),
       'hadith_or_dua',
     );
-    assert.deepEqual(extractSurahAyahRefs('See Qur’an 4:103 and 2:238'), [
+    assert.deepEqual(extractSurahAyahRefs('See Qur’an 4:103 and Surah 2:238'), [
       { surah: 4, ayah: 103 },
       { surah: 2, ayah: 238 },
     ]);
+    assert.deepEqual(extractSurahAyahRefs('Meet at 4:103 today'), []);
   });
 
   it('matches Al-Fatihah 1:1 exactly for human mushaf audio', () => {
@@ -79,16 +80,45 @@ describe('Research audio studio fixes', () => {
     );
   });
 
-  it('refuses mushaf reciter for hadith-marked Arabic', () => {
+  it('refuses mushaf reciter for hadith-marked Arabic and rejects loose substring matches', () => {
     const quran = JSON.parse(
       readFileSync(path.join(root, 'public/data/quran-en.json'), 'utf8'),
     ) as { surahs: Array<{ v: Array<[string, string]> }> };
     const arabic = quran.surahs[0]!.v[0]![0]!;
+    assert.equal(
+      matchHumanAyah({
+        arabicText: arabic,
+        surroundingText: 'Bukhari Hadith 1 reports this matn',
+      }),
+      null,
+    );
+    // Fragment of 2:255 must not resolve to a longer/shorter ayah.
+    const ayatKursi = quran.surahs[1]!.v[254]![0]!;
+    const fragment = ayatKursi.slice(0, Math.max(20, Math.floor(ayatKursi.length / 3)));
+    assert.equal(
+      matchHumanAyah({
+        arabicText: fragment,
+        surroundingText: 'Qur’an 2:255',
+        hints: [{ surah: 2, ayah: 255 }],
+      }),
+      null,
+    );
+  });
+
+  it('matches short exact ayahs when Surah:Ayah hints are present', () => {
+    const quran = JSON.parse(
+      readFileSync(path.join(root, 'public/data/quran-en.json'), 'utf8'),
+    ) as { surahs: Array<{ v: Array<[string, string]> }> };
+    // 112:1 is short — historically misclassified as du‘ā without a locator.
+    const arabic = quran.surahs[111]!.v[0]![0]!;
     const match = matchHumanAyah({
       arabicText: arabic,
-      surroundingText: 'Bukhari Hadith 1 reports this matn',
+      surroundingText: arabic,
+      hints: [{ surah: 112, ayah: 1, locator: 'Qur’an 112:1' }],
     });
-    assert.equal(match, null);
+    assert.ok(match);
+    assert.equal(match!.surah, 112);
+    assert.equal(match!.ayah, 1);
   });
 
   it('grounds roundtable turns: strips stage directions and unopened citations', () => {
@@ -123,7 +153,7 @@ describe('Research audio studio fixes', () => {
           speaker: 'Dr. Layla al-Kasimi',
           role: 'Qur’an',
           voiceProfile: 'noor',
-          text: 'Qur’an 4:103 is clear. [SFX: soft chime] Also Bukhari 99999 is invented.',
+          text: 'Qur’an 4:103 is clear. [SFX: soft chime] Also Sahih al-Bukhari 99999 is invented. Meet at 4:30. A Muslim 5 times a day.',
         },
       ],
       evidence,
@@ -133,6 +163,8 @@ describe('Research audio studio fixes', () => {
     assert.doesNotMatch(grounded[0]!.text, /Bukhari 99999/);
     assert.match(grounded[0]!.text, /opened hadith evidence/i);
     assert.doesNotMatch(grounded[0]!.text, /SFX|AUDIO CUE/i);
+    assert.match(grounded[0]!.text, /Meet at 4:30/);
+    assert.match(grounded[0]!.text, /A Muslim 5 times/);
   });
 
   it('derives distinct ready / playable / master / failed playback states', () => {
@@ -197,14 +229,18 @@ describe('Research audio studio fixes', () => {
 
     assert.match(premix, /resolveHumanAyahClip/);
     assert.match(premix, /Seat TTS is forbidden for Arabic/);
+    assert.match(premix, /rt-premix-v22-human-ayah-no-seat/);
+    assert.match(premix, /human-ayah\+ar-xa-no-seat/);
     assert.doesNotMatch(premix, /Fall through to seat voice if ar-XA is unavailable/);
 
     assert.match(parse, /Agent 07 is Shaykh Yusuf/);
     assert.match(pack, /splitArabicAndVernacular/);
-    assert.match(pack, /never put EL delivery tags/);
+    assert.match(pack, /One LBL row per Bayan segment/);
+    assert.match(pack, /Keep one slot per turn/);
     assert.match(board, /not Agent 07 card synthesis/);
     assert.match(board, /stopLeftoverBayanPlayback/);
     assert.match(stage7, /groundRoundtableTurns/);
+    assert.match(stage7, /groundStage7Turns/);
   });
 
   it('splits Arabic ahead of vernacular for narrator handoff', () => {

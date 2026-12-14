@@ -2349,7 +2349,13 @@ async function buildDynamicDossier(
   }
   const agents = agentsFromGeneratedPayload(generated, language);
   generated = fallbackBayanFromDossierText(generated, agents);
-  let turns = stampRoundtableChapters(
+  const stage7EvidenceIndex = buildSpokenEvidenceIndex({
+    passages: retrievedPassages,
+    agents,
+  });
+  const groundStage7Turns = (rawTurns: RoundtableTurn[]) =>
+    stampRoundtableChapters(groundRoundtableTurns(rawTurns, stage7EvidenceIndex));
+  let turns = groundStage7Turns(
     citedRoundtableFromAgents(question, generated, agents, language),
   );
   let closed = false;
@@ -2425,7 +2431,7 @@ async function buildDynamicDossier(
     ]);
     if (raced.kind === 'timeout') {
       generated = fallbackBayanFromDossierText(generated, agents);
-      turns = stampRoundtableChapters(
+      turns = groundStage7Turns(
         citedRoundtableFromAgents(question, generated, agents, language),
       );
       const dossier = emit(Date.now() - stage7Started, {
@@ -2438,7 +2444,7 @@ async function buildDynamicDossier(
       return dossier;
     }
     generated = raced.value.generated;
-    turns = raced.value.turns;
+    turns = groundStage7Turns(raced.value.turns);
     const dossier = emit(Date.now() - stage7Started, {
       fallbackReason: raced.value.fallbackReasons.length
         ? raced.value.fallbackReasons.join(' · ')
@@ -2451,7 +2457,7 @@ async function buildDynamicDossier(
     return dossier;
   } catch (err) {
     generated = fallbackBayanFromDossierText(generated, agents);
-    turns = stampRoundtableChapters(
+    turns = groundStage7Turns(
       citedRoundtableFromAgents(question, generated, agents, language),
     );
     const dossier = emit(Date.now() - stage7Started, {

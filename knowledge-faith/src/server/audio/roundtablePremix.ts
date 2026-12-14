@@ -81,7 +81,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / model / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v21-master-aecho-beds';
+const PREMIX_CACHE_VERSION = 'rt-premix-v22-human-ayah-no-seat';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -157,7 +157,7 @@ export function roundtableScriptDigest(
         'gaps=180-320-500',
         'batch4+prosody',
         'closing-hum-tail-handoff',
-        'ar-xa+normalizer',
+        'human-ayah+ar-xa-no-seat',
         voices,
         body,
       ].join('\n'),
@@ -228,6 +228,8 @@ interface ClipJob {
   speaker: string;
   text: string;
   kind: 'arabic' | 'vernacular';
+  /** Full turn prose for Qur’an vs hadith classification / ayah hints. */
+  surroundingText?: string;
   /** Explicit mixer gap after this clip (quran_tarteel post-silence = 650ms). */
   gapAfterMs?: number;
   /** Prosody beat voice_settings for ElevenLabs. */
@@ -297,6 +299,7 @@ async function buildClassicRoundtablePremixUncached(input: {
           speaker: turn.speaker,
           text,
           kind: 'arabic',
+          surroundingText: turn.text,
           // quran_tarteel post-silence (650ms) overrides the 500ms after-Qur’an schedule.
           gapAfterMs: directed.preset.postSilenceMs || TURN_GAP_QURAN_TARTEEL_POST_MS,
         });
@@ -424,7 +427,7 @@ async function buildClassicRoundtablePremixUncached(input: {
           const arabicText = job.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
           const human = await resolveHumanAyahClip({
             arabicText,
-            surroundingText: job.text,
+            surroundingText: job.surroundingText || job.text,
             hints: ayahHints,
             signal: poolSignal,
           });

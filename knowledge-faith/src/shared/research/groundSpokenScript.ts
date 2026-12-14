@@ -12,12 +12,16 @@ const STAGE_DIRECTION_RE =
 const INLINE_STAGE_DIRECTION_RE =
   /\[(?:AUDIO\s*CUE|FX|CUE|SFX|MUSIC|BED|CHIME|STAGE|DIRECTION)[^\]]*\]/gi;
 
-/** Collection + number that look like a hadith citation (Bukhari 1, Muslim 1907, …). */
+/**
+ * Collection + number citations only — never bare “Muslim 5” inside ordinary prose.
+ * Require Sahih Muslim, or an explicit Hadith/#/No. marker after the collection.
+ */
 const HADITH_CITATION_RE =
-  /\b((?:Sahih\s+)?(?:al[- ]?)?Bukhari|Sahih\s+Muslim|Muslim|Abu\s+Dawud|Tirmidhi|Nasa'?i|Ibn\s+Majah)\s+(?:#|No\.?\s*|Hadith\s+)?(\d{1,5})\b/gi;
+  /\b((?:Sahih\s+)?(?:al[- ]?)?Bukhari|Sahih\s+Muslim|Abu\s+Dawud|Tirmidhi|Nasa'?i|Ibn\s+Majah)\s+(?:#|No\.?\s*|Hadith\s+)?(\d{1,5})\b|\bMuslim\s+(?:#|No\.?\s*|Hadith\s+)(\d{1,5})\b/gi;
 
+/** Explicit Qur’an / Surah N:N only — never bare clock-style N:N. */
 const QURAN_CITATION_RE =
-  /\b(?:Qur[’']?an|Surah|Sura)?\s*(\d{1,3})\s*[:：]\s*(\d{1,3})\b/gi;
+  /\b(?:Qur[’']?an|Surah|Sura)\s+(\d{1,3})\s*[:：]\s*(\d{1,3})\b/gi;
 
 export interface SpokenEvidenceIndex {
   /** Lowercased free-text blobs from opened passages + agent quotes. */
@@ -74,7 +78,9 @@ export function buildSpokenEvidenceIndex(input: {
     HADITH_CITATION_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = HADITH_CITATION_RE.exec(text)) !== null) {
-      citationKeys.add(hadithKey(m[1]!, m[2]!));
+      const num = m[2] || m[3];
+      if (!num) continue;
+      citationKeys.add(hadithKey(m[1] || 'Muslim', num));
     }
     QURAN_CITATION_RE.lastIndex = 0;
     while ((m = QURAN_CITATION_RE.exec(text)) !== null) {
@@ -134,8 +140,10 @@ export function groundRoundtableTurns(
     if (!text) continue;
 
     HADITH_CITATION_RE.lastIndex = 0;
-    text = text.replace(HADITH_CITATION_RE, (full, coll: string, num: string) => {
-      const key = hadithKey(coll, num);
+    text = text.replace(HADITH_CITATION_RE, (full, coll?: string, numA?: string, numB?: string) => {
+      const num = numA || numB;
+      if (!num) return full;
+      const key = hadithKey(coll || 'Muslim', num);
       if (evidence.citationKeys.has(key) || evidence.citationKeys.size === 0) return full;
       return 'the opened hadith evidence';
     });

@@ -110,54 +110,45 @@ function toMatch(
 }
 
 /**
- * Prefer exact Arabic text match; else a single Surah:Ayah hint whose stored
- * Arabic also matches (or hint-only when the span is a near-exact fragment).
+ * Exact Uthmani match only (or locator + exact arabic equality).
+ * Never substring / containment matches — wrong ayah playback is worse than ar-XA.
  */
 export function matchHumanAyah(input: {
   arabicText: string;
   surroundingText?: string;
   hints?: readonly AyahHint[] | null;
 }): HumanAyahMatch | null {
+  const hints = input.hints || [];
+  const surrounding = String(input.surroundingText || '');
   const kind: ArabicSpeechKind = classifyArabicSpeechKind({
     arabicText: input.arabicText,
-    surroundingText: input.surroundingText,
+    surroundingText: surrounding,
+    // Dossier Surah:Ayah hints count as explicit Qur’an context (short ayahs).
+    quranLocator: hints.length
+      ? hints.map(h => h.locator || `${h.surah}:${h.ayah}`).join(' ')
+      : extractSurahAyahRefs(surrounding).map(r => `${r.surah}:${r.ayah}`).join(' ') || null,
   });
-  // Hadith / du‘ā Arabic must never take the mushaf reciter path.
+  // Explicit hadith / du‘ā context must never take the mushaf reciter path.
   if (kind === 'hadith_or_dua') return null;
 
   const corpus = loadCorpus();
   const needle = normalizeArabicForMatch(input.arabicText);
-  if (needle.length < 12) return null;
+  if (needle.length < 8) return null;
 
-  // Exact (or near-exact) Uthmani match → rights-cleared human ayah, even when
-  // the surrounding prose omitted an explicit Surah:Ayah locator.
+  // Exact normalized equality only.
   const exact = corpus.find(row => row.normalized === needle);
   if (exact) return toMatch(exact, 'exact_text');
 
-  const contained = corpus.find(
-    row =>
-      row.normalized.length >= 12
-      && (row.normalized.includes(needle) || needle.includes(row.normalized)),
-  );
-  if (contained && Math.abs(contained.normalized.length - needle.length) <= 24) {
-    return toMatch(contained, 'exact_text');
-  }
-
-  // Locator hints only when context looks Qur’anic (or prose awaiting a hint).
-  if (kind !== 'quran' && kind !== 'prose_arabic') return null;
+  // Locator path: Surah:Ayah from surrounding / hints, but only when the
+  // spoken Arabic equals that ayah’s stored Uthmani text exactly.
   const refs = [
-    ...(input.hints || []).map(h => ({ surah: h.surah, ayah: h.ayah })),
-    ...extractSurahAyahRefs(input.surroundingText || ''),
+    ...hints.map(h => ({ surah: h.surah, ayah: h.ayah })),
+    ...extractSurahAyahRefs(surrounding),
   ];
   for (const ref of refs) {
     const row = corpus.find(r => r.surah === ref.surah && r.ayah === ref.ayah);
     if (!row) continue;
-    if (
-      !needle
-      || row.normalized === needle
-      || row.normalized.includes(needle)
-      || needle.includes(row.normalized)
-    ) {
+    if (row.normalized === needle) {
       return toMatch(row, 'locator_ref');
     }
   }
