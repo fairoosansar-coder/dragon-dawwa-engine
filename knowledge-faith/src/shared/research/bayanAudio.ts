@@ -127,6 +127,19 @@ Rules — context-sensitive, sparse:
 - FORBIDDEN in spoken text: [whispering] / whisper* tags, [SFX] [MUSIC] [PAUSE] [CUE] [BED] [CHIME], atmosphere prompts, or any bracket tag outside the allowlist.
 `.trim();
 
+/**
+ * Stage / atmosphere directions (not allowlisted EL cues, not translator brackets).
+ * Matched as full bracket contents or prefix (e.g. `[SFX soft bed]`).
+ */
+const STAGE_DIRECTION_BRACKET_RE =
+  /\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME|whispering|whisper|slow\s+and\s+measured)[^\]]*\]/gi;
+
+function isStageDirectionLabel(label: string): boolean {
+  return /^(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME|whispering|whisper|slow\s+and\s+measured)\b/i.test(
+    String(label || '').trim(),
+  );
+}
+
 /** Strip markdown / studio cue tags so on-screen reading never shows markup. */
 export function cleanSpeakableBayanText(raw: string): string {
   return stripGoogleProsodyDoneMarker(String(raw || ''))
@@ -137,11 +150,9 @@ export function cleanSpeakableBayanText(raw: string): string {
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*|__/g, '')
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
-    .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME|whispering|whisper)[^\]]*\]/gi, ' ')
+    // Delivery + stage cues only — preserve translator/source brackets like `[who is]`.
+    .replace(STAGE_DIRECTION_BRACKET_RE, ' ')
     .replace(BAYAN_EXPRESSIVE_CUE_RE, ' ')
-    // Drop leftover delivery-style brackets (e.g. [slow and measured]) so display
-    // never shows performance cues — TTS keep-path uses cleanBayanTextKeepingExpressiveCues.
-    .replace(/\[[^\]]+\]/g, ' ')
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -150,6 +161,7 @@ export function cleanSpeakableBayanText(raw: string): string {
 /**
  * Clean Bayan/roundtable text for eleven_v3/v4 while keeping allowlisted delivery tags.
  * Strips markdown / SFX tags but preserves `[warmly]` `[thoughtful]` `[clears throat]` etc.
+ * Translator/source brackets (e.g. `[who is]`) are preserved — only stage junk is dropped.
  */
 export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
   return String(raw || '')
@@ -166,13 +178,16 @@ export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*|__/g, '')
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
-    .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME|whispering|whisper)[^\]]*\]/gi, ' ')
-    // Normalize allowlisted tags; drop unknown bare brackets (stage junk).
+    .replace(STAGE_DIRECTION_BRACKET_RE, ' ')
+    // Normalize allowlisted tags; keep translator/source brackets; drop stage leftovers.
     .replace(/\[([^\]]+)\]/g, (full, label: string) => {
       if (isElevenAudioDeliveryTag(label)) {
         return `[${normalizeElevenAudioDeliveryTagLabel(label)}]`;
       }
-      return ' ';
+      if (isStageDirectionLabel(label)) {
+        return ' ';
+      }
+      return full;
     })
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/\s+/g, ' ')

@@ -10,6 +10,7 @@ import {
 import { mergeNativeTurns } from '../src/server/nativeRoundtable.ts';
 import { mergePostSynthesisTurns } from '../src/server/sevenAgentService.ts';
 import {
+  cleanBayanTextKeepingExpressiveCues,
   cleanSpeakableBayanText,
   coalesceSpeechPartsForSynthesis,
   ELEVEN_AUDIO_DELIVERY_TAGS,
@@ -147,6 +148,33 @@ describe('Expressive ElevenLabs delivery tags', () => {
       /whispering/i.test(cleanSpeakableBayanText('[whispering] Soft aside.')),
       false,
     );
+  });
+
+  it('preserves translator/source brackets while stripping delivery and stage cues', () => {
+    const ayah = 'Say, "He is Allah, [who is] One"';
+    assert.equal(cleanSpeakableBayanText(ayah), ayah);
+    assert.equal(
+      cleanSpeakableBayanText(
+        '[thoughtfully] [brief pause] [slow and measured] Say, "He is Allah, [who is] One"',
+      ),
+      ayah,
+    );
+    assert.equal(
+      cleanSpeakableBayanText('[warmly] [SFX soft bed] Peace [who is] near.'),
+      'Peace [who is] near.',
+    );
+    // Google / broadcast prep must keep translator brackets after cue strip.
+    const google = prepSpokenBroadcastProsody(
+      '[curious] Say, "He is Allah, [who is] One"',
+    );
+    assert.match(google, /\[who is\]/);
+    assert.doesNotMatch(google, /curious/i);
+    // Eleven keep-path also preserves translator brackets beside delivery tags.
+    const kept = cleanBayanTextKeepingExpressiveCues(
+      '[thoughtfully] Say, "He is Allah, [who is] One"',
+    );
+    assert.match(kept, /\[thoughtfully\]/);
+    assert.match(kept, /\[who is\]/);
   });
 
   it('maps authored pause tags into Google SSML breaks before cue strip', () => {
