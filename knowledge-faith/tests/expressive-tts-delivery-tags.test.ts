@@ -171,10 +171,29 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.doesNotMatch(google, /curious/i);
     // Eleven keep-path also preserves translator brackets beside delivery tags.
     const kept = cleanBayanTextKeepingExpressiveCues(
-      '[thoughtfully] Say, "He is Allah, [who is] One"',
+      '[thoughtfully] [quietly] [laughs] [thoughtful pause] Say, "He is Allah, [who is] One"',
     );
     assert.match(kept, /\[thoughtfully\]/);
     assert.match(kept, /\[who is\]/);
+    assert.doesNotMatch(kept, /quietly|laughs|thoughtful pause/i);
+  });
+
+  it('strips non-allowlisted delivery cues across display, Google prosody, and SSML while keeping translator brackets', () => {
+    const input =
+      '[quietly] [laughs] [thoughtful pause] [deep breath] [soft voice] [with warmth] Say, [O Muhammad], "Worship [only] Allah, [who is] One."';
+    const expected = 'Say, [O Muhammad], "Worship [only] Allah, [who is] One."';
+    assert.equal(cleanSpeakableBayanText(input), expected);
+
+    const google = prepSpokenBroadcastProsody(input);
+    assert.doesNotMatch(google, /quietly|laughs|thoughtful pause|deep breath|soft voice|with warmth/i);
+    assert.match(google, /\[O Muhammad\]/);
+    assert.match(google, /\[only\]/);
+    assert.match(google, /\[who is\]/);
+
+    const ssml = toGoogleCloudSsml(input);
+    assert.doesNotMatch(ssml, /quietly|laughs|thoughtful pause|deep breath|soft voice|with warmth/i);
+    assert.match(ssml, /\[O Muhammad\]/);
+    assert.match(ssml, /\[who is\]/);
   });
 
   it('maps authored pause tags into Google SSML breaks before cue strip', () => {
