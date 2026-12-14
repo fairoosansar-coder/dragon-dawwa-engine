@@ -460,6 +460,26 @@ test('prosodyDirector does not duplicate authored performance cues', () => {
   assert.doesNotMatch(authored, /\[curious\]/);
 });
 
+test('prosodyDirector still infers intention beside clears throat or reverent', () => {
+  const withThroat = applyMicroCuesToBatch(
+    '[clears throat] Where do we begin without overclaiming?',
+    'warm_wit',
+    { lang: 'en', role: 'host', allowClearsThroat: true, episodeElapsedSec: 0 },
+  );
+  assert.match(withThroat, /\[clears throat\]/);
+  assert.match(withThroat, /\[curious\]/);
+  assert.ok((withThroat.match(/\[[^\]]+\]/g) || []).length <= 2);
+
+  const withReverent = applyMicroCuesToBatch(
+    '[reverent] Dear seeker, welcome to remembrance.',
+    'hook_hype',
+    { lang: 'en' },
+  );
+  assert.match(withReverent, /\[reverent\]/);
+  assert.match(withReverent, /\[warmly\]/);
+  assert.ok((withReverent.match(/\[[^\]]+\]/g) || []).length <= 2);
+});
+
 test('directProsodyBatch keeps later intention cues ahead of breath pauses', () => {
   const directed = directProsodyBatch({
     text: 'The prayer times are known. Where do we begin?',

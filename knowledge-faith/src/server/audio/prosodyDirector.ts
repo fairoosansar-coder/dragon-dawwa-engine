@@ -190,11 +190,24 @@ function countDeliveryTags(text: string): number {
   return matches ? matches.length : 0;
 }
 
-/** Allowlisted performance cues (emotion / manner) — excludes pause tags. */
-function countPerformanceDeliveryTags(text: string): number {
+/**
+ * Intention / manner performance cues that should short-circuit further inference
+ * when already authored. Excludes pause tags and non-intention garnish
+ * (`clears throat`, `reverent`) which must not block warmly/curious/thoughtfully.
+ */
+function isIntentionPerformanceTag(label: string): boolean {
+  if (!isElevenAudioDeliveryTag(label) || isElevenPauseDeliveryTag(label)) return false;
+  const normalized = String(label || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  return normalized !== 'clears throat' && normalized !== 'reverent';
+}
+
+function countIntentionPerformanceTags(text: string): number {
   let n = 0;
   String(text || '').replace(BRACKET_TAG_RE, (_full, label: string) => {
-    if (isElevenAudioDeliveryTag(label) && !isElevenPauseDeliveryTag(label)) n += 1;
+    if (isIntentionPerformanceTag(label)) n += 1;
     return _full;
   });
   return n;
@@ -324,10 +337,11 @@ export function applyMicroCuesToBatch(
   });
 
   const existingTotal = countDeliveryTags(text);
-  const existingPerformance = countPerformanceDeliveryTags(text);
-  // Authored performance cues win — do not duplicate or override them.
-  // Pause-only batches still need intention inference. Total budget stays ≤2.
-  if (existingPerformance >= 1 || existingTotal >= 2) {
+  const existingIntention = countIntentionPerformanceTags(text);
+  // Authored intention/manner cues win — do not duplicate or override them.
+  // Pause / clears-throat / reverent alone still allow intention inference.
+  // Total allowlisted budget stays ≤2.
+  if (existingIntention >= 1 || existingTotal >= 2) {
     return capTags(text, 2);
   }
   const slotsLeft = Math.max(0, 2 - existingTotal);
