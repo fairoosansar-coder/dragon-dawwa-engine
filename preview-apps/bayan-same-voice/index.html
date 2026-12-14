@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bayan same-voice Arabic preview</title>
+  <style>
+    :root { color-scheme: light; --ink:#1a1714; --paper:#f7f2ea; --accent:#2f5d50; }
+    body { margin:0; font-family: Georgia, "Times New Roman", serif; background:linear-gradient(160deg,#f7f2ea,#e8efe9); color:var(--ink); min-height:100vh; }
+    main { max-width: 42rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+    h1 { font-size: 1.65rem; line-height:1.2; margin:0 0 .5rem; }
+    p { line-height:1.45; margin:.4rem 0 1rem; }
+    .meta { font-size:.95rem; opacity:.85; }
+    .card { background:rgba(255,255,255,.55); border:1px solid rgba(47,93,80,.18); border-radius:14px; padding:1rem 1.1rem; margin:1.1rem 0; }
+    audio { width:100%; margin-top:.55rem; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:.86em; }
+    .label { font-size:.78rem; letter-spacing:.04em; text-transform:uppercase; color:var(--accent); font-weight:700; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="label">Preview only · published episode unchanged</p>
+    <h1>Bayan same-voice handoff</h1>
+    <p class="meta">Tamil → Arabic (Al-Isra 17:78) → Tamil · model <code>eleven_v4</code> · voice <code>0Xr3l2lRTBCHqKRYOVtZ</code></p>
+    <div class="card">
+      <div class="label">Primary playable</div>
+      <p>Same narrator identity across both transitions (~47 s).</p>
+      <audio controls preload="metadata" src="same-voice.mp3"></audio>
+      <p class="meta">0.00–10.76 lead-in · 11.11–17.23 pre-verse · <strong>17.58–25.39 Arabic</strong> · 25.74–47.18 explanation</p>
+    </div>
+    <div class="card">
+      <div class="label">Human-reciter comparison</div>
+      <p>Same Tamil stems · Al-Husary for 17:78 (~65 s).</p>
+      <audio controls preload="metadata" src="human-reciter.mp3"></audio>
+    </div>
+  </main>
+</body>
+</html>
