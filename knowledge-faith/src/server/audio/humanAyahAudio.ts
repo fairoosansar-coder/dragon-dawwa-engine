@@ -120,13 +120,17 @@ export function matchHumanAyah(input: {
 }): HumanAyahMatch | null {
   const hints = input.hints || [];
   const surrounding = String(input.surroundingText || '');
+  // Do NOT feed every dossier Qur’an hint as quranLocator — that would let an
+  // opened Surah:Ayah disable the hadith/du‘ā mushaf refusal for unrelated clips.
+  // Locators from the clip’s own surrounding text still count; hints are only
+  // used below for exact Surah:Ayah equality checks after classification.
   const kind: ArabicSpeechKind = classifyArabicSpeechKind({
     arabicText: input.arabicText,
     surroundingText: surrounding,
-    // Dossier Surah:Ayah hints count as explicit Qur’an context (short ayahs).
-    quranLocator: hints.length
-      ? hints.map(h => h.locator || `${h.surah}:${h.ayah}`).join(' ')
-      : extractSurahAyahRefs(surrounding).map(r => `${r.surah}:${r.ayah}`).join(' ') || null,
+    quranLocator:
+      extractSurahAyahRefs(surrounding)
+        .map(r => `Qur’an ${r.surah}:${r.ayah}`)
+        .join(' ') || null,
   });
   // Explicit hadith / du‘ā context must never take the mushaf reciter path.
   if (kind === 'hadith_or_dua') return null;

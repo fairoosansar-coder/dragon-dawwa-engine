@@ -35,13 +35,16 @@ export function classifyArabicSpeechKind(input: {
   /** Explicit hadith / du‘ā locator nearby. */
   hadithOrDuaLocator?: string | null;
 }): ArabicSpeechKind {
-  if (input.quranLocator && QURAN_HINT_RE.test(input.quranLocator)) return 'quran';
+  // Hadith / du‘ā always wins over dossier Qur’an hints — an ayah quote inside
+  // a matn or du‘ā (including the basmala) must never take the mushaf path.
   if (input.hadithOrDuaLocator && HADITH_OR_DUA_HINT_RE.test(input.hadithOrDuaLocator)) {
     return 'hadith_or_dua';
   }
-  const context = `${input.surroundingText || ''} ${input.quranLocator || ''} ${input.hadithOrDuaLocator || ''}`;
-  if (QURAN_HINT_RE.test(context)) return 'quran';
-  if (HADITH_OR_DUA_HINT_RE.test(context)) return 'hadith_or_dua';
+  const clipContext = `${input.surroundingText || ''} ${input.arabicText || ''}`;
+  if (HADITH_OR_DUA_HINT_RE.test(clipContext)) return 'hadith_or_dua';
+
+  if (input.quranLocator && QURAN_HINT_RE.test(input.quranLocator)) return 'quran';
+  if (QURAN_HINT_RE.test(clipContext)) return 'quran';
   // Ambiguous short Arabic without locators stays prose — exact mushaf match
   // may still win upstream; do not force the hadith path.
   return 'prose_arabic';

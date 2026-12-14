@@ -92,6 +92,23 @@ describe('Research audio studio fixes', () => {
       }),
       null,
     );
+    // Opened Qur’an dossier hints must not override an explicit hadith/du‘ā clip.
+    assert.equal(
+      matchHumanAyah({
+        arabicText: arabic,
+        surroundingText: 'Closing du‘a after the lesson',
+        hints: [{ surah: 1, ayah: 1, locator: 'Qur’an 1:1' }],
+      }),
+      null,
+    );
+    assert.equal(
+      classifyArabicSpeechKind({
+        arabicText: arabic,
+        surroundingText: 'Sahih Muslim reports the Prophet ﷺ said',
+        quranLocator: 'Qur’an 1:1',
+      }),
+      'hadith_or_dua',
+    );
     // Fragment of 2:255 must not resolve to a longer/shorter ayah.
     const ayatKursi = quran.surahs[1]!.v[254]![0]!;
     const fragment = ayatKursi.slice(0, Math.max(20, Math.floor(ayatKursi.length / 3)));
@@ -235,7 +252,10 @@ describe('Research audio studio fixes', () => {
 
     assert.match(parse, /Agent 07 is Shaykh Yusuf/);
     assert.match(pack, /splitArabicAndVernacular/);
-    assert.match(pack, /One LBL row per Bayan segment/);
+    assert.match(pack, /atomic Arabic then vernacular LBL rows/);
+    assert.match(pack, /bayanLblSourceToSegRef/);
+    assert.match(pack, /Never blank a/);
+    assert.match(pack, /just because it \*starts\* with a cue/);
     assert.match(pack, /Keep one slot per turn/);
     assert.match(board, /not Agent 07 card synthesis/);
     assert.match(board, /stopLeftoverBayanPlayback/);

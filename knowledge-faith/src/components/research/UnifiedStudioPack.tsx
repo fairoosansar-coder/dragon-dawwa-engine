@@ -316,7 +316,25 @@ export function UnifiedStudioPack({
   const bayanPrefetchAbortRef = useRef<AbortController | null>(null);
   /** Live LBL source index — async master handoff must not close over a stale render snap. */
   const lblSourceIndexRef = useRef(-1);
-  lblSourceIndexRef.current = lineTts.currentSourceIndex;
+  /**
+   * Card A LBL may expand one Bayan segment into Arabic + vernacular source
+   * rows. These maps keep chapter seek / master handoff on segment indices.
+   */
+  const bayanLblSourceToSegRef = useRef<number[]>([]);
+  const bayanLblSegStartRef = useRef<number[]>([]);
+  {
+    const src = lineTts.currentSourceIndex;
+    if (
+      lineTts.sessionId === bayanSessionId
+      && src >= 0
+      && bayanLblSourceToSegRef.current.length > 0
+    ) {
+      const mapped = bayanLblSourceToSegRef.current[src];
+      lblSourceIndexRef.current = typeof mapped === 'number' ? mapped : src;
+    } else {
+      lblSourceIndexRef.current = src;
+    }
+  }
   /** Bumps on every master start so deferred metadata/play callbacks ignore superseded elements. */
   const masterPlayGenRef = useRef(0);
 
@@ -525,7 +543,9 @@ export function UnifiedStudioPack({
       const markers = bayanMixRef.current?.cueMarkers;
       const timings = bayanMixRef.current?.timings;
       if (markers?.length && timings?.length) {
-        const srcIdx = Math.max(0, lineTts.currentSourceIndex ?? activeTurn);
+        const rawSrc = Math.max(0, lineTts.currentSourceIndex ?? activeTurn);
+        const mapped = bayanLblSourceToSegRef.current[rawSrc];
+        const srcIdx = typeof mapped === 'number' ? mapped : rawSrc;
         const timing =
           timings.find(t => t.segmentId && bayanSegments[srcIdx]?.id === t.segmentId)
           || timings[Math.min(srcIdx, timings.length - 1)];
@@ -627,7 +647,16 @@ export function UnifiedStudioPack({
     opts?: { resume?: boolean },
   ) => {
     const resume = Boolean(opts?.resume);
-    const preservedTurn = resume ? Math.max(0, lineTts.currentSourceIndex) : -1;
+    let preservedTurn = resume ? Math.max(0, lineTts.currentSourceIndex) : -1;
+    if (
+      resume
+      && sessionId === bayanSessionId
+      && preservedTurn >= 0
+      && bayanLblSourceToSegRef.current.length > 0
+    ) {
+      const mapped = bayanLblSourceToSegRef.current[preservedTurn];
+      if (typeof mapped === 'number') preservedTurn = mapped;
+    }
     const preservedCard: PackCard | null = resume
       ? sessionId === bayanSessionId
         ? 'bayan'
@@ -883,11 +912,14 @@ export function UnifiedStudioPack({
   // Mirror line-by-line progress into Card A / Card B chapter + speaker badges.
   useEffect(() => {
     if (bayanLblActive && lineTts.currentSourceIndex >= 0) {
-      const seg = bayanSegments[lineTts.currentSourceIndex];
+      const mapped = bayanLblSourceToSegRef.current[lineTts.currentSourceIndex];
+      const segIdx =
+        typeof mapped === 'number' ? mapped : lineTts.currentSourceIndex;
+      const seg = bayanSegments[segIdx];
       if (seg) {
         setActiveCard('bayan');
         activeCardRef.current = 'bayan';
-        setActiveTurn(lineTts.currentSourceIndex);
+        setActiveTurn(segIdx);
         setChapterLabel(bayanMovementHeading(seg.movementId, lang));
         setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
       }
@@ -1592,27 +1624,39 @@ export function UnifiedStudioPack({
     opts?: { keepMixFetch?: boolean },
   ) => {
     if (!bayanSegments.length) return;
-    // One LBL row per Bayan segment so chapter seek / currentSourceIndex stay
-    // aligned with bayanSegments. Strip EL tags from Arabic spans only; keep
-    // vernacular delivery tags on the vernacular pieces of the same segment.
-    const segmentRows = bayanSegments.map(seg => {
+    // Expand each Bayan segment into atomic Arabic then vernacular LBL rows so
+    // Qur’anic spans never share a TTS string/batch with narration tags. Map
+    // expanded source indices back to bayanSegments for chapter seek / handoff.
+    const lblLines: string[] = [];
+    const lblSpeakers: Array<string | null> = [];
+    const sourceToSeg: number[] = [];
+    const segStarts: number[] = bayanSegments.map(() => -1);
+    bayanSegments.forEach((seg, segIdx) => {
       const raw = seg.text || seg.displayText || '';
       const parts = splitArabicAndVernacular(raw);
       const expanded = parts.length ? parts : [{ kind: 'vernacular' as const, text: raw }];
-      const pieces = expanded
-        .map(part => {
-          if (part.kind === 'arabic') {
-            return part.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
-          }
-          return prepBayanElevenV3Speech(part.text, seg.role).trim();
-        })
-        .filter(Boolean);
-      return {
-        text: pieces.join(' ').trim(),
-        speaker: bayanNarratorSpeaker(seg.role),
-      };
+      for (const part of expanded) {
+        let text = '';
+        let speaker: string | null = bayanNarratorSpeaker(seg.role);
+        if (part.kind === 'arabic') {
+          // Strip all bracket tags from Arabic; leave speaker null so LBL does
+          // not route the verse through a seat ElevenLabs voice (master uses
+          // human mushaf / ar-XA; LBL still keeps the clip atomic + tag-free).
+          text = part.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+          speaker = null;
+        } else {
+          text = prepBayanElevenV3Speech(part.text, seg.role).trim();
+        }
+        if (!text) continue;
+        if (segStarts[segIdx] < 0) segStarts[segIdx] = lblLines.length;
+        lblLines.push(text);
+        lblSpeakers.push(speaker);
+        sourceToSeg.push(segIdx);
+      }
     });
-    if (!segmentRows.some(r => r.text.trim())) return;
+    if (!lblLines.some(t => t.trim())) return;
+    bayanLblSourceToSegRef.current = sourceToSeg;
+    bayanLblSegStartRef.current = segStarts;
 
     if (!opts?.keepMixFetch) cancelPendingMixPlayback();
     stopLeftoverBayanPlayback();
@@ -1636,11 +1680,13 @@ export function UnifiedStudioPack({
     claimLblOwnership(bayanSessionId);
     setAudioPlaybackRate(toLblSpeed(bayanSpeed));
     markStudioCardPlayed('bayan', bayanSpeed);
+    const startLbl =
+      segStarts[Math.max(0, Math.min(startSegIndex, segStarts.length - 1))] ?? -1;
     void lineTts.start({
       sessionId: bayanSessionId,
-      lines: segmentRows.map(r => r.text),
-      lineSpeakers: segmentRows.map(r => r.speaker),
-      startIndex: Math.max(0, startSegIndex),
+      lines: lblLines,
+      lineSpeakers: lblSpeakers,
+      startIndex: startLbl >= 0 ? startLbl : 0,
       lang,
       voiceProfile: 'tariq',
       speed: 1,
@@ -1655,12 +1701,12 @@ export function UnifiedStudioPack({
   ) => {
     // Strip stage-direction / FX cues in place. Keep one slot per turn so
     // startIndex / jumpToSource stay aligned with roundtableTurns (empty slots
-    // are skipped by lineByLineTts while preserving indices).
+    // are skipped by lineByLineTts while preserving indices). Never blank a
+    // whole turn just because it *starts* with a cue — dialogue after the cue
+    // must still play.
     const lines = roundtableTurns.map(t => {
       const raw = String(t.text || '').trim();
-      if (!raw || /^\s*\[(?:AUDIO\s*CUE|FX|CUE|SFX|MUSIC|BED|CHIME|STAGE|DIRECTION)/i.test(raw)) {
-        return '';
-      }
+      if (!raw) return '';
       return raw
         .replace(/\[(?:AUDIO\s*CUE|FX|CUE|SFX|MUSIC|BED|CHIME|STAGE|DIRECTION)[^\]]*\]/gi, ' ')
         .replace(/\s+/g, ' ')
@@ -1774,7 +1820,10 @@ export function UnifiedStudioPack({
           && lineTts.status !== 'idle'
         ) {
           claimLblOwnership(bayanSessionId, { resume: true });
-          void lineTts.jumpToSource(seekIdx);
+          const lblStart = bayanLblSegStartRef.current[seekIdx];
+          void lineTts.jumpToSource(
+            typeof lblStart === 'number' && lblStart >= 0 ? lblStart : seekIdx,
+          );
           setActiveTurn(seekIdx);
           const seg = bayanSegments[seekIdx];
           if (seg) {
