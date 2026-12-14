@@ -208,7 +208,7 @@ describe('Expressive ElevenLabs delivery tags', () => {
 
   it('preserves ambiguous source glosses that overlap delivery vocabulary', () => {
     const glossed =
-      'He went to the [grave]. Keep [fast]. Be [quiet]. Hearts were [moved]. Hold the [beat]. Prefer [silence].';
+      'He went to the [grave]. Keep [fast]. Be [quiet]. Hearts were [moved]. Hold the [beat]. Prefer [silence]. Draw a [breath].';
     assert.equal(cleanSpeakableBayanText(glossed), glossed);
     assert.match(
       cleanSpeakableBayanText('[quietly] He went to the [grave].'),

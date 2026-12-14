@@ -472,6 +472,16 @@ test('directProsodyBatch keeps later intention cues ahead of breath pauses', () 
   const tags = directed.text.match(/\[[^\]]+\]/g) || [];
   assert.ok(tags.some(t => /curious/i.test(t)));
   assert.ok(tags.length <= 2);
+
+  const narratorQuestion = directProsodyBatch({
+    text: 'The prayer times are known. Does the Quran mark the five daily prayers?',
+    beat: 'thoughtful_reflection',
+    lang: 'en',
+    role: 'narrator',
+  });
+  assert.match(narratorQuestion.text, /\[thoughtfully\]/);
+  assert.match(narratorQuestion.text, /\[brief pause\]/);
+  assert.ok((narratorQuestion.text.match(/\[[^\]]+\]/g) || []).length <= 2);
 });
 
 test('prosodyDirector keeps intention cue when throat budget is tight', () => {

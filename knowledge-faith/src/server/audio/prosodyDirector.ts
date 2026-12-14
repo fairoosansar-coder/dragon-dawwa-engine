@@ -430,8 +430,15 @@ function capTags(text: string, max: number): string {
   }
   let keptPause = 0;
   const pauseRoom = Math.max(0, max - keptPerf);
+  // Prefer intention-inferred [brief pause] over breath-inserted [short/long pause].
   for (const hit of hits) {
-    if (hit.isPause && keptPause < pauseRoom) {
+    if (hit.isPause && hit.normalized === 'brief pause' && keptPause < pauseRoom) {
+      hit.keep = true;
+      keptPause += 1;
+    }
+  }
+  for (const hit of hits) {
+    if (hit.isPause && !hit.keep && keptPause < pauseRoom) {
       hit.keep = true;
       keptPause += 1;
     }
