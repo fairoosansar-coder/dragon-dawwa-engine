@@ -33,6 +33,8 @@ import {
   directProsodyBatch,
   inferRoundtableBeat,
 } from './audio/prosodyDirector.ts';
+import { resolveHumanAyahClip } from './audio/humanAyahAudio.ts';
+import { synthesizeArabicVerseClip } from './audio/arabicVerseTts.ts';
 
 const memoryTtsCache = new Map<string, HadithTtsResponse>();
 
@@ -615,6 +617,68 @@ export async function synthesizeHadithVoice(input: {
   const lang = normalizeHadithSpeechLang(input.lang);
   const speed = normalizeSpeed(input.speed);
   const wantTimestamps = input.withTimestamps === true;
+
+  // Arabic-majority LBL / batches: rights-cleared mushaf or Google ar-XA only.
+  // Never ElevenLabs seat / Hadith voice-bar for Qur’an or Arabic matn.
+  if (detectTtsLangKind(cleaned) === 'arabic') {
+    const arabicCacheId = `arabic-lbl:${cleaned}`;
+    const arabicHash = computeCacheHash(arabicCacheId, lang, speed, cleaned, false);
+    const arabicMem = memoryTtsCache.get(arabicHash);
+    if (arabicMem) return { ...arabicMem, cached: true };
+    const arabicDisk = readDiskCache(arabicHash);
+    if (arabicDisk) {
+      memoryTtsCache.set(arabicHash, arabicDisk);
+      return arabicDisk;
+    }
+
+    const human = await resolveHumanAyahClip({
+      arabicText: cleaned,
+      surroundingText: cleaned,
+      signal: input.signal,
+    });
+    if (human?.audioBase64) {
+      const entry: HadithTtsResponse = {
+        audioBase64: human.audioBase64,
+        mimeType: human.mimeType || 'audio/mpeg',
+        voiceProfile: profile.id,
+        voiceLabel: `${human.match.reciterName} · mushaf`,
+        modelUsed: human.modelId || human.match.reciterId,
+        engine: 'human-reciter',
+        lang,
+        cached: false,
+        alignment: null,
+      };
+      memoryTtsCache.set(arabicHash, entry);
+      writeDiskCache(arabicHash, entry);
+      return entry;
+    }
+
+    const arXa = await synthesizeArabicVerseClip({
+      text: cleaned,
+      signal: input.signal,
+    });
+    if (arXa?.audioBase64) {
+      const entry: HadithTtsResponse = {
+        audioBase64: arXa.audioBase64,
+        mimeType: arXa.mimeType || 'audio/mpeg',
+        voiceProfile: profile.id,
+        voiceLabel: `Google ${arXa.voiceId || 'ar-XA'}`,
+        modelUsed: arXa.modelId || arXa.voiceId || 'ar-XA',
+        engine: 'google-ar-xa',
+        lang,
+        cached: false,
+        alignment: null,
+      };
+      memoryTtsCache.set(arabicHash, entry);
+      writeDiskCache(arabicHash, entry);
+      return entry;
+    }
+
+    throw new Error(
+      'Arabic speech unavailable: no rights-cleared ayah match and ar-XA failed. Seat/Hadith TTS is forbidden for Arabic.',
+    );
+  }
+
   // Live LBL / teleprompter batches: Prosodic Performance Director (≤1–2 cues).
   let resolvedVoiceSettings = input.voiceSettings;
   if (wantTimestamps && !input.voiceSettings) {

@@ -766,11 +766,15 @@ app.post(
     // bounded client turns when the live board has not been persisted yet.
     let turns: RoundtableTurn[] = [];
     let dossierStatus: string | null = null;
+    let retrievedPassages: Array<{ locator?: string | null; arabic?: string | null }> = [];
     if (dossierId) {
       const found = await getSevenAgentDossierById(dossierId, lang).catch(() => null);
       dossierStatus = found?.status ?? null;
       if (found?.roundtableTurns?.length) {
         turns = found.roundtableTurns;
+      }
+      if (found?.retrievedPassages?.length) {
+        retrievedPassages = found.retrievedPassages;
       }
     }
     if (!turns.length && Array.isArray(req.body?.turns)) {
@@ -832,6 +836,7 @@ app.post(
         turns,
         lang,
         dossierId,
+        retrievedPassages,
         signal: cancel.signal,
       });
       if (cancel.signal.aborted || Boolean((req as { aborted?: boolean }).aborted)) {
@@ -924,6 +929,7 @@ app.post(
     let verdictHeadline = '';
     let executiveSummary = '';
     let dossierStatus: string | null = null;
+    let retrievedPassages: Array<{ locator?: string | null; arabic?: string | null }> = [];
 
     if (dossierId) {
       const found = await getSevenAgentDossierById(dossierId, lang).catch(() => null);
@@ -932,6 +938,7 @@ app.post(
         islamicBayan = found.islamicBayan ?? null;
         verdictHeadline = found.verdictHeadline ?? '';
         executiveSummary = found.executiveSummary ?? '';
+        retrievedPassages = found.retrievedPassages ?? [];
       }
     }
 
@@ -979,6 +986,7 @@ app.post(
         islamicBayan,
         verdictHeadline,
         executiveSummary,
+        retrievedPassages,
         signal: cancel.signal,
       });
       res.json({

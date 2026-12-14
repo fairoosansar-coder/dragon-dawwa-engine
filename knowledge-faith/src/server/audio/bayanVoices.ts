@@ -43,7 +43,7 @@ import {
 import { normalizeTextForTts } from './ttsNormalizer.ts';
 import { stitchMonoWavBase64 } from '../wav.ts';
 
-export type BayanTtsProvider = 'elevenlabs' | 'google' | 'offline-synth';
+export type BayanTtsProvider = 'elevenlabs' | 'google' | 'offline-synth' | 'human_reciter';
 
 /** Live Play Bayan body = Shaykh Yusuf (Agent 07). Chapter headings use a cute female EL voice. */
 export const BAYAN_ELEVENLABS_NARRATOR_VOICE_ID = AGENT_REGISTRY['07'].elevenLabsVoiceId;

@@ -34,7 +34,7 @@ test('podcast lines keep speakers and drop cues', () => {
   );
   assert.deepEqual(
     lines.map(line => line.speaker),
-    ['Host', 'Dr. Amina al-Kindi', 'Narrator', 'Dr. Amina al-Kindi'],
+    ['Host', 'Dr. Amina al-Kindi', 'Narrator', 'Shaykh Yusuf al-Azhari'],
   );
   assert.equal(lines[0]?.text, 'Hello there.');
   assert.equal(lines[2]?.text.includes('வணக்கம்'), false);

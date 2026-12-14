@@ -15,6 +15,32 @@ export type StudioTrackKind = 'bayan' | 'roundtable';
 
 export type StudioAudioReadiness = 'ready' | 'mismatch' | 'unknown';
 
+/**
+ * Distinct playback states for Live Acoustic Studio + archive chips.
+ * Legacy rows derive these at read time — never rewrite archives or paid backfill.
+ * - ready: script is speakable (LBL allowed)
+ * - playable: warm audio artifact present (may be speech-only)
+ * - master: mastered mix validated against digest/lang/episode
+ * - failed: mismatch or explicit mix failure
+ */
+export type StudioPlaybackState = 'ready' | 'playable' | 'master' | 'failed';
+
+export function deriveStudioPlaybackState(input: {
+  scriptReady: boolean;
+  payload?: ArchiveStudioPayload | null;
+  audioReadiness: StudioAudioReadiness;
+  /** Explicit mix failure from a prior job (optional). */
+  mixFailed?: boolean;
+}): StudioPlaybackState {
+  if (input.mixFailed || input.audioReadiness === 'mismatch') return 'failed';
+  if (input.audioReadiness === 'ready' && payloadHasAudioArtifact(input.payload)) {
+    return 'master';
+  }
+  if (payloadHasAudioArtifact(input.payload)) return 'playable';
+  if (input.scriptReady) return 'ready';
+  return 'failed';
+}
+
 /** Card A / Card B mastered audio envelope (script + playable URL or MP3 key). */
 export interface ArchiveStudioPayload {
   script?: string;
@@ -100,6 +126,9 @@ export interface ArchiveSessionSummary {
   bayanAudioReady: boolean;
   roundtableScriptReady: boolean;
   roundtableAudioReady: boolean;
+  /** Distinct studio playback states (derived at read time). */
+  bayanPlaybackState: StudioPlaybackState;
+  roundtablePlaybackState: StudioPlaybackState;
   dossierId?: string;
   /** Stage-1 vs Stage-7 wall-clock for Platform Audit (copied from the dossier). */
   pipelineTiming?: SevenAgentPipelineTiming | null;
@@ -292,6 +321,28 @@ export function toArchiveSummary(session: ArchiveSession): ArchiveSessionSummary
   // Legacy chips: "ready" meant script∪audio — preserve that union for old UI.
   const bayanReady = flags.bayanScriptReady || flags.bayanAudioReady;
   const podcastReady = flags.roundtableScriptReady || flags.roundtableAudioReady;
+  const bayanExpected = {
+    language: session.language,
+    scriptDigest: bayanDigest,
+    episodeId: session.bayanPayload?.episodeId ?? null,
+    trackKind: 'bayan' as const,
+  };
+  const rtExpected = {
+    language: session.language,
+    scriptDigest: roundtableDigest,
+    episodeId: session.podcastPayload?.episodeId ?? null,
+    trackKind: 'roundtable' as const,
+  };
+  const bayanPlaybackState = deriveStudioPlaybackState({
+    scriptReady: flags.bayanScriptReady,
+    payload: session.bayanPayload,
+    audioReadiness: validateStudioAudioReadiness(session.bayanPayload, bayanExpected),
+  });
+  const roundtablePlaybackState = deriveStudioPlaybackState({
+    scriptReady: flags.roundtableScriptReady,
+    payload: session.podcastPayload,
+    audioReadiness: validateStudioAudioReadiness(session.podcastPayload, rtExpected),
+  });
   return {
     id: session.id,
     question: session.question,
@@ -305,6 +356,8 @@ export function toArchiveSummary(session: ArchiveSession): ArchiveSessionSummary
     bayanReady,
     podcastReady,
     ...flags,
+    bayanPlaybackState,
+    roundtablePlaybackState,
     dossierId: session.dossier?.id,
     pipelineTiming: session.dossier?.pipelineTiming ?? null,
   };
