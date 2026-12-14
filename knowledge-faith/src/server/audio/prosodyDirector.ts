@@ -1,15 +1,18 @@
 /**
  * Prosodic Performance Director — sanitize excess bracket tags, inject ≤1–2
- * micro-cues per TTS batch at sentence boundaries, and apply beat presets
- * (hook_hype, firm_challenge, warm_wit, deep_empathy, thoughtful_reflection,
- * closing_dua, quran_tarteel). Hard-caps `[clears throat]` to ≤1 in the first
- * 10s of an episode arc and 0 thereafter.
+ * context-sensitive micro-cues per TTS batch when intention changes, and apply
+ * beat presets (hook_hype, firm_challenge, warm_wit, deep_empathy,
+ * thoughtful_reflection, closing_dua, quran_tarteel). Ordinary sentences may
+ * stay untagged. Hard-caps `[clears throat]` to ≤1 in the first 10s of an
+ * episode arc and 0 thereafter. Human mushaf / quran_tarteel never gets
+ * vernacular performance tags.
  */
 
 import {
   cleanBayanTextKeepingExpressiveCues,
   ELEVEN_AUDIO_DELIVERY_TAGS,
   isElevenAudioDeliveryTag,
+  isElevenPauseDeliveryTag,
   prepElevenLabsDeliverySpeech,
   prepSpokenBroadcastProsody,
   type BayanVoiceRole,
@@ -47,24 +50,25 @@ export interface ProsodyBeatPreset {
 export const PROSODY_BEAT_PRESETS: Record<ProsodyBeatId, ProsodyBeatPreset> = {
   hook_hype: {
     id: 'hook_hype',
-    // No [clears throat] here — hard-capped separately (≤1 in first 10s).
-    microCues: ['[thoughtful]', '[earnestly]'],
-    voiceSettings: { stability: 0.52, style: 0.4, speed: 1 },
+    // Invitation / hook — warm, not theatrical. Throat capped separately.
+    microCues: ['[warmly]', '[brief pause]'],
+    voiceSettings: { stability: 0.52, style: 0.35, speed: 1 },
     preSilenceMs: 0,
     postSilenceMs: 0,
     forbidEmotionTags: false,
   },
   firm_challenge: {
     id: 'firm_challenge',
-    microCues: ['[firmly]', '[short pause]'],
-    voiceSettings: { stability: 0.58, style: 0.35, speed: 1 },
+    microCues: ['[firmly]', '[brief pause]'],
+    voiceSettings: { stability: 0.58, style: 0.32, speed: 1 },
     preSilenceMs: 0,
     postSilenceMs: 0,
     forbidEmotionTags: false,
   },
   warm_wit: {
     id: 'warm_wit',
-    microCues: ['[warmly]', '[gently]'],
+    // Host curiosity / light moderator energy — not canned laughter.
+    microCues: ['[curious]', '[warmly]'],
     voiceSettings: { stability: 0.55, style: 0.3, speed: 1 },
     preSilenceMs: 0,
     postSilenceMs: 0,
@@ -72,24 +76,25 @@ export const PROSODY_BEAT_PRESETS: Record<ProsodyBeatId, ProsodyBeatPreset> = {
   },
   deep_empathy: {
     id: 'deep_empathy',
-    microCues: ['[softly]', '[warmly]'],
-    voiceSettings: { stability: 0.6, style: 0.32, speed: 0.95 },
+    microCues: ['[softly]', '[gently]'],
+    voiceSettings: { stability: 0.6, style: 0.3, speed: 0.95 },
     preSilenceMs: 0,
     postSilenceMs: 0,
     forbidEmotionTags: false,
   },
   thoughtful_reflection: {
     id: 'thoughtful_reflection',
-    microCues: ['[thoughtful]', '[softly]'],
-    voiceSettings: { stability: 0.62, style: 0.28, speed: 0.96 },
+    // Evidence / specialist response — measured; slow when qualifying uncertainty.
+    microCues: ['[thoughtfully]', '[brief pause]'],
+    voiceSettings: { stability: 0.62, style: 0.26, speed: 0.94 },
     preSilenceMs: 0,
     postSilenceMs: 0,
     forbidEmotionTags: false,
   },
   closing_dua: {
     id: 'closing_dua',
-    microCues: ['[reverent]', '[softly]'],
-    voiceSettings: { stability: 0.68, style: 0.22, speed: 0.9 },
+    microCues: ['[gently]', '[softly]'],
+    voiceSettings: { stability: 0.68, style: 0.2, speed: 0.9 },
     preSilenceMs: 120,
     postSilenceMs: 280,
     forbidEmotionTags: false,
@@ -99,6 +104,7 @@ export const PROSODY_BEAT_PRESETS: Record<ProsodyBeatId, ProsodyBeatPreset> = {
     microCues: [],
     voiceSettings: {
       // Dedicated Arabic / tarteel seat — slower, stable, restrained style.
+      // Performance tags are forbidden; human mushaf bypasses this path's cues.
       speed: 0.86,
       stability: 0.65,
       style: 0.25,
@@ -112,6 +118,7 @@ export const PROSODY_BEAT_PRESETS: Record<ProsodyBeatId, ProsodyBeatPreset> = {
 /** Emotion / humor tags stripped from ta/si/ar when excess or unsupported. */
 const EMOTION_HUMOR_TAGS = new Set([
   'warmly',
+  'curious',
   'sighs',
   'earnestly',
   'gently',
@@ -119,6 +126,7 @@ const EMOTION_HUMOR_TAGS = new Set([
   'calmly',
   'firmly',
   'thoughtful',
+  'thoughtfully',
   'clears throat',
 ]);
 
@@ -157,7 +165,12 @@ export function sanitizeProsodyTags(
     }
     if (forbidEmotion && EMOTION_HUMOR_TAGS.has(normalized)) {
       // Keep pause tags only on Arabic / tarteel.
-      if (normalized === 'short pause' || normalized === 'long pause' || normalized === 'reverent') {
+      if (
+        normalized === 'short pause'
+        || normalized === 'brief pause'
+        || normalized === 'long pause'
+        || normalized === 'reverent'
+      ) {
         return `[${normalized}]`;
       }
       return ' ';
@@ -175,6 +188,29 @@ export function sanitizeProsodyTags(
 function countDeliveryTags(text: string): number {
   const matches = text.match(BRACKET_TAG_RE);
   return matches ? matches.length : 0;
+}
+
+/**
+ * Intention / manner performance cues that should short-circuit further inference
+ * when already authored. Excludes pause tags and non-intention garnish
+ * (`clears throat`, `reverent`) which must not block warmly/curious/thoughtfully.
+ */
+function isIntentionPerformanceTag(label: string): boolean {
+  if (!isElevenAudioDeliveryTag(label) || isElevenPauseDeliveryTag(label)) return false;
+  const normalized = String(label || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  return normalized !== 'clears throat' && normalized !== 'reverent';
+}
+
+function countIntentionPerformanceTags(text: string): number {
+  let n = 0;
+  String(text || '').replace(BRACKET_TAG_RE, (_full, label: string) => {
+    if (isIntentionPerformanceTag(label)) n += 1;
+    return _full;
+  });
+  return n;
 }
 
 /**
@@ -210,8 +246,61 @@ export function capClearsThroat(
 }
 
 /**
- * Keep ≤1–2 micro-cues per batch. Prefer existing authored tags; otherwise
- * inject beat cues at the first 1–2 sentence boundaries.
+ * Detect whether this batch's meaning/intention warrants a delivery cue.
+ * Ordinary statements return null so they stay untagged.
+ */
+export function inferIntentionCues(input: {
+  text: string;
+  beat: ProsodyBeatId;
+  role?: ProsodyDeliveryRole;
+}): string[] {
+  const body = String(input.text || '');
+  const plain = body.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!plain) return [];
+
+  const asks = /[?؟]/.test(plain);
+  const uncertain =
+    /\b(uncertain|not (?:entirely )?sure|without overclaim|would not invent|may|might|possibly|qualify|tentative|if the evidence)\b/i.test(
+      plain,
+    );
+  // Lexical only — beat id must not retag every ordinary sentence in hook/close batches.
+  const invites =
+    /\b(dear seeker|assalam|peace be|welcome|invite|come (?:with|closer)|bismillah)\b/i.test(plain);
+  const closes =
+    /\b(ameen|āmīn|oh allah|ya allah|make dua|hold that|return to your day|with hope)\b/i.test(
+      plain,
+    );
+  const responds =
+    /\b(we begin|as you said|to your (?:point|question)|in response|building on|answering)\b/i.test(
+      plain,
+    );
+  const isHost = input.role === 'host' || input.beat === 'warm_wit';
+
+  const cues: string[] = [];
+  if (closes) {
+    cues.push('[gently]');
+  } else if (asks && isHost) {
+    cues.push('[curious]');
+  } else if (asks) {
+    cues.push('[thoughtfully]', '[brief pause]');
+  } else if (uncertain) {
+    // Slow/qualify uncertain evidence — calm + brief hold, never exaggerated certainty.
+    cues.push('[calmly]', '[brief pause]');
+  } else if (responds) {
+    cues.push('[thoughtfully]');
+  } else if (invites) {
+    cues.push('[warmly]');
+  } else if (input.beat === 'firm_challenge' && /\b(wait|cannot|must|careful)\b/i.test(plain)) {
+    cues.push('[firmly]');
+  }
+  // else: ordinary sentence → stay untagged
+  return cues.filter(c => isElevenAudioDeliveryTag(c.replace(/^\[|\]$/g, ''))).slice(0, 2);
+}
+
+/**
+ * Keep ≤1–2 micro-cues per batch. Prefer existing authored performance tags;
+ * pause tags alone do not block intention inference. Inject cues on the
+ * sentence that triggers the intention change (not unconditionally on #0).
  */
 export function applyMicroCuesToBatch(
   batchText: string,
@@ -221,6 +310,7 @@ export function applyMicroCuesToBatch(
     langKind?: TtsLangKind;
     episodeElapsedSec?: number;
     allowClearsThroat?: boolean;
+    role?: ProsodyDeliveryRole;
   },
 ): string {
   const preset = PROSODY_BEAT_PRESETS[beat];
@@ -233,6 +323,7 @@ export function applyMicroCuesToBatch(
 
   if (preset.forbidEmotionTags || langKind === 'arabic') {
     // Arabic / tarteel: no humor/emotion injection — optional single [reverent] only.
+    // Human mushaf path strips even this before synth; ar-XA may keep [reverent].
     if (!/\[reverent\]/i.test(text) && /[\u0600-\u06FF]/.test(text)) {
       text = `[reverent] ${text}`.replace(/\s+/g, ' ').trim();
     }
@@ -245,68 +336,139 @@ export function applyMicroCuesToBatch(
     allowClearsThroat: opts?.allowClearsThroat,
   });
 
-  const existing = countDeliveryTags(text);
-  if (existing >= 2) return capTags(text, 2);
-  if (existing === 1) return text;
+  const existingTotal = countDeliveryTags(text);
+  const existingIntention = countIntentionPerformanceTags(text);
+  // Authored intention/manner cues win — do not duplicate or override them.
+  // Pause / clears-throat / reverent alone still allow intention inference.
+  // Total allowlisted budget stays ≤2.
+  if (existingIntention >= 1 || existingTotal >= 2) {
+    return capTags(text, 2);
+  }
+  const slotsLeft = Math.max(0, 2 - existingTotal);
 
-  let cues = preset.microCues.filter(c => {
-    const label = c.replace(/^\[|\]$/g, '');
-    return isElevenAudioDeliveryTag(label);
-  });
-
-  // Opening hook only: optionally place a single clears-throat when the caller
-  // still has episode budget (allowClearsThroat) and we are inside the window.
   const allowThroat =
     opts?.allowClearsThroat === true
     && (typeof opts?.episodeElapsedSec !== 'number'
       || opts.episodeElapsedSec <= CLEARS_THROAT_WINDOW_SEC);
-  if (
-    beat === 'hook_hype'
-    && allowThroat
-    && !CLEARS_THROAT_RE.test(text)
-  ) {
-    cues = ['[clears throat]', ...cues].slice(0, 2);
-  }
 
-  if (!cues.length) return text;
-
-  // Split on sentence end; place up to 2 cues at boundaries.
   const parts = text.split(/(?<=[.!?۔؟।])\s+/).filter(Boolean);
-  if (parts.length <= 1) {
-    return capClearsThroat(`${cues[0]} ${text}`.replace(/\s+/g, ' ').trim(), {
-      episodeElapsedSec: opts?.episodeElapsedSec,
-      allowClearsThroat: opts?.allowClearsThroat ?? allowThroat,
-    });
-  }
+  if (!parts.length) return text;
 
+  // Per-sentence intention: place cues on the triggering sentence(s).
+  // Single-sentence batches keep every inferred cue (e.g. thoughtfully + brief pause).
+  const planned = parts.map(part =>
+    inferIntentionCues({ text: part, beat, role: opts?.role }),
+  );
+  const anyLexical = planned.some(cues => cues.length > 0);
+  let remaining = slotsLeft;
   const out: string[] = [];
-  let placed = 0;
+  let placedAny = false;
   for (let i = 0; i < parts.length; i++) {
-    if (placed < 2 && placed < cues.length && (i === 0 || i === Math.min(1, parts.length - 1))) {
-      out.push(`${cues[placed]} ${parts[i]}`);
-      placed += 1;
+    const part = parts[i]!;
+    if (remaining <= 0) {
+      out.push(part);
+      continue;
+    }
+    let partCues = planned[i]!.slice(0, remaining);
+
+    // Beat fallback only when no sentence in the batch has lexical intention —
+    // hook → sentence 0; closing → final sentence. Never retag ordinary middles.
+    if (
+      !anyLexical
+      && !partCues.length
+      && !placedAny
+      && (
+        (beat === 'hook_hype' && i === 0)
+        || (beat === 'closing_dua' && i === parts.length - 1)
+      )
+    ) {
+      partCues = preset.microCues
+        .filter(c => isElevenAudioDeliveryTag(c.replace(/^\[|\]$/g, '')))
+        .slice(0, Math.min(1, remaining));
+    }
+
+    // Throat is optional garnish — never replace the intention cue when budget is tight.
+    if (
+      beat === 'hook_hype'
+      && allowThroat
+      && !CLEARS_THROAT_RE.test(text)
+      && partCues.length > 0
+      && !placedAny
+      && remaining > partCues.length
+    ) {
+      partCues = ['[clears throat]', ...partCues].slice(0, remaining);
+    }
+
+    if (partCues.length) {
+      out.push(`${partCues.join(' ')} ${part}`.replace(/\s+/g, ' ').trim());
+      remaining -= partCues.length;
+      placedAny = true;
     } else {
-      out.push(parts[i]!);
+      out.push(part);
     }
   }
+
   return capClearsThroat(capTags(out.join(' ').replace(/\s+/g, ' ').trim(), 2), {
     episodeElapsedSec: opts?.episodeElapsedSec,
     allowClearsThroat: opts?.allowClearsThroat ?? allowThroat,
   });
 }
 
+/**
+ * Cap allowlisted delivery tags to `max`, preferring performance/intention cues
+ * over breath pause tags so later intention cues are not dropped after breath prep.
+ */
 function capTags(text: string, max: number): string {
-  let kept = 0;
+  type Hit = { normalized: string; isPause: boolean; keep: boolean };
+  const hits: Hit[] = [];
+  String(text || '').replace(BRACKET_TAG_RE, (_full, label: string) => {
+    const normalized = String(label || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    if (!isElevenAudioDeliveryTag(normalized)) return _full;
+    hits.push({
+      normalized,
+      isPause: isElevenPauseDeliveryTag(normalized),
+      keep: false,
+    });
+    return _full;
+  });
+
+  let keptPerf = 0;
+  for (const hit of hits) {
+    if (!hit.isPause && keptPerf < max) {
+      hit.keep = true;
+      keptPerf += 1;
+    }
+  }
+  let keptPause = 0;
+  const pauseRoom = Math.max(0, max - keptPerf);
+  // Prefer intention-inferred [brief pause] over breath-inserted [short/long pause].
+  for (const hit of hits) {
+    if (hit.isPause && hit.normalized === 'brief pause' && keptPause < pauseRoom) {
+      hit.keep = true;
+      keptPause += 1;
+    }
+  }
+  for (const hit of hits) {
+    if (hit.isPause && !hit.keep && keptPause < pauseRoom) {
+      hit.keep = true;
+      keptPause += 1;
+    }
+  }
+
+  let idx = 0;
   return text
-    .replace(BRACKET_TAG_RE, (full, label: string) => {
+    .replace(BRACKET_TAG_RE, (_full, label: string) => {
       const normalized = String(label || '')
         .trim()
         .toLowerCase()
         .replace(/\s+/g, ' ');
       if (!isElevenAudioDeliveryTag(normalized)) return ' ';
-      kept += 1;
-      if (kept > max) return ' ';
-      return `[${normalized}]`;
+      const hit = hits[idx++];
+      if (!hit?.keep) return ' ';
+      return `[${hit.normalized}]`;
     })
     .replace(/\s+/g, ' ')
     .trim();
@@ -315,11 +477,12 @@ function capTags(text: string, max: number): string {
 export type ProsodyDeliveryRole = BayanVoiceRole | 'host' | 'scholar' | 'narrator';
 
 /**
- * Full director pass for one TTS batch: sanitize → optional beat micro-cues →
+ * Full director pass for one TTS batch: sanitize → optional intention micro-cues →
  * shared ElevenLabs / Google prep.
  *
  * Pass `episodeElapsedSec` (speech timeline offset) so clears-throat can be
  * hard-capped to the first 10 seconds of the episode.
+ * Vernacular performance tags are stripped for Google / non-tag engines.
  */
 export function directProsodyBatch(input: {
   text: string;
@@ -351,6 +514,7 @@ export function directProsodyBatch(input: {
     langKind,
     episodeElapsedSec: input.episodeElapsedSec,
     allowClearsThroat: input.allowClearsThroat,
+    role: input.role,
   });
 
   if (input.googlePath) {
@@ -412,11 +576,20 @@ export function inferRoundtableBeat(input: {
   ) {
     return 'deep_empathy';
   }
-  if (/feroz|host/i.test(String(input.speaker || ''))) {
+  // Host asking / curious moderator energy.
+  if (
+    input.isHost
+    || /feroz|host/i.test(String(input.speaker || ''))
+  ) {
     return 'warm_wit';
   }
-  if (/yusuf|layla|imran/i.test(String(input.speaker || ''))) {
+  // Specialists answering prior point or measuring evidence → reflection.
+  if (
+    /yusuf|layla|imran|tariq|farhan|amina|zainab/i.test(String(input.speaker || ''))
+    || /[?؟]/.test(body)
+    || /\b(uncertain|would not invent|without overclaim|may|might)\b/i.test(body)
+  ) {
     return 'thoughtful_reflection';
   }
-  return 'warm_wit';
+  return 'thoughtful_reflection';
 }

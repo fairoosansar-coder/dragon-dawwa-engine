@@ -158,8 +158,14 @@ describe('Classic roundtable voice cast', () => {
     assert.match(voices, /synthesizeRegistryElevenLabsVoice/);
     assert.ok(bayanPresenterVoiceId().length > 8);
     assert.ok(bayanNarratorVoiceId().length > 8);
+    // Ordinary narrator lines may stay untagged; Prosody Director injects sparsely.
     const spoken = prepBayanElevenV3Speech('Trust Allah and walk with sabr.', 'narrator');
-    assert.match(spoken, /\[earnestly\]/);
+    assert.equal(/\[earnestly\]/.test(spoken), false);
+    const asked = prepBayanElevenV3Speech(
+      'Does revelation mark the prayer times for you, dear seeker?',
+      'narrator',
+    );
+    assert.match(asked, /\[thoughtfully\]/);
     const withArabic = prepBayanElevenV3Speech(
       'Allah says وَلَا تَعَاوَنُوا عَلَى الْإِثْمِ — do not cooperate in sin.',
       'narrator',

@@ -10,6 +10,7 @@ import {
 import { mergeNativeTurns } from '../src/server/nativeRoundtable.ts';
 import { mergePostSynthesisTurns } from '../src/server/sevenAgentService.ts';
 import {
+  cleanBayanTextKeepingExpressiveCues,
   cleanSpeakableBayanText,
   coalesceSpeechPartsForSynthesis,
   ELEVEN_AUDIO_DELIVERY_TAGS,
@@ -34,13 +35,19 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('warmly'));
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('reverent'));
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('short pause'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('brief pause'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('thoughtfully'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('curious'));
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('long pause'));
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /clears throat/);
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /reverent/);
-    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /short pause/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /short pause|brief pause/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /thoughtfully/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /curious/);
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /long pause/);
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /whispering/);
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /dashhhhh|em dashes/i);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /ordinary sentences may go untagged/i);
   });
 
   it('injects reverent + clears throat around Arabic Bayan handoffs', () => {
@@ -140,6 +147,76 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.equal(
       /whispering/i.test(cleanSpeakableBayanText('[whispering] Soft aside.')),
       false,
+    );
+  });
+
+  it('preserves translator/source brackets while stripping delivery and stage cues', () => {
+    const ayah = 'Say, "He is Allah, [who is] One"';
+    assert.equal(cleanSpeakableBayanText(ayah), ayah);
+    assert.equal(
+      cleanSpeakableBayanText('Indeed, with hardship [will be] ease.'),
+      'Indeed, with hardship [will be] ease.',
+    );
+    assert.equal(
+      cleanSpeakableBayanText(
+        '[thoughtfully] [brief pause] [slow and measured] Say, "He is Allah, [who is] One"',
+      ),
+      ayah,
+    );
+    assert.equal(
+      cleanSpeakableBayanText('[warmly] [SFX soft bed] Peace [who is] near.'),
+      'Peace [who is] near.',
+    );
+    // Non-allowlisted leftover delivery cues still leave display / Google speech.
+    assert.equal(
+      cleanSpeakableBayanText('[quietly] [laughs] [thoughtful pause] Hold fast.'),
+      'Hold fast.',
+    );
+    // Google / broadcast prep must keep translator brackets after cue strip.
+    const google = prepSpokenBroadcastProsody(
+      '[curious] Say, "He is Allah, [who is] One". Indeed, with hardship [will be] ease.',
+    );
+    assert.match(google, /\[who is\]/);
+    assert.match(google, /\[will be\]/);
+    assert.doesNotMatch(google, /curious/i);
+    // Eleven keep-path also preserves translator brackets beside delivery tags.
+    const kept = cleanBayanTextKeepingExpressiveCues(
+      '[thoughtfully] [quietly] [laughs] [thoughtful pause] Say, "He is Allah, [who is] One"',
+    );
+    assert.match(kept, /\[thoughtfully\]/);
+    assert.match(kept, /\[who is\]/);
+    assert.doesNotMatch(kept, /quietly|laughs|thoughtful pause/i);
+  });
+
+  it('strips non-allowlisted delivery cues across display, Google prosody, and SSML while keeping translator brackets', () => {
+    const input =
+      '[quietly] [laughs] [thoughtful pause] [deep breath] [soft voice] [with warmth] Say, [O Muhammad], "Worship [only] Allah, [who is] One."';
+    const expected = 'Say, [O Muhammad], "Worship [only] Allah, [who is] One."';
+    assert.equal(cleanSpeakableBayanText(input), expected);
+
+    const google = prepSpokenBroadcastProsody(input);
+    assert.doesNotMatch(google, /quietly|laughs|thoughtful pause|deep breath|soft voice|with warmth/i);
+    assert.match(google, /\[O Muhammad\]/);
+    assert.match(google, /\[only\]/);
+    assert.match(google, /\[who is\]/);
+
+    const ssml = toGoogleCloudSsml(input);
+    assert.doesNotMatch(ssml, /quietly|laughs|thoughtful pause|deep breath|soft voice|with warmth/i);
+    assert.match(ssml, /\[O Muhammad\]/);
+    assert.match(ssml, /\[who is\]/);
+  });
+
+  it('preserves ambiguous source glosses that overlap delivery vocabulary', () => {
+    const glossed =
+      'He went to the [grave]. Keep [fast]. Be [quiet]. Hearts were [moved]. Hold the [beat]. Prefer [silence]. Draw a [breath].';
+    assert.equal(cleanSpeakableBayanText(glossed), glossed);
+    assert.match(
+      cleanSpeakableBayanText('[quietly] He went to the [grave].'),
+      /\[grave\]/,
+    );
+    assert.doesNotMatch(
+      cleanSpeakableBayanText('[quietly] He went to the [grave].'),
+      /quietly/i,
     );
   });
 

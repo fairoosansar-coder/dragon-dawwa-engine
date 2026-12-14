@@ -52,10 +52,16 @@ export const BAYAN_MOVEMENT_CHIME_PROMPT =
  * Expressive ElevenLabs v3/v4 bracket audio tags — condition delivery, never shown
  * on-screen, and always stripped before Google / Gemini / non-v3/v4 fallbacks.
  * Keep tags in Latin brackets even when vernacular speech is Tamil or Sinhala.
+ *
+ * Prefer short, sparse cues only when meaning or speaker intention changes.
+ * Ordinary sentences may stay untagged. Never use canned gasps/laughter or
+ * exaggerated certainty. Human mushaf recitation bypasses these tags entirely.
  */
 export const ELEVEN_AUDIO_DELIVERY_TAGS = [
   'warmly',
   'thoughtful',
+  'thoughtfully',
+  'curious',
   'reverent',
   'earnestly',
   'clears throat',
@@ -65,6 +71,7 @@ export const ELEVEN_AUDIO_DELIVERY_TAGS = [
   'calmly',
   'sighs',
   'short pause',
+  'brief pause',
   'long pause',
 ] as const;
 
@@ -81,8 +88,6 @@ export const ELEVEN_AUDIO_DELIVERY_TAG_RE = new RegExp(
   'gi',
 );
 
-const BAYAN_EXPRESSIVE_CUE_RE = ELEVEN_AUDIO_DELIVERY_TAG_RE;
-
 export function normalizeElevenAudioDeliveryTagLabel(label: string): string {
   return String(label || '')
     .trim()
@@ -95,19 +100,93 @@ export function isElevenAudioDeliveryTag(label: string): boolean {
   return (ELEVEN_AUDIO_DELIVERY_TAGS as readonly string[]).includes(normalized);
 }
 
+/** True for short/brief pause tags (breath + Google SSML mapping). */
+export function isElevenPauseDeliveryTag(label: string): boolean {
+  const normalized = normalizeElevenAudioDeliveryTagLabel(label);
+  return (
+    normalized === 'short pause'
+    || normalized === 'brief pause'
+    || normalized === 'long pause'
+  );
+}
+
 /** Prompt craft block for Bayan + Roundtable script writers (Agents 01–07 + Host). */
 export const EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT = `
-EXPRESSIVE ELEVENLABS TTS DELIVERY TAGS (mandatory for Bayan sections + Roundtable spoken turns — Agents 01–07 + Host):
-Embed Latin bracket audio tags that ElevenLabs v3/v4 understand. Tags condition delivery; UI captions strip them; Google/non-tag models strip them.
-Allowed ONLY: [warmly] [thoughtful] [reverent] [earnestly] [clears throat] [softly] [firmly] [gently] [calmly] [sighs] [short pause] [long pause]
-Rules:
-- Use [short pause] and [long pause] liberally across the full Bayan and Roundtable turns — between clauses, after rhetorical questions, before/after Arabic handoffs, and between section beats. Prefer pause tags over any dash punctuation.
-- NEVER write em dashes (—), en dashes (–), or spaced hyphen asides (" - ") in speakable lines. ElevenLabs reads those as “dashhhhh”. Break with [short pause] / [long pause] instead.
-- Before Arabic Qur’an/Hadith handoffs use [reverent] (optionally [clears throat] then the Arabic) plus a [short pause] or [long pause].
-- Host/opening hooks: [thoughtful] or [warmly]; pushback: [firmly]; seal/du’a: [earnestly] or [softly].
+EXPRESSIVE ELEVENLABS TTS DELIVERY TAGS (Bayan narration + multi-speaker Podcast — EN/TA/SI):
+Embed short Latin bracket audio tags that ElevenLabs v3/v4 understand. Tags condition delivery only; UI captions and quoted source text strip them; Google/non-tag models strip them. Human mushaf/recitation paths never receive performance tags.
+Allowed ONLY: [warmly] [thoughtfully] [curious] [reverent] [earnestly] [clears throat] [softly] [firmly] [gently] [calmly] [sighs] [brief pause] [short pause] [long pause] (also accept legacy [thoughtful])
+Rules — context-sensitive, sparse:
+- Choose a cue ONLY when meaning or speaker intention changes. Ordinary sentences may go untagged.
+- Bayan: [warmly] for invitation openings; [thoughtfully] + [brief pause] before a central question; measured/calm cues for evidence; [gently]/[softly] for a hopeful close.
+- Podcast: Host/moderator [curious] when genuinely asking; specialists answer the previous point with [thoughtfully]; slow/calm when qualifying uncertain evidence — never canned gasps, laughter, or exaggerated certainty.
+- Prefer pause tags over dash punctuation. NEVER write em dashes (—), en dashes (–), or spaced hyphen asides (" - ") in speakable lines (ElevenLabs reads those as “dashhhhh”).
+- Before Arabic Qur’an/Hadith handoffs use [reverent] (optional [clears throat]) plus a pause tag — never tag the recorded human mushaf clip itself.
 - Keep tags in Latin brackets even when spoken vernacular is Tamil or Sinhala.
-- FORBIDDEN in spoken text: [whispering] / whisper* delivery tags, [SFX] [MUSIC] [PAUSE] [CUE] [BED] [CHIME], atmosphere prompts, or any bracket tag outside the allowlist.
+- FORBIDDEN in spoken text: [whispering] / whisper* tags, [SFX] [MUSIC] [PAUSE] [CUE] [BED] [CHIME], atmosphere prompts, or any bracket tag outside the allowlist.
 `.trim();
+
+const STAGE_DIRECTION_PREFIX_RE =
+  /^(?:sfx|music|pause|pauses|pausing|cue|bed|chime|ambience|ambient|crossfade|fade\s+(?:in|out)|intro|outro|sting|whisper|whispers|whispering|whispered)\b/i;
+
+const CUE_COLON_PREFIX_RE =
+  /^(?:tone|pace|delivery|voice|sound|audio|stage|direction|emotion|tempo|mood)\s*:/i;
+
+/** Multi-word / clear performance directions — bare English nouns stay source text. */
+const DELIVERY_PHRASE_RE =
+  /^(?:(?:[a-z-]+\s+){1,2}(?:pause|pauses|pausing)|(?:short|brief|long|slight|soft|quiet|dramatic|thoughtful|momentary|reverent)\s+(?:beat|silence)|moment\s+of\s+silence|(?:deep|soft|short|quick|sharp|slow|gentle|quiet|heavy)\s+(?:breath|sigh|sighs|sighing|gasp|gasps|gasping|laugh|laughs|laughing|chuckle|chuckles|chuckling|giggle|giggles|giggling|cough|coughs|coughing)|takes?\s+a\s+(?:(?:deep|short|slow|quick)\s+)?breath|clears?\s+throat|clearing\s+throat|throat\s+clear|voice\s+(?:drops|breaks|softens|lowers|rises)|(?:lowers?|raises?)\s+voice|chokes?\s+up|slows?\s+down|speeds?\s+up|(?:in\s+a\s+)?(?:[a-z-]+\s+){1,2}(?:tone|voice|pace|delivery|cadence|tempo|manner)|with\s+(?:a\s+)?(?:warmth|reverence|empathy|emphasis|conviction|emotion|awe|wonder|humor|irony|sarcasm|care|tenderness|gravitas|sincerity|humility|curiosity|hesitation|urgency|smile|sigh|chuckle|laugh)|speaking\s+[a-z-]+(?:\s+and\s+[a-z-]+)?|slow\s+and\s+measured)$/i;
+
+/** Clear performance verbs / manner forms safe to strip as single tokens. */
+const CLEAR_PERFORMANCE_SINGLE = new Set<string>([
+  'quietly', 'loudly', 'softly', 'firmly', 'gently', 'calmly', 'warmly',
+  'thoughtfully', 'curiously', 'reverently', 'earnestly', 'slowly', 'quickly',
+  'happily', 'sadly', 'angrily', 'nervously', 'hesitantly', 'excitedly',
+  'laugh', 'laughs', 'laughing', 'chuckle', 'chuckles', 'chuckling',
+  'giggle', 'giggles', 'giggling', 'sigh', 'sighs', 'sighing',
+  'gasp', 'gasps', 'gasping', 'cough', 'coughs', 'coughing',
+  'snicker', 'snickers', 'snort', 'snorts', 'yawn', 'yawns',
+]);
+
+const DELIVERY_CUE_CONNECTORS = new Set<string>([
+  'and', 'very', 'more', 'slightly', 'then', 'a', 'an', 'the',
+]);
+
+/**
+ * True for stage / atmosphere directions and clear delivery cues
+ * (e.g. `[SFX soft bed]`, `[quietly]`, `[laughs]`, `[thoughtful pause]`, `[slow and measured]`),
+ * while leaving translator/source insertions and ambiguous English glosses
+ * (e.g. `[who is]`, `[grave]`, `[fast]`, `[quiet]`, `[moved]`) untouched.
+ */
+function isDeliveryOrStageCueLabel(label: string): boolean {
+  const normalized = normalizeElevenAudioDeliveryTagLabel(label).replace(/[.,;!?]+$/g, '');
+  if (!normalized) return false;
+  if (STAGE_DIRECTION_PREFIX_RE.test(normalized) || CUE_COLON_PREFIX_RE.test(normalized)) {
+    return true;
+  }
+  if (DELIVERY_PHRASE_RE.test(normalized)) {
+    return true;
+  }
+  const tokens = normalized.split(/[\s,/]+/).filter(Boolean);
+  if (tokens.length === 0 || tokens.length > 5) return false;
+  // Single-token: strip only explicit performance manner/verbs — never bare English
+  // glosses ([grave], [fast], [quiet], [only], [moved], [beat], [silence]).
+  // Do not use a blanket *-ly* match (`only`/`early`/`family` are false positives).
+  if (tokens.length === 1) {
+    return CLEAR_PERFORMANCE_SINGLE.has(tokens[0]!);
+  }
+  // Multi-token: every token must be a clear cue word/connector, with at least
+  // one unmistakable delivery signal from the performance set.
+  let hasClearSignal = false;
+  for (const token of tokens) {
+    if (CLEAR_PERFORMANCE_SINGLE.has(token)) {
+      hasClearSignal = true;
+      continue;
+    }
+    if (DELIVERY_CUE_CONNECTORS.has(token)) continue;
+    // Non-signal content words → treat as source/translator gloss.
+    return false;
+  }
+  return hasClearSignal;
+}
 
 /** Strip markdown / studio cue tags so on-screen reading never shows markup. */
 export function cleanSpeakableBayanText(raw: string): string {
@@ -119,8 +198,10 @@ export function cleanSpeakableBayanText(raw: string): string {
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*|__/g, '')
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
-    .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME|whispering|whisper)[^\]]*\]/gi, ' ')
-    .replace(BAYAN_EXPRESSIVE_CUE_RE, ' ')
+    // Delivery + stage cues only — preserve translator/source brackets like `[who is]`.
+    .replace(/\[([^\]]+)\]/g, (full, label: string) =>
+      isElevenAudioDeliveryTag(label) || isDeliveryOrStageCueLabel(label) ? ' ' : full,
+    )
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -129,6 +210,7 @@ export function cleanSpeakableBayanText(raw: string): string {
 /**
  * Clean Bayan/roundtable text for eleven_v3/v4 while keeping allowlisted delivery tags.
  * Strips markdown / SFX tags but preserves `[warmly]` `[thoughtful]` `[clears throat]` etc.
+ * Translator/source brackets (e.g. `[who is]`) are preserved — only stage/delivery junk is dropped.
  */
 export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
   return String(raw || '')
@@ -145,13 +227,15 @@ export function cleanBayanTextKeepingExpressiveCues(raw: string): string {
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*|__/g, '')
     .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|$)/g, '$1$2')
-    .replace(/\[(?:SFX|MUSIC|PAUSE|CUE|BED|CHIME|whispering|whisper)[^\]]*\]/gi, ' ')
-    // Normalize allowlisted tags; drop unknown bare brackets (stage junk).
+    // Normalize allowlisted tags; keep translator/source brackets; drop stage/delivery leftovers.
     .replace(/\[([^\]]+)\]/g, (full, label: string) => {
       if (isElevenAudioDeliveryTag(label)) {
         return `[${normalizeElevenAudioDeliveryTagLabel(label)}]`;
       }
-      return ' ';
+      if (isDeliveryOrStageCueLabel(label)) {
+        return ' ';
+      }
+      return full;
     })
     .replace(/^\s*[-*+]\s+/gm, '')
     .replace(/\s+/g, ' ')
@@ -167,7 +251,7 @@ const GOOGLE_PROSODY_DONE = '\u200B\u200B';
 
 /** True when the next speakable token is already a pause tag or ellipsis breath. */
 function alreadyHasBreathMarker(after: string): boolean {
-  return /^\s*(?:\[(?:short|long)\s+pause\]|\.{2,}|…)/i.test(after);
+  return /^\s*(?:\[(?:short|brief|long)\s+pause\]|\.{2,}|…)/i.test(after);
 }
 
 function stripGoogleProsodyDoneMarker(text: string): string {
@@ -222,11 +306,11 @@ function applyBreathProsody(text: string, mode: BreathProsodyMode = 'eleven'): s
       if (alreadyHasBreathMarker(after)) return `${punct}${space}`;
       return `${punct} ${SHORT_PAUSE_TAG} `;
     });
-    // Collapse duplicate pause tags.
-    out = out.replace(/(?:\[short pause\]\s*){2,}/gi, `${SHORT_PAUSE_TAG} `);
+    // Collapse duplicate pause tags (brief pause ≡ short pause).
+    out = out.replace(/(?:\[(?:short|brief) pause\]\s*){2,}/gi, `${SHORT_PAUSE_TAG} `);
     out = out.replace(/(?:\[long pause\]\s*){2,}/gi, `${LONG_PAUSE_TAG} `);
-    out = out.replace(/\[short pause\]\s*\[long pause\]/gi, LONG_PAUSE_TAG);
-    out = out.replace(/\[long pause\]\s*\[short pause\]/gi, LONG_PAUSE_TAG);
+    out = out.replace(/\[(?:short|brief) pause\]\s*\[long pause\]/gi, LONG_PAUSE_TAG);
+    out = out.replace(/\[long pause\]\s*\[(?:short|brief) pause\]/gi, LONG_PAUSE_TAG);
   } else {
     // Google: `...` = short break, `....` = long break (see toGoogleCloudSsml).
     // Tokenize ellipsis runs so a short `...` matcher cannot eat inside `....`.
@@ -238,7 +322,7 @@ function applyBreathProsody(text: string, mode: BreathProsodyMode = 'eleven'): s
       // Liberally breathe between sentences — never split ellipsis runs.
       out = out.replace(/(?<!\.)([.!?؟।])(?!\.)(\s+)(?!\s*$)/g, (full, punct: string, space: string, offset: number, source: string) => {
         const after = source.slice(offset + full.length);
-        if (/^\s*(?:§(?:LONG|SHORT)§|\[(?:short|long)\s+pause\]|\.{2,}|…)/i.test(after)) {
+        if (/^\s*(?:§(?:LONG|SHORT)§|\[(?:short|brief|long)\s+pause\]|\.{2,}|…)/i.test(after)) {
           return `${punct}${space}`;
         }
         if (punct === '?' || punct === '؟') return `${punct} §LONG§ `;
@@ -246,7 +330,7 @@ function applyBreathProsody(text: string, mode: BreathProsodyMode = 'eleven'): s
       });
       out = out.replace(/([;:])(\s+)(?!\s*$)/g, (full, punct: string, _space: string, offset: number, source: string) => {
         const after = source.slice(offset + full.length);
-        if (/^\s*(?:§(?:LONG|SHORT)§|\[(?:short|long)\s+pause\]|\.{2,}|…)/i.test(after)) {
+        if (/^\s*(?:§(?:LONG|SHORT)§|\[(?:short|brief|long)\s+pause\]|\.{2,}|…)/i.test(after)) {
           return `${punct} `;
         }
         return `${punct} §SHORT§ `;
@@ -269,7 +353,7 @@ function applyBreathProsody(text: string, mode: BreathProsodyMode = 'eleven'): s
 function mapPauseTagsToGoogleEllipsis(raw: string): string {
   return String(raw || '')
     .replace(/\[long\s+pause\]/gi, ' .... ')
-    .replace(/\[short\s+pause\]/gi, ' ... ');
+    .replace(/\[(?:short|brief)\s+pause\]/gi, ' ... ');
 }
 
 /**
@@ -367,19 +451,26 @@ export function prepElevenLabsDeliverySpeech(
     }
   }
 
-  // Pause tags alone do not count as performance cues — still inject a role default.
+  // Sparse defaults: only when intention is clear and no performance cue exists yet.
+  // Ordinary statements stay untagged; Prosody Director owns denser cue placement.
   const hasPerformanceTag =
-    /\[(?:warmly|thoughtful|reverent|earnestly|clears\s+throat|softly|firmly|gently|calmly|sighs)\]/i.test(
+    /\[(?:warmly|thoughtful(?:ly)?|curious|reverent|earnestly|clears\s+throat|softly|firmly|gently|calmly|sighs)\]/i.test(
       text,
     );
-  if (!hasPerformanceTag) {
-    const cue =
-      role === 'presenter' || role === 'host'
-        ? '[warmly]'
-        : role === 'scholar'
-          ? '[thoughtful]'
-          : '[earnestly]';
-    text = `${cue} ${text}`;
+  if (!hasPerformanceTag && !skipThroat) {
+    const asks = /[?؟]/.test(text);
+    const invites = /\b(dear seeker|assalam|peace be|come|invite|welcome)\b/i.test(text);
+    const closes = /\b(ameen|āmīn|oh allah|ya allah|make dua|closing|hold that)\b/i.test(text);
+    if (role === 'presenter' || role === 'host') {
+      if (asks) text = `[curious] ${text}`;
+      else if (invites) text = `[warmly] ${text}`;
+    } else if (asks) {
+      text = `[thoughtfully] ${text}`;
+    } else if (closes) {
+      text = `[gently] ${text}`;
+    } else if (role === 'scholar') {
+      // Leave ordinary scholar lines untagged unless director injects.
+    }
   }
 
   // Long vernacular hooks: thoughtful + clears throat — only when director is not owning cues.
@@ -388,13 +479,14 @@ export function prepElevenLabsDeliverySpeech(
     && text.length > 160
     && !/\[clears\s+throat\]/i.test(text)
     && (role === 'narrator' || role === 'host' || role === 'scholar')
+    && /[?؟]|uncertain|not invent|without overclaim/i.test(text)
   ) {
-    if (/\[thoughtful\]/i.test(text)) {
-      text = text.replace(/\[thoughtful\]/i, '[thoughtful] [clears throat]');
+    if (/\[thoughtful(?:ly)?\]/i.test(text)) {
+      text = text.replace(/\[thoughtful(?:ly)?\]/i, '[thoughtfully] [clears throat]');
     } else if (/^\s*\[[^\]]+\]/.test(text)) {
       text = text.replace(/^(\s*\[[^\]]+\])/, '$1 [clears throat]');
     } else {
-      text = `[thoughtful] [clears throat] ${text}`;
+      text = `[thoughtfully] [clears throat] ${text}`;
     }
   }
 

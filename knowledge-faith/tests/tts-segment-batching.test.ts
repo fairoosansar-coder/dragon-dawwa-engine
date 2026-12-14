@@ -22,10 +22,15 @@ import {
   applyMicroCuesToBatch,
   capClearsThroat,
   directProsodyBatch,
+  inferIntentionCues,
   inferRoundtableBeat,
   PROSODY_BEAT_PRESETS,
   sanitizeProsodyTags,
 } from '../src/server/audio/prosodyDirector.ts';
+import {
+  cleanSpeakableBayanText,
+  isElevenAudioDeliveryTag,
+} from '../src/shared/research/bayanAudio.ts';
 
 test('groupSegmentsIntoBatches packs 3–4 same-speaker vernacular sentences', () => {
   const sentences = [
@@ -330,4 +335,181 @@ test('prosodyDirector hard-caps clears throat after first 10s and maps new beats
   assert.equal(inferRoundtableBeat({ speaker: 'Ustadha Amina', text: 'Soft comfort for a grieving heart.' }), 'deep_empathy');
   assert.ok(PROSODY_BEAT_PRESETS.deep_empathy);
   assert.ok(PROSODY_BEAT_PRESETS.closing_dua);
+});
+
+test('prosodyDirector injects cues only when intention changes', () => {
+  assert.deepEqual(
+    inferIntentionCues({
+      text: 'The times of prayer are known from revelation.',
+      beat: 'thoughtful_reflection',
+    }),
+    [],
+  );
+  const hostAsk = inferIntentionCues({
+    text: 'Where do we begin without overclaiming?',
+    beat: 'warm_wit',
+    role: 'host',
+  });
+  assert.ok(hostAsk.includes('[curious]'));
+  const question = inferIntentionCues({
+    text: 'Does the Quran mark the five daily prayers by name?',
+    beat: 'thoughtful_reflection',
+    role: 'narrator',
+  });
+  assert.ok(question.includes('[thoughtfully]'));
+  assert.ok(question.includes('[brief pause]'));
+  const invite = inferIntentionCues({
+    text: 'Dear seeker, Allah invites us into remembrance.',
+    beat: 'hook_hype',
+  });
+  assert.ok(invite.includes('[warmly]'));
+  const uncertain = inferIntentionCues({
+    text: 'I would not invent a numbered list the ayah does not state.',
+    beat: 'thoughtful_reflection',
+  });
+  assert.ok(uncertain.includes('[calmly]'));
+
+  const ordinary = applyMicroCuesToBatch(
+    'The times of prayer are known from revelation.',
+    'thoughtful_reflection',
+    { lang: 'en' },
+  );
+  assert.equal((ordinary.match(/\[[^\]]+\]/g) || []).length, 0);
+
+  assert.equal(isElevenAudioDeliveryTag('thoughtfully'), true);
+  assert.equal(isElevenAudioDeliveryTag('curious'), true);
+  assert.equal(isElevenAudioDeliveryTag('brief pause'), true);
+  assert.equal(
+    cleanSpeakableBayanText('[curious] [thoughtfully] [brief pause] Ask gently.'),
+    'Ask gently.',
+  );
+
+  const arabic = directProsodyBatch({
+    text: '[warmly] أَقِمِ الصَّلَاةَ',
+    beat: 'quran_tarteel',
+    lang: 'ar',
+    langKind: 'arabic',
+  });
+  assert.doesNotMatch(arabic.text, /warmly|curious|thoughtfully/i);
+});
+
+test('prosodyDirector ignores pause-only tags when inferring performance cues', () => {
+  const withPause = applyMicroCuesToBatch(
+    '[short pause] Where do we begin without overclaiming?',
+    'warm_wit',
+    { lang: 'en', role: 'host' },
+  );
+  assert.match(withPause, /\[curious\]/);
+  assert.match(withPause, /\[short pause\]/);
+  assert.ok((withPause.match(/\[[^\]]+\]/g) || []).length <= 2);
+});
+
+test('prosodyDirector keeps both inferred cues on a single-sentence question', () => {
+  const one = applyMicroCuesToBatch(
+    'Does the Quran mark the five daily prayers by name?',
+    'thoughtful_reflection',
+    { lang: 'en', role: 'narrator' },
+  );
+  assert.match(one, /\[thoughtfully\]/);
+  assert.match(one, /\[brief pause\]/);
+});
+
+test('prosodyDirector places cues on the triggering sentence, not batch opener', () => {
+  const batch = applyMicroCuesToBatch(
+    'The prayer times are known. Where do we begin?',
+    'warm_wit',
+    { lang: 'en', role: 'host' },
+  );
+  assert.match(batch, /The prayer times are known\.\s*\[curious\]\s*Where do we begin\?/i);
+  assert.doesNotMatch(batch, /^\[curious\]\s*The prayer times are known/i);
+});
+
+test('prosodyDirector does not retag ordinary hook/close sentences', () => {
+  assert.deepEqual(
+    inferIntentionCues({
+      text: 'The times of prayer are known from revelation.',
+      beat: 'hook_hype',
+    }),
+    [],
+  );
+  const hook = applyMicroCuesToBatch(
+    'Dear seeker, come closer. The times of prayer are known from revelation.',
+    'hook_hype',
+    { lang: 'en' },
+  );
+  assert.match(hook, /^\[warmly\]\s*Dear seeker/i);
+  assert.equal((hook.match(/\[warmly\]/gi) || []).length, 1);
+  assert.match(hook, /\.\s*The times of prayer are known from revelation/i);
+  const close = applyMicroCuesToBatch(
+    'The evidence is clear. Ameen — hold that hope.',
+    'closing_dua',
+    { lang: 'en' },
+  );
+  assert.match(close, /\[gently\].*Ameen/i);
+  assert.equal((close.match(/\[gently\]/gi) || []).length, 1);
+  assert.doesNotMatch(close, /^\[gently\]\s*The evidence is clear/i);
+});
+
+test('prosodyDirector does not duplicate authored performance cues', () => {
+  const authored = applyMicroCuesToBatch(
+    '[warmly] Where do we begin without overclaiming?',
+    'warm_wit',
+    { lang: 'en', role: 'host' },
+  );
+  assert.equal((authored.match(/\[warmly\]/gi) || []).length, 1);
+  assert.doesNotMatch(authored, /\[curious\]/);
+});
+
+test('prosodyDirector still infers intention beside clears throat or reverent', () => {
+  const withThroat = applyMicroCuesToBatch(
+    '[clears throat] Where do we begin without overclaiming?',
+    'warm_wit',
+    { lang: 'en', role: 'host', allowClearsThroat: true, episodeElapsedSec: 0 },
+  );
+  assert.match(withThroat, /\[clears throat\]/);
+  assert.match(withThroat, /\[curious\]/);
+  assert.ok((withThroat.match(/\[[^\]]+\]/g) || []).length <= 2);
+
+  const withReverent = applyMicroCuesToBatch(
+    '[reverent] Dear seeker, welcome to remembrance.',
+    'hook_hype',
+    { lang: 'en' },
+  );
+  assert.match(withReverent, /\[reverent\]/);
+  assert.match(withReverent, /\[warmly\]/);
+  assert.ok((withReverent.match(/\[[^\]]+\]/g) || []).length <= 2);
+});
+
+test('directProsodyBatch keeps later intention cues ahead of breath pauses', () => {
+  const directed = directProsodyBatch({
+    text: 'The prayer times are known. Where do we begin?',
+    beat: 'warm_wit',
+    lang: 'en',
+    role: 'host',
+  });
+  assert.match(directed.text, /\[curious\]/);
+  // Breath prep may insert a pause, but cue budget prefers the intention tag.
+  const tags = directed.text.match(/\[[^\]]+\]/g) || [];
+  assert.ok(tags.some(t => /curious/i.test(t)));
+  assert.ok(tags.length <= 2);
+
+  const narratorQuestion = directProsodyBatch({
+    text: 'The prayer times are known. Does the Quran mark the five daily prayers?',
+    beat: 'thoughtful_reflection',
+    lang: 'en',
+    role: 'narrator',
+  });
+  assert.match(narratorQuestion.text, /\[thoughtfully\]/);
+  assert.match(narratorQuestion.text, /\[brief pause\]/);
+  assert.ok((narratorQuestion.text.match(/\[[^\]]+\]/g) || []).length <= 2);
+});
+
+test('prosodyDirector keeps intention cue when throat budget is tight', () => {
+  const oneSlot = applyMicroCuesToBatch(
+    '[short pause] Dear seeker, welcome to remembrance.',
+    'hook_hype',
+    { lang: 'en', allowClearsThroat: true, episodeElapsedSec: 0 },
+  );
+  assert.match(oneSlot, /\[warmly\]/);
+  assert.doesNotMatch(oneSlot, /clears throat/i);
 });
