@@ -40,6 +40,10 @@ import {
   stage7StudioScriptsSettled,
 } from '../shared/sevenAgentTypes.ts';
 import { cleanSpeakableBayanText } from '../shared/research/bayanAudio.ts';
+import {
+  buildSpokenEvidenceIndex,
+  groundRoundtableTurns,
+} from '../shared/research/groundSpokenScript.ts';
 import { detectFabricatedCitationWarnings } from './research/sources/dorarClient.ts';
 import {
   AGENT_REGISTRY,
@@ -2188,9 +2192,17 @@ async function runStage7StudioScripts(
   agents: readonly SpecialistAgentFinding[],
   language: Lang,
   onCard?: (partial: Stage7StudioPartial) => void,
+  retrievedPassages: readonly SevenAgentRetrievedPassage[] = [],
 ): Promise<Stage7StudioPartial> {
+  const evidenceIndex = buildSpokenEvidenceIndex({
+    passages: retrievedPassages,
+    agents,
+  });
+  const groundTurns = (turns: RoundtableTurn[]) =>
+    stampRoundtableChapters(groundRoundtableTurns(turns, evidenceIndex));
+
   let nextGenerated = fallbackBayanFromDossierText(generated, agents);
-  let nextTurns = stampRoundtableChapters(
+  let nextTurns = groundTurns(
     citedRoundtableFromAgents(question, nextGenerated, agents, language),
   );
   const reasons: string[] = [];
@@ -2227,7 +2239,7 @@ async function runStage7StudioScripts(
     agents,
     language,
   ).then(result => {
-    nextTurns = stampRoundtableChapters(result.value);
+    nextTurns = groundTurns(result.value);
     roundtableSource = result.source;
     if (result.reason) reasons.push(result.reason);
     publishCard();
@@ -2243,7 +2255,7 @@ async function runStage7StudioScripts(
     );
   }
   if (settled[1].status === 'rejected') {
-    nextTurns = stampRoundtableChapters(
+    nextTurns = groundTurns(
       citedRoundtableFromAgents(question, nextGenerated, agents, language),
     );
     roundtableSource = 'fallback';
@@ -2251,6 +2263,8 @@ async function runStage7StudioScripts(
       stage7FallbackLabel('roundtable', classifyStage7Failure(settled[1].reason) as Stage7LlmFailure),
     );
   }
+  // Final grounding pass — strip stage directions / unopened collection numbers.
+  nextTurns = groundTurns(nextTurns);
   return snapshot();
 }
 
@@ -2401,6 +2415,7 @@ async function buildDynamicDossier(
           stage7Complete: false,
         });
       },
+      retrievedPassages,
     );
     const raced = await Promise.race([
       stage7Work.then(value => ({ kind: 'ok' as const, value })),

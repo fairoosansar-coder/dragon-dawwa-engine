@@ -4,6 +4,13 @@
  */
 
 import type { Lang } from '../../shared/sources.ts';
+import { splitArabicAndVernacular } from '../../shared/research/arabicSpeechKind.ts';
+
+export type {
+  SpeechClipKind,
+  SpeechClipPart,
+} from '../../shared/research/arabicSpeechKind.ts';
+export { splitArabicAndVernacular } from '../../shared/research/arabicSpeechKind.ts';
 
 export type TtsNormalizeLang = 'ta' | 'si' | 'en';
 
@@ -211,48 +218,6 @@ export function normalizeTextForTts(raw: string, lang: Lang | string | undefined
 
   text = text.replace(/\u0000ARAB(\d+)\u0000/g, (_m, idx: string) => arabicHold[Number(idx)] ?? '');
   return text.replace(/\s+/g, ' ').trim();
-}
-
-export type SpeechClipKind = 'arabic' | 'vernacular';
-
-export interface SpeechClipPart {
-  kind: SpeechClipKind;
-  text: string;
-}
-
-/**
- * Split mixed prose so Arabic script blocks become dedicated clips
- * (spoken with ar-XA before the vernacular translation that follows).
- */
-export function splitArabicAndVernacular(raw: string): SpeechClipPart[] {
-  const text = String(raw || '').trim();
-  if (!text) return [];
-  if (!ARABIC_SCRIPT_RE.test(text)) {
-    return [{ kind: 'vernacular', text }];
-  }
-
-  const parts: SpeechClipPart[] = [];
-  // Match contiguous Arabic (letters + tashkeel + Arabic punctuation) runs.
-  const re = /[\u0600-\u06FF][\u0600-\u06FF\u064B-\u065F\u0670\u06D6-\u06ED\s،؛؟ـ]*[\u0600-\u06FF]/g;
-  let last = 0;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(text)) !== null) {
-    const start = match.index;
-    const arabic = match[0].trim();
-    if (start > last) {
-      const vernacular = text.slice(last, start).trim();
-      if (vernacular) parts.push({ kind: 'vernacular', text: vernacular });
-    }
-    if (arabic && /[\u0600-\u06FF]{2,}/.test(arabic)) {
-      parts.push({ kind: 'arabic', text: arabic.replace(/\s+/g, ' ').trim() });
-    }
-    last = start + match[0].length;
-  }
-  if (last < text.length) {
-    const vernacular = text.slice(last).trim();
-    if (vernacular) parts.push({ kind: 'vernacular', text: vernacular });
-  }
-  return parts.length ? parts : [{ kind: 'vernacular', text }];
 }
 
 /** Count authentic Arabic verse/hadith blocks in a script body. */

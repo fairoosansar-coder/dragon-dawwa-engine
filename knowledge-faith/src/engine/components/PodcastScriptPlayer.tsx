@@ -426,13 +426,19 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
         detectedSpeaker = 'Shaykh Farhan al-Rashed';
         speechText = line.replace(/^((SHAYKH\s*|SHEIKH\s*)?FARHAN(\s+AL-RASHED)?(\s*\([^)]*\))?):\s*/i, '');
       } else if (
+        upper.startsWith('AGENT 7:') ||
+        upper.startsWith('AGENT 07:') ||
+        upper.startsWith('AGENT07:')
+      ) {
+        detectedSpeaker = 'Shaykh Yusuf al-Azhari';
+        speechText = line.replace(/^AGENT\s*0?7:\s*/i, '');
+      } else if (
         upper.startsWith('DR. AMINA:') ||
         upper.startsWith('DR. AMINA AL-KINDI:') ||
-        upper.startsWith('AMINA:') ||
-        upper.startsWith('AGENT 7:')
+        upper.startsWith('AMINA:')
       ) {
         detectedSpeaker = 'Dr. Amina al-Kindi';
-        speechText = line.replace(/^(AGENT\s*7|(DR\.\s*)?AMINA(\s+AL-KINDI)?):\s*/i, '');
+        speechText = line.replace(/^((DR\.\s*)?AMINA(\s+AL-KINDI)?):\s*/i, '');
       }
 
       // Detect if a specific scholar or the anchor is addressed in this speech

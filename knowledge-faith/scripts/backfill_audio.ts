@@ -239,13 +239,19 @@ export function parsePodcastLines(script: string): PodcastLine[] {
       speaker = 'Shaykh Farhan al-Rashed';
       text = speechAfterLabel(line, /^((SHAYKH\s*|SHEIKH\s*)?FARHAN(\s+AL-RASHED)?(\s*\([^)]*\))?):\s*/i);
     } else if (
+      upper.startsWith('AGENT 7:') ||
+      upper.startsWith('AGENT 07:') ||
+      upper.startsWith('AGENT07:')
+    ) {
+      speaker = 'Shaykh Yusuf al-Azhari';
+      text = speechAfterLabel(line, /^AGENT\s*0?7:\s*/i);
+    } else if (
       upper.startsWith('DR. AMINA:') ||
       upper.startsWith('DR. AMINA AL-KINDI:') ||
-      upper.startsWith('AMINA:') ||
-      upper.startsWith('AGENT 7:')
+      upper.startsWith('AMINA:')
     ) {
       speaker = 'Dr. Amina al-Kindi';
-      text = speechAfterLabel(line, /^(AGENT\s*7|(DR\.\s*)?AMINA(\s+AL-KINDI)?):\s*/i);
+      text = speechAfterLabel(line, /^((DR\.\s*)?AMINA(\s+AL-KINDI)?):\s*/i);
     }
     text = text.replace(/\[[^\]]*\]/g, '').trim();
     if (!text) continue;

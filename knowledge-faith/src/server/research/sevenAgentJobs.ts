@@ -204,6 +204,7 @@ export function startSevenAgentAsyncJob(input: {
           turns: dossier.roundtableTurns,
           lang: input.lang,
           dossierId: dossier.id,
+          retrievedPassages: dossier.retrievedPassages,
         });
       }
     };

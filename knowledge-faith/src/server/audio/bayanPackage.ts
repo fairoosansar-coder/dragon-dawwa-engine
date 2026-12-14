@@ -17,10 +17,16 @@ import {
   type BayanMixReport,
 } from './bayanMeditativeMix.ts';
 import {
+  bayanOfflineTtsAllowed,
   bayanTtsRouteSummary,
   synthesizeBayanVoice,
   type BayanTtsProvider,
 } from './bayanVoices.ts';
+import {
+  ayahHintsFromPassages,
+  resolveHumanAyahClip,
+  type AyahHint,
+} from './humanAyahAudio.ts';
 import {
   directProsodyBatch,
   inferRoundtableBeat,
@@ -64,9 +70,16 @@ export async function buildMeditativeBayanPackage(input: {
   islamicBayan?: IslamicBayanDiscourse | null;
   verdictHeadline?: string;
   executiveSummary?: string;
+  /** Opened Surah:Ayah hints for exact human mushaf matching. */
+  ayahHints?: readonly AyahHint[] | null;
+  retrievedPassages?: ReadonlyArray<{ locator?: string | null; arabic?: string | null }> | null;
   signal?: AbortSignal;
 }): Promise<BayanPackageResult> {
   const lang = input.lang;
+  const ayahHints = [
+    ...(input.ayahHints || []),
+    ...ayahHintsFromPassages(input.retrievedPassages),
+  ];
   const segments = parseBayanDualVoiceScript({
     lang,
     islamicBayan: input.islamicBayan,
@@ -260,8 +273,30 @@ export async function buildMeditativeBayanPackage(input: {
         }
         const { job, speakText } = directedJob;
         if (job.kind === 'arabic') {
+          // Strip any leftover Latin delivery tags — never TTS-tag recorded verses.
+          const arabicText = speakText.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+          // Prefer rights-cleared human mushaf when exact ayah matches; never for hadith/du‘ā.
+          const human = await resolveHumanAyahClip({
+            arabicText,
+            surroundingText: `${job.displayText} ${job.text}`,
+            hints: ayahHints,
+            signal: poolSignal,
+          });
+          if (human) {
+            console.info(
+              `[bayan-arabic] human_reciter ${human.match.surah}:${human.match.ayah} ${human.match.reciterId}`,
+            );
+            return {
+              job,
+              provider: human.provider,
+              modelId: human.modelId,
+              voiceId: human.voiceId,
+              audioBase64: human.audioBase64,
+              mimeType: human.mimeType,
+            };
+          }
           const arabic = await synthesizeArabicVerseClip({
-            text: speakText,
+            text: arabicText,
             signal: poolSignal,
           });
           if (arabic) {
@@ -274,7 +309,28 @@ export async function buildMeditativeBayanPackage(input: {
               mimeType: arabic.mimeType,
             };
           }
-          // If ar-XA unavailable, fall through to narrator voice on the Arabic text.
+          // Never Arabic→narrator/seat fallback. Offline CI may use a labeled fixture.
+          if (bayanOfflineTtsAllowed()) {
+            const offline = await synthesizeBayanVoice({
+              text: arabicText,
+              role: job.role,
+              lang,
+              speakRate: job.speakRate,
+              signal: poolSignal,
+              alreadyDirected: true,
+            });
+            return {
+              job,
+              provider: 'offline-synth',
+              modelId: offline.modelId,
+              voiceId: offline.voiceId,
+              audioBase64: offline.audioBase64,
+              mimeType: offline.mimeType,
+            };
+          }
+          throw new Error(
+            'Arabic Bayan clip unavailable: no rights-cleared ayah match and ar-XA failed. Seat/narrator TTS is forbidden for Arabic.',
+          );
         }
         const voice = await synthesizeBayanVoice({
           text: speakText,

@@ -15,6 +15,32 @@ export type StudioTrackKind = 'bayan' | 'roundtable';
 
 export type StudioAudioReadiness = 'ready' | 'mismatch' | 'unknown';
 
+/**
+ * Distinct playback states for Live Acoustic Studio + archive chips.
+ * Legacy rows derive these at read time — never rewrite archives or paid backfill.
+ * - ready: script is speakable (LBL allowed)
+ * - playable: warm audio artifact present (may be speech-only)
+ * - master: mastered mix validated against digest/lang/episode
+ * - failed: mismatch or explicit mix failure
+ */
+export type StudioPlaybackState = 'ready' | 'playable' | 'master' | 'failed';
+
+export function deriveStudioPlaybackState(input: {
+  scriptReady: boolean;
+  payload?: ArchiveStudioPayload | null;
+  audioReadiness: StudioAudioReadiness;
+  /** Explicit mix failure from a prior job (optional). */
+  mixFailed?: boolean;
+}): StudioPlaybackState {
+  if (input.mixFailed || input.audioReadiness === 'mismatch') return 'failed';
+  if (input.audioReadiness === 'ready' && payloadHasAudioArtifact(input.payload)) {
+    return 'master';
+  }
+  if (payloadHasAudioArtifact(input.payload)) return 'playable';
+  if (input.scriptReady) return 'ready';
+  return 'failed';
+}
+
 /** Card A / Card B mastered audio envelope (script + playable URL or MP3 key). */
 export interface ArchiveStudioPayload {
   script?: string;

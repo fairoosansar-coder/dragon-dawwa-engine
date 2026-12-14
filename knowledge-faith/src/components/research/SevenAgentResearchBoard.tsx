@@ -31,7 +31,11 @@ import {
   claimPlayback,
   setAudioPlaybackRate,
 } from '../../lib/audio.ts';
-import { splitTextIntoSpeechLines, useLineByLineTts } from '../../lib/lineByLineTts.ts';
+import {
+  sharedLineTts,
+  splitTextIntoSpeechLines,
+  useLineByLineTts,
+} from '../../lib/lineByLineTts.ts';
 import { useApp, useStored } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import { publishFaithWallPost } from '../../lib/verseShare.ts';
@@ -49,7 +53,10 @@ import {
 import {
   ComparativeLiveStudioStage,
 } from './ComparativeLiveStudioStage.tsx';
-import { UnifiedStudioPack } from './UnifiedStudioPack.tsx';
+import {
+  stopLeftoverBayanPlayback,
+  UnifiedStudioPack,
+} from './UnifiedStudioPack.tsx';
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
 import {
   actIdForRoundtableChapter,
@@ -1275,6 +1282,20 @@ function IslamicSevenAgentResearchBoard({
         agent_id: agent.agentId,
         language: labelLang,
       });
+      // Switching agents must stop obsolete playback (prior agent LBL + stinger).
+      agentStingerAbortRef.current?.abort();
+      agentStingerGenRef.current += 1;
+      if (agentStingerAudioRef.current) {
+        try {
+          agentStingerAudioRef.current.pause();
+          agentStingerAudioRef.current.src = '';
+        } catch {
+          /* ignore */
+        }
+        agentStingerAudioRef.current = null;
+      }
+      stopLeftoverBayanPlayback();
+      sharedLineTts.stop();
     }
     const startVoice = () => {
       // One speaker for every line of this agent card → distinct Gemini voice.
@@ -1771,10 +1792,10 @@ function IslamicSevenAgentResearchBoard({
         : 'Listen to This Agent';
   const listenFullBayanLabel =
     labelLang === 'ta'
-      ? 'முழு பயானைக் கேளுங்கள்'
+      ? 'முழு பயான் (கார்டு A)'
       : labelLang === 'si'
-        ? 'සම්පූර්ණ බයාන් එකට සවන් දෙන්න'
-        : 'Listen to Full Bayan';
+        ? 'සම්පූර්ණ බයාන් (කාඩ් A)'
+        : 'Full Bayan (Card A)';
   const listenVerdictLabel = isVerdictLoading
     ? loadingText
     : isVerdictPlaying
@@ -2714,9 +2735,16 @@ function IslamicSevenAgentResearchBoard({
                   <button
                     type="button"
                     data-testid="listen-full-bayan-btn"
-                    title={listenFullBayanLabel}
+                    title={
+                      labelLang === 'ta'
+                        ? 'முழு பயான் (கார்டு A) — ஏஜென்ட் 07 தொகுப்பு அல்ல'
+                        : labelLang === 'si'
+                          ? 'සම්පූර්ණ බයාන් (කාඩ් A) — නියෝජිත 07 සංශ්ලේෂණය නොවේ'
+                          : 'Full Bayan (Card A master) — not Agent 07 card synthesis'
+                    }
                     onClick={() => {
                       // Expand Card A if minimized, then start Bayan (play-path owns expand).
+                      // Distinct from Agent 07 card Listen (own synthesis VO).
                       const pathBtn = document.querySelector(
                         '[data-testid="play-path-bayan-btn"]',
                       ) as HTMLButtonElement | null;

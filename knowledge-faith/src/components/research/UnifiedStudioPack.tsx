@@ -47,6 +47,7 @@ import {
   saveEpisodeMaster,
 } from '../../engine/utils/episodeAudio.ts';
 import type { HadithPlaybackSpeed } from '../../shared/hadithVoices.ts';
+import { splitArabicAndVernacular } from '../../shared/research/arabicSpeechKind.ts';
 import {
   bayanAmbientPillLabel,
   bayanMovementHeading,
@@ -1591,10 +1592,31 @@ export function UnifiedStudioPack({
     opts?: { keepMixFetch?: boolean },
   ) => {
     if (!bayanSegments.length) return;
-    const segmentRows = bayanSegments.map(seg => ({
-      text: prepBayanElevenV3Speech(seg.text || seg.displayText, seg.role),
-      speaker: bayanNarratorSpeaker(seg.role),
-    }));
+    // Keep one narrator/presenter seat per segment, but never put EL delivery tags
+    // on Arabic scripture spans (recorded/human or ar-XA path).
+    const segmentRows = bayanSegments.flatMap(seg => {
+      const raw = seg.text || seg.displayText || '';
+      const parts = splitArabicAndVernacular(raw);
+      const expanded = parts.length ? parts : [{ kind: 'vernacular' as const, text: raw }];
+      return expanded
+        .map(part => {
+          if (part.kind === 'arabic') {
+            const arabicText = part.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+            if (!arabicText) return null;
+            return {
+              text: arabicText,
+              speaker: bayanNarratorSpeaker(seg.role),
+            };
+          }
+          const vern = prepBayanElevenV3Speech(part.text, seg.role);
+          if (!vern.trim()) return null;
+          return {
+            text: vern,
+            speaker: bayanNarratorSpeaker(seg.role),
+          };
+        })
+        .filter((row): row is { text: string; speaker: string } => Boolean(row));
+    });
     if (!segmentRows.some(r => r.text.trim())) return;
 
     if (!opts?.keepMixFetch) cancelPendingMixPlayback();
@@ -1636,8 +1658,18 @@ export function UnifiedStudioPack({
     startTurnIdx = 0,
     opts?: { keepMixFetch?: boolean },
   ) => {
-    const lines = roundtableTurns.map(t => t.text);
-    const lineSpeakers = roundtableTurns.map(t => t.speaker);
+    // Strip stage-direction lines / inline FX cues so LBL never speaks them.
+    const grounded = roundtableTurns
+      .map(t => ({
+        ...t,
+        text: String(t.text || '')
+          .replace(/\[(?:AUDIO\s*CUE|FX|CUE|SFX|MUSIC|BED|CHIME|STAGE|DIRECTION)[^\]]*\]/gi, ' ')
+          .replace(/\s+/g, ' ')
+          .trim(),
+      }))
+      .filter(t => t.text && !/^\s*\[(?:AUDIO\s*CUE|FX|CUE)/i.test(t.text));
+    const lines = grounded.map(t => t.text);
+    const lineSpeakers = grounded.map(t => t.speaker);
     if (!lines.some(t => t.trim())) return;
 
     if (!opts?.keepMixFetch) cancelPendingMixPlayback();

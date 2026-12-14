@@ -73,13 +73,20 @@ function detectSpeaker(line: string): { speaker: CastKey; text: string } {
     speaker = 'Shaykh Farhan al-Rashed';
     text = line.replace(/^((SHAYKH\s*|SHEIKH\s*)?FARHAN(\s+AL-RASHED)?(\s*\([^)]*\))?):\s*/i, '');
   } else if (
+    upper.startsWith('AGENT 7:') ||
+    upper.startsWith('AGENT 07:') ||
+    upper.startsWith('AGENT07:')
+  ) {
+    // Agent 07 is Shaykh Yusuf — never map to Amina (legacy Agent-7 alias bug).
+    speaker = 'Shaykh Yusuf al-Azhari';
+    text = line.replace(/^AGENT\s*0?7:\s*/i, '');
+  } else if (
     upper.startsWith('DR. AMINA:') ||
     upper.startsWith('DR. AMINA AL-KINDI:') ||
-    upper.startsWith('AMINA:') ||
-    upper.startsWith('AGENT 7:')
+    upper.startsWith('AMINA:')
   ) {
     speaker = 'Dr. Amina al-Kindi';
-    text = line.replace(/^(AGENT\s*7|(DR\.\s*)?AMINA(\s+AL-KINDI)?):\s*/i, '');
+    text = line.replace(/^((DR\.\s*)?AMINA(\s+AL-KINDI)?):\s*/i, '');
   }
 
   return { speaker, text: text.trim() };

@@ -28,10 +28,20 @@ import {
 import { persistRoot } from '../persist.ts';
 import { synthesizeArabicVerseClip } from './arabicVerseTts.ts';
 import {
+  bayanOfflineTtsAllowed,
+  type BayanTtsProvider,
+} from './bayanVoices.ts';
+import {
   mixComparativeEpisode,
   type ComparativeMixReport,
   type MixSpeechClip,
 } from './comparativeEpisodeMix.ts';
+import {
+  ayahHintsFromPassages,
+  resolveHumanAyahClip,
+  STUDIO_QURAN_RECITER_NAME,
+  type AyahHint,
+} from './humanAyahAudio.ts';
 import {
   directProsodyBatch,
   inferRoundtableBeat,
@@ -43,7 +53,6 @@ import {
   RoundtableMixCancelledError,
   synthesizeRoundtableStudioVoice,
 } from './roundtableVoices.ts';
-import type { BayanTtsProvider } from './bayanVoices.ts';
 import { elevenlabsConfigured } from '../elevenlabsTts.ts';
 import {
   normalizeTextForTts,
@@ -242,9 +251,11 @@ async function buildClassicRoundtablePremixUncached(input: {
   signal?: AbortSignal;
   digest: string;
   bypassCache?: boolean;
+  ayahHints?: readonly AyahHint[] | null;
 }): Promise<RoundtablePremixResult> {
   const started = Date.now();
   const { lang, dossierId, digest } = input;
+  const ayahHints = input.ayahHints || [];
   const stamped = stampRoundtableChapters(input.turns);
   const cues = buildGuaranteedSevenAgentStudioCues(stamped);
 
@@ -410,8 +421,29 @@ async function buildClassicRoundtablePremixUncached(input: {
         assertNotCancelled();
         if (poolAbort.signal.aborted) throw new RoundtableMixCancelledError();
         if (job.kind === 'arabic') {
+          const arabicText = job.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+          const human = await resolveHumanAyahClip({
+            arabicText,
+            surroundingText: job.text,
+            hints: ayahHints,
+            signal: poolSignal,
+          });
+          if (human) {
+            console.info(
+              `[roundtable-arabic] human_reciter ${human.match.surah}:${human.match.ayah} ${human.match.reciterId}`,
+            );
+            return {
+              lineId: job.lineId,
+              speaker: STUDIO_QURAN_RECITER_NAME,
+              audioBase64: human.audioBase64,
+              mimeType: human.mimeType,
+              provider: human.provider,
+              kind: 'arabic' as const,
+              gapAfterMs: job.gapAfterMs,
+            };
+          }
           const arabic = await synthesizeArabicVerseClip({
-            text: job.text,
+            text: arabicText,
             signal: poolSignal,
           });
           if (arabic) {
@@ -425,7 +457,29 @@ async function buildClassicRoundtablePremixUncached(input: {
               gapAfterMs: job.gapAfterMs,
             };
           }
-          // Fall through to seat voice if ar-XA is unavailable.
+          // Eliminate Arabic→seat fallback. Offline CI only may use labeled fixtures.
+          if (bayanOfflineTtsAllowed()) {
+            const voice = await synthesizeRoundtableStudioVoice({
+              text: arabicText,
+              lang,
+              speaker: job.speaker,
+              signal: poolSignal,
+              alreadyDirected: job.alreadyDirected === true,
+              voiceSettings: job.voiceSettings,
+            });
+            return {
+              lineId: job.lineId,
+              speaker: job.speaker,
+              audioBase64: voice.audioBase64,
+              mimeType: voice.mimeType,
+              provider: 'offline-synth',
+              kind: 'arabic' as const,
+              gapAfterMs: job.gapAfterMs,
+            };
+          }
+          throw new Error(
+            'Arabic Roundtable clip unavailable: no rights-cleared ayah match and ar-XA failed. Seat TTS is forbidden for Arabic.',
+          );
         }
         const voice = await synthesizeRoundtableStudioVoice({
           text: job.text,
@@ -537,11 +591,17 @@ export async function buildClassicRoundtablePremix(input: {
   signal?: AbortSignal;
   /** Skip disk cache (timing benches). */
   bypassCache?: boolean;
+  ayahHints?: readonly AyahHint[] | null;
+  retrievedPassages?: ReadonlyArray<{ locator?: string | null; arabic?: string | null }> | null;
 }): Promise<RoundtablePremixResult> {
   if (input.signal?.aborted) throw new RoundtableMixCancelledError();
 
   const lang = input.lang;
   const dossierId = input.dossierId?.trim() || null;
+  const ayahHints = [
+    ...(input.ayahHints || []),
+    ...ayahHintsFromPassages(input.retrievedPassages),
+  ];
   const stamped = stampRoundtableChapters(input.turns);
   // Prefer configured provider for lookup; reject Google mixes stored under an EL attempt path.
   const preferredProvider: 'elevenlabs' | 'google' = elevenlabsConfigured()
@@ -592,6 +652,7 @@ export async function buildClassicRoundtablePremix(input: {
     signal: honorSignal ? input.signal : undefined,
     digest,
     bypassCache: input.bypassCache,
+    ayahHints,
   }).finally(() => {
     if (inflightPremix.get(key) === work) inflightPremix.delete(key);
   });
@@ -622,12 +683,14 @@ export function scheduleRoundtablePremix(input: {
   turns: RoundtableTurn[];
   lang: Lang;
   dossierId?: string | null;
+  retrievedPassages?: ReadonlyArray<{ locator?: string | null; arabic?: string | null }> | null;
 }): void {
   if (!input.turns?.length) return;
   void buildClassicRoundtablePremix({
     turns: input.turns,
     lang: input.lang,
     dossierId: input.dossierId,
+    retrievedPassages: input.retrievedPassages,
   }).catch(err => {
     if (err instanceof RoundtableMixCancelledError) return;
     console.warn(
