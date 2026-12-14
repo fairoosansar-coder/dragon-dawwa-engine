@@ -22,10 +22,15 @@ import {
   applyMicroCuesToBatch,
   capClearsThroat,
   directProsodyBatch,
+  inferIntentionCues,
   inferRoundtableBeat,
   PROSODY_BEAT_PRESETS,
   sanitizeProsodyTags,
 } from '../src/server/audio/prosodyDirector.ts';
+import {
+  cleanSpeakableBayanText,
+  isElevenAudioDeliveryTag,
+} from '../src/shared/research/bayanAudio.ts';
 
 test('groupSegmentsIntoBatches packs 3–4 same-speaker vernacular sentences', () => {
   const sentences = [
@@ -330,4 +335,60 @@ test('prosodyDirector hard-caps clears throat after first 10s and maps new beats
   assert.equal(inferRoundtableBeat({ speaker: 'Ustadha Amina', text: 'Soft comfort for a grieving heart.' }), 'deep_empathy');
   assert.ok(PROSODY_BEAT_PRESETS.deep_empathy);
   assert.ok(PROSODY_BEAT_PRESETS.closing_dua);
+});
+
+test('prosodyDirector injects cues only when intention changes', () => {
+  assert.deepEqual(
+    inferIntentionCues({
+      text: 'The times of prayer are known from revelation.',
+      beat: 'thoughtful_reflection',
+    }),
+    [],
+  );
+  const hostAsk = inferIntentionCues({
+    text: 'Where do we begin without overclaiming?',
+    beat: 'warm_wit',
+    role: 'host',
+  });
+  assert.ok(hostAsk.includes('[curious]'));
+  const question = inferIntentionCues({
+    text: 'Does the Quran mark the five daily prayers by name?',
+    beat: 'thoughtful_reflection',
+    role: 'narrator',
+  });
+  assert.ok(question.includes('[thoughtfully]'));
+  assert.ok(question.includes('[brief pause]'));
+  const invite = inferIntentionCues({
+    text: 'Dear seeker, Allah invites us into remembrance.',
+    beat: 'hook_hype',
+  });
+  assert.ok(invite.includes('[warmly]'));
+  const uncertain = inferIntentionCues({
+    text: 'I would not invent a numbered list the ayah does not state.',
+    beat: 'thoughtful_reflection',
+  });
+  assert.ok(uncertain.includes('[calmly]'));
+
+  const ordinary = applyMicroCuesToBatch(
+    'The times of prayer are known from revelation.',
+    'thoughtful_reflection',
+    { lang: 'en' },
+  );
+  assert.equal((ordinary.match(/\[[^\]]+\]/g) || []).length, 0);
+
+  assert.equal(isElevenAudioDeliveryTag('thoughtfully'), true);
+  assert.equal(isElevenAudioDeliveryTag('curious'), true);
+  assert.equal(isElevenAudioDeliveryTag('brief pause'), true);
+  assert.equal(
+    cleanSpeakableBayanText('[curious] [thoughtfully] [brief pause] Ask gently.'),
+    'Ask gently.',
+  );
+
+  const arabic = directProsodyBatch({
+    text: '[warmly] أَقِمِ الصَّلَاةَ',
+    beat: 'quran_tarteel',
+    lang: 'ar',
+    langKind: 'arabic',
+  });
+  assert.doesNotMatch(arabic.text, /warmly|curious|thoughtfully/i);
 });

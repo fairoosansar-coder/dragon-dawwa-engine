@@ -34,13 +34,19 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('warmly'));
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('reverent'));
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('short pause'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('brief pause'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('thoughtfully'));
+    assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('curious'));
     assert.ok(ELEVEN_AUDIO_DELIVERY_TAGS.includes('long pause'));
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /clears throat/);
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /reverent/);
-    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /short pause/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /short pause|brief pause/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /thoughtfully/);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /curious/);
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /long pause/);
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /whispering/);
     assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /dashhhhh|em dashes/i);
+    assert.match(EXPRESSIVE_TTS_DELIVERY_TAGS_CRAFT, /ordinary sentences may go untagged/i);
   });
 
   it('injects reverent + clears throat around Arabic Bayan handoffs', () => {
