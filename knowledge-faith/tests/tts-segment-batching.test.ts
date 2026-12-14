@@ -423,3 +423,63 @@ test('prosodyDirector places cues on the triggering sentence, not batch opener',
   assert.match(batch, /The prayer times are known\.\s*\[curious\]\s*Where do we begin\?/i);
   assert.doesNotMatch(batch, /^\[curious\]\s*The prayer times are known/i);
 });
+
+test('prosodyDirector does not retag ordinary hook/close sentences', () => {
+  assert.deepEqual(
+    inferIntentionCues({
+      text: 'The times of prayer are known from revelation.',
+      beat: 'hook_hype',
+    }),
+    [],
+  );
+  const hook = applyMicroCuesToBatch(
+    'Dear seeker, come closer. The times of prayer are known from revelation.',
+    'hook_hype',
+    { lang: 'en' },
+  );
+  assert.match(hook, /^\[warmly\]\s*Dear seeker/i);
+  assert.equal((hook.match(/\[warmly\]/gi) || []).length, 1);
+  assert.match(hook, /\.\s*The times of prayer are known from revelation/i);
+  const close = applyMicroCuesToBatch(
+    'The evidence is clear. Ameen — hold that hope.',
+    'closing_dua',
+    { lang: 'en' },
+  );
+  assert.match(close, /\[gently\].*Ameen/i);
+  assert.equal((close.match(/\[gently\]/gi) || []).length, 1);
+  assert.doesNotMatch(close, /^\[gently\]\s*The evidence is clear/i);
+});
+
+test('prosodyDirector does not duplicate authored performance cues', () => {
+  const authored = applyMicroCuesToBatch(
+    '[warmly] Where do we begin without overclaiming?',
+    'warm_wit',
+    { lang: 'en', role: 'host' },
+  );
+  assert.equal((authored.match(/\[warmly\]/gi) || []).length, 1);
+  assert.doesNotMatch(authored, /\[curious\]/);
+});
+
+test('directProsodyBatch keeps later intention cues ahead of breath pauses', () => {
+  const directed = directProsodyBatch({
+    text: 'The prayer times are known. Where do we begin?',
+    beat: 'warm_wit',
+    lang: 'en',
+    role: 'host',
+  });
+  assert.match(directed.text, /\[curious\]/);
+  // Breath prep may insert a pause, but cue budget prefers the intention tag.
+  const tags = directed.text.match(/\[[^\]]+\]/g) || [];
+  assert.ok(tags.some(t => /curious/i.test(t)));
+  assert.ok(tags.length <= 2);
+});
+
+test('prosodyDirector keeps intention cue when throat budget is tight', () => {
+  const oneSlot = applyMicroCuesToBatch(
+    '[short pause] Dear seeker, welcome to remembrance.',
+    'hook_hype',
+    { lang: 'en', allowClearsThroat: true, episodeElapsedSec: 0 },
+  );
+  assert.match(oneSlot, /\[warmly\]/);
+  assert.doesNotMatch(oneSlot, /clears throat/i);
+});

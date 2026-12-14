@@ -250,12 +250,11 @@ export function inferIntentionCues(input: {
     /\b(uncertain|not (?:entirely )?sure|without overclaim|would not invent|may|might|possibly|qualify|tentative|if the evidence)\b/i.test(
       plain,
     );
+  // Lexical only — beat id must not retag every ordinary sentence in hook/close batches.
   const invites =
-    /\b(dear seeker|assalam|peace be|welcome|invite|come (?:with|closer)|bismillah)\b/i.test(plain)
-    || input.beat === 'hook_hype';
+    /\b(dear seeker|assalam|peace be|welcome|invite|come (?:with|closer)|bismillah)\b/i.test(plain);
   const closes =
-    input.beat === 'closing_dua'
-    || /\b(ameen|āmīn|oh allah|ya allah|make dua|hold that|return to your day|with hope)\b/i.test(
+    /\b(ameen|āmīn|oh allah|ya allah|make dua|hold that|return to your day|with hope)\b/i.test(
       plain,
     );
   const responds =
@@ -326,8 +325,9 @@ export function applyMicroCuesToBatch(
 
   const existingTotal = countDeliveryTags(text);
   const existingPerformance = countPerformanceDeliveryTags(text);
-  // Pause-only batches still need intention inference; total budget stays ≤2.
-  if (existingPerformance >= 2 || existingTotal >= 2) {
+  // Authored performance cues win — do not duplicate or override them.
+  // Pause-only batches still need intention inference. Total budget stays ≤2.
+  if (existingPerformance >= 1 || existingTotal >= 2) {
     return capTags(text, 2);
   }
   const slotsLeft = Math.max(0, 2 - existingTotal);
@@ -342,6 +342,10 @@ export function applyMicroCuesToBatch(
 
   // Per-sentence intention: place cues on the triggering sentence(s).
   // Single-sentence batches keep every inferred cue (e.g. thoughtfully + brief pause).
+  const planned = parts.map(part =>
+    inferIntentionCues({ text: part, beat, role: opts?.role }),
+  );
+  const anyLexical = planned.some(cues => cues.length > 0);
   let remaining = slotsLeft;
   const out: string[] = [];
   let placedAny = false;
@@ -351,30 +355,32 @@ export function applyMicroCuesToBatch(
       out.push(part);
       continue;
     }
-    let partCues = inferIntentionCues({
-      text: part,
-      beat,
-      role: opts?.role,
-    }).slice(0, remaining);
+    let partCues = planned[i]!.slice(0, remaining);
 
-    // Hook/close fallback only on the first sentence when nothing else fired yet.
+    // Beat fallback only when no sentence in the batch has lexical intention —
+    // hook → sentence 0; closing → final sentence. Never retag ordinary middles.
     if (
-      !partCues.length
+      !anyLexical
+      && !partCues.length
       && !placedAny
-      && i === 0
-      && (beat === 'hook_hype' || beat === 'closing_dua')
+      && (
+        (beat === 'hook_hype' && i === 0)
+        || (beat === 'closing_dua' && i === parts.length - 1)
+      )
     ) {
       partCues = preset.microCues
         .filter(c => isElevenAudioDeliveryTag(c.replace(/^\[|\]$/g, '')))
         .slice(0, Math.min(1, remaining));
     }
 
+    // Throat is optional garnish — never replace the intention cue when budget is tight.
     if (
       beat === 'hook_hype'
       && allowThroat
       && !CLEARS_THROAT_RE.test(text)
       && partCues.length > 0
       && !placedAny
+      && remaining > partCues.length
     ) {
       partCues = ['[clears throat]', ...partCues].slice(0, remaining);
     }
@@ -394,18 +400,54 @@ export function applyMicroCuesToBatch(
   });
 }
 
+/**
+ * Cap allowlisted delivery tags to `max`, preferring performance/intention cues
+ * over breath pause tags so later intention cues are not dropped after breath prep.
+ */
 function capTags(text: string, max: number): string {
-  let kept = 0;
+  type Hit = { normalized: string; isPause: boolean; keep: boolean };
+  const hits: Hit[] = [];
+  String(text || '').replace(BRACKET_TAG_RE, (_full, label: string) => {
+    const normalized = String(label || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    if (!isElevenAudioDeliveryTag(normalized)) return _full;
+    hits.push({
+      normalized,
+      isPause: isElevenPauseDeliveryTag(normalized),
+      keep: false,
+    });
+    return _full;
+  });
+
+  let keptPerf = 0;
+  for (const hit of hits) {
+    if (!hit.isPause && keptPerf < max) {
+      hit.keep = true;
+      keptPerf += 1;
+    }
+  }
+  let keptPause = 0;
+  const pauseRoom = Math.max(0, max - keptPerf);
+  for (const hit of hits) {
+    if (hit.isPause && keptPause < pauseRoom) {
+      hit.keep = true;
+      keptPause += 1;
+    }
+  }
+
+  let idx = 0;
   return text
-    .replace(BRACKET_TAG_RE, (full, label: string) => {
+    .replace(BRACKET_TAG_RE, (_full, label: string) => {
       const normalized = String(label || '')
         .trim()
         .toLowerCase()
         .replace(/\s+/g, ' ');
       if (!isElevenAudioDeliveryTag(normalized)) return ' ';
-      kept += 1;
-      if (kept > max) return ' ';
-      return `[${normalized}]`;
+      const hit = hits[idx++];
+      if (!hit?.keep) return ' ';
+      return `[${hit.normalized}]`;
     })
     .replace(/\s+/g, ' ')
     .trim();

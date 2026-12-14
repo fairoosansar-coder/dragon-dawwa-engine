@@ -206,6 +206,20 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(ssml, /\[who is\]/);
   });
 
+  it('preserves ambiguous source glosses that overlap delivery vocabulary', () => {
+    const glossed =
+      'He went to the [grave]. Keep [fast]. Be [quiet]. Hearts were [moved]. Hold the [beat]. Prefer [silence].';
+    assert.equal(cleanSpeakableBayanText(glossed), glossed);
+    assert.match(
+      cleanSpeakableBayanText('[quietly] He went to the [grave].'),
+      /\[grave\]/,
+    );
+    assert.doesNotMatch(
+      cleanSpeakableBayanText('[quietly] He went to the [grave].'),
+      /quietly/i,
+    );
+  });
+
   it('maps authored pause tags into Google SSML breaks before cue strip', () => {
     const ssml = toGoogleCloudSsml('First [short pause] second [long pause] third.');
     assert.match(ssml, /First <break time="450ms"\/>/);

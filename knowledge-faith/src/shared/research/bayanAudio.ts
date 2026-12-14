@@ -131,63 +131,30 @@ const STAGE_DIRECTION_PREFIX_RE =
 const CUE_COLON_PREFIX_RE =
   /^(?:tone|pace|delivery|voice|sound|audio|stage|direction|emotion|tempo|mood)\s*:/i;
 
+/** Multi-word / clear performance directions — bare English nouns stay source text. */
 const DELIVERY_PHRASE_RE =
-  /^(?:(?:[a-z-]+\s+){0,2}(?:pause|pauses|pausing)|(?:(?:short|brief|long|slight|soft|quiet|dramatic|thoughtful|momentary|reverent)\s+)?(?:beat|silence)|moment\s+of\s+silence|(?:(?:deep|soft|short|quick|sharp|slow|gentle|quiet|heavy)\s+)?(?:breath|sigh|sighs|sighing|gasp|gasps|gasping|laugh|laughs|laughing|chuckle|chuckles|chuckling|giggle|giggles|giggling|cough|coughs|coughing)|takes?\s+a\s+(?:(?:deep|short|slow|quick)\s+)?breath|clears?\s+throat|clearing\s+throat|throat\s+clear|voice\s+(?:drops|breaks|softens|lowers|rises)|(?:lowers?|raises?)\s+voice|chokes?\s+up|slows?\s+down|speeds?\s+up|(?:in\s+a\s+)?(?:[a-z-]+\s+){1,2}(?:tone|voice|pace|delivery|cadence|tempo|manner)|with\s+(?:a\s+)?(?:warmth|reverence|empathy|emphasis|conviction|emotion|awe|wonder|humor|irony|sarcasm|care|tenderness|gravitas|sincerity|humility|curiosity|hesitation|urgency|smile|sigh|chuckle|laugh)|speaking\s+[a-z-]+(?:\s+and\s+[a-z-]+)?)$/i;
+  /^(?:(?:[a-z-]+\s+){1,2}(?:pause|pauses|pausing)|(?:short|brief|long|slight|soft|quiet|dramatic|thoughtful|momentary|reverent)\s+(?:beat|silence)|moment\s+of\s+silence|(?:(?:deep|soft|short|quick|sharp|slow|gentle|quiet|heavy)\s+)?(?:breath|sigh|sighs|sighing|gasp|gasps|gasping|laugh|laughs|laughing|chuckle|chuckles|chuckling|giggle|giggles|giggling|cough|coughs|coughing)|takes?\s+a\s+(?:(?:deep|short|slow|quick)\s+)?breath|clears?\s+throat|clearing\s+throat|throat\s+clear|voice\s+(?:drops|breaks|softens|lowers|rises)|(?:lowers?|raises?)\s+voice|chokes?\s+up|slows?\s+down|speeds?\s+up|(?:in\s+a\s+)?(?:[a-z-]+\s+){1,2}(?:tone|voice|pace|delivery|cadence|tempo|manner)|with\s+(?:a\s+)?(?:warmth|reverence|empathy|emphasis|conviction|emotion|awe|wonder|humor|irony|sarcasm|care|tenderness|gravitas|sincerity|humility|curiosity|hesitation|urgency|smile|sigh|chuckle|laugh)|speaking\s+[a-z-]+(?:\s+and\s+[a-z-]+)?|slow\s+and\s+measured)$/i;
 
-const DELIVERY_CUE_WORDS = new Set<string>([
-  'warm', 'warmly', 'thoughtful', 'thoughtfully', 'curious', 'curiously',
-  'reverent', 'reverently', 'earnest', 'earnestly', 'soft', 'softly', 'softer',
-  'firm', 'firmly', 'gentle', 'gently', 'calm', 'calmly', 'quiet', 'quietly', 'quieter',
-  'loud', 'loudly', 'louder', 'slow', 'slowly', 'slower', 'fast', 'faster',
-  'brisk', 'briskly', 'steady', 'steadily', 'measured', 'measuredly',
-  'deliberate', 'deliberately', 'unhurried', 'unhurriedly', 'rushed',
-  'solemn', 'solemnly', 'serious', 'seriously', 'somber', 'somberly',
-  'grave', 'gravely', 'tender', 'tenderly', 'humble', 'humbly',
-  'sincere', 'sincerely', 'respectful', 'respectfully', 'reflective', 'reflectively',
-  'meditative', 'meditatively', 'contemplative', 'contemplatively', 'pensive', 'pensively',
-  'empathetic', 'empathetically', 'sympathetic', 'sympathetically',
-  'compassionate', 'compassionately', 'reassuring', 'reassuringly',
-  'encouraging', 'encouragingly', 'hopeful', 'hopefully', 'excited', 'excitedly',
-  'enthusiastic', 'enthusiastically', 'cheerful', 'cheerfully', 'bright', 'brightly',
-  'happy', 'happily', 'amused', 'amusedly', 'playful', 'playfully',
-  'lighthearted', 'lightheartedly', 'lightly', 'wry', 'wryly', 'dry', 'dryly',
-  'ironic', 'ironically', 'sarcastic', 'sarcastically', 'skeptical', 'skeptically',
-  'concerned', 'worried', 'worriedly', 'anxious', 'anxiously', 'nervous', 'nervously',
-  'hesitant', 'hesitantly', 'uncertain', 'uncertainly', 'tentative', 'tentatively',
-  'confident', 'confidently', 'assertive', 'assertively', 'emphatic', 'emphatically',
-  'urgent', 'urgently', 'intense', 'intensely', 'dramatic', 'dramatically',
-  'passionate', 'passionately', 'emotional', 'emotionally', 'moved', 'teary',
-  'sad', 'sadly', 'sorrowful', 'sorrowfully', 'melancholy', 'wistful', 'wistfully',
-  'weary', 'wearily', 'angry', 'angrily', 'frustrated', 'annoyed',
-  'surprised', 'shocked', 'awed', 'intimate', 'intimately',
-  'conversational', 'conversationally', 'matter-of-fact', 'deadpan',
-  'understated', 'restrained', 'hushed', 'breathy', 'airy', 'crisp',
-  'flat', 'neutral', 'energetic', 'energetically', 'upbeat', 'careful', 'carefully',
+/** Clear performance verbs / manner forms safe to strip as single tokens. */
+const CLEAR_PERFORMANCE_SINGLE = new Set<string>([
+  'quietly', 'loudly', 'softly', 'firmly', 'gently', 'calmly', 'warmly',
+  'thoughtfully', 'curiously', 'reverently', 'earnestly', 'slowly', 'quickly',
+  'happily', 'sadly', 'angrily', 'nervously', 'hesitantly', 'excitedly',
   'laugh', 'laughs', 'laughing', 'chuckle', 'chuckles', 'chuckling',
   'giggle', 'giggles', 'giggling', 'sigh', 'sighs', 'sighing',
-  'gasp', 'gasps', 'gasping', 'snicker', 'snickers', 'snickering',
-  'snort', 'snorts', 'snorting', 'cough', 'coughs', 'coughing',
-  'inhale', 'inhales', 'inhaling', 'exhale', 'exhales', 'exhaling',
-  'breath', 'breathes', 'breathing', 'smile', 'smiles', 'smiling',
-  'grin', 'grins', 'grinning', 'nod', 'nods', 'nodding',
-  'mumble', 'mumbles', 'mumbling', 'mutter', 'mutters', 'muttering',
-  'shout', 'shouts', 'shouting', 'yell', 'yells', 'yelling',
-  'cry', 'cries', 'crying', 'sob', 'sobs', 'sobbing',
-  'weep', 'weeps', 'weeping', 'groan', 'groans', 'groaning',
-  'moan', 'moans', 'moaning', 'hum', 'hums', 'humming',
-  'stammer', 'stammers', 'stammering', 'stutter', 'stutters', 'stuttering',
-  'hesitate', 'hesitates', 'hesitating', 'scoff', 'scoffs', 'scoffing',
-  'yawn', 'yawns', 'yawning', 'sniffle', 'sniffles', 'sniffling', 'sniffs',
+  'gasp', 'gasps', 'gasping', 'cough', 'coughs', 'coughing',
+  'snicker', 'snickers', 'snort', 'snorts', 'yawn', 'yawns',
 ]);
 
 const DELIVERY_CUE_CONNECTORS = new Set<string>([
-  'and', 'very', 'more', 'slightly', 'then',
+  'and', 'very', 'more', 'slightly', 'then', 'a', 'an', 'the',
 ]);
 
 /**
- * True for stage / atmosphere directions and non-allowlisted delivery cues
+ * True for stage / atmosphere directions and clear delivery cues
  * (e.g. `[SFX soft bed]`, `[quietly]`, `[laughs]`, `[thoughtful pause]`, `[slow and measured]`),
- * while leaving translator/source insertions (e.g. `[who is]`, `[O Muhammad]`) untouched.
+ * while leaving translator/source insertions and ambiguous English glosses
+ * (e.g. `[who is]`, `[grave]`, `[fast]`, `[quiet]`, `[moved]`) untouched.
  */
 function isDeliveryOrStageCueLabel(label: string): boolean {
   const normalized = normalizeElevenAudioDeliveryTagLabel(label).replace(/[.,;!?]+$/g, '');
@@ -200,15 +167,25 @@ function isDeliveryOrStageCueLabel(label: string): boolean {
   }
   const tokens = normalized.split(/[\s,/]+/).filter(Boolean);
   if (tokens.length === 0 || tokens.length > 5) return false;
-  let hasCueWord = false;
-  for (const token of tokens) {
-    if (DELIVERY_CUE_WORDS.has(token)) {
-      hasCueWord = true;
-    } else if (!DELIVERY_CUE_CONNECTORS.has(token)) {
-      return false;
-    }
+  // Single-token: strip only explicit performance manner/verbs — never bare English
+  // glosses ([grave], [fast], [quiet], [only], [moved], [beat], [silence]).
+  // Do not use a blanket *-ly* match (`only`/`early`/`family` are false positives).
+  if (tokens.length === 1) {
+    return CLEAR_PERFORMANCE_SINGLE.has(tokens[0]!);
   }
-  return hasCueWord;
+  // Multi-token: every token must be a clear cue word/connector, with at least
+  // one unmistakable delivery signal from the performance set.
+  let hasClearSignal = false;
+  for (const token of tokens) {
+    if (CLEAR_PERFORMANCE_SINGLE.has(token)) {
+      hasClearSignal = true;
+      continue;
+    }
+    if (DELIVERY_CUE_CONNECTORS.has(token)) continue;
+    // Non-signal content words → treat as source/translator gloss.
+    return false;
+  }
+  return hasClearSignal;
 }
 
 /** Strip markdown / studio cue tags so on-screen reading never shows markup. */
