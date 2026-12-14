@@ -392,3 +392,34 @@ test('prosodyDirector injects cues only when intention changes', () => {
   });
   assert.doesNotMatch(arabic.text, /warmly|curious|thoughtfully/i);
 });
+
+test('prosodyDirector ignores pause-only tags when inferring performance cues', () => {
+  const withPause = applyMicroCuesToBatch(
+    '[short pause] Where do we begin without overclaiming?',
+    'warm_wit',
+    { lang: 'en', role: 'host' },
+  );
+  assert.match(withPause, /\[curious\]/);
+  assert.match(withPause, /\[short pause\]/);
+  assert.ok((withPause.match(/\[[^\]]+\]/g) || []).length <= 2);
+});
+
+test('prosodyDirector keeps both inferred cues on a single-sentence question', () => {
+  const one = applyMicroCuesToBatch(
+    'Does the Quran mark the five daily prayers by name?',
+    'thoughtful_reflection',
+    { lang: 'en', role: 'narrator' },
+  );
+  assert.match(one, /\[thoughtfully\]/);
+  assert.match(one, /\[brief pause\]/);
+});
+
+test('prosodyDirector places cues on the triggering sentence, not batch opener', () => {
+  const batch = applyMicroCuesToBatch(
+    'The prayer times are known. Where do we begin?',
+    'warm_wit',
+    { lang: 'en', role: 'host' },
+  );
+  assert.match(batch, /The prayer times are known\.\s*\[curious\]\s*Where do we begin\?/i);
+  assert.doesNotMatch(batch, /^\[curious\]\s*The prayer times are known/i);
+});

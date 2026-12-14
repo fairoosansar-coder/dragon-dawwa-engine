@@ -154,6 +154,10 @@ describe('Expressive ElevenLabs delivery tags', () => {
     const ayah = 'Say, "He is Allah, [who is] One"';
     assert.equal(cleanSpeakableBayanText(ayah), ayah);
     assert.equal(
+      cleanSpeakableBayanText('Indeed, with hardship [will be] ease.'),
+      'Indeed, with hardship [will be] ease.',
+    );
+    assert.equal(
       cleanSpeakableBayanText(
         '[thoughtfully] [brief pause] [slow and measured] Say, "He is Allah, [who is] One"',
       ),
@@ -163,11 +167,17 @@ describe('Expressive ElevenLabs delivery tags', () => {
       cleanSpeakableBayanText('[warmly] [SFX soft bed] Peace [who is] near.'),
       'Peace [who is] near.',
     );
+    // Non-allowlisted leftover delivery cues still leave display / Google speech.
+    assert.equal(
+      cleanSpeakableBayanText('[quietly] [laughs] [thoughtful pause] Hold fast.'),
+      'Hold fast.',
+    );
     // Google / broadcast prep must keep translator brackets after cue strip.
     const google = prepSpokenBroadcastProsody(
-      '[curious] Say, "He is Allah, [who is] One"',
+      '[curious] Say, "He is Allah, [who is] One". Indeed, with hardship [will be] ease.',
     );
     assert.match(google, /\[who is\]/);
+    assert.match(google, /\[will be\]/);
     assert.doesNotMatch(google, /curious/i);
     // Eleven keep-path also preserves translator brackets beside delivery tags.
     const kept = cleanBayanTextKeepingExpressiveCues(

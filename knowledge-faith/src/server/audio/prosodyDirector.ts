@@ -12,6 +12,7 @@ import {
   cleanBayanTextKeepingExpressiveCues,
   ELEVEN_AUDIO_DELIVERY_TAGS,
   isElevenAudioDeliveryTag,
+  isElevenPauseDeliveryTag,
   prepElevenLabsDeliverySpeech,
   prepSpokenBroadcastProsody,
   type BayanVoiceRole,
@@ -189,6 +190,16 @@ function countDeliveryTags(text: string): number {
   return matches ? matches.length : 0;
 }
 
+/** Allowlisted performance cues (emotion / manner) — excludes pause tags. */
+function countPerformanceDeliveryTags(text: string): number {
+  let n = 0;
+  String(text || '').replace(BRACKET_TAG_RE, (_full, label: string) => {
+    if (isElevenAudioDeliveryTag(label) && !isElevenPauseDeliveryTag(label)) n += 1;
+    return _full;
+  });
+  return n;
+}
+
 /**
  * Hard-cap `[clears throat]`: ≤1 when episodeElapsedSec ≤ 10, else 0.
  * Keeps the first occurrence inside the window; strips the rest.
@@ -275,8 +286,9 @@ export function inferIntentionCues(input: {
 }
 
 /**
- * Keep ≤1–2 micro-cues per batch. Prefer existing authored tags; otherwise
- * inject intention-aware cues (not blanket beat spam) at sentence boundaries.
+ * Keep ≤1–2 micro-cues per batch. Prefer existing authored performance tags;
+ * pause tags alone do not block intention inference. Inject cues on the
+ * sentence that triggers the intention change (not unconditionally on #0).
  */
 export function applyMicroCuesToBatch(
   batchText: string,
@@ -312,61 +324,70 @@ export function applyMicroCuesToBatch(
     allowClearsThroat: opts?.allowClearsThroat,
   });
 
-  const existing = countDeliveryTags(text);
-  if (existing >= 2) return capTags(text, 2);
-  if (existing === 1) return text;
-
-  // Context-sensitive: prefer intention cues; fall back to beat microCues only
-  // when intention is silent but beat is hook/close (still sparse).
-  let cues = inferIntentionCues({ text, beat, role: opts?.role });
-  if (!cues.length && (beat === 'hook_hype' || beat === 'closing_dua')) {
-    cues = preset.microCues.filter(c => {
-      const label = c.replace(/^\[|\]$/g, '');
-      return isElevenAudioDeliveryTag(label);
-    }).slice(0, 1);
+  const existingTotal = countDeliveryTags(text);
+  const existingPerformance = countPerformanceDeliveryTags(text);
+  // Pause-only batches still need intention inference; total budget stays ≤2.
+  if (existingPerformance >= 2 || existingTotal >= 2) {
+    return capTags(text, 2);
   }
+  const slotsLeft = Math.max(0, 2 - existingTotal);
 
-  // Opening hook only: optionally place a single clears-throat when the caller
-  // still has episode budget (allowClearsThroat) and we are inside the window.
   const allowThroat =
     opts?.allowClearsThroat === true
     && (typeof opts?.episodeElapsedSec !== 'number'
       || opts.episodeElapsedSec <= CLEARS_THROAT_WINDOW_SEC);
-  if (
-    beat === 'hook_hype'
-    && allowThroat
-    && !CLEARS_THROAT_RE.test(text)
-    && cues.length > 0
-  ) {
-    cues = ['[clears throat]', ...cues].slice(0, 2);
-  }
 
-  if (!cues.length) return text;
-
-  // Split on sentence end; place up to 2 cues at boundaries that need them.
   const parts = text.split(/(?<=[.!?۔؟।])\s+/).filter(Boolean);
-  if (parts.length <= 1) {
-    return capClearsThroat(`${cues[0]} ${text}`.replace(/\s+/g, ' ').trim(), {
-      episodeElapsedSec: opts?.episodeElapsedSec,
-      allowClearsThroat: opts?.allowClearsThroat ?? allowThroat,
-    });
-  }
+  if (!parts.length) return text;
 
+  // Per-sentence intention: place cues on the triggering sentence(s).
+  // Single-sentence batches keep every inferred cue (e.g. thoughtfully + brief pause).
+  let remaining = slotsLeft;
   const out: string[] = [];
-  let placed = 0;
+  let placedAny = false;
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i]!;
-    const partAsks = /[?؟]/.test(part);
-    const shouldPlace =
-      placed < cues.length
-      && (partAsks || i === 0 || (placed === 0 && i === Math.min(1, parts.length - 1)));
-    if (shouldPlace) {
-      out.push(`${cues[placed]} ${part}`);
-      placed += 1;
+    if (remaining <= 0) {
+      out.push(part);
+      continue;
+    }
+    let partCues = inferIntentionCues({
+      text: part,
+      beat,
+      role: opts?.role,
+    }).slice(0, remaining);
+
+    // Hook/close fallback only on the first sentence when nothing else fired yet.
+    if (
+      !partCues.length
+      && !placedAny
+      && i === 0
+      && (beat === 'hook_hype' || beat === 'closing_dua')
+    ) {
+      partCues = preset.microCues
+        .filter(c => isElevenAudioDeliveryTag(c.replace(/^\[|\]$/g, '')))
+        .slice(0, Math.min(1, remaining));
+    }
+
+    if (
+      beat === 'hook_hype'
+      && allowThroat
+      && !CLEARS_THROAT_RE.test(text)
+      && partCues.length > 0
+      && !placedAny
+    ) {
+      partCues = ['[clears throat]', ...partCues].slice(0, remaining);
+    }
+
+    if (partCues.length) {
+      out.push(`${partCues.join(' ')} ${part}`.replace(/\s+/g, ' ').trim());
+      remaining -= partCues.length;
+      placedAny = true;
     } else {
       out.push(part);
     }
   }
+
   return capClearsThroat(capTags(out.join(' ').replace(/\s+/g, ' ').trim(), 2), {
     episodeElapsedSec: opts?.episodeElapsedSec,
     allowClearsThroat: opts?.allowClearsThroat ?? allowThroat,
