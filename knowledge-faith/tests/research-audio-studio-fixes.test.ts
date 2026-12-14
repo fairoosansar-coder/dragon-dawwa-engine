@@ -254,9 +254,15 @@ describe('Research audio studio fixes', () => {
     assert.match(pack, /splitArabicAndVernacular/);
     assert.match(pack, /atomic Arabic then vernacular LBL rows/);
     assert.match(pack, /bayanLblSourceToSegRef/);
+    assert.match(pack, /resolveSpeechStartChunkIndex/);
     assert.match(pack, /Never blank a/);
     assert.match(pack, /just because it \*starts\* with a cue/);
     assert.match(pack, /Keep one slot per turn/);
+    const hadithTts = read('src/server/elevenlabsTts.ts');
+    assert.match(hadithTts, /detectTtsLangKind\(cleaned\) === 'arabic'/);
+    assert.match(hadithTts, /resolveHumanAyahClip/);
+    assert.match(hadithTts, /synthesizeArabicVerseClip/);
+    assert.match(hadithTts, /Seat\/Hadith TTS is forbidden for Arabic/);
     assert.match(board, /not Agent 07 card synthesis/);
     assert.match(board, /stopLeftoverBayanPlayback/);
     assert.match(stage7, /groundRoundtableTurns/);

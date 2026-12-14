@@ -98,7 +98,13 @@ export interface HadithTtsResponse {
   voiceProfile: HadithVoiceProfileId;
   voiceLabel: string;
   modelUsed: string;
-  engine: 'elevenlabs-v4' | 'elevenlabs' | 'gemini-tts' | 'neural-stream';
+  engine:
+    | 'elevenlabs-v4'
+    | 'elevenlabs'
+    | 'gemini-tts'
+    | 'neural-stream'
+    | 'google-ar-xa'
+    | 'human-reciter';
   lang: HadithSpeechLang;
   cached: boolean;
   /** ElevenLabs with-timestamps character alignment (teleprompter line sync). */

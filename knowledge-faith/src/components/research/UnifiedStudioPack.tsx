@@ -36,6 +36,7 @@ import {
   setAudioPlaybackRate,
 } from '../../lib/audio.ts';
 import {
+  resolveSpeechStartChunkIndex,
   sharedLineTts,
   useLineByLineTts,
 } from '../../lib/lineByLineTts.ts';
@@ -1639,9 +1640,8 @@ export function UnifiedStudioPack({
         let text = '';
         let speaker: string | null = bayanNarratorSpeaker(seg.role);
         if (part.kind === 'arabic') {
-          // Strip all bracket tags from Arabic; leave speaker null so LBL does
-          // not route the verse through a seat ElevenLabs voice (master uses
-          // human mushaf / ar-XA; LBL still keeps the clip atomic + tag-free).
+          // Strip bracket tags. Speaker stays null — `/api/tts/hadith` routes
+          // Arabic-majority text to human mushaf / Google ar-XA (never seat EL).
           text = part.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
           speaker = null;
         } else {
@@ -1680,13 +1680,18 @@ export function UnifiedStudioPack({
     claimLblOwnership(bayanSessionId);
     setAudioPlaybackRate(toLblSpeed(bayanSpeed));
     markStudioCardPlayed('bayan', bayanSpeed);
-    const startLbl =
-      segStarts[Math.max(0, Math.min(startSegIndex, segStarts.length - 1))] ?? -1;
+    // Empty segments stay −1; walk to the nearest speakable LBL row (never
+    // treat a Bayan segment index as an expanded LBL source index).
+    const startLbl = resolveSpeechStartChunkIndex(
+      segStarts,
+      startSegIndex,
+      lblLines.length,
+    );
     void lineTts.start({
       sessionId: bayanSessionId,
       lines: lblLines,
       lineSpeakers: lblSpeakers,
-      startIndex: startLbl >= 0 ? startLbl : 0,
+      startIndex: startLbl,
       lang,
       voiceProfile: 'tariq',
       speed: 1,
@@ -1820,10 +1825,12 @@ export function UnifiedStudioPack({
           && lineTts.status !== 'idle'
         ) {
           claimLblOwnership(bayanSessionId, { resume: true });
-          const lblStart = bayanLblSegStartRef.current[seekIdx];
-          void lineTts.jumpToSource(
-            typeof lblStart === 'number' && lblStart >= 0 ? lblStart : seekIdx,
+          const lblStart = resolveSpeechStartChunkIndex(
+            bayanLblSegStartRef.current,
+            seekIdx,
+            Math.max(1, lineTts.lines.length),
           );
+          void lineTts.jumpToSource(lblStart);
           setActiveTurn(seekIdx);
           const seg = bayanSegments[seekIdx];
           if (seg) {
