@@ -126,6 +126,9 @@ export interface ArchiveSessionSummary {
   bayanAudioReady: boolean;
   roundtableScriptReady: boolean;
   roundtableAudioReady: boolean;
+  /** Distinct studio playback states (derived at read time). */
+  bayanPlaybackState: StudioPlaybackState;
+  roundtablePlaybackState: StudioPlaybackState;
   dossierId?: string;
   /** Stage-1 vs Stage-7 wall-clock for Platform Audit (copied from the dossier). */
   pipelineTiming?: SevenAgentPipelineTiming | null;
@@ -318,6 +321,28 @@ export function toArchiveSummary(session: ArchiveSession): ArchiveSessionSummary
   // Legacy chips: "ready" meant script∪audio — preserve that union for old UI.
   const bayanReady = flags.bayanScriptReady || flags.bayanAudioReady;
   const podcastReady = flags.roundtableScriptReady || flags.roundtableAudioReady;
+  const bayanExpected = {
+    language: session.language,
+    scriptDigest: bayanDigest,
+    episodeId: session.bayanPayload?.episodeId ?? null,
+    trackKind: 'bayan' as const,
+  };
+  const rtExpected = {
+    language: session.language,
+    scriptDigest: roundtableDigest,
+    episodeId: session.podcastPayload?.episodeId ?? null,
+    trackKind: 'roundtable' as const,
+  };
+  const bayanPlaybackState = deriveStudioPlaybackState({
+    scriptReady: flags.bayanScriptReady,
+    payload: session.bayanPayload,
+    audioReadiness: validateStudioAudioReadiness(session.bayanPayload, bayanExpected),
+  });
+  const roundtablePlaybackState = deriveStudioPlaybackState({
+    scriptReady: flags.roundtableScriptReady,
+    payload: session.podcastPayload,
+    audioReadiness: validateStudioAudioReadiness(session.podcastPayload, rtExpected),
+  });
   return {
     id: session.id,
     question: session.question,
@@ -331,6 +356,8 @@ export function toArchiveSummary(session: ArchiveSession): ArchiveSessionSummary
     bayanReady,
     podcastReady,
     ...flags,
+    bayanPlaybackState,
+    roundtablePlaybackState,
     dossierId: session.dossier?.id,
     pipelineTiming: session.dossier?.pipelineTiming ?? null,
   };

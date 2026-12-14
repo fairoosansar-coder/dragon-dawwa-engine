@@ -157,8 +157,13 @@ export function matchHumanAyah(input: {
 
 async function fetchMp3AsBase64(url: string, signal?: AbortSignal): Promise<string | null> {
   try {
+    const timeout = AbortSignal.timeout(20_000);
+    const fetchSignal =
+      signal && typeof AbortSignal.any === 'function'
+        ? AbortSignal.any([signal, timeout])
+        : signal ?? timeout;
     const res = await fetch(url, {
-      signal: signal ?? AbortSignal.timeout(20_000),
+      signal: fetchSignal,
       headers: { Accept: 'audio/mpeg,audio/*;q=0.9,*/*;q=0.8' },
     });
     if (!res.ok) return null;
