@@ -105,6 +105,22 @@ function bayanNarratorSpeaker(role?: BayanVoiceRole): string {
   return 'Shaykh Yusuf al-Azhari';
 }
 
+/**
+ * Map a Bayan segment index onto the first expanded LBL *input-line* index.
+ * Values in `segStarts` are pre-batch line indexes for `lineTts.start` /
+ * `jumpToSource` — never compare them to post-batch `lineTts.lines.length`.
+ */
+function bayanLblStartForSegment(
+  segStarts: readonly number[],
+  seekSegIndex: number,
+): number {
+  return resolveSpeechStartChunkIndex(
+    segStarts,
+    seekSegIndex,
+    Number.MAX_SAFE_INTEGER,
+  );
+}
+
 const TTS_FIRST_LINE_TIMEOUT_MS = 12_000;
 
 interface MixTiming {
@@ -1680,13 +1696,9 @@ export function UnifiedStudioPack({
     claimLblOwnership(bayanSessionId);
     setAudioPlaybackRate(toLblSpeed(bayanSpeed));
     markStudioCardPlayed('bayan', bayanSpeed);
-    // Empty segments stay −1; walk to the nearest speakable LBL row (never
-    // treat a Bayan segment index as an expanded LBL source index).
-    const startLbl = resolveSpeechStartChunkIndex(
-      segStarts,
-      startSegIndex,
-      lblLines.length,
-    );
+    // Empty segments stay −1; walk to the nearest speakable expanded input
+    // line. `lineTts.start` then maps that input-line index onto batches.
+    const startLbl = bayanLblStartForSegment(segStarts, startSegIndex);
     void lineTts.start({
       sessionId: bayanSessionId,
       lines: lblLines,
@@ -1825,10 +1837,12 @@ export function UnifiedStudioPack({
           && lineTts.status !== 'idle'
         ) {
           claimLblOwnership(bayanSessionId, { resume: true });
-          const lblStart = resolveSpeechStartChunkIndex(
+          // Pass the expanded *input-line* index; jumpToSource maps it to the
+          // post-batch line via sourceStartLineIndices (do not clamp against
+          // lineTts.lines.length here — that is the batch count).
+          const lblStart = bayanLblStartForSegment(
             bayanLblSegStartRef.current,
             seekIdx,
-            Math.max(1, lineTts.lines.length),
           );
           void lineTts.jumpToSource(lblStart);
           setActiveTurn(seekIdx);

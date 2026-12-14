@@ -254,7 +254,9 @@ describe('Research audio studio fixes', () => {
     assert.match(pack, /splitArabicAndVernacular/);
     assert.match(pack, /atomic Arabic then vernacular LBL rows/);
     assert.match(pack, /bayanLblSourceToSegRef/);
-    assert.match(pack, /resolveSpeechStartChunkIndex/);
+    assert.match(pack, /bayanLblStartForSegment/);
+    assert.match(pack, /Number\.MAX_SAFE_INTEGER/);
+    assert.match(pack, /never compare them to post-batch/);
     assert.match(pack, /Never blank a/);
     assert.match(pack, /just because it \*starts\* with a cue/);
     assert.match(pack, /Keep one slot per turn/);
