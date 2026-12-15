@@ -232,17 +232,22 @@ describe('Research audio studio fixes', () => {
     );
   });
 
-  it('wires human ayah + forbids Arabic→seat fallback in Bayan and Roundtable packages', () => {
+  it('wires Bayan same-narrator Arabic + keeps Roundtable human ayah', () => {
     const bayan = read('src/server/audio/bayanPackage.ts');
     const premix = read('src/server/audio/roundtablePremix.ts');
     const pack = read('src/components/research/UnifiedStudioPack.tsx');
     const parse = read('src/components/roundtable/parsePodcastScript.ts');
     const board = read('src/components/research/SevenAgentResearchBoard.tsx');
     const stage7 = read('src/server/sevenAgentService.ts');
+    const bayanAudio = read('src/shared/research/bayanAudio.ts');
 
-    assert.match(bayan, /resolveHumanAyahClip/);
-    assert.match(bayan, /Seat\/narrator TTS is forbidden for Arabic/);
-    assert.doesNotMatch(bayan, /fall through to narrator voice on the Arabic text/);
+    assert.match(bayan, /BAYAN_ELEVENLABS_NARRATOR_VOICE_ID/);
+    assert.match(bayan, /same_narrator/);
+    assert.match(bayan, /BAYAN_ARABIC_HUMAN_RECITER/);
+    assert.match(bayan, /Refusing human mushaf \/ ar-XA silent substitute/);
+    assert.match(bayan, /synthesizeRegistryElevenLabsVoice/);
+    assert.match(bayanAudio, /BAYAN_MASTER_REVISION/);
+    assert.match(bayanAudio, /v22-same-narrator-ar/);
 
     assert.match(premix, /resolveHumanAyahClip/);
     assert.match(premix, /Seat TTS is forbidden for Arabic/);
@@ -260,11 +265,32 @@ describe('Research audio studio fixes', () => {
     assert.match(pack, /Never blank a/);
     assert.match(pack, /just because it \*starts\* with a cue/);
     assert.match(pack, /Keep one slot per turn/);
+    assert.match(pack, /BAYAN_MASTER_REVISION/);
+    assert.match(pack, /sameNarratorArabic:\s*true/);
+    assert.match(pack, /bayanNarratorSpeaker\('narrator'\)/);
+    assert.match(bayan, /lang:\s*'ar'/);
     const hadithTts = read('src/server/elevenlabsTts.ts');
     assert.match(hadithTts, /detectTtsLangKind\(cleaned\) === 'arabic'/);
+    assert.match(hadithTts, /sameNarratorArabic === true/);
+    assert.match(hadithTts, /arabic-lbl-v4-bayan-same-narrator/);
+    assert.match(hadithTts, /effectiveModel/);
+    assert.match(hadithTts, /elevenlabs-same-narrator/);
+    assert.match(hadithTts, /lang: 'ar'/);
+    assert.match(hadithTts, /Refusing human mushaf \/ ar-XA silent substitute/);
     assert.match(hadithTts, /resolveHumanAyahClip/);
     assert.match(hadithTts, /synthesizeArabicVerseClip/);
-    assert.match(hadithTts, /Seat\/Hadith TTS is forbidden for Arabic/);
+    const lineTts = read('src/lib/lineByLineTts.ts');
+    assert.match(lineTts, /sameNarratorArabic/);
+    assert.match(lineTts, /browser SpeechSynthesis was not used/);
+    assert.match(lineTts, /failSameNarratorArabic/);
+    assert.match(lineTts, /detectTtsLangKind\(lineText\) === 'arabic'/);
+    assert.match(lineTts, /status: 'failed'/);
+    assert.match(pack, /bayanLblOwnsTransport/);
+    assert.match(pack, /Keep audioOwnerRef \/ ownedLblSessionRef/);
+    assert.match(pack, /sharedLineTts\.getSnapshot\(\)\.status === 'failed'/);
+    assert.match(pack, /audioOwnerRef\.current === 'mix'\) return/);
+    assert.match(pack, /live\.status !== 'failed'/);
+    assert.match(read('server.ts'), /sameNarratorArabic/);
     assert.match(board, /not Agent 07 card synthesis/);
     assert.match(board, /stopLeftoverBayanPlayback/);
     assert.match(stage7, /groundRoundtableTurns/);

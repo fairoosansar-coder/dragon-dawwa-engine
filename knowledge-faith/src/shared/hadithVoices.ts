@@ -104,7 +104,9 @@ export interface HadithTtsResponse {
     | 'gemini-tts'
     | 'neural-stream'
     | 'google-ar-xa'
-    | 'human-reciter';
+    | 'human-reciter'
+    /** Bayan LBL Arabic handoff via explicit registry voiceId (same narrator). */
+    | 'elevenlabs-same-narrator';
   lang: HadithSpeechLang;
   cached: boolean;
   /** ElevenLabs with-timestamps character alignment (teleprompter line sync). */

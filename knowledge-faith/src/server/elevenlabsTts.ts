@@ -593,6 +593,12 @@ export async function synthesizeHadithVoice(input: {
   voiceName?: string;
   /** Canonical ElevenLabs voice_id (7-agent registry / Card B studio cast). */
   voiceId?: string;
+  /**
+   * Card A Bayan LBL only: allow Arabic→same-narrator ElevenLabs with voiceId.
+   * Roundtable / Hadith bar must omit this so Arabic stays human mushaf / ar-XA
+   * even when a registry voiceId is present.
+   */
+  sameNarratorArabic?: boolean;
   /** Cancel in-flight ElevenLabs / fallback attempts (Download mix abort). */
   signal?: AbortSignal;
   /** Prefer ElevenLabs with-timestamps for teleprompter line sync inside TTS batches. */
@@ -618,9 +624,72 @@ export async function synthesizeHadithVoice(input: {
   const speed = normalizeSpeed(input.speed);
   const wantTimestamps = input.withTimestamps === true;
 
-  // Arabic-majority LBL / batches: rights-cleared mushaf or Google ar-XA only.
-  // Never ElevenLabs seat / Hadith voice-bar for Qur’an or Arabic matn.
+  // Arabic-majority LBL / batches:
+  // - Card A Bayan only (`sameNarratorArabic` + voiceId) → same-identity ElevenLabs
+  //   with language_code ar (cadence/pauses only). Never silent voice substitute.
+  // - Roundtable / Hadith (voiceId alone is NOT enough) → human mushaf or ar-XA.
   if (detectTtsLangKind(cleaned) === 'arabic') {
+    const sameNarratorVoiceId = typeof input.voiceId === 'string' ? input.voiceId.trim() : '';
+    const bayanSameNarrator = input.sameNarratorArabic === true && Boolean(sameNarratorVoiceId);
+    if (bayanSameNarrator) {
+      const effectiveModel = modelId || ELEVENLABS_STUDIO_MODEL_ID;
+      // Include model so eleven_v4 vs multilingual_v2 requests never share a cache entry.
+      const arabicCacheId =
+        `arabic-lbl-v4-bayan-same-narrator:${sameNarratorVoiceId}:${effectiveModel}:${cleaned}`;
+      const arabicHash = computeCacheHash(arabicCacheId, 'ar', speed, cleaned, wantTimestamps);
+      const arabicMem = memoryTtsCache.get(arabicHash);
+      if (arabicMem) return { ...arabicMem, cached: true };
+      const arabicDisk = readDiskCache(arabicHash);
+      if (arabicDisk) {
+        memoryTtsCache.set(arabicHash, arabicDisk);
+        return arabicDisk;
+      }
+
+      const beat = inferRoundtableBeat({
+        speaker: input.speaker,
+        text: cleaned,
+        isArabic: true,
+      });
+      const directed = directProsodyBatch({
+        text: cleaned,
+        beat: beat === 'quran_tarteel' ? beat : 'quran_tarteel',
+        lang: 'ar',
+        langKind: 'arabic',
+        role: 'narrator',
+      });
+      const speakText = String(directed.text || cleaned).trim() || cleaned;
+      const el = await synthesizeRegistryElevenLabsVoice({
+        text: speakText,
+        // Always ar for Arabic text — never vernacular episode language_code.
+        lang: 'ar',
+        voiceId: sameNarratorVoiceId,
+        modelId: effectiveModel,
+        speed,
+        signal: input.signal,
+        voiceSettings: directed.preset.voiceSettings,
+      });
+      if (!el?.audioBase64) {
+        throw new Error(
+          `Arabic same-narrator speech unavailable for voice ${sameNarratorVoiceId}. ` +
+            'Refusing human mushaf / ar-XA silent substitute on the Bayan LBL handoff path.',
+        );
+      }
+      const entry: HadithTtsResponse = {
+        audioBase64: el.audioBase64,
+        mimeType: el.mimeType || 'audio/mpeg',
+        voiceProfile: profile.id,
+        voiceLabel: `Same narrator · ${sameNarratorVoiceId}`,
+        modelUsed: el.modelUsed || effectiveModel,
+        engine: 'elevenlabs-same-narrator',
+        lang: 'ar',
+        cached: false,
+        alignment: null,
+      };
+      memoryTtsCache.set(arabicHash, entry);
+      writeDiskCache(arabicHash, entry);
+      return entry;
+    }
+
     const arabicCacheId = `arabic-lbl:${cleaned}`;
     const arabicHash = computeCacheHash(arabicCacheId, lang, speed, cleaned, false);
     const arabicMem = memoryTtsCache.get(arabicHash);
@@ -675,7 +744,7 @@ export async function synthesizeHadithVoice(input: {
     }
 
     throw new Error(
-      'Arabic speech unavailable: no rights-cleared ayah match and ar-XA failed. Seat/Hadith TTS is forbidden for Arabic.',
+      'Arabic speech unavailable: no rights-cleared ayah match and ar-XA failed. Seat/Hadith TTS is forbidden for Arabic without an explicit same-narrator voiceId.',
     );
   }
 

@@ -77,6 +77,14 @@ function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudio
   if (!script && !scriptDigest && !hasArtifact) {
     return null;
   }
+  const masterRevision =
+    typeof body.masterRevision === 'string' ? body.masterRevision.trim() : undefined;
+  const language =
+    typeof body.language === 'string' ? body.language : undefined;
+  const episodeId =
+    typeof body.episodeId === 'string' ? body.episodeId : undefined;
+  const trackKind =
+    typeof body.trackKind === 'string' ? body.trackKind : kind === 'bayan' ? 'bayan' : 'roundtable';
   return {
     script,
     scriptDigest,
@@ -90,6 +98,10 @@ function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudio
     cueMarkers,
     ready,
     updatedAt: typeof body.updatedAt === 'string' ? body.updatedAt : new Date().toISOString(),
+    masterRevision: masterRevision || null,
+    language: language || null,
+    episodeId: episodeId || null,
+    trackKind,
   };
 }
 
