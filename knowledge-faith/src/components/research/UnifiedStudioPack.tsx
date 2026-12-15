@@ -1360,8 +1360,13 @@ export function UnifiedStudioPack({
 
   // Same-narrator Arabic EL failure — show retry message; never a silent browser voice.
   // Keep audioOwnerRef / ownedLblSessionRef so warm master takeover can still run.
+  // No-op if master already owns transport or LBL was stopped for handoff after this
+  // failed render committed (stale effect must not clobber playing/detail/ownership).
   useEffect(() => {
     if (lineTts.sessionId !== bayanSessionId || lineTts.status !== 'failed') return;
+    if (audioOwnerRef.current === 'mix') return;
+    const live = sharedLineTts.getSnapshot();
+    if (live.sessionId !== bayanSessionId || live.status !== 'failed') return;
     setBusyCard(null);
     setPlaying(false);
     setDetail(
@@ -1372,13 +1377,12 @@ export function UnifiedStudioPack({
           ? 'අරාබි එකම කටහඬ ලබාගත නොහැකි විය. Play නැවත උත්සාහ කරන්න.'
           : 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.'),
     );
-    // Re-assert LBL ownership for master handoff (do not clear refs).
+    // Re-assert LBL ownership for master handoff only while master has not claimed.
+    if (audioOwnerRef.current === 'mix') return;
     if (ownedLblSessionRef.current !== bayanSessionId) {
       ownedLblSessionRef.current = bayanSessionId;
     }
-    if (audioOwnerRef.current !== 'mix') {
-      audioOwnerRef.current = 'lbl';
-    }
+    audioOwnerRef.current = 'lbl';
   }, [lineTts.sessionId, lineTts.status, lineTts.error, bayanSessionId, lang]);
 
   // Drop in-memory masters when the script digest changes (IndexedDB is already keyed).

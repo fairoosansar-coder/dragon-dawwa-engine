@@ -288,6 +288,8 @@ describe('Research audio studio fixes', () => {
     assert.match(pack, /bayanLblOwnsTransport/);
     assert.match(pack, /Keep audioOwnerRef \/ ownedLblSessionRef/);
     assert.match(pack, /sharedLineTts\.getSnapshot\(\)\.status === 'failed'/);
+    assert.match(pack, /audioOwnerRef\.current === 'mix'\) return/);
+    assert.match(pack, /live\.status !== 'failed'/);
     assert.match(read('server.ts'), /sameNarratorArabic/);
     assert.match(board, /not Agent 07 card synthesis/);
     assert.match(board, /stopLeftoverBayanPlayback/);
