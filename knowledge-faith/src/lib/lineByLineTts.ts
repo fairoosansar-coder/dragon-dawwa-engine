@@ -549,8 +549,9 @@ export class LineByLineTtsController {
       .catch((err: unknown) => {
         if (token !== this.runToken) return null;
         // Only Arabic lines hard-fail the session (lookahead vernacular misses stay soft).
+        // Do not pass lookahead index as currentIndex — keep the playing line highlight.
         if (sameNarratorArabic && detectTtsLangKind(lineText) === 'arabic') {
-          this.failSameNarratorArabic(err, index);
+          this.failSameNarratorArabic(err);
         }
         if (this.prefetchPromises.get(index) === promise) {
           this.prefetchPromises.delete(index);
