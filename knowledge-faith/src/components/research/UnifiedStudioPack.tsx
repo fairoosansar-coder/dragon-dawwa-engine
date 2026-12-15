@@ -6,7 +6,7 @@
  * RoundtableStage pack embed (precision 8-orb radial + mandala + silk ribbon).
  *
  * Live Play and Download MP3 share the same mastered pipeline
- * (`bayan-mix` / `studio-mix`: Arabic ar-XA, masjid aecho, halal beds, −16 LUFS).
+ * (`bayan-mix` / `studio-mix`: Arabic same-narrator EL, masjid aecho, halal beds, −16 LUFS).
  * Warm master is preferred for audible Play; LBL ElevenLabs is the fallback
  * while the mix is building. One audio owner — path buttons play, never
  * toggle-off an already-playing session when intent=play.
@@ -50,6 +50,8 @@ import {
 import type { HadithPlaybackSpeed } from '../../shared/hadithVoices.ts';
 import { splitArabicAndVernacular } from '../../shared/research/arabicSpeechKind.ts';
 import {
+  BAYAN_MASTER_REVISION,
+  ROUNDTABLE_MASTER_REVISION,
   bayanAmbientPillLabel,
   bayanMovementHeading,
   bayanSpeakerBadge,
@@ -834,6 +836,9 @@ export function UnifiedStudioPack({
         cueMarkers: warm.cueMarkers,
         ready: true,
         updatedAt: new Date().toISOString(),
+        masterRevision:
+          card === 'bayan' ? BAYAN_MASTER_REVISION : ROUNDTABLE_MASTER_REVISION,
+        trackKind: card === 'bayan' ? 'bayan' : 'roundtable',
       },
     });
   };
@@ -859,9 +864,15 @@ export function UnifiedStudioPack({
           || initialBayanPayload.mp3Key,
         );
         // Matching board already gated leftover sessions. Audio-only archive rows
-        // (URL/key, no digest/script) are valid Saved Archive / Platform Audit masters.
+        // (URL/key, no digest/script) are valid Saved Archive / Platform Audit masters
+        // only when stamped with the current Bayan master revision — otherwise stale
+        // human-mushaf / ar-XA masters would keep playing after the same-narrator flip.
         const audioOnlyLegacy = !incomingDigest && !payloadScript && hasPlayableAudio;
-        const allowBayanHydrate = digestMatches || scriptMatches || audioOnlyLegacy;
+        const incomingRevision = String(initialBayanPayload.masterRevision || '').trim();
+        const revisionMatches = incomingRevision === BAYAN_MASTER_REVISION;
+        // Legacy archive rows without masterRevision are stale for this route flip.
+        const allowBayanHydrate =
+          revisionMatches && (digestMatches || scriptMatches || audioOnlyLegacy);
         if (allowBayanHydrate) {
           const resolved = await resolveArchiveAudio(initialBayanPayload);
           if (!cancelled && resolved?.audioBase64) {
@@ -1112,7 +1123,13 @@ export function UnifiedStudioPack({
     }
     if (cached) bayanMixRef.current = null;
     const disk = await loadEpisodeMaster(
-      episodeMasterKey('bayan', lang, dossier.id || 'episode', 'v21', bayanScriptDigest),
+      episodeMasterKey(
+        'bayan',
+        lang,
+        dossier.id || 'episode',
+        BAYAN_MASTER_REVISION,
+        bayanScriptDigest,
+      ),
       bayanScriptDigest,
     );
     if (disk?.audioBase64 && !signal?.aborted) {
@@ -1236,7 +1253,7 @@ export function UnifiedStudioPack({
         'roundtable',
         lang,
         dossier.id || 'episode',
-        'v21',
+        ROUNDTABLE_MASTER_REVISION,
         roundtableScriptDigest,
       ),
       roundtableScriptDigest,
@@ -1622,8 +1639,9 @@ export function UnifiedStudioPack({
     },
   ) => {
     const digest = card === 'bayan' ? bayanScriptDigest : roundtableScriptDigest;
+    const revision = card === 'bayan' ? BAYAN_MASTER_REVISION : ROUNDTABLE_MASTER_REVISION;
     void saveEpisodeMaster(
-      episodeMasterKey(card, lang, dossier.id || 'episode', 'v21', digest),
+      episodeMasterKey(card, lang, dossier.id || 'episode', revision, digest),
       {
         audioBase64: payload.audioBase64,
         mimeType: payload.mimeType,
@@ -1654,12 +1672,11 @@ export function UnifiedStudioPack({
       const expanded = parts.length ? parts : [{ kind: 'vernacular' as const, text: raw }];
       for (const part of expanded) {
         let text = '';
+        // Arabic keeps the Bayan narrator speaker so `/api/tts/hadith` receives
+        // registry voiceId 0Xr3l2l… (same identity as vernacular; cadence only).
         let speaker: string | null = bayanNarratorSpeaker(seg.role);
         if (part.kind === 'arabic') {
-          // Strip bracket tags. Speaker stays null — `/api/tts/hadith` routes
-          // Arabic-majority text to human mushaf / Google ar-XA (never seat EL).
           text = part.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
-          speaker = null;
         } else {
           text = prepBayanElevenV3Speech(part.text, seg.role).trim();
         }

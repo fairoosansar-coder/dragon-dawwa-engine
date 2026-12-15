@@ -73,6 +73,11 @@ export interface ArchiveStudioPayload {
   episodeId?: string | null;
   /** Which studio track this payload masters. */
   trackKind?: StudioTrackKind | string | null;
+  /**
+   * Warm-master route stamp (e.g. BAYAN_MASTER_REVISION). Missing / mismatched
+   * values force remaster after TTS routing flips (same-narrator Arabic).
+   */
+  masterRevision?: string | null;
 }
 
 /** Full hydrated research session for Saved Archive + Platform Audit. */

@@ -522,7 +522,7 @@ export async function synthesizeBayanVoice(input: {
   const googleVoiceKey = `${profile.primary}:${profile.fallback || ''}:${profile.pitch}`;
   // Fingerprint by actual provider slot — never store Google under an ElevenLabs key.
   const elHash = cacheHash([
-    'bayan-v11-pause-tags-female-heading',
+    'bayan-v12-same-narrator-arabic',
     role,
     lang,
     String(speakRate),
@@ -531,7 +531,7 @@ export async function synthesizeBayanVoice(input: {
     forEleven,
   ]);
   const googleHash = cacheHash([
-    'bayan-v11-pause-tags-female-heading',
+    'bayan-v12-same-narrator-arabic',
     role,
     lang,
     String(speakRate),

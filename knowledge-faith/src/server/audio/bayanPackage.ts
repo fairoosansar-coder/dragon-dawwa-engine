@@ -1,6 +1,7 @@
 /**
  * Orchestrate Agent 07 Meditative Bayan: single-narrator script → parallel TTS → master mix.
- * Zero-stall continuous MP3: normalize → Arabic ar-XA clips → vernacular → ffmpeg (−16 LUFS).
+ * Zero-stall continuous MP3: normalize → Arabic same-narrator EL clips → vernacular → ffmpeg (−16 LUFS).
+ * Human mushaf remains opt-in comparison only (`BAYAN_ARABIC_HUMAN_RECITER=1`).
  */
 
 import {
@@ -8,15 +9,20 @@ import {
   parseBayanDualVoiceScript,
   type BayanScriptSegment,
 } from '../../shared/research/bayanAudio.ts';
+import { ELEVENLABS_STUDIO_MODEL_ID } from '../../shared/hadithVoices.ts';
 import type { IslamicBayanDiscourse } from '../../shared/sevenAgentTypes.ts';
 import type { Lang } from '../../shared/sources.ts';
 import { chunkSpeechForTts } from '../research/comparative/routes.ts';
+import {
+  synthesizeRegistryElevenLabsVoice,
+} from '../elevenlabsTts.ts';
 import { synthesizeArabicVerseClip } from './arabicVerseTts.ts';
 import {
   mixMeditativeBayanEpisode,
   type BayanMixReport,
 } from './bayanMeditativeMix.ts';
 import {
+  BAYAN_ELEVENLABS_NARRATOR_VOICE_ID,
   bayanOfflineTtsAllowed,
   bayanTtsRouteSummary,
   synthesizeBayanVoice,
@@ -36,6 +42,12 @@ import {
   normalizeTextForTts,
   splitArabicAndVernacular,
 } from './ttsNormalizer.ts';
+
+/** Explicit comparison path — never the default live Bayan Arabic route. */
+function bayanArabicHumanReciterAllowed(): boolean {
+  const flag = String(process.env.BAYAN_ARABIC_HUMAN_RECITER || '').trim().toLowerCase();
+  return flag === '1' || flag === 'true' || flag === 'yes';
+}
 
 export interface BayanPackageResult {
   ok: boolean;
@@ -218,22 +230,21 @@ export async function buildMeditativeBayanPackage(input: {
     const directedJobs: Array<{ job: BayanClipJob; speakText: string }> = [];
     for (const job of jobs) {
       if (job.kind === 'arabic') {
+        // Same-narrator EL keeps quran_tarteel cadence; tags OK for eleven_v4.
+        // Human/ar-XA comparison strips tags later at synth time.
         const directed = directProsodyBatch({
           text: job.text,
           beat: 'quran_tarteel',
           lang: 'ar',
           langKind: 'arabic',
           role: 'narrator',
-          googlePath: true,
+          googlePath: false,
           episodeElapsedSec,
           allowClearsThroat: false,
         });
-        const arabicText = String(directed.text || job.text)
-          .replace(/\[[^\]]*\]/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-        directedJobs.push({ job, speakText: arabicText || job.text });
-        episodeElapsedSec += Math.max(1.2, (arabicText || job.text).length / 14)
+        const speakText = String(directed.text || job.text).trim() || job.text;
+        directedJobs.push({ job, speakText });
+        episodeElapsedSec += Math.max(1.2, speakText.replace(/\[[^\]]*\]/g, '').length / 14)
           + (directed.preset.preSilenceMs + directed.preset.postSilenceMs) / 1000;
         continue;
       }
@@ -273,46 +284,77 @@ export async function buildMeditativeBayanPackage(input: {
         }
         const { job, speakText } = directedJob;
         if (job.kind === 'arabic') {
-          // Strip any leftover Latin delivery tags — never TTS-tag recorded verses.
-          const arabicText = speakText.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
-          // Prefer rights-cleared human mushaf when exact ayah matches; never for hadith/du‘ā.
-          const human = await resolveHumanAyahClip({
-            arabicText,
-            surroundingText: `${job.displayText} ${job.text}`,
-            hints: ayahHints,
+          const strippedArabic = speakText.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()
+            || job.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+          // Opt-in human mushaf comparison only — not the live default.
+          if (bayanArabicHumanReciterAllowed()) {
+            const human = await resolveHumanAyahClip({
+              arabicText: strippedArabic,
+              surroundingText: `${job.displayText} ${job.text}`,
+              hints: ayahHints,
+              signal: poolSignal,
+            });
+            if (human) {
+              console.info(
+                `[bayan-arabic] human_reciter_comparison ${human.match.surah}:${human.match.ayah} ${human.match.reciterId}`,
+              );
+              return {
+                job,
+                provider: human.provider,
+                modelId: human.modelId,
+                voiceId: human.voiceId,
+                audioBase64: human.audioBase64,
+                mimeType: human.mimeType,
+              };
+            }
+            const arXa = await synthesizeArabicVerseClip({
+              text: strippedArabic,
+              signal: poolSignal,
+            });
+            if (arXa) {
+              console.info('[bayan-arabic] human_reciter_comparison_miss → labeled ar-XA');
+              return {
+                job,
+                provider: arXa.provider,
+                modelId: arXa.modelId,
+                voiceId: arXa.voiceId,
+                audioBase64: arXa.audioBase64,
+                mimeType: arXa.mimeType,
+              };
+            }
+          }
+          // Default live path: same Agent 07 / Shaykh Yusuf narrator voice as
+          // vernacular Bayan (language + quran_tarteel cadence/pauses only).
+          const el = await synthesizeRegistryElevenLabsVoice({
+            text: speakText,
+            lang,
+            voiceId: BAYAN_ELEVENLABS_NARRATOR_VOICE_ID,
+            modelId: ELEVENLABS_STUDIO_MODEL_ID,
+            speed: Math.min(1.05, Math.max(0.75, job.speakRate || 0.86)),
             signal: poolSignal,
+            voiceSettings: {
+              speed: 0.86,
+              stability: 0.65,
+              style: 0.25,
+            },
           });
-          if (human) {
+          if (el?.audioBase64) {
             console.info(
-              `[bayan-arabic] human_reciter ${human.match.surah}:${human.match.ayah} ${human.match.reciterId}`,
+              `[bayan-arabic] same_narrator ${BAYAN_ELEVENLABS_NARRATOR_VOICE_ID} model=${el.modelUsed || ELEVENLABS_STUDIO_MODEL_ID}`,
             );
             return {
               job,
-              provider: human.provider,
-              modelId: human.modelId,
-              voiceId: human.voiceId,
-              audioBase64: human.audioBase64,
-              mimeType: human.mimeType,
+              provider: 'elevenlabs',
+              modelId: el.modelUsed || ELEVENLABS_STUDIO_MODEL_ID,
+              voiceId: el.voiceId || BAYAN_ELEVENLABS_NARRATOR_VOICE_ID,
+              audioBase64: el.audioBase64,
+              mimeType: el.mimeType || 'audio/mpeg',
             };
           }
-          const arabic = await synthesizeArabicVerseClip({
-            text: arabicText,
-            signal: poolSignal,
-          });
-          if (arabic) {
-            return {
-              job,
-              provider: arabic.provider,
-              modelId: arabic.modelId,
-              voiceId: arabic.voiceId,
-              audioBase64: arabic.audioBase64,
-              mimeType: arabic.mimeType,
-            };
-          }
-          // Never Arabic→narrator/seat fallback. Offline CI may use a labeled fixture.
+          // Offline CI fixture only — never silent human/ar-XA substitute on live path.
           if (bayanOfflineTtsAllowed()) {
             const offline = await synthesizeBayanVoice({
-              text: arabicText,
+              text: strippedArabic,
               role: job.role,
               lang,
               speakRate: job.speakRate,
@@ -329,7 +371,7 @@ export async function buildMeditativeBayanPackage(input: {
             };
           }
           throw new Error(
-            'Arabic Bayan clip unavailable: no rights-cleared ayah match and ar-XA failed. Seat/narrator TTS is forbidden for Arabic.',
+            'Arabic Bayan same-narrator clip unavailable (ElevenLabs failed). Refusing human mushaf / ar-XA silent substitute.',
           );
         }
         const voice = await synthesizeBayanVoice({
