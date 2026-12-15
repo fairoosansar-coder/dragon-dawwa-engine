@@ -241,6 +241,11 @@ export interface LineByLineSessionState {
   lang: HadithSpeechLang;
   voiceProfile: HadithVoiceProfileId;
   speed: HadithPlaybackSpeed;
+  /**
+   * Card A Bayan only — Arabic lines may use same-narrator ElevenLabs.
+   * Roundtable must leave this false so Arabic stays human/ar-XA.
+   */
+  sameNarratorArabic: boolean;
   prefetchedIndices: number[];
   requestedIndices: number[];
 }
@@ -252,6 +257,7 @@ export interface LineByLineDeps {
     voiceProfile: HadithVoiceProfileId,
     speed: HadithPlaybackSpeed,
     speaker?: string | null,
+    opts?: { sameNarratorArabic?: boolean },
   ) => Promise<string | null>;
   playAudioLine: (
     audioId: string,
@@ -275,14 +281,16 @@ async function defaultFetchLineAudio(
   voiceProfile: HadithVoiceProfileId,
   speed: HadithPlaybackSpeed,
   speaker?: string | null,
+  opts?: { sameNarratorArabic?: boolean },
 ): Promise<string | null> {
   // Batches are ≤ TTS_BATCH_SOFT_MAX_CHARS; never silently truncate under the server 3000 cap.
   const clean = lineText.trim().slice(0, TTS_FETCH_CHAR_LIMIT);
   if (!clean) return null;
   const speakerKey = speaker?.trim() || '';
+  const sameNarratorArabic = opts?.sameNarratorArabic === true;
   const key = speakerKey
-    ? `speaker:${speakerKey}|${lang}|${speed}|ts|${clean}`
-    : `${voiceProfile}|${lang}|${speed}|ts|${clean}`;
+    ? `speaker:${speakerKey}|${lang}|${speed}|ts|sn=${sameNarratorArabic ? 1 : 0}|${clean}`
+    : `${voiceProfile}|${lang}|${speed}|ts|sn=${sameNarratorArabic ? 1 : 0}|${clean}`;
   const cached = audioUrlMemoryCache.get(key);
   if (cached) return cached;
 
@@ -308,6 +316,8 @@ async function defaultFetchLineAudio(
         // Card A/B / 7-agent Listen: registry eleven_v4 (same cast as studio-mix).
         // Comparative desks still resolve via server comparative cast → multilingual_v2 fallback chain.
         modelId: ELEVENLABS_STUDIO_MODEL_ID,
+        // Bayan Card A only — never set for Roundtable (keeps Arabic human/ar-XA).
+        ...(sameNarratorArabic ? { sameNarratorArabic: true } : {}),
         ...(speakerKey
           ? {
               speaker: speakerKey,
@@ -387,6 +397,7 @@ export class LineByLineTtsController {
     lang: 'en',
     voiceProfile: 'tariq',
     speed: 1,
+    sameNarratorArabic: false,
     prefetchedIndices: [],
     requestedIndices: [],
   };
@@ -455,7 +466,7 @@ export class LineByLineTtsController {
     if (existing) return existing;
 
     const lineText = this.state.lines[index];
-    const { lang, voiceProfile, speed, lineSpeakers } = this.state;
+    const { lang, voiceProfile, speed, lineSpeakers, sameNarratorArabic } = this.state;
     const speaker = lineSpeakers[index] ?? null;
 
     if (!this.state.requestedIndices.includes(index)) {
@@ -465,7 +476,9 @@ export class LineByLineTtsController {
     }
 
     const promise = this.deps
-      .fetchLineAudio(lineText, lang, voiceProfile, speed, speaker)
+      .fetchLineAudio(lineText, lang, voiceProfile, speed, speaker, {
+        sameNarratorArabic,
+      })
       .then(url => {
         if (token !== this.runToken) {
           // Stale after seek/stop — drop the poisoned map entry so the next
@@ -492,6 +505,8 @@ export class LineByLineTtsController {
 
   async startSession(input: {
     sessionId: string;
+    /** Card A Bayan LBL — enables Arabic same-narrator EL. Omit for Roundtable. */
+    sameNarratorArabic?: boolean;
     text?: string;
     lines?: string[];
     /** Per-line speaker for distinct Gemini voices (roundtable / agent Listen). */
@@ -571,6 +586,7 @@ export class LineByLineTtsController {
       lang: input.lang,
       voiceProfile: input.voiceProfile ?? 'tariq',
       speed: input.speed ?? 1,
+      sameNarratorArabic: input.sameNarratorArabic === true,
       prefetchedIndices: [],
       requestedIndices: [],
     });
@@ -598,6 +614,7 @@ export class LineByLineTtsController {
         batchMembers: [],
         batchMemberSourceIndices: [],
         batchEndFractions: [],
+        sameNarratorArabic: false,
         prefetchedIndices: [],
         requestedIndices: [],
       });
@@ -668,6 +685,7 @@ export class LineByLineTtsController {
         batchMembers: [],
         batchMemberSourceIndices: [],
         batchEndFractions: [],
+        sameNarratorArabic: false,
         prefetchedIndices: [],
         requestedIndices: [],
       });
@@ -823,6 +841,7 @@ export class LineByLineTtsController {
       batchEndFractions: [],
       currentIndex: -1,
       status: 'idle',
+      sameNarratorArabic: false,
       prefetchedIndices: [],
       requestedIndices: [],
     });

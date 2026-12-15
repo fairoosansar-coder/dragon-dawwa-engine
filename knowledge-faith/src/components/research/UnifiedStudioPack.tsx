@@ -1672,11 +1672,12 @@ export function UnifiedStudioPack({
       const expanded = parts.length ? parts : [{ kind: 'vernacular' as const, text: raw }];
       for (const part of expanded) {
         let text = '';
-        // Arabic keeps the Bayan narrator speaker so `/api/tts/hadith` receives
-        // registry voiceId 0Xr3l2l… (same identity as vernacular; cadence only).
+        // Arabic always uses Agent 07 narrator (not presenter Layla) so LBL matches
+        // Download `BAYAN_ELEVENLABS_NARRATOR_VOICE_ID` for verse handoff.
         let speaker: string | null = bayanNarratorSpeaker(seg.role);
         if (part.kind === 'arabic') {
           text = part.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+          speaker = bayanNarratorSpeaker('narrator');
         } else {
           text = prepBayanElevenV3Speech(part.text, seg.role).trim();
         }
@@ -1724,6 +1725,8 @@ export function UnifiedStudioPack({
       lang,
       voiceProfile: 'tariq',
       speed: 1,
+      // Explicit Bayan context — Arabic same-narrator EL (Roundtable must omit).
+      sameNarratorArabic: true,
       onComplete: () => completeStudioCardFully('bayan'),
     });
   };

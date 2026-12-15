@@ -327,7 +327,8 @@ export async function buildMeditativeBayanPackage(input: {
           // vernacular Bayan (language + quran_tarteel cadence/pauses only).
           const el = await synthesizeRegistryElevenLabsVoice({
             text: speakText,
-            lang,
+            // Arabic text must use language_code ar — never vernacular episode lang.
+            lang: 'ar',
             voiceId: BAYAN_ELEVENLABS_NARRATOR_VOICE_ID,
             modelId: ELEVENLABS_STUDIO_MODEL_ID,
             speed: Math.min(1.05, Math.max(0.75, job.speakRate || 0.86)),

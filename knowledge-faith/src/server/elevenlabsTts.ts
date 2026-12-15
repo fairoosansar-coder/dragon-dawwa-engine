@@ -593,6 +593,12 @@ export async function synthesizeHadithVoice(input: {
   voiceName?: string;
   /** Canonical ElevenLabs voice_id (7-agent registry / Card B studio cast). */
   voiceId?: string;
+  /**
+   * Card A Bayan LBL only: allow Arabic→same-narrator ElevenLabs with voiceId.
+   * Roundtable / Hadith bar must omit this so Arabic stays human mushaf / ar-XA
+   * even when a registry voiceId is present.
+   */
+  sameNarratorArabic?: boolean;
   /** Cancel in-flight ElevenLabs / fallback attempts (Download mix abort). */
   signal?: AbortSignal;
   /** Prefer ElevenLabs with-timestamps for teleprompter line sync inside TTS batches. */
@@ -619,14 +625,15 @@ export async function synthesizeHadithVoice(input: {
   const wantTimestamps = input.withTimestamps === true;
 
   // Arabic-majority LBL / batches:
-  // - Explicit registry voiceId (Card A Bayan narrator handoff) → same-identity
-  //   ElevenLabs (language/cadence/pauses only). Never silent voice substitute.
-  // - No voiceId (Hadith bar / Roundtable without seat) → human mushaf or ar-XA.
+  // - Card A Bayan only (`sameNarratorArabic` + voiceId) → same-identity ElevenLabs
+  //   with language_code ar (cadence/pauses only). Never silent voice substitute.
+  // - Roundtable / Hadith (voiceId alone is NOT enough) → human mushaf or ar-XA.
   if (detectTtsLangKind(cleaned) === 'arabic') {
     const sameNarratorVoiceId = typeof input.voiceId === 'string' ? input.voiceId.trim() : '';
-    if (sameNarratorVoiceId) {
-      const arabicCacheId = `arabic-lbl-v2-same-narrator:${sameNarratorVoiceId}:${cleaned}`;
-      const arabicHash = computeCacheHash(arabicCacheId, lang, speed, cleaned, wantTimestamps);
+    const bayanSameNarrator = input.sameNarratorArabic === true && Boolean(sameNarratorVoiceId);
+    if (bayanSameNarrator) {
+      const arabicCacheId = `arabic-lbl-v3-bayan-same-narrator:${sameNarratorVoiceId}:${cleaned}`;
+      const arabicHash = computeCacheHash(arabicCacheId, 'ar', speed, cleaned, wantTimestamps);
       const arabicMem = memoryTtsCache.get(arabicHash);
       if (arabicMem) return { ...arabicMem, cached: true };
       const arabicDisk = readDiskCache(arabicHash);
@@ -650,7 +657,8 @@ export async function synthesizeHadithVoice(input: {
       const speakText = String(directed.text || cleaned).trim() || cleaned;
       const el = await synthesizeRegistryElevenLabsVoice({
         text: speakText,
-        lang,
+        // Always ar for Arabic text — never vernacular episode language_code.
+        lang: 'ar',
         voiceId: sameNarratorVoiceId,
         modelId: modelId || ELEVENLABS_STUDIO_MODEL_ID,
         speed,
@@ -670,7 +678,7 @@ export async function synthesizeHadithVoice(input: {
         voiceLabel: `Same narrator · ${sameNarratorVoiceId}`,
         modelUsed: el.modelUsed || ELEVENLABS_STUDIO_MODEL_ID,
         engine: 'elevenlabs-same-narrator',
-        lang,
+        lang: 'ar',
         cached: false,
         alignment: null,
       };
