@@ -445,12 +445,25 @@ export function UnifiedStudioPack({
     lineTts.sessionId === bayanSessionId
     && lineTts.status !== 'idle'
     && lineTts.status !== 'failed';
+  /** Includes `failed` so a finishing master can still take over after LBL error. */
+  const bayanLblOwnsTransport =
+    lineTts.sessionId === bayanSessionId
+    && (lineTts.status === 'playing'
+      || lineTts.status === 'loading'
+      || lineTts.status === 'paused'
+      || lineTts.status === 'failed');
   const bayanLblPlaying = lineTts.isPlayingSession(bayanSessionId);
   const bayanLblLoading = lineTts.isLoadingSession(bayanSessionId);
   const rtLblActive =
     lineTts.sessionId === roundtableLblSessionId
     && lineTts.status !== 'idle'
     && lineTts.status !== 'failed';
+  const rtLblOwnsTransport =
+    lineTts.sessionId === roundtableLblSessionId
+    && (lineTts.status === 'playing'
+      || lineTts.status === 'loading'
+      || lineTts.status === 'paused'
+      || lineTts.status === 'failed');
   const rtLblPlaying = lineTts.isPlayingSession(roundtableLblSessionId);
   const rtLblLoading = lineTts.isLoadingSession(roundtableLblSessionId);
 
@@ -1336,15 +1349,17 @@ export function UnifiedStudioPack({
     return payload;
   };
 
-  // Release LBL ownership when the shared session goes idle so a later Play may use warm premix.
+  // Release LBL ownership when transport is truly idle — keep ownership on `failed`
+  // so an in-flight master mix can still hand off and play.
   useEffect(() => {
-    if (!bayanLblActive && !rtLblActive && audioOwnerRef.current === 'lbl') {
+    if (!bayanLblOwnsTransport && !rtLblOwnsTransport && audioOwnerRef.current === 'lbl') {
       audioOwnerRef.current = null;
       ownedLblSessionRef.current = null;
     }
-  }, [bayanLblActive, rtLblActive]);
+  }, [bayanLblOwnsTransport, rtLblOwnsTransport]);
 
   // Same-narrator Arabic EL failure — show retry message; never a silent browser voice.
+  // Keep audioOwnerRef / ownedLblSessionRef so warm master takeover can still run.
   useEffect(() => {
     if (lineTts.sessionId !== bayanSessionId || lineTts.status !== 'failed') return;
     setBusyCard(null);
@@ -1357,7 +1372,13 @@ export function UnifiedStudioPack({
           ? 'අරාබි එකම කටහඬ ලබාගත නොහැකි විය. Play නැවත උත්සාහ කරන්න.'
           : 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.'),
     );
-    if (audioOwnerRef.current === 'lbl') audioOwnerRef.current = null;
+    // Re-assert LBL ownership for master handoff (do not clear refs).
+    if (ownedLblSessionRef.current !== bayanSessionId) {
+      ownedLblSessionRef.current = bayanSessionId;
+    }
+    if (audioOwnerRef.current !== 'mix') {
+      audioOwnerRef.current = 'lbl';
+    }
   }, [lineTts.sessionId, lineTts.status, lineTts.error, bayanSessionId, lang]);
 
   // Drop in-memory masters when the script digest changes (IndexedDB is already keyed).
@@ -1938,10 +1959,13 @@ export function UnifiedStudioPack({
           // Stale mix for a superseded script — do not warm-bind or hand off.
           if (payload.scriptDigest !== bayanScriptDigestRef.current) return;
           persistMasterPayload('bayan', payload);
-          if (
-            audioOwnerRef.current === 'lbl'
-            && ownedLblSessionRef.current === bayanSessionId
-          ) {
+          // Handoff while LBL owns transport — including after same-narrator Arabic
+          // `failed` (ownership kept so the listener is not stranded on retry-only).
+          const lblOwns =
+            ownedLblSessionRef.current === bayanSessionId
+            && (audioOwnerRef.current === 'lbl'
+              || sharedLineTts.getSnapshot().status === 'failed');
+          if (lblOwns) {
             // Read live LBL progress from ref — not the Play-click render snapshot.
             const live = lblSourceIndexRef.current;
             const srcIdx = live >= 0 ? live : Math.max(0, seekTurnIndex);

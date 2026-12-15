@@ -282,7 +282,12 @@ describe('Research audio studio fixes', () => {
     const lineTts = read('src/lib/lineByLineTts.ts');
     assert.match(lineTts, /sameNarratorArabic/);
     assert.match(lineTts, /browser SpeechSynthesis was not used/);
+    assert.match(lineTts, /failSameNarratorArabic/);
+    assert.match(lineTts, /detectTtsLangKind\(lineText\) === 'arabic'/);
     assert.match(lineTts, /status: 'failed'/);
+    assert.match(pack, /bayanLblOwnsTransport/);
+    assert.match(pack, /Keep audioOwnerRef \/ ownedLblSessionRef/);
+    assert.match(pack, /sharedLineTts\.getSnapshot\(\)\.status === 'failed'/);
     assert.match(read('server.ts'), /sameNarratorArabic/);
     assert.match(board, /not Agent 07 card synthesis/);
     assert.match(board, /stopLeftoverBayanPlayback/);

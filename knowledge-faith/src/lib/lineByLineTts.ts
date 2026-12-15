@@ -331,8 +331,12 @@ async function defaultFetchLineAudio(
           : {}),
       }),
     });
+    const isArabicLine = detectTtsLangKind(clean) === 'arabic';
+    // Hard-fail only for Arabic text on Bayan same-narrator path — vernacular
+    // lines in the same session may still soft-miss without Arabic error copy.
+    const hardSameNarratorArabic = sameNarratorArabic && isArabicLine;
     if (!res.ok) {
-      if (sameNarratorArabic) {
+      if (hardSameNarratorArabic) {
         let detail = `Arabic same-narrator TTS failed (HTTP ${res.status}).`;
         try {
           const errBody = (await res.json()) as { error?: string; message?: string };
@@ -348,7 +352,7 @@ async function defaultFetchLineAudio(
     }
     const payload = (await res.json()) as HadithTtsResponse;
     if (!payload?.audioBase64) {
-      if (sameNarratorArabic) {
+      if (hardSameNarratorArabic) {
         throw new Error(
           'Arabic same-narrator TTS returned no audio. Retry Play — browser SpeechSynthesis was not used as a substitute.',
         );
@@ -373,7 +377,8 @@ async function defaultFetchLineAudio(
     }
     return url;
   } catch (err) {
-    if (sameNarratorArabic) throw err;
+    // Re-throw only Arabic hard failures (vernacular soft-misses stay null).
+    if (sameNarratorArabic && detectTtsLangKind(clean) === 'arabic') throw err;
     return null;
   }
 }
@@ -467,6 +472,24 @@ export class LineByLineTtsController {
     }
   }
 
+  /**
+   * Hard-stop Bayan same-narrator Arabic failure: halt current clip + lookahead,
+   * bump runToken so in-flight play cannot continue after the UI shows retry.
+   */
+  private failSameNarratorArabic(err: unknown, currentIndex?: number): void {
+    this.deps.stopCurrent();
+    this.clearSpeechFallback(true);
+    const message =
+      err instanceof Error
+        ? err.message
+        : 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.';
+    this.emit({
+      status: 'failed',
+      error: message.slice(0, 280),
+      ...(typeof currentIndex === 'number' ? { currentIndex } : {}),
+    });
+  }
+
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -525,15 +548,9 @@ export class LineByLineTtsController {
       })
       .catch((err: unknown) => {
         if (token !== this.runToken) return null;
-        if (sameNarratorArabic) {
-          const message =
-            err instanceof Error
-              ? err.message
-              : 'Arabic same-narrator TTS failed.';
-          this.emit({
-            status: 'failed',
-            error: message.slice(0, 280),
-          });
+        // Only Arabic lines hard-fail the session (lookahead vernacular misses stay soft).
+        if (sameNarratorArabic && detectTtsLangKind(lineText) === 'arabic') {
+          this.failSameNarratorArabic(err, index);
         }
         if (this.prefetchPromises.get(index) === promise) {
           this.prefetchPromises.delete(index);
@@ -676,18 +693,19 @@ export class LineByLineTtsController {
     if (token !== this.runToken) return;
 
     if (!src) {
+      // Already hard-failed (e.g. lookahead Arabic reject bumped runToken / status).
+      if (this.state.status === 'failed') return;
       // Bayan same-narrator Arabic: never silently switch to browser SpeechSynthesis
-      // (different voice). Surface failure and stop so the listener can retry.
-      if (this.state.sameNarratorArabic) {
-        this.deps.stopCurrent();
-        this.clearSpeechFallback(true);
-        this.emit({
-          status: 'failed',
-          error:
-            this.state.error
+      // (different voice). Vernacular lines in the same session may still soft-fallback.
+      if (
+        this.state.sameNarratorArabic
+        && detectTtsLangKind(this.state.lines[index] || '') === 'arabic'
+      ) {
+        this.failSameNarratorArabic(
+          this.state.error
             || 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.',
-          currentIndex: index,
-        });
+          index,
+        );
         return;
       }
       // Fallback to browser SpeechSynthesis for this batch if audio URL is unavailable.
