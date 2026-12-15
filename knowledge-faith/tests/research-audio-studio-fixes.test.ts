@@ -272,7 +272,8 @@ describe('Research audio studio fixes', () => {
     const hadithTts = read('src/server/elevenlabsTts.ts');
     assert.match(hadithTts, /detectTtsLangKind\(cleaned\) === 'arabic'/);
     assert.match(hadithTts, /sameNarratorArabic === true/);
-    assert.match(hadithTts, /arabic-lbl-v3-bayan-same-narrator/);
+    assert.match(hadithTts, /arabic-lbl-v4-bayan-same-narrator/);
+    assert.match(hadithTts, /effectiveModel/);
     assert.match(hadithTts, /elevenlabs-same-narrator/);
     assert.match(hadithTts, /lang: 'ar'/);
     assert.match(hadithTts, /Refusing human mushaf \/ ar-XA silent substitute/);
@@ -280,6 +281,8 @@ describe('Research audio studio fixes', () => {
     assert.match(hadithTts, /synthesizeArabicVerseClip/);
     const lineTts = read('src/lib/lineByLineTts.ts');
     assert.match(lineTts, /sameNarratorArabic/);
+    assert.match(lineTts, /browser SpeechSynthesis was not used/);
+    assert.match(lineTts, /status: 'failed'/);
     assert.match(read('server.ts'), /sameNarratorArabic/);
     assert.match(board, /not Agent 07 card synthesis/);
     assert.match(board, /stopLeftoverBayanPlayback/);

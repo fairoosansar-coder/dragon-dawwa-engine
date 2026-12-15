@@ -237,7 +237,7 @@ export interface LineByLineSessionState {
   batchEndFractions: number[][];
   /** Speech-chunk index currently loading/playing. */
   currentIndex: number;
-  status: 'idle' | 'loading' | 'playing' | 'paused';
+  status: 'idle' | 'loading' | 'playing' | 'paused' | 'failed';
   lang: HadithSpeechLang;
   voiceProfile: HadithVoiceProfileId;
   speed: HadithPlaybackSpeed;
@@ -246,6 +246,8 @@ export interface LineByLineSessionState {
    * Roundtable must leave this false so Arabic stays human/ar-XA.
    */
   sameNarratorArabic: boolean;
+  /** Set when same-narrator Arabic EL fails (no browser-voice substitute). */
+  error: string | null;
   prefetchedIndices: number[];
   requestedIndices: number[];
 }
@@ -329,9 +331,30 @@ async function defaultFetchLineAudio(
           : {}),
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (sameNarratorArabic) {
+        let detail = `Arabic same-narrator TTS failed (HTTP ${res.status}).`;
+        try {
+          const errBody = (await res.json()) as { error?: string; message?: string };
+          detail = String(errBody?.error || errBody?.message || detail).slice(0, 240);
+        } catch {
+          /* keep default */
+        }
+        throw new Error(
+          `${detail} Retry Play — browser SpeechSynthesis was not used as a substitute.`,
+        );
+      }
+      return null;
+    }
     const payload = (await res.json()) as HadithTtsResponse;
-    if (!payload?.audioBase64) return null;
+    if (!payload?.audioBase64) {
+      if (sameNarratorArabic) {
+        throw new Error(
+          'Arabic same-narrator TTS returned no audio. Retry Play — browser SpeechSynthesis was not used as a substitute.',
+        );
+      }
+      return null;
+    }
     const url = base64ToObjectUrl(payload.audioBase64, payload.mimeType || 'audio/mpeg');
     audioUrlMemoryCache.set(key, url);
     // Stash optional alignment fractions keyed by URL for the controller.
@@ -349,7 +372,8 @@ async function defaultFetchLineAudio(
       alignmentFractionMemoryCache.set(url, fractions);
     }
     return url;
-  } catch {
+  } catch (err) {
+    if (sameNarratorArabic) throw err;
     return null;
   }
 }
@@ -398,6 +422,7 @@ export class LineByLineTtsController {
     voiceProfile: 'tariq',
     speed: 1,
     sameNarratorArabic: false,
+    error: null,
     prefetchedIndices: [],
     requestedIndices: [],
   };
@@ -497,6 +522,23 @@ export class LineByLineTtsController {
           }
         }
         return url;
+      })
+      .catch((err: unknown) => {
+        if (token !== this.runToken) return null;
+        if (sameNarratorArabic) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : 'Arabic same-narrator TTS failed.';
+          this.emit({
+            status: 'failed',
+            error: message.slice(0, 280),
+          });
+        }
+        if (this.prefetchPromises.get(index) === promise) {
+          this.prefetchPromises.delete(index);
+        }
+        return null;
       });
 
     this.prefetchPromises.set(index, promise);
@@ -587,6 +629,7 @@ export class LineByLineTtsController {
       voiceProfile: input.voiceProfile ?? 'tariq',
       speed: input.speed ?? 1,
       sameNarratorArabic: input.sameNarratorArabic === true,
+      error: null,
       prefetchedIndices: [],
       requestedIndices: [],
     });
@@ -615,6 +658,7 @@ export class LineByLineTtsController {
         batchMemberSourceIndices: [],
         batchEndFractions: [],
         sameNarratorArabic: false,
+        error: null,
         prefetchedIndices: [],
         requestedIndices: [],
       });
@@ -632,6 +676,20 @@ export class LineByLineTtsController {
     if (token !== this.runToken) return;
 
     if (!src) {
+      // Bayan same-narrator Arabic: never silently switch to browser SpeechSynthesis
+      // (different voice). Surface failure and stop so the listener can retry.
+      if (this.state.sameNarratorArabic) {
+        this.deps.stopCurrent();
+        this.clearSpeechFallback(true);
+        this.emit({
+          status: 'failed',
+          error:
+            this.state.error
+            || 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.',
+          currentIndex: index,
+        });
+        return;
+      }
       // Fallback to browser SpeechSynthesis for this batch if audio URL is unavailable.
       // Settle shared HTMLAudio first — ended-handoff leaves it on `loading`, and
       // useLineByLineTts treats playing+loading as loading (mini-player / 12s watchdog).
@@ -686,6 +744,7 @@ export class LineByLineTtsController {
         batchMemberSourceIndices: [],
         batchEndFractions: [],
         sameNarratorArabic: false,
+        error: null,
         prefetchedIndices: [],
         requestedIndices: [],
       });
@@ -842,6 +901,7 @@ export class LineByLineTtsController {
       currentIndex: -1,
       status: 'idle',
       sameNarratorArabic: false,
+      error: null,
       prefetchedIndices: [],
       requestedIndices: [],
     });
@@ -924,7 +984,10 @@ export function useLineByLineTts(sessionPrefix?: string) {
 
   return {
     ...snapshot,
-    active: isMatchingSession && snapshot.status !== 'idle',
+    active:
+      isMatchingSession
+      && snapshot.status !== 'idle'
+      && snapshot.status !== 'failed',
     status: effectiveStatus,
     isLoadingAudio: isMatchingSession && effectiveStatus === 'loading',
     isPlaying: isMatchingSession && effectiveStatus === 'playing',

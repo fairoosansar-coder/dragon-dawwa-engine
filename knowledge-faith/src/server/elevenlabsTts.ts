@@ -632,7 +632,10 @@ export async function synthesizeHadithVoice(input: {
     const sameNarratorVoiceId = typeof input.voiceId === 'string' ? input.voiceId.trim() : '';
     const bayanSameNarrator = input.sameNarratorArabic === true && Boolean(sameNarratorVoiceId);
     if (bayanSameNarrator) {
-      const arabicCacheId = `arabic-lbl-v3-bayan-same-narrator:${sameNarratorVoiceId}:${cleaned}`;
+      const effectiveModel = modelId || ELEVENLABS_STUDIO_MODEL_ID;
+      // Include model so eleven_v4 vs multilingual_v2 requests never share a cache entry.
+      const arabicCacheId =
+        `arabic-lbl-v4-bayan-same-narrator:${sameNarratorVoiceId}:${effectiveModel}:${cleaned}`;
       const arabicHash = computeCacheHash(arabicCacheId, 'ar', speed, cleaned, wantTimestamps);
       const arabicMem = memoryTtsCache.get(arabicHash);
       if (arabicMem) return { ...arabicMem, cached: true };
@@ -660,7 +663,7 @@ export async function synthesizeHadithVoice(input: {
         // Always ar for Arabic text — never vernacular episode language_code.
         lang: 'ar',
         voiceId: sameNarratorVoiceId,
-        modelId: modelId || ELEVENLABS_STUDIO_MODEL_ID,
+        modelId: effectiveModel,
         speed,
         signal: input.signal,
         voiceSettings: directed.preset.voiceSettings,
@@ -676,7 +679,7 @@ export async function synthesizeHadithVoice(input: {
         mimeType: el.mimeType || 'audio/mpeg',
         voiceProfile: profile.id,
         voiceLabel: `Same narrator · ${sameNarratorVoiceId}`,
-        modelUsed: el.modelUsed || ELEVENLABS_STUDIO_MODEL_ID,
+        modelUsed: el.modelUsed || effectiveModel,
         engine: 'elevenlabs-same-narrator',
         lang: 'ar',
         cached: false,

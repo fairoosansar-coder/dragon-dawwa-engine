@@ -442,11 +442,15 @@ export function UnifiedStudioPack({
   };
 
   const bayanLblActive =
-    lineTts.sessionId === bayanSessionId && lineTts.status !== 'idle';
+    lineTts.sessionId === bayanSessionId
+    && lineTts.status !== 'idle'
+    && lineTts.status !== 'failed';
   const bayanLblPlaying = lineTts.isPlayingSession(bayanSessionId);
   const bayanLblLoading = lineTts.isLoadingSession(bayanSessionId);
   const rtLblActive =
-    lineTts.sessionId === roundtableLblSessionId && lineTts.status !== 'idle';
+    lineTts.sessionId === roundtableLblSessionId
+    && lineTts.status !== 'idle'
+    && lineTts.status !== 'failed';
   const rtLblPlaying = lineTts.isPlayingSession(roundtableLblSessionId);
   const rtLblLoading = lineTts.isLoadingSession(roundtableLblSessionId);
 
@@ -1339,6 +1343,22 @@ export function UnifiedStudioPack({
       ownedLblSessionRef.current = null;
     }
   }, [bayanLblActive, rtLblActive]);
+
+  // Same-narrator Arabic EL failure — show retry message; never a silent browser voice.
+  useEffect(() => {
+    if (lineTts.sessionId !== bayanSessionId || lineTts.status !== 'failed') return;
+    setBusyCard(null);
+    setPlaying(false);
+    setDetail(
+      lineTts.error
+      || (lang === 'ta'
+        ? 'அரபி ஒரே குரல் கிடைக்கவில்லை. மீண்டும் Play அழுத்தவும்.'
+        : lang === 'si'
+          ? 'අරාබි එකම කටහඬ ලබාගත නොහැකි විය. Play නැවත උත්සාහ කරන්න.'
+          : 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.'),
+    );
+    if (audioOwnerRef.current === 'lbl') audioOwnerRef.current = null;
+  }, [lineTts.sessionId, lineTts.status, lineTts.error, bayanSessionId, lang]);
 
   // Drop in-memory masters when the script digest changes (IndexedDB is already keyed).
   useEffect(() => {
