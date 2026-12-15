@@ -1378,7 +1378,6 @@ export function UnifiedStudioPack({
           : 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.'),
     );
     // Re-assert LBL ownership for master handoff only while master has not claimed.
-    if (audioOwnerRef.current === 'mix') return;
     if (ownedLblSessionRef.current !== bayanSessionId) {
       ownedLblSessionRef.current = bayanSessionId;
     }
