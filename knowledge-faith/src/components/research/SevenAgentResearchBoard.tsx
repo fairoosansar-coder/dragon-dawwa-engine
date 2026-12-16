@@ -1178,7 +1178,6 @@ function IslamicSevenAgentResearchBoard({
     if (next) {
       setDetailExpanded(true);
       window.setTimeout(() => {
-        // Expand Card B (if minimized) then play — play-path expands before requestMix.
         if (requestStudioPlayback('podcast')) return;
         document
           .getElementById('studio-pack-card-roundtable')
@@ -1797,6 +1796,55 @@ function IslamicSevenAgentResearchBoard({
       ? t.pause
       : listenFullBayanLabel;
 
+  const renderAgentListen = (agent: SpecialistAgentFinding, inStudio = false) => {
+    if (sourcesOnly) return null;
+    const sessionId = `${sessionPrefix}agent-${agent.agentNumber}`;
+    const isAgentPlaying = lineTts.isPlayingSession(sessionId);
+    const isAgentLoading = lineTts.isLoadingSession(sessionId);
+    return (
+      <button
+        type="button"
+        data-testid={inStudio ? `studio-agent-${agent.agentNumber}-voice` : `listen-agent-${agent.agentNumber}-btn`}
+        aria-pressed={isAgentPlaying}
+        aria-label={
+          isAgentLoading
+            ? loadingText
+            : isAgentPlaying
+              ? t.pause
+              : `${listenThisAgentLabel} · ${agent.personaName}`
+        }
+        title={
+          isAgentLoading
+            ? loadingText
+            : isAgentPlaying
+              ? t.pause
+              : `${listenThisAgentLabel} (${langLabel})`
+        }
+        onClick={event => {
+          event.stopPropagation();
+          handlePlayAgent(agent);
+        }}
+        style={{
+          backgroundColor: isAgentPlaying || isAgentLoading ? '#FEF3C7' : '#FAF7F0',
+          color: isAgentPlaying || isAgentLoading ? '#78350F' : '#073C30',
+          borderColor: isAgentPlaying || isAgentLoading ? '#F59E0B' : '#D6C8A9',
+        }}
+        className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+      >
+        {isAgentLoading ? (
+          <AudioLoadingSpinner size={12} className="text-[#B45309]" />
+        ) : isAgentPlaying ? (
+          <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
+        ) : (
+          <Play className="h-3.5 w-3.5 fill-current text-[#B45309]" aria-hidden />
+        )}
+        <span className="min-w-0 break-words text-left">
+          {inStudio ? `${String(agent.agentNumber).padStart(2, '0')} · ${agent.personaName}` : isAgentPlaying ? t.pause : listenThisAgentLabel}
+        </span>
+      </button>
+    );
+  };
+
   return (
     <div data-testid="seven-agent-research-board" className={`${profileFontClass(lang)} space-y-6`}>
       {pipelineStatuses && (
@@ -2122,6 +2170,9 @@ function IslamicSevenAgentResearchBoard({
               dossier={dossier}
               lang={lang}
               disabled={sourcesOnly}
+              agentVoiceControls={visibleAgents.map(agent => (
+                <div key={agent.agentNumber}>{renderAgentListen(agent, true)}</div>
+              ))}
               initialBayanPayload={initialBayanPayload}
               initialPodcastPayload={initialPodcastPayload}
               onMasterReady={event => {
@@ -2726,6 +2777,7 @@ function IslamicSevenAgentResearchBoard({
                   <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
                   <span>{t.menuShareArtPoster}</span>
                 </button>
+                {renderAgentListen(bayanAgent)}
                 {!sourcesOnly && (
                   <button
                     type="button"
@@ -2738,7 +2790,6 @@ function IslamicSevenAgentResearchBoard({
                           : 'Full Bayan (Card A master) — not Agent 07 card synthesis'
                     }
                     onClick={() => {
-                      // Expand Card A if minimized, then start Bayan (play-path owns expand).
                       // Distinct from Agent 07 card Listen (own synthesis VO).
                       if (requestStudioPlayback('bayan')) return;
                       document
@@ -3090,9 +3141,6 @@ function IslamicSevenAgentResearchBoard({
           {specialistAgents.map(agent => {
             const spec = agentVisualSpec(agent.agentId);
             const Icon = spec.Icon;
-            const agentSid = `${sessionPrefix}agent-${agent.agentNumber}`;
-            const isAgentPlaying = lineTts.isPlayingSession(agentSid);
-            const isAgentLoading = lineTts.isLoadingSession(agentSid);
             const isSpotlight = Boolean(agent.isScienceSpotlight);
             const reportBody = agentReportBody(agent);
             const headline = agent.executiveHeadline?.trim() || agent.verdictBadge;
@@ -3203,45 +3251,7 @@ function IslamicSevenAgentResearchBoard({
                         <Share2 className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
                         <span>{t.menuShareArtPoster}</span>
                       </button>
-                      {!sourcesOnly && (
-                        <button
-                          type="button"
-                          data-testid={`listen-agent-${agent.agentNumber}-btn`}
-                          aria-label={
-                            isAgentLoading
-                              ? loadingText
-                              : isAgentPlaying
-                                ? t.pause
-                                : `${listenThisAgentLabel} · ${agent.personaName}`
-                          }
-                          title={
-                            isAgentLoading
-                              ? loadingText
-                              : isAgentPlaying
-                                ? t.pause
-                                : `${listenThisAgentLabel} (${langLabel})`
-                          }
-                          onClick={event => {
-                            event.stopPropagation();
-                            handlePlayAgent(agent);
-                          }}
-                          style={{
-                            backgroundColor: isAgentPlaying || isAgentLoading ? '#FEF3C7' : '#FAF7F0',
-                            color: isAgentPlaying || isAgentLoading ? '#78350F' : '#073C30',
-                            borderColor: isAgentPlaying || isAgentLoading ? '#F59E0B' : '#D6C8A9',
-                          }}
-                          className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-                        >
-                          {isAgentLoading ? (
-                            <AudioLoadingSpinner size={12} className="text-[#B45309]" />
-                          ) : isAgentPlaying ? (
-                            <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
-                          ) : (
-                            <Play className="h-3.5 w-3.5 fill-current text-[#B45309]" aria-hidden />
-                          )}
-                          <span>{isAgentPlaying ? t.pause : listenThisAgentLabel}</span>
-                        </button>
-                      )}
+                      {renderAgentListen(agent)}
                     </div>
                   </div>
 

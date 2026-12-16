@@ -1600,7 +1600,6 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                           }
                           setRoundtableOpen(true);
                           window.setTimeout(() => {
-                            // Expand Card B if minimized, then play (play-path owns expand+play).
                             if (requestStudioPlayback('podcast')) return;
                             const cardB =
                               document.getElementById('studio-pack-card-roundtable')

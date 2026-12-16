@@ -12,7 +12,7 @@
  * toggle-off an already-playing session when intent=play.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -250,6 +250,7 @@ export function UnifiedStudioPack({
   dossier,
   lang,
   disabled = false,
+  agentVoiceControls,
   initialBayanPayload = null,
   initialPodcastPayload = null,
   onMasterReady,
@@ -257,6 +258,7 @@ export function UnifiedStudioPack({
   dossier: SevenAgentResearchDossier;
   lang: Lang;
   disabled?: boolean;
+  agentVoiceControls: ReactNode;
   /** Hydrated Card A master from Saved Archive / Platform Audit (instant Play + Download). */
   initialBayanPayload?: ArchiveStudioPayload | null;
   /** Hydrated Card B master from Saved Archive / Platform Audit. */
@@ -2912,20 +2914,12 @@ export function UnifiedStudioPack({
                 ? 'නියෝජිත 7 · තනි හඬ'
                 : '7 agents · Individual voice-over'}
           </p>
-          <h4 style={{ color: '#073C30' }} className="mt-0.5 text-sm font-extrabold">
-            {label === 'ta'
-              ? 'ஒவ்வொரு முகவர் அட்டையிலும் Listen'
-              : label === 'si'
-                ? 'එක් එක් නියෝජිත කාඩ්පතේ Listen'
-                : 'Listen on each specialist agent card'}
+          <h4 className="mt-1 text-base font-bold text-emerald-950">
+            {label === 'ta' ? 'ஆய்வாளரின் அறிக்கையைக் கேளுங்கள்' : label === 'si' ? 'පර්යේෂක වාර්තාවකට සවන් දෙන්න' : 'Listen to a specialist’s report'}
           </h4>
-          <p className="mt-1.5 text-[12px] leading-snug text-stone-600">
-            {label === 'ta'
-              ? 'பாட்காஸ்ட்/பயான் மேடை இங்கே மறைக்கப்பட்டுள்ளது — கீழே உள்ள 7 முகவர் அட்டைகளில் தனிப்பட்ட வரிக்கு வரி குரலை இயக்கவும்.'
-              : label === 'si'
-                ? 'පොඩ්කාස්ට්/බයාන් වේදිකාව මෙහි සඟවා ඇත — පහත නියෝජිත කාඩ් 7හි තනි පේළි-අනුව හඬ වාදනය කරන්න.'
-                : 'Podcast and Bayan stages stay hidden here — play line-by-line voice-over on each of the 7 agent cards below.'}
-          </p>
+          <div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {agentVoiceControls}
+          </div>
           <button
             type="button"
             data-testid="agents-mode-focus-btn"
