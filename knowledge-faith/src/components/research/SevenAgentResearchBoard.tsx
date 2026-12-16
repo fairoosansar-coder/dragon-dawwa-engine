@@ -1232,20 +1232,30 @@ function IslamicSevenAgentResearchBoard({
     void (async () => {
       const stillCurrent = () =>
         stingerGen === agentStingerGenRef.current && !abort.signal.aborted;
+      const fetchAbort = new AbortController();
+      const onOuterAbort = () => fetchAbort.abort();
+      abort.signal.addEventListener('abort', onOuterAbort, { once: true });
+      const fetchTimer = window.setTimeout(() => fetchAbort.abort(), 2500);
       try {
-        const res = await fetch(
-          `/api/research/seven-agents/halal-stem/agent_${seat}_stinger`,
-          { credentials: 'include', signal: abort.signal },
-        );
-        if (!stillCurrent()) return;
-        if (!res.ok) {
-          startVoice();
-          return;
+        let json: { audioBase64?: string; mimeType?: string };
+        try {
+          const res = await fetch(
+            `/api/research/seven-agents/halal-stem/agent_${seat}_stinger`,
+            { credentials: 'include', signal: fetchAbort.signal },
+          );
+          if (!stillCurrent()) return;
+          if (!res.ok) {
+            startVoice();
+            return;
+          }
+          json = (await res.json()) as {
+            audioBase64?: string;
+            mimeType?: string;
+          };
+        } finally {
+          window.clearTimeout(fetchTimer);
+          abort.signal.removeEventListener('abort', onOuterAbort);
         }
-        const json = (await res.json()) as {
-          audioBase64?: string;
-          mimeType?: string;
-        };
         if (!stillCurrent()) return;
         if (!json.audioBase64) {
           startVoice();
@@ -1727,7 +1737,7 @@ function IslamicSevenAgentResearchBoard({
       <button
         type="button"
         data-testid={`listen-agent-${agent.agentNumber}-btn`}
-        disabled={isAgentLoading}
+        aria-busy={isAgentLoading}
         aria-pressed={isAgentPlaying}
         aria-label={
           isAgentLoading

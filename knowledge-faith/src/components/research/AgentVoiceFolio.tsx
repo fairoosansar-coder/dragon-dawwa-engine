@@ -104,14 +104,15 @@ export function AgentVoiceFolio({ agents, lang, uiLang, voiceState, onListen, on
                   event.preventDefault();
                   const next = agents[(idx + step + agents.length) % agents.length];
                   select(next);
-                  rail.current?.querySelector<HTMLButtonElement>(`[data-seat="${next.agentNumber}"] .agent-folio-pick`)?.focus({ preventScroll: true });
+                  const horizontalRail = Boolean(rail.current && rail.current.scrollWidth > rail.current.clientWidth);
+                  rail.current?.querySelector<HTMLButtonElement>(`[data-seat="${next.agentNumber}"] .agent-folio-pick`)?.focus({ preventScroll: horizontalRail });
                 }}>
                 <span className="agent-folio-index-mark" aria-hidden><SeatIcon /></span>
                 <span className="agent-folio-discipline">{title}</span>
               </button>
               <button type="button" className="agent-folio-quick-listen" data-testid={`studio-agent-${item.agentNumber}-voice`}
                 aria-label={`${audioLabel(itemState)} · ${item.personaName}`} title={`${audioLabel(itemState)} · ${item.personaName}`}
-                aria-pressed={itemState === 'playing'} disabled={itemState === 'loading'}
+                aria-pressed={itemState === 'playing'} aria-busy={itemState === 'loading'}
                 onClick={() => { select(item); onListen(item); }}>
                 <AudioGlyph state={itemState} />
               </button>
@@ -132,7 +133,7 @@ export function AgentVoiceFolio({ agents, lang, uiLang, voiceState, onListen, on
           <span className="agent-folio-evidence">{formatAgentEvidenceLabel(agent, uiLang)}</span>
         </div>
         <div className="agent-folio-transport">
-          <button type="button" className="agent-folio-play" data-testid="agent-folio-play" disabled={state === 'loading'}
+          <button type="button" className="agent-folio-play" data-testid="agent-folio-play" aria-busy={state === 'loading'}
             aria-pressed={state === 'playing'} onClick={() => onListen(agent)}>
             <AudioGlyph state={state} />{audioLabel(state)}
           </button>
