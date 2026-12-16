@@ -1,7 +1,7 @@
 import { Type, type Schema } from '@google/genai';
 import { studioDirection, studioCopy, speakableTurn, spokenFinding, spokenHostOpen, listenerProbe } from '../shared/research/studioDialogue.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   matchModernWorldBenchmark,
@@ -163,6 +163,28 @@ function writeDiskDossier(hash: string, dossier: SevenAgentResearchDossier): voi
   } catch {
     /* ignore */
   }
+}
+
+function readDiskDossierById(id: string): SevenAgentResearchDossier | null {
+  const match = /^7agent-([0-9a-f]{16})$/.exec(id);
+  if (!match) return null;
+  const prefix = match[1]!;
+  try {
+    const dir = path.join(persistRoot(), 'seven-agent-cache');
+    if (!existsSync(dir)) return null;
+    for (const file of readdirSync(dir)) {
+      if (!file.startsWith(prefix) || !/^[0-9a-f]{32}\.json$/.test(file)) continue;
+      try {
+        const parsed = JSON.parse(readFileSync(path.join(dir, file), 'utf8')) as SevenAgentResearchDossier;
+        if (parsed && parsed.id === id) return parsed;
+      } catch {
+        /* ignore malformed cache file */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
 }
 
 function historyIndexPath(): string {
@@ -3418,6 +3440,17 @@ export async function getSevenAgentDossierById(
     const owned = readServerSavedDossiers(ownerId).find(matches)
       ?? ownedArchiveSessions(ownerId).map(session => session.dossier).find(matches);
     if (owned) return withJobHydration(owned, lang, jobId);
+  }
+  const fromCache = readDiskDossierById(cleanId);
+  if (fromCache) {
+    if (!isGoldOrRingQuestion(fromCache.question) && looksLikeGoldRingDossierContent(fromCache)) {
+      return runSevenAgentResearch(fromCache.question, lang, { jobId });
+    }
+    const resolved =
+      fromCache.lang === lang
+        ? fromCache
+        : await runSevenAgentResearch(fromCache.question, lang, { jobId });
+    return withJobHydration(resolved, lang, jobId);
   }
   if (cleanId.startsWith('7agent-gold')) {
     return runSevenAgentResearch(

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -438,6 +438,58 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     });
     assert.ok(reopened);
     assert.equal(reopened.status, 'sources_only');
+    assert.equal(reopened.retrievedPassages?.length, 1);
+    assert.equal(reopened.retrievedPassages?.[0]?.id, 'Q49-6');
+  });
+
+  it('reopens a completed unsaved live dossier from disk cache with job hydration', async context => {
+    const previousDir = process.env.DD_PERSIST_DIR;
+    const dir = mkdtempSync(path.join(tmpdir(), 'seven-agent-cache-reopen-'));
+    context.after(() => {
+      if (previousDir === undefined) delete process.env.DD_PERSIST_DIR;
+      else process.env.DD_PERSIST_DIR = previousDir;
+      clearSharedResearchJobs();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    process.env.DD_PERSIST_DIR = dir;
+    clearSharedResearchJobs();
+
+    const hash = '0123456789abcdef0123456789abcdef';
+    const dossierId = `7agent-${hash.slice(0, 16)}`;
+    const question = 'What does Qur’an 49:6 teach about verifying news?';
+    const cacheDir = path.join(dir, 'seven-agent-cache');
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(
+      path.join(cacheDir, `${hash}.json`),
+      JSON.stringify({
+        id: dossierId,
+        question,
+        lang: 'en',
+        status: 'live_synthesis',
+        verdictHeadline: 'Verify reports before acting',
+        executiveSummary: 'Qur’an 49:6 instructs believers to verify news.',
+        agents: [],
+        createdAt: '2026-05-01T12:00:00.000Z',
+      }),
+      'utf8',
+    );
+
+    rememberCompletedSharedJob(
+      jobResponse(
+        'job-live-cache-hydrate',
+        question,
+        'en',
+        [passage('Q49-6', "Qur'an 49:6", 'Investigate news carefully.')],
+      ),
+      { scope: 'knowledge', teams: [], bookId: null, noticeId: null, forwardedFrom: null },
+    );
+
+    const reopened = await getSevenAgentDossierById(dossierId, 'en', {
+      jobId: 'job-live-cache-hydrate',
+    });
+    assert.ok(reopened);
+    assert.equal(reopened.id, dossierId);
+    assert.equal(reopened.status, 'live_synthesis');
     assert.equal(reopened.retrievedPassages?.length, 1);
     assert.equal(reopened.retrievedPassages?.[0]?.id, 'Q49-6');
   });
