@@ -85,7 +85,13 @@ export function WallPostCard({
 }) {
   const [expressOpen, setExpressOpen] = useState(defaultExpressOpen);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [repliesOpen, setRepliesOpen] = useState(!readingPreview && Boolean((post.replies?.length ?? 0) > 0));
+  const hasReplies = (post.replies?.length ?? 0) > 0;
+  const [repliesOpen, setRepliesOpen] = useState(!readingPreview && hasReplies);
+  const [prevReadingPreview, setPrevReadingPreview] = useState(readingPreview);
+  if (prevReadingPreview !== readingPreview) {
+    setPrevReadingPreview(readingPreview);
+    setRepliesOpen(!readingPreview && hasReplies);
+  }
   const [replyDraft, setReplyDraft] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [editingDraft, setEditingDraft] = useState(post.reflection);
