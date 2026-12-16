@@ -1,3 +1,4 @@
+import { PodcastWallShareDialog } from '../../components/wall/PodcastWallShareDialog.tsx';
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   Play, 
@@ -28,7 +29,7 @@ import { audioStudio, StudioFxType } from '../utils/audioStudio';
 import { withoutVanakkam } from '../utils/tamilGreeting';
 import { cancelBrowserSpeech } from '../utils/browserVoice';
 import { concatWavBase64, decodeBase64, downloadBytes, readResponseBytes } from '../../lib/episodeWav.ts';
-import { publishFaithWallPost } from '../../lib/verseShare.ts';
+import { publishFaithWallPost, type WallPostTheme } from '../../lib/verseShare.ts';
 import type { Lang } from '../../shared/sources.ts';
 import type { DragonDawwaAnalysis } from '../types/hadith.ts';
 import { RoundtableStage } from '../../components/roundtable/RoundtableStage.tsx';
@@ -115,9 +116,10 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
   const [testingPersonaVoice, setTestingPersonaVoice] = useState<PersonaId | null>(null);
   const [imranVoice, setImranVoice] = useState<string>('Orus');
   const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [wallShareOpen, setWallShareOpen] = useState(false);
   const [wallPosted, setWallPosted] = useState(false);
 
-  const handlePublishPodcastToWall = async () => {
+  const handlePublishPodcastToWall = async (theme: WallPostTheme) => {
     const firstSpeech = dialogueItems.find(d => d.type === 'speech')?.text || executiveReport.slice(0, 240);
     await publishFaithWallPost({
       type: 'podcast',
@@ -135,7 +137,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
       lang: language,
       url: '#/hub/research',
       reflection: firstSpeech.slice(0, 260),
-      theme: 'emerald',
+      theme,
     });
     setWallPosted(true);
     window.setTimeout(() => setWallPosted(false), 4000);
@@ -1069,6 +1071,10 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
   return (
     <div className="space-y-6">
       
+      {wallShareOpen && (
+        <PodcastWallShareDialog title="7-Agent Hadith & Source Verification Roundtable" lang={language}
+          onPublish={handlePublishPodcastToWall} onClose={() => setWallShareOpen(false)} />
+      )}
       {voiceError && <div role="alert" className="rounded-xl border border-amber-500 p-4 text-amber-200">{voiceError}</div>}
       {!useGeminiVoice && (
         <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
@@ -1202,7 +1208,7 @@ export const PodcastScriptPlayer: React.FC<PodcastScriptPlayerProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handlePublishPodcastToWall()}
+                    onClick={() => setWallShareOpen(true)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[12px] text-amber-100"
                   >
                     <Share2 className="h-3.5 w-3.5" aria-hidden />

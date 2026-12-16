@@ -26,17 +26,11 @@ describe('DD-146 Hub research UI declutter', () => {
     assert.match(savedSource, /initialDetailExpanded/);
   });
 
-  it('keeps chrome labels on UI language (labelLang), not dossier content lang', () => {
-    assert.match(boardSource, /labelLang === 'ta'/);
+  it('keeps studio actions in English and general library actions on the UI language', () => {
     assert.match(boardSource, /const moreLabel = labelLang/);
-    assert.match(boardSource, /const shareLabel =/);
-    assert.match(boardSource, /const expandDetailLabel = detailExpanded/);
-    // Expand / Roundtable / More / Share branches must not key off dossier `lang ===`.
-    const chromeBlock = boardSource.slice(
-      boardSource.indexOf('const expandDetailLabel'),
-      boardSource.indexOf('const listenVerdictLabel'),
-    );
-    assert.equal(/[^a-zA-Z]lang === 'ta'/.test(chromeBlock), false);
+    assert.match(boardSource, /const shareLabel =\s+labelLang/);
+    assert.match(boardSource, /const expandDetailLabel = detailExpanded \? 'Hide full detail' : 'Expand for full 7-agent detail/);
+    assert.match(boardSource, /const roundtableLabel = isRoundtableVisible \? 'Hide Roundtable Transcript' : 'Show Roundtable Transcript'/);
   });
 
   it('uses a disclosure More panel (not ARIA menu) with Escape close', () => {

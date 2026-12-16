@@ -360,7 +360,7 @@ export function LivingWavePlayer({
       <div className="relative z-10 mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <div
           data-testid="living-wave-status-badge"
-          className="inline-flex min-w-0 items-center gap-1.5 text-[10px] font-bold tracking-wider text-[#F9E7B9]"
+          className="wave-status inline-flex min-w-0 items-center gap-1.5 text-[10px] font-bold tracking-wider text-[#F9E7B9]"
         >
           {isLoading ? (
             <AudioLoadingSpinner size={11} className="text-[#D4AF37]" />
@@ -379,7 +379,7 @@ export function LivingWavePlayer({
 
         <div
           data-testid="living-wave-telemetry"
-          className="flex shrink-0 items-center gap-1.5"
+          className="wave-telemetry flex shrink-0 items-center gap-1.5"
         >
           <button
             type="button"
@@ -403,7 +403,7 @@ export function LivingWavePlayer({
       {/* Main Stage: Luminous Play/Pause Resonance Orb + 3-Layer Living Harmonic Wave SVG */}
       <div className="relative z-10 flex items-center gap-3">
         {/* 1. Luminous Resonance Play/Pause Orb */}
-        <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+        <div className="wave-transport relative flex h-11 w-11 shrink-0 items-center justify-center">
           {/* Outer Harmonic Ripple Ring 1 */}
           <span
             aria-hidden
@@ -447,9 +447,9 @@ export function LivingWavePlayer({
             onClick={handleTogglePlay}
             style={{
               background: isPlaying
-                ? 'linear-gradient(135deg, #F9E7B9 0%, #D4AF37 55%, #0E6B50 100%)'
-                : 'linear-gradient(135deg, #F9E7B9 0%, #D4AF37 65%, #B68D2C 100%)',
-              color: '#031812',
+                ? 'var(--wall-accent, linear-gradient(135deg, #F9E7B9 0%, #D4AF37 55%, #0E6B50 100%))'
+                : 'var(--wall-accent, linear-gradient(135deg, #F9E7B9 0%, #D4AF37 65%, #B68D2C 100%))',
+              color: 'var(--wall-on-accent, #031812)',
             }}
             className="relative z-10 inline-flex h-10 w-10 items-center justify-center rounded-full text-[#031812] shadow-[0_0_18px_rgba(212,175,55,0.45)] transition hover:scale-105 active:scale-95 cursor-pointer"
           >
@@ -495,32 +495,32 @@ export function LivingWavePlayer({
           >
             <defs>
               <linearGradient id={`livingGoldGrad-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#F9E7B9" />
-                <stop offset="50%" stopColor="#D4AF37" />
-                <stop offset="100%" stopColor="#34D399" />
+                <stop offset="0%" stopColor="var(--wall-ink, #F9E7B9)" />
+                <stop offset="50%" stopColor="var(--wall-accent, #D4AF37)" />
+                <stop offset="100%" stopColor="var(--wall-accent, #34D399)" />
               </linearGradient>
 
               <linearGradient id={`livingGoldMuted-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#D4AF37" stopOpacity="0.48" />
-                <stop offset="60%" stopColor="#C6A15A" stopOpacity="0.34" />
-                <stop offset="100%" stopColor="#10B981" stopOpacity="0.38" />
+                <stop offset="0%" stopColor="var(--wall-accent, #D4AF37)" stopOpacity="0.48" />
+                <stop offset="60%" stopColor="var(--wall-muted, #C6A15A)" stopOpacity="0.34" />
+                <stop offset="100%" stopColor="var(--wall-muted, #10B981)" stopOpacity="0.38" />
               </linearGradient>
 
               <linearGradient id={`livingGoldAreaGrad-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#D4AF37" stopOpacity={isPlaying ? '0.42' : '0.24'} />
-                <stop offset="50%" stopColor="#10B981" stopOpacity={isPlaying ? '0.22' : '0.10'} />
-                <stop offset="100%" stopColor="#D4AF37" stopOpacity="0.04" />
+                <stop offset="0%" stopColor="var(--wall-accent, #D4AF37)" stopOpacity={isPlaying ? '0.42' : '0.24'} />
+                <stop offset="50%" stopColor="var(--wall-muted, #10B981)" stopOpacity={isPlaying ? '0.22' : '0.10'} />
+                <stop offset="100%" stopColor="var(--wall-accent, #D4AF37)" stopOpacity="0.04" />
               </linearGradient>
 
               <linearGradient id={`livingEmeraldGrad-${uid}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#10B981" stopOpacity="0.45" />
-                <stop offset="50%" stopColor="#34D399" stopOpacity="0.75" />
-                <stop offset="100%" stopColor="#F9E7B9" stopOpacity="0.5" />
+                <stop offset="0%" stopColor="var(--wall-muted, #10B981)" stopOpacity="0.45" />
+                <stop offset="50%" stopColor="var(--wall-accent, #34D399)" stopOpacity="0.75" />
+                <stop offset="100%" stopColor="var(--wall-ink, #F9E7B9)" stopOpacity="0.5" />
               </linearGradient>
 
               <linearGradient id={`livingEmeraldArea-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-                <stop offset="0%" stopColor="#10B981" stopOpacity="0.18" />
-                <stop offset="100%" stopColor="#04241C" stopOpacity="0.0" />
+                <stop offset="0%" stopColor="var(--wall-muted, #10B981)" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="var(--wall-surface, #04241C)" stopOpacity="0.0" />
               </linearGradient>
 
               <clipPath id={`playedClip-${uid}`}>
@@ -538,7 +538,7 @@ export function LivingWavePlayer({
               y1="27"
               x2="360"
               y2="27"
-              stroke="rgba(212, 175, 55, 0.22)"
+              stroke="var(--wall-wave-detail, rgba(212, 175, 55, 0.22))"
               strokeWidth="1"
               strokeDasharray="3 3"
             />
@@ -566,7 +566,7 @@ export function LivingWavePlayer({
               <path
                 d={geometry.mirrorStroke}
                 fill="none"
-                stroke="rgba(212, 175, 55, 0.24)"
+                stroke="var(--wall-wave-detail, rgba(212, 175, 55, 0.24))"
                 strokeWidth="1.15"
                 strokeLinecap="round"
               />
@@ -588,7 +588,7 @@ export function LivingWavePlayer({
               <path
                 d={geometry.mirrorStroke}
                 fill="none"
-                stroke="rgba(249, 231, 185, 0.45)"
+                stroke="var(--wall-wave-detail, rgba(249, 231, 185, 0.45))"
                 strokeWidth="1.35"
                 strokeLinecap="round"
               />
@@ -610,7 +610,7 @@ export function LivingWavePlayer({
                   cx={node.x}
                   cy={node.y}
                   r={node.r}
-                  fill={reached ? '#F9E7B9' : '#D4AF37'}
+                  fill={reached ? 'var(--wall-ink, #F9E7B9)' : 'var(--wall-accent, #D4AF37)'}
                   fillOpacity={reached ? 0.95 : 0.45}
                 />
               );
@@ -622,7 +622,7 @@ export function LivingWavePlayer({
               y1="6"
               x2={playheadX}
               y2="48"
-              stroke="#F9E7B9"
+              stroke="var(--wall-ink, #F9E7B9)"
               strokeOpacity={isPlaying ? '0.65' : '0.35'}
               strokeWidth="1.2"
             />
@@ -630,15 +630,15 @@ export function LivingWavePlayer({
               cx={playheadX}
               cy={geometry.playheadY}
               r={isPlaying ? 6.5 : 5}
-              fill="rgba(249, 231, 185, 0.24)"
+              fill="var(--wall-wave-detail, rgba(249, 231, 185, 0.24))"
             />
             <circle
               data-testid="living-wave-playhead"
               cx={playheadX}
               cy={geometry.playheadY}
               r={isPlaying ? 3.6 : 3}
-              fill="#F9E7B9"
-              stroke="#031812"
+              fill="var(--wall-ink, #F9E7B9)"
+              stroke="var(--wall-surface, #031812)"
               strokeWidth="1.2"
             />
           </svg>

@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import type { Lang } from '../../shared/sources.ts';
+import './bayan-stage.css';
 import type { StudioCueMarkerKind } from '../../shared/research/comparative.ts';
 import { StudioAcousticVisualizer } from './StudioAcousticVisualizer.tsx';
 import {
@@ -24,10 +26,14 @@ export interface LiveSyncedTeleprompterProps {
   mode: 'podcast' | 'bayan';
   badgeHeading: string;
   speakerName: string;
-  speakerRole: string;
+  speakerRole?: string;
+  emblem?: ReactNode;
+  getAudioSource?: () => HTMLAudioElement | null;
+  lang?: Lang;
   chapterTitle?: string;
   lineText: string;
   nextLineText?: string;
+  nextSpeakerName?: string;
   speechIndex: number;
   speechCount: number;
   isPlaying: boolean;
@@ -54,9 +60,13 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
     badgeHeading,
     speakerName,
     speakerRole,
+    emblem,
+    getAudioSource,
+    lang = 'en',
     chapterTitle,
     lineText,
     nextLineText,
+    nextSpeakerName,
     speechIndex,
     speechCount,
     isPlaying,
@@ -70,6 +80,11 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
     testId = mode === 'bayan' ? 'bayan-live-teleprompter' : 'podcast-live-teleprompter',
   } = props;
 
+  const copy = lang === 'si'
+    ? { next: 'ඊළඟට', line: 'පේළිය', timeline: 'වාදන කාලරේඛාව', jump: 'කොටසට යන්න', idle: 'ආරම්භ කිරීමට වාදනය ඔබන්න.' }
+    : lang === 'ta'
+      ? { next: 'அடுத்து', line: 'வரி', timeline: 'ஒலிபரப்பு காலவரிசை', jump: 'பகுதிக்குச் செல்லவும்', idle: 'தொடங்க இயக்கவும்.' }
+      : { next: 'Next', line: 'Line', timeline: 'Broadcast timeline', jump: 'Jump to segment', idle: 'Press Play to begin the live stage.' };
   const arabic = containsArabicScript(lineText) || cuePulse === 'arabic_recitation';
   const spans = splitArabicSpans(lineText);
   const mixedScripts = spans.some(s => s.arabic) && spans.some(s => !s.arabic);
@@ -86,9 +101,14 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
     <div
       data-testid={testId}
       data-teleprompter-mode={mode}
-      className={`flex min-h-0 min-w-0 flex-col gap-3 rounded-[20px] border border-emerald-800/50 bg-[#071411]/90 p-4 shadow-[inset_0_0_40px_rgba(7,60,48,.35)] sm:p-5 ${className}`}
+      className={`${emblem ? 'bayan-reading-panel' : 'flex min-h-0 min-w-0 flex-col gap-3 rounded-[20px] border border-emerald-800/50 bg-[#071411]/90 p-4 shadow-[inset_0_0_40px_rgba(7,60,48,.35)] sm:p-5'} ${className}`}
     >
-      <div className="flex items-start gap-3">
+      {emblem}
+      <div
+        className="teleprompt-speaker flex items-start gap-3"
+        aria-live={mode === 'podcast' ? 'polite' : undefined}
+        aria-atomic={mode === 'podcast' ? true : undefined}
+      >
         {icon ? (
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-amber-500/40 bg-emerald-950/70">
             {icon}
@@ -101,16 +121,16 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
           >
             {badgeHeading}
           </p>
-          <p className="mt-1 truncate font-display text-[20px] font-semibold leading-tight text-amber-50 sm:text-[22px]">
+          <p data-testid={emblem ? 'bayan-speaker-badge' : undefined} className="teleprompt-speaker-name mt-1 truncate font-display text-[20px] font-semibold leading-tight text-amber-50 sm:text-[22px]">
             {speakerName}
           </p>
-          <p className="truncate text-[11px] text-emerald-100/70 sm:text-xs">{speakerRole}</p>
+          {speakerRole && <p className="truncate text-[11px] text-emerald-100/70 sm:text-xs">{speakerRole}</p>}
           {chapterTitle ? (
             <p
               data-testid={`${testId}-chapter`}
               className="mt-1.5 inline-flex max-w-full truncate rounded-md border border-amber-500/35 bg-emerald-950/60 px-2 py-0.5 text-[10px] font-bold text-amber-100"
             >
-              {chapterTitle}
+              <span data-testid={emblem ? 'bayan-chapter-indicator' : undefined}>{chapterTitle}</span>
             </p>
           ) : null}
         </div>
@@ -119,6 +139,9 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
       {/* Harmonic Calligraphic Silk Ribbon — replaces blocky yellow EQ bars. */}
       <StudioAcousticVisualizer
         mode="ribbon"
+        getAudioSource={getAudioSource}
+        height={emblem || mode === 'podcast' ? 25 : undefined}
+        className="teleprompt-ribbon"
         active={isPlaying}
         gold={arabic && isPlaying}
         cuePulse={isPlaying ? cuePulse : null}
@@ -127,7 +150,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
 
       <div
         data-testid={`${testId}-line`}
-        className={`relative min-h-[96px] rounded-2xl border p-4 sm:min-h-[120px] sm:p-5 ${
+        className={`teleprompt-line relative min-h-[96px] rounded-2xl border p-4 sm:min-h-[120px] sm:p-5 ${
           arabic
             ? 'border-amber-400/50 bg-gradient-to-br from-[#1a1408] via-[#0f1c16] to-[#071411] shadow-[0_0_28px_rgba(195,154,52,.14)]'
             : 'border-emerald-700/45 bg-emerald-950/55'
@@ -157,7 +180,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
                       arabic ? 'text-[#F7F2E4]' : 'text-amber-50'
                     }`}
                   >
-                    <PhraseEmphasis text={span.text} active={isPlaying} />
+                    <PhraseEmphasis text={span.text} active={isPlaying && mode === 'bayan'} />
                   </p>
                 ),
               )}
@@ -182,8 +205,8 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
             </p>
           )
         ) : (
-          <p dir="ltr" lang="en" className="font-serif text-[18px] italic leading-snug text-[#F7F2E4] sm:text-[22px]">
-            “Press Play to begin the live stage.”
+          <p dir="ltr" lang={lang} className="font-serif text-[18px] italic leading-snug text-[#F7F2E4] sm:text-[22px]">
+            “{copy.idle}”
           </p>
         )}
       </div>
@@ -191,21 +214,25 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
       {nextLineText ? (
         <p
           data-testid={`${testId}-next`}
-          className="line-clamp-2 text-[12px] leading-snug text-emerald-100/45"
+          className="teleprompt-next line-clamp-2 text-[12px] leading-snug text-emerald-100/45"
           dir="ltr"
         >
           <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">
-            Next
+            {copy.next}{nextSpeakerName ? ` · ${nextSpeakerName}` : ''}
           </span>
-          {nextLineText}
+          {splitArabicSpans(nextLineText).map((span, index) => (
+            <bdi key={index} lang={span.arabic ? 'ar' : vernacularLang(span.text)} dir={span.arabic ? 'rtl' : 'ltr'}>
+              {index > 0 ? ' ' : ''}{span.text}
+            </bdi>
+          ))}
         </p>
       ) : null}
 
       <div
         data-testid={`${testId}-timeline`}
-        className="grid grid-cols-12 gap-1"
+        className="teleprompt-timeline grid grid-cols-12 gap-1"
         role="group"
-        aria-label="Broadcast timeline"
+        aria-label={copy.timeline}
       >
         {Array.from({ length: segments }).map((_, i) => {
           // Left inverse of floor(s * segments / count): ceil(i * count / segments).
@@ -220,7 +247,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
               key={i}
               type="button"
               data-testid={`${testId}-seg-${i}`}
-              aria-label={`Jump to segment ${i + 1}`}
+              aria-label={`${copy.jump} ${i + 1}`}
               aria-current={current ? 'true' : undefined}
               onClick={() => onSeekIndex?.(targetIndex)}
               className={`h-2 rounded-sm transition-colors ${
@@ -234,14 +261,14 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
           );
         })}
       </div>
-      <p className="font-mono text-[10px] text-slate-500">
-        Line {Math.max(speechIndex + 1, 0)} of {speechCount || 0}
+      <p className="teleprompt-counter font-mono text-[10px] text-slate-500">
+        {copy.line} {Math.max(speechIndex + 1, 0)} {lang === 'en' ? 'of' : '/'} {speechCount || 0}
       </p>
 
       {chapterPills.length > 0 ? (
         <div
           data-testid={`${testId}-chapters`}
-          className="flex flex-wrap gap-1.5"
+          className="teleprompt-chapters flex flex-wrap gap-1.5"
         >
           {chapterPills.map(pill => {
             const on = pill.id === activeChapterId;
@@ -250,6 +277,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
                 key={pill.id}
                 type="button"
                 data-testid={`${testId}-chapter-${pill.id}`}
+                aria-current={on ? 'step' : undefined}
                 onClick={() => onChapterClick?.(pill.id)}
                 className={`rounded-full border px-2.5 py-1 text-[10px] font-bold transition-colors ${
                   on

@@ -67,28 +67,26 @@ export default function StudioVisualPreview() {
         />
       </section>
 
-      <section
-        className="grid grid-cols-1 gap-4 rounded-3xl border border-emerald-900/40 bg-gradient-to-br from-[#0B1C18] via-[#0F2A24] to-[#071411] p-4 lg:grid-cols-12"
-        data-testid="preview-card-a"
-      >
-        <h2 className="lg:col-span-12 text-sm font-bold text-amber-200">Card A · Bayan mandala + teleprompter</h2>
-        <div className="flex flex-col items-center justify-center lg:col-span-5">
-          <StudioAcousticVisualizer mode="mandala" active gold testId="preview-bayan-mandala" />
-        </div>
-        <div className="lg:col-span-7">
-          <LiveSyncedTeleprompter
-            mode="bayan"
-            badgeHeading="Now speaking · Voice YUSUF"
-            speakerName="Shaykh Yusuf al-Azhari"
-            speakerRole="Shaykh Yusuf · Bayan"
-            chapterTitle="Primary Revelation Anchor"
-            lineText="Open with بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ then continue the vernacular explanation."
-            nextLineText="Practical transformation follows."
-            speechIndex={0}
-            speechCount={4}
-            isPlaying
-          />
-        </div>
+      <section className="bayan-stage" data-testid="preview-card-a">
+        <LiveSyncedTeleprompter
+          mode="bayan"
+          lang="si"
+          emblem={
+            <div className="bayan-emblem" role="img" aria-label="බයාන් හඬ ඕර්බ්">
+              <StudioAcousticVisualizer mode="mandala" variant="bayan" active gold testId="preview-bayan-mandala" />
+            </div>
+          }
+          badgeHeading="දැන් කතා කරයි"
+          speakerName="ෂෙයික් යූසුෆ් · භාවනා බයාන්"
+          chapterTitle="හැඳින්වීම"
+          lineText="بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
+          nextLineText="අපි දැන් අපගේ විමසුම ආරම්භ කරමු."
+          speechIndex={0}
+          speechCount={4}
+          chapterPills={[{ id: 'opening', label: 'හැඳින්වීම' }, { id: 'evidence', label: 'සාක්ෂි' }]}
+          activeChapterId="opening"
+          isPlaying
+        />
       </section>
     </div>
   );

@@ -1,3 +1,4 @@
+import { usePendingAction } from '../../lib/usePendingAction.ts';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { ThemeSwatches } from './WallThemePicker.tsx';
 import { LivingWavePlayer } from '../audio/LivingWavePlayer.tsx';
 import { SeekerAvatar } from '../SeekerAuthModal.tsx';
 import { useSeekerAuth } from '../../lib/seekerAuth.ts';
@@ -25,8 +27,9 @@ import {
 import {
   getContextualNamesOfAllah,
   SEEDED_COMPLETED_PODCASTS,
-  WALL_THEME_LIST,
-  WALL_THEMES,
+  defaultWallTheme,
+  readingLinkHash,
+  wallThemeStyle,
   type CompletedPodcastOption,
   type WallPostTheme,
   type WallPostType,
@@ -41,9 +44,20 @@ export interface PresetVerseOption {
   lang: Lang;
   arabic: string;
   translation: string;
+  sourceHash?: string;
   hadithCollection?: string;
   hadithNumber?: number;
   hadithGrade?: string;
+}
+
+export function presetReadingLink(preset: PresetVerseOption) {
+  return preset.sourceHash ?? readingLinkHash({
+    surah: preset.surah,
+    ayah: preset.ayah,
+    lang: preset.lang,
+    edition: preset.lang === 'ta' ? 'tamil_omar_brief' : preset.lang === 'si' ? 'sinhalese_mahir' : 'english_rwwad',
+    mode: 'book',
+  });
 }
 
 export const FEATURED_WALL_VERSES: PresetVerseOption[] = [
@@ -91,6 +105,7 @@ export const FEATURED_WALL_VERSES: PresetVerseOption[] = [
     lang: 'en',
     arabic: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ، وَإِنَّمَا لِكُلِّ امْرِئٍ مَا نَوَى',
     translation: 'Actions are judged only by intentions, and every person shall have only what they intended.',
+    sourceHash: '#/hadith/collections?book=bukhari',
     hadithCollection: 'Sahih al-Bukhari',
     hadithNumber: 1,
     hadithGrade: 'Sahih (Agreed Upon)',
@@ -114,44 +129,6 @@ export const FEATURED_WALL_VERSES: PresetVerseOption[] = [
     translation: 'අල්ලාහ් කිසිදු ආත්මයකට එහි හැකියාවට වඩා බරක් නොපවරයි.',
   },
 ];
-
-export function ThemeSwatches({
-  selected,
-  onSelect,
-}: {
-  selected: WallPostTheme;
-  onSelect: (theme: WallPostTheme) => void;
-}) {
-  return (
-    <div role="radiogroup" aria-label="Select card color theme" data-wall-theme-picker className="flex flex-wrap items-center gap-2">
-      {WALL_THEME_LIST.map(item => {
-        const active = selected === item.id;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            data-wall-theme-option={item.id}
-            onClick={() => onSelect(item.id)}
-            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-              active
-                ? 'border-[#D4AF37] bg-[#0A2E23] text-white shadow-sm ring-1 ring-[#D4AF37]/60'
-                : 'border-stone-300 bg-white text-stone-700 hover:border-[#073C30]/50 hover:text-stone-900'
-            }`}
-          >
-            <span
-              aria-hidden
-              style={{ background: item.cssGradient }}
-              className="inline-block h-3.5 w-3.5 rounded-full border border-black/20"
-            />
-            <span>{item.label}</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 export function ReflectionModal({
   open,
@@ -182,8 +159,8 @@ export function ReflectionModal({
   const [authorName, setAuthorName] = useState('');
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [reflection, setReflection] = useState('');
-  const [theme, setTheme] = useState<WallPostTheme>('emerald');
-  const [busy, setBusy] = useState(false);
+  const [chosenTheme, setTheme] = useState<WallPostTheme | null>(null);
+  const publish = usePendingAction();
 
   useEffect(() => {
     if (open && initialDoor !== undefined) {
@@ -196,7 +173,7 @@ export function ReflectionModal({
   const preset = FEATURED_WALL_VERSES.find(item => item.key === selectedPresetKey) ?? FEATURED_WALL_VERSES[0];
   const selectedPodcast = podcasts.find(item => item.id === selectedPodcastId) ?? podcasts[0];
   const activeDoor = selectedDoor ?? 'reflection';
-  const themeSpec = WALL_THEMES[theme];
+  const theme = chosenTheme ?? defaultWallTheme(activeDoor === 'podcast' ? 'podcast' : preset.hadithCollection ? 'hadith' : 'verse');
   const badge = preset.hadithCollection
     ? `✦ ${preset.hadithCollection.toUpperCase()} #${preset.hadithNumber}`
     : formatVerseCardBadge(preset);
@@ -209,9 +186,7 @@ export function ReflectionModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    try {
+    await publish.run(async () => {
       if (activeDoor === 'podcast') {
         await onPublish({
           type: 'podcast',
@@ -241,9 +216,8 @@ export function ReflectionModal({
         });
       }
       setReflection('');
-    } finally {
-      setBusy(false);
-    }
+      setTheme(null);
+    });
   };
 
   const formContent = (
@@ -422,13 +396,14 @@ export function ReflectionModal({
 
             <div
               data-composer-theme-preview={theme}
-              className={`relative mt-2 flex flex-col justify-between overflow-hidden rounded-xl border p-4 text-[#F3E8C8] shadow-sm sm:p-5 ${themeSpec.classes}`}
+              style={wallThemeStyle(theme)}
+              className="wall-art relative mt-2 flex flex-col justify-between overflow-hidden rounded-xl border p-4 shadow-sm sm:p-5"
             >
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="rounded-full border border-[#D4AF37]/50 bg-[#D4AF37]/15 px-3 py-0.5 font-semibold tracking-wider text-[#D4AF37]">
+                <span className="rounded-full border wall-art-chip px-3 py-0.5 font-semibold tracking-wider">
                   {badge}
                 </span>
-                <span lang="ar" dir="rtl" className="quran-face text-xs text-[#D4AF37]/90 sm:text-sm">
+                <span lang="ar" dir="rtl" className="quran-face text-xs wall-art-accent sm:text-sm">
                   ۞ {CARD_BISMILLAH}
                 </span>
               </div>
@@ -437,17 +412,16 @@ export function ReflectionModal({
                 <p
                   lang="ar"
                   dir="rtl"
-                  style={{ textShadow: '0 0 18px rgba(212,175,55,0.2)' }}
-                  className="quran-face text-xl leading-[2] text-white sm:text-2xl"
+                  className="quran-face text-xl leading-[2] wall-art-ink sm:text-2xl"
                 >
                   {preset.arabic}
                 </p>
-                <p lang={preset.lang} className="mt-2 font-display text-xs italic text-[#F3E8C8] sm:text-sm">
+                <p lang={preset.lang} className="mt-2 font-display text-xs italic wall-art-ink sm:text-sm">
                   {quoted}
                 </p>
               </div>
 
-              <div className="flex items-center justify-between border-t border-white/15 pt-2 text-[10px] text-[#D4AF37]/75">
+              <div className="flex items-center justify-between border-t wall-art-rule pt-2 text-[10px] wall-art-footnote">
                 <span>{BRAND_FOOTER_LEFT}</span>
                 <span>{BRAND_FOOTER_RIGHT}</span>
               </div>
@@ -514,21 +488,27 @@ export function ReflectionModal({
           <a className="inline-flex min-h-10 items-center text-sm font-semibold text-pine underline" href={`#/podcast?lang=${selectedPodcast.lang}`} onClick={onClose}>Share a research episode from Podcast Studio</a>
 
           {/* Door 2 Step 2: Auto-Embedded Audio Wave Player & Citations Preview */}
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-stone-700">Post theme</p>
+            <ThemeSwatches selected={theme} onSelect={setTheme} />
+          </div>
           <div
+            data-composer-theme-preview={theme}
             data-door2-podcast-preview
-            className={`rounded-xl border p-4 text-[#F3E8C8] shadow-sm ${themeSpec.classes}`}
+            style={wallThemeStyle(theme)}
+            className="wall-art rounded-xl border p-4 shadow-sm"
           >
-            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#D4AF37]">
+            <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider wall-art-accent">
               <span className="inline-flex items-center gap-1.5">
                 <Headphones className="h-3.5 w-3.5" aria-hidden />
                 <span>{selectedPodcast.lang === 'ta' ? 'Tamil verse meaning' : 'Qur’an recitation'}</span>
               </span>
               <span>{selectedPodcast.surah}:{selectedPodcast.ayah}</span>
             </div>
-            <h4 className="mt-1.5 font-display text-base font-bold text-white">
+            <h4 className="mt-1.5 font-display text-base font-bold wall-art-ink">
               {selectedPodcast.title}
             </h4>
-            <p className="mt-1 text-xs leading-relaxed text-[#F5EEDC]/80">
+            <p className="mt-1 text-xs leading-relaxed wall-art-footnote">
               {selectedPodcast.translation}
             </p>
 
@@ -537,6 +517,7 @@ export function ReflectionModal({
               audioId={`modal-pod-preview-${selectedPodcast.id}`}
               audioUrl={selectedPodcast.audioUrl}
               lang={selectedPodcast.lang}
+              className="wall-art-wave"
               compact
             />
 
@@ -544,7 +525,7 @@ export function ReflectionModal({
               {selectedPodcast.citations.map(cite => (
                 <span
                   key={cite}
-                  className="rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/15 px-2.5 py-0.5 text-[10px] font-semibold text-[#F9E7B9]"
+                  className="rounded-full border wall-art-chip px-2.5 py-0.5 text-[10px] font-semibold"
                 >
                   ✦ {cite}
                 </span>
@@ -576,6 +557,7 @@ export function ReflectionModal({
         </div>
       )}
 
+      {publish.error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900">{publish.error}</p>}
       {/* Footer Submit Bar */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 pt-4">
         {!user ? (
@@ -603,7 +585,7 @@ export function ReflectionModal({
           <button
             type="submit"
             data-faith-wall-composer-submit
-            disabled={busy}
+            disabled={publish.pending}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#073C30] px-5 py-2.5 text-xs font-semibold text-[#F5EEDC] shadow-sm transition hover:bg-[#0A2E23] disabled:opacity-50"
           >
             <Send className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />

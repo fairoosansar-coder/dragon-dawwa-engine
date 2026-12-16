@@ -1,3 +1,4 @@
+import { usePendingAction } from '../lib/usePendingAction.ts';
 import { useState } from 'react';
 import { Check, Send, Share2, Sparkles } from 'lucide-react';
 import { SharePosterModal, type SharePosterPayload } from '../client/components/SharePosterModal.tsx';
@@ -5,12 +6,13 @@ import { useApp } from '../lib/store.tsx';
 import { renderVerseImage } from '../lib/verseImage.ts';
 import {
   absoluteReadingUrl,
+  defaultWallTheme,
   publishFaithWallPost,
   type ShareVerse,
   type WallPostTheme,
 } from '../lib/verseShare.ts';
 import type { Lang } from '../shared/sources.ts';
-import { ThemeSwatches } from './wall/ReflectionModal.tsx';
+import { ThemeSwatches, WallThemePreview } from './wall/WallThemePicker.tsx';
 import { Button } from './ui.tsx';
 
 async function writeClipboard(value: string): Promise<boolean> {
@@ -44,7 +46,8 @@ export function RecordShare({
   const [drawing, setDrawing] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
   const [reflection, setReflection] = useState('');
-  const [theme, setTheme] = useState<WallPostTheme>('emerald');
+  const publish = usePendingAction();
+  const [theme, setTheme] = useState<WallPostTheme>(() => defaultWallTheme('hadith'));
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
 
@@ -188,8 +191,13 @@ export function RecordShare({
             <span className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
               ✦ Publish to Community Faith Wall
             </span>
-            <ThemeSwatches selected={theme} onSelect={setTheme} />
           </div>
+          <ThemeSwatches selected={theme} onSelect={setTheme} />
+          <WallThemePreview theme={theme} title={verse.reference || title} lang={lang}>
+            {verse.arabic && <p dir="rtl" lang="ar" className="quran-face mt-3 text-xl leading-loose">{verse.arabic}</p>}
+            <p className="mt-2 line-clamp-3 text-sm leading-relaxed">{verse.translation || text}</p>
+          </WallThemePreview>
+          {publish.error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900">{publish.error}</p>}
 
           <input
             type="text"
@@ -221,7 +229,8 @@ export function RecordShare({
               <button
                 type="button"
                 data-testid="confirm-record-wall-publish-btn"
-                onClick={() => void handlePublishToWall()}
+                disabled={publish.pending}
+                onClick={() => void publish.run(handlePublishToWall)}
                 style={{ backgroundColor: '#D4AF37', color: '#031812' }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-4 py-1.5 text-xs font-bold text-[#031812] cursor-pointer"
               >

@@ -1,0 +1,225 @@
+.bayan-stage {
+  container-type: inline-size;
+  margin-top: .65rem;
+  overflow: hidden;
+  color: #f6f3df;
+  border: 1px solid #244a42;
+  border-radius: 1rem;
+  background: radial-gradient(ellipse at 13% 18%, #19483e 0%, #10362f 27%, #092721 58%, #08231e 100%);
+}
+
+.bayan-reading-panel {
+  display: grid;
+  grid-template-columns: minmax(0, .88fr) minmax(0, 1fr);
+  grid-template-areas:
+    "emblem speaker"
+    "ribbon ribbon"
+    "line line"
+    "next next"
+    "timeline timeline"
+    "counter counter"
+    "chapters chapters";
+  align-items: center;
+  gap: .15rem clamp(.5rem, 2cqi, 1.35rem);
+  padding: clamp(.6rem, 2.5cqi, 1.35rem);
+}
+
+.bayan-emblem {
+  grid-area: emblem;
+  justify-self: center;
+  width: min(100%, 9rem);
+  aspect-ratio: 1;
+}
+
+.bayan-reading-panel .teleprompt-speaker {
+  grid-area: speaker;
+  min-width: 0;
+}
+
+.bayan-reading-panel .teleprompt-speaker-name {
+  margin-top: .2rem;
+  font-size: clamp(1rem, 3.8cqi, 1.45rem);
+  line-height: 1.45;
+}
+
+.bayan-reading-panel .teleprompt-speaker :is(p, span) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.bayan-reading-panel .teleprompt-speaker p:first-child {
+  color: #cde5d7;
+  font-size: .67rem;
+  line-height: 1.6;
+  letter-spacing: .055em;
+}
+
+.bayan-reading-panel .teleprompt-speaker p:last-child:not(:first-child) {
+  line-height: 1.55;
+}
+
+.bayan-reading-panel .teleprompt-ribbon {
+  grid-area: ribbon;
+  min-width: 0;
+  opacity: .78;
+}
+
+.bayan-reading-panel .teleprompt-line {
+  grid-area: line;
+  min-width: 0;
+  min-height: 0;
+  padding: .6rem clamp(.65rem, 2.5cqi, 1.1rem);
+  border-color: #60796e;
+  border-radius: .7rem;
+  background: #071e1a;
+  box-shadow: none;
+  overflow-wrap: anywhere;
+}
+
+.bayan-reading-panel .teleprompt-line [lang="ar"] {
+  color: #f7dc9c;
+  font-size: clamp(1.4rem, 4cqi, 1.95rem);
+  line-height: 1.9;
+}
+
+.bayan-reading-panel .teleprompt-line :is([lang="si"], [lang="ta"]) {
+  font: inherit;
+  line-height: 1.75;
+}
+
+.bayan-reading-panel .teleprompt-next {
+  grid-area: next;
+  min-width: 0;
+  margin: .25rem 0;
+  font-size: .78rem;
+  line-height: 1.55;
+  color: #b4cbbf;
+  overflow-wrap: anywhere;
+}
+
+.bayan-reading-panel .teleprompt-next span {
+  color: #cfdfd3;
+}
+
+.bayan-reading-panel .teleprompt-timeline {
+  grid-area: timeline;
+  min-width: 0;
+  align-items: center;
+  column-gap: 3px;
+}
+
+/* The painted segment is slim while its whole row remains a seek target. */
+.bayan-reading-panel .teleprompt-timeline button {
+  height: 24px;
+  padding-block: 9px;
+  background-clip: content-box;
+}
+
+.bayan-reading-panel .teleprompt-counter {
+  grid-area: counter;
+  align-self: center;
+  color: #b9cfc2;
+  line-height: 1.4;
+}
+
+.bayan-reading-panel .teleprompt-chapters {
+  grid-area: chapters;
+  gap: .35rem;
+  margin-top: .25rem;
+}
+
+.bayan-reading-panel .teleprompt-chapters button {
+  min-height: 28px;
+  max-width: 100%;
+  padding: .25rem .65rem;
+  font-size: .7rem;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.bayan-stage :is(button, a):focus-visible {
+  outline: 2px solid #fbd58b;
+  outline-offset: 2px;
+}
+
+.bayan-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem;
+  padding: .55rem clamp(.6rem, 2.5cqi, 1.35rem);
+  border-top: 1px solid #36574c;
+  background: #0b2b24;
+}
+
+.bayan-transport button {
+  min-height: 38px;
+  font-size: .8rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.bayan-transport button:disabled { opacity: .55; }
+
+.bayan-play, .bayan-download {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .4rem;
+  border-radius: .55rem;
+}
+
+.bayan-play {
+  padding: .4rem .9rem;
+  color: #18352c;
+  background: #f1d99d;
+}
+.bayan-play:hover:enabled { background: #ffe7aa; }
+
+.bayan-speeds {
+  display: inline-flex;
+  overflow: hidden;
+  padding: 2px;
+  gap: 1px;
+  border: 1px solid #547167;
+  border-radius: .6rem;
+}
+.bayan-speeds button {
+  min-height: 32px;
+  padding: .3rem .5rem;
+  color: #c9dacd;
+  border-radius: .4rem;
+  font-variant-numeric: tabular-nums;
+}
+.bayan-speeds button[aria-pressed="true"] {
+  color: #fff8dc;
+  background: #35564b;
+}
+.bayan-speeds button:focus-visible { outline-offset: -2px; }
+
+.bayan-download {
+  margin-inline-start: auto;
+  padding: .4rem .2rem;
+  color: #f2e5bf;
+}
+.bayan-download:hover:enabled { text-decoration: underline; }
+
+@container (min-width: 30rem) {
+  .bayan-reading-panel {
+    grid-template-columns: clamp(9.5rem, 24cqi, 13rem) minmax(0, 1fr) auto;
+    grid-template-areas:
+      "emblem speaker speaker"
+      "emblem line line"
+      "emblem next next"
+      "ribbon timeline counter"
+      "chapters chapters chapters";
+    row-gap: .25rem;
+  }
+  .bayan-emblem { width: 100%; }
+  .bayan-reading-panel .teleprompt-chapters { margin-top: .1rem; }
+}
+
+@media (forced-colors: active) {
+  .bayan-reading-panel .teleprompt-timeline button { border-bottom: 2px solid ButtonText; }
+  .bayan-stage button:is([aria-current="true"], [aria-pressed="true"]) { outline: 2px solid Highlight; }
+}

@@ -1,0 +1,106 @@
+.wall-art {
+  --wall-panel: color-mix(in srgb, var(--wall-surface) 84%, transparent);
+  --wall-tint: color-mix(in srgb, var(--wall-accent) 7%, var(--wall-surface));
+  --wall-wave-detail: color-mix(in srgb, var(--wall-accent) 30%, transparent);
+  background: var(--wall-gradient);
+  color: var(--wall-ink);
+  border-color: var(--wall-border);
+  overflow-wrap: anywhere;
+}
+
+.wall-art-ink { color: var(--wall-ink); }
+.wall-art-accent { color: var(--wall-accent); }
+.wall-art-rule { border-color: var(--wall-border); }
+
+.wall-art-inset,
+.wall-art-wave,
+[data-voice-surface="wall"] {
+  color: var(--wall-ink);
+  background: var(--wall-panel);
+  border-color: var(--wall-border);
+  box-shadow: none;
+}
+
+.wall-art-chip,
+.wall-art-action {
+  color: var(--wall-accent);
+  background-color: var(--wall-tint);
+  border-color: var(--wall-border);
+}
+
+.wall-art-action:hover,
+.wall-art-action[aria-pressed="true"] {
+  color: var(--wall-on-accent);
+  background-color: var(--wall-accent);
+  border-color: var(--wall-accent);
+}
+
+.wall-art-footnote {
+  color: var(--wall-muted);
+  border-color: var(--wall-border);
+}
+
+.wall-art :is(a, button, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--wall-accent);
+  outline-offset: 2px;
+}
+
+.wall-art-wave .wave-status,
+.wall-art-wave .wave-status svg {
+  color: var(--wall-accent);
+}
+
+.wall-art-wave > div[aria-hidden] { display: none; }
+.wall-art-wave .wave-status span > span,
+.wall-art-wave .wave-transport button > span {
+  background: var(--wall-accent);
+  box-shadow: none;
+}
+
+.wall-art-wave .wave-telemetry > *,
+[data-voice-surface="wall"] :is(.voice-label, select, [role="group"], .voice-progress) {
+  background: var(--wall-tint);
+  color: var(--wall-accent);
+  border-color: var(--wall-border);
+}
+
+.wall-art-wave .wave-transport button { box-shadow: none; }
+.wall-art-wave .wave-transport button svg,
+[data-voice-surface="wall"] .voice-label svg { color: inherit; }
+.wall-art-wave .wave-transport > span {
+  background: transparent;
+  border-color: var(--wall-border);
+  color: var(--wall-accent);
+  box-shadow: none;
+}
+
+[data-voice-surface="wall"] [role="group"] button {
+  color: var(--wall-ink);
+  background: transparent;
+}
+
+[data-voice-surface="wall"] .voice-actions button {
+  color: var(--wall-accent);
+  background: var(--wall-panel);
+  border: 1px solid var(--wall-border);
+}
+
+[data-voice-surface="wall"] .voice-progress-dot { background: var(--wall-accent); }
+[data-voice-surface="wall"] .voice-next-ready,
+[data-voice-surface="wall"] .voice-progress button {
+  background: var(--wall-surface);
+  color: var(--wall-accent);
+  border-color: var(--wall-border);
+}
+
+[data-voice-surface="wall"] [role="group"] button[aria-pressed="true"],
+[data-voice-surface="wall"] .voice-actions button:is(:first-child, [aria-pressed="true"], [aria-busy="true"]) {
+  color: var(--wall-on-accent);
+  background: var(--wall-accent);
+  border-color: var(--wall-accent);
+}
+
+[data-voice-surface="wall"] button:hover,
+.wall-art-wave .wave-telemetry button:hover {
+  outline: 1px solid var(--wall-accent);
+}

@@ -1,17 +1,18 @@
 import { useAdminAction } from './useAdminAction.ts';
 import { useState } from 'react';
 import { Megaphone, Pin, Send, Sparkles } from 'lucide-react';
-import { FEATURED_WALL_VERSES, ThemeSwatches } from '../wall/ReflectionModal.tsx';
+import { FEATURED_WALL_VERSES, presetReadingLink } from '../wall/ReflectionModal.tsx';
+import { ThemeSwatches, WallThemePreview } from '../wall/WallThemePicker.tsx';
 import {
+  defaultWallTheme,
   publishFaithWallPost,
-  readingLinkHash,
   type WallPostTheme,
 } from '../../lib/verseShare.ts';
 import { LANGUAGE_NAMES } from '../../shared/sources.ts';
 
 export function AdminBroadcast({ onPublished }: { onPublished?: () => void }) {
   const [selectedPresetKey, setSelectedPresetKey] = useState(FEATURED_WALL_VERSES[1].key);
-  const [theme, setTheme] = useState<WallPostTheme>('emerald');
+  const [chosenTheme, setTheme] = useState<WallPostTheme | null>(null);
   const [broadcastTitle, setBroadcastTitle] = useState('Dragon Dawwa Editorial Board');
   const [reflection, setReflection] = useState(
     'Friday Institutional Reminder: Let us anchor our hearts in Ayat al-Kursi and verify every narration from its primary sources.',
@@ -20,17 +21,10 @@ export function AdminBroadcast({ onPublished }: { onPublished?: () => void }) {
   const [toast, setToast] = useState<string | null>(null);
 
   const preset = FEATURED_WALL_VERSES.find(item => item.key === selectedPresetKey) ?? FEATURED_WALL_VERSES[0];
+  const theme = chosenTheme ?? defaultWallTheme(preset.hadithCollection ? 'hadith' : 'verse');
 
   const handleBroadcastSubmit = async () => {
     if (!reflection.trim()) return;
-    const hash = readingLinkHash({
-      surah: preset.surah,
-      ayah: preset.ayah,
-      lang: preset.lang,
-      edition: preset.lang === 'ta' ? 'tamil_omar_brief' : preset.lang === 'si' ? 'sinhalese_mahir' : 'english_rwwad',
-      mode: 'book',
-    });
-
     await publishFaithWallPost({
       type: 'reflection',
       status: 'approved',
@@ -44,7 +38,10 @@ export function AdminBroadcast({ onPublished }: { onPublished?: () => void }) {
         translation: preset.translation,
       },
       lang: preset.lang,
-      url: hash,
+      url: presetReadingLink(preset),
+      hadithCollection: preset.hadithCollection,
+      hadithNumber: preset.hadithNumber,
+      hadithGrade: preset.hadithGrade,
       reflection: reflection.slice(0, 500),
       theme,
       authorName: broadcastTitle.trim() || 'Dragon Dawwa Editorial Board',
@@ -97,7 +94,9 @@ export function AdminBroadcast({ onPublished }: { onPublished?: () => void }) {
           >
             {FEATURED_WALL_VERSES.map(item => (
               <option key={item.key} value={item.key}>
-                Surah {item.surahName} {item.surah}:{item.ayah} ({LANGUAGE_NAMES[item.lang].english})
+                {item.hadithCollection
+                  ? `${item.hadithCollection} #${item.hadithNumber}`
+                  : `Surah ${item.surahName} ${item.surah}:${item.ayah} (${LANGUAGE_NAMES[item.lang].english})`}
               </option>
             ))}
           </select>
@@ -107,6 +106,10 @@ export function AdminBroadcast({ onPublished }: { onPublished?: () => void }) {
       <div className="space-y-1.5">
         <span className="text-xs font-semibold text-stone-700">Broadcast Card Theme</span>
         <ThemeSwatches selected={theme} onSelect={setTheme} />
+        <WallThemePreview theme={theme} title={preset.surahName} lang={preset.lang}>
+          <p dir="rtl" lang="ar" className="quran-face mt-3 text-xl leading-loose">{preset.arabic}</p>
+          <p className="mt-2 text-sm leading-relaxed">{preset.translation}</p>
+        </WallThemePreview>
       </div>
 
       <div>

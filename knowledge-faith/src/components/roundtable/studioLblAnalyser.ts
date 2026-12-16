@@ -3,7 +3,8 @@
  *
  * Never attaches MediaElementSource / AnalyserNode to the shared recitation
  * HTMLAudioElement (see lib/audio.ts). Instead mirrors the shared element's
- * currentSrc onto a private <audio> that owns the Web Audio graph.
+ * currentSrc onto a private <audio> that owns the Web Audio graph. Stored
+ * Bayan masters supply their playing element as the source for that same mirror.
  *
  * The mirror element stays unmuted so MediaElementSource feeds real samples
  * into the AnalyserNode; speaker silence comes from a GainNode at 0.
@@ -109,7 +110,7 @@ function syncMirrorFromShared(shared: HTMLAudioElement, g: Graph): void {
  * Pass `active=true` while bars should read spectrum; `false` to release.
  * Returns the shared AnalyserNode while any consumer is active.
  */
-export function getStudioLblAnalyser(active: boolean): AnalyserNode | null {
+export function getStudioLblAnalyser(active: boolean, master?: HTMLAudioElement | null): AnalyserNode | null {
   if (typeof window === 'undefined') return null;
 
   if (!active) {
@@ -122,21 +123,24 @@ export function getStudioLblAnalyser(active: boolean): AnalyserNode | null {
   }
 
   consumers += 1;
-  const shared = getSharedAudioElement();
+  const shared = master ?? getSharedAudioElement();
   const g = ensureGraph();
   if (!g || !shared) return null;
 
-  void g.ctx.resume();
+  if (g.ctx.state === 'suspended') void g.ctx.resume().catch(() => {});
   syncMirrorFromShared(shared, g);
   return g.analyser;
 }
 
 /** Sync mirror while at least one consumer is active (no acquire/release). */
-export function peekStudioLblAnalyser(): AnalyserNode | null {
+export function peekStudioLblAnalyser(master?: HTMLAudioElement | null): AnalyserNode | null {
   if (!graph || consumers <= 0 || typeof window === 'undefined') return null;
-  const shared = getSharedAudioElement();
-  if (!shared) return graph.analyser;
-  void graph.ctx.resume();
+  const shared = master ?? getSharedAudioElement();
+  if (!shared) {
+    pauseMirror();
+    return null;
+  }
+  if (graph.ctx.state === 'suspended') void graph.ctx.resume().catch(() => {});
   syncMirrorFromShared(shared, graph);
   return graph.analyser;
 }

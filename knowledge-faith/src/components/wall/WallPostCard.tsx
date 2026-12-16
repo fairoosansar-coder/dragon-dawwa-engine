@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
@@ -9,9 +9,7 @@ import {
   Headphones,
   MessageCircle,
   MoreHorizontal,
-  Pause,
   Pin,
-  Play,
   Plus,
   Send,
   Share2,
@@ -20,12 +18,12 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { pauseAudio, playAudio, useAudioState } from '../../lib/audio.ts';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
+import { usePendingAction } from '../../lib/usePendingAction.ts';
 import { HadithVoiceBar } from '../HadithVoiceBar.tsx';
 import { LivingWavePlayer } from '../audio/LivingWavePlayer.tsx';
 import { SeekerAvatar } from '../SeekerAuthModal.tsx';
-import { ThemeSwatches } from './ReflectionModal.tsx';
+import { ThemeSwatches } from './WallThemePicker.tsx';
 import {
   BRAND_FOOTER_LEFT,
   BRAND_FOOTER_RIGHT,
@@ -38,8 +36,8 @@ import {
   formatPostTimestamp,
   getContextualNamesOfAllah,
   readingLinkHash,
-  sanitizeWallTheme,
-  WALL_THEMES,
+  resolveWallPostTheme,
+  wallThemeStyle,
   type FaithWallPost,
   type WallPostTheme,
 } from '../../lib/verseShare.ts';
@@ -78,7 +76,7 @@ export function WallPostCard({
   onExportCard: (post: FaithWallPost) => void;
   onCopyPost: (post: FaithWallPost) => void;
   onSaveEdit: (postId: string, reflection: string, theme: WallPostTheme) => Promise<void> | void;
-  onDeletePost: (postId: string) => void;
+  onDeletePost: (postId: string) => Promise<void> | void;
   copied: boolean;
   exporting: boolean;
 }) {
@@ -88,11 +86,13 @@ export function WallPostCard({
   const [replyDraft, setReplyDraft] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [editingDraft, setEditingDraft] = useState(post.reflection);
-  const [editingTheme, setEditingTheme] = useState<WallPostTheme>(sanitizeWallTheme(post.theme));
-  const audio = useAudioState();
-
-  const themeKey = sanitizeWallTheme(post.theme);
-  const themeSpec = WALL_THEMES[themeKey];
+  const editInFlight = useRef(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+  const removal = usePendingAction();
+  const themeKey = resolveWallPostTheme(post);
+  const [editingTheme, setEditingTheme] = useState<WallPostTheme>(themeKey);
+  const displayedTheme = isEditing ? editingTheme : themeKey;
   const badge = post.hadithCollection
     ? `✦ ${post.hadithCollection.toUpperCase()} #${post.hadithNumber ?? 1}`
     : formatVerseCardBadge({
@@ -118,7 +118,6 @@ export function WallPostCard({
       );
   const profileHref = isAnon ? undefined : `#/profile/${profileSlug}`;
   const podcastAudioId = `wall-pod-audio-${post.id}`;
-  const podcastPlaying = audio.id === podcastAudioId && (audio.status === 'playing' || audio.status === 'loading');
 
   const contextualNames = getContextualNamesOfAllah(
     post.surah,
@@ -186,6 +185,23 @@ export function WallPostCard({
     }
   }
 
+  async function saveEdit(event: FormEvent) {
+    event.preventDefault();
+    if (editInFlight.current) return;
+    editInFlight.current = true;
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      await onSaveEdit(post.id, editingDraft, editingTheme);
+      setIsEditing(false);
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : 'Could not save this post. Please try again.');
+    } finally {
+      editInFlight.current = false;
+      setSavingEdit(false);
+    }
+  }
+
   const handleReplySubmit = async (event: FormEvent) => {
     event.preventDefault();
     if (!replyDraft.trim()) return;
@@ -197,7 +213,8 @@ export function WallPostCard({
   return (
     <article
       data-faith-wall-card={post.id}
-      data-post-theme={themeKey}
+      data-post-theme={displayedTheme}
+      style={wallThemeStyle(displayedTheme)}
       data-post-type={post.type ?? 'reflection'}
       className={`${profileFontClass(post.lang, post.reflection || post.translation)} rounded-2xl border bg-white p-4 text-stone-900 shadow-sm transition sm:p-5 ${
         post.isPinned || post.isOfficialBroadcast
@@ -341,7 +358,9 @@ export function WallPostCard({
                 type="button"
                 data-wall-edit={post.id}
                 title="Edit reflection & theme"
+                disabled={savingEdit || removal.pending}
                 onClick={() => {
+                  setEditError('');
                   setEditingDraft(post.reflection);
                   setEditingTheme(themeKey);
                   setIsEditing(open => !open);
@@ -354,7 +373,8 @@ export function WallPostCard({
                 type="button"
                 data-wall-delete={post.id}
                 title="Delete reflection"
-                onClick={() => onDeletePost(post.id)}
+                disabled={savingEdit || removal.pending}
+                onClick={() => void removal.run(async () => { await onDeletePost(post.id); })}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 transition hover:bg-red-50 hover:text-red-600"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden />
@@ -405,43 +425,45 @@ export function WallPostCard({
         </div>
       </header>
 
+      {removal.error && <p role="alert" className="mt-2 text-sm text-red-800">{removal.error}</p>}
+
       {/* 2. User Reflection (Prominent Unboxed Text directly on white card surface) */}
       {isEditing ? (
-        <div
+        <form
           data-wall-edit-box={post.id}
-          className="my-3.5 space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-3.5"
+          onSubmit={saveEdit}
+          aria-busy={savingEdit}
+          className="my-3.5 rounded-xl border border-stone-200 bg-stone-50 p-3.5"
         >
-          <input
-            type="text"
-            data-wall-edit-input={post.id}
-            value={editingDraft}
-            onChange={event => setEditingDraft(event.target.value)}
-            className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-emerald-700 focus:outline-none"
-          />
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <fieldset disabled={savingEdit} className="min-w-0 space-y-3">
+            <input
+              type="text"
+              aria-label="Reflection"
+              data-wall-edit-input={post.id}
+              value={editingDraft}
+              onChange={event => setEditingDraft(event.target.value)}
+              className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 focus:border-emerald-700"
+            />
             <ThemeSwatches selected={editingTheme} onSelect={setEditingTheme} />
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setIsEditing(false)}
-                className="text-xs font-medium text-stone-500 hover:text-stone-800"
+                className="min-h-10 px-2 text-xs font-medium text-stone-600 hover:text-stone-800"
               >
                 Cancel
               </button>
               <button
-                type="button"
+                type="submit"
                 data-wall-edit-save={post.id}
-                onClick={() => {
-                  void onSaveEdit(post.id, editingDraft, editingTheme);
-                  setIsEditing(false);
-                }}
-                className="rounded-lg bg-[#073C30] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0A2E23]"
+                className="min-h-10 rounded-lg bg-[#073C30] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0A2E23] disabled:opacity-60"
               >
-                Save Reflection
+                {savingEdit ? 'Saving…' : 'Save changes'}
               </button>
             </div>
-          </div>
-        </div>
+          </fieldset>
+          {editError && <p role="alert" className="mt-2 text-sm text-red-800">{editError}</p>}
+        </form>
       ) : post.reflection ? (
         <p
           lang={post.lang}
@@ -454,22 +476,20 @@ export function WallPostCard({
         <div className="my-1.5" />
       )}
 
-      {/* 3. Attached Sacred Anchor: Good Deed Sunnah Pledge, Podcast Episode Player, OR 16:9 Illuminated Ayah/Hadith Card */}
+      {/* Shared content keeps the palette chosen by the author. */}
       {post.type === 'good_deed' ? (
         <div
           data-wall-good-deed-card={post.id}
-          style={{ backgroundColor: '#073C30', color: '#FFFFFF' }}
-          className="relative flex flex-col justify-between overflow-hidden rounded-xl border border-[#D4AF37]/45 bg-gradient-to-br from-[#04241C] via-[#073C30] to-[#0A2E23] p-4 text-[#FFFFFF] shadow-sm sm:p-5"
+          className="wall-art relative flex flex-col justify-between rounded-xl border p-4 sm:p-5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span
-              style={{ backgroundColor: 'rgba(212,175,55,0.16)', color: '#F9E7B9' }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/55 px-3 py-0.5 text-[11px] font-bold tracking-wide text-[#F9E7B9]"
+              className="wall-art-chip inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold"
             >
-              <Sparkles className="h-3 w-3 text-[#D4AF37]" aria-hidden />
-              <span>{post.isAnonymous ? '✨ Anonymous Seeker' : `✨ ${post.authorName}`}</span>
+              <Sparkles className="h-3 w-3" aria-hidden />
+              <span>{post.isAnonymous ? 'Anonymous Seeker' : post.authorName}</span>
             </span>
-            <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#E6C665]">
+            <span className="wall-art-accent text-[11px] font-semibold uppercase tracking-wider">
               {post.deedCategory === 'charity'
                 ? 'Charity Pledge'
                 : post.deedCategory === 'kindness'
@@ -479,35 +499,31 @@ export function WallPostCard({
           </div>
 
           <h4
-            style={{ color: '#F9E7B9' }}
-            className={`${wallFontClass(post.lang, post.deedTitle)} mt-3 text-base font-bold leading-snug text-[#F9E7B9] sm:text-lg`}
+            className={`wall-art-ink ${wallFontClass(post.lang, post.deedTitle)} mt-4 text-lg font-semibold leading-snug sm:text-xl`}
           >
             {post.deedTitle || 'Read Surah Al-Kahf on Friday & Morning Adhkar'}
           </h4>
 
-          <div className="mt-2.5 rounded-xl border border-[#D4AF37]/25 bg-[#031812]/65 p-3">
+          <div className="wall-art-inset mt-3 rounded-xl border px-4 py-3 sm:py-4">
             <p
               lang="ar"
               dir="rtl"
-              style={{ color: '#FFFFFF' }}
-              className="kf-script-wrap quran-face text-center text-base leading-[1.95] text-[#FFFFFF] sm:text-lg"
+              className="wall-art-ink kf-script-wrap quran-face text-center text-xl leading-[2] sm:text-2xl"
             >
               {post.arabic}
             </p>
             <p
               lang={post.lang}
-              style={{ color: '#E7E5E4' }}
-              className={`${wallFontClass(post.lang, quoted)} kf-script-wrap mt-1 text-center text-xs leading-relaxed text-stone-200`}
+              className={`wall-art-ink ${wallFontClass(post.lang, quoted)} kf-script-wrap mx-auto mt-1.5 max-w-prose text-center text-sm leading-relaxed`}
             >
               {quoted}
             </p>
           </div>
 
-          <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-3">
+          <div className="wall-art-rule mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
             <a
               href={openHref}
-              style={{ color: '#E6C665' }}
-              className="text-[11px] font-semibold text-[#E6C665] hover:underline"
+              className="wall-art-accent py-1 text-xs font-semibold underline-offset-4 hover:underline"
             >
               {badge} →
             </a>
@@ -518,20 +534,12 @@ export function WallPostCard({
               data-join-sunnah={post.id}
               aria-pressed={Boolean(post.userJoined)}
               onClick={() => onJoinSunnah?.(post.id)}
-              style={{
-                backgroundColor: post.userJoined ? '#D4AF37' : '#0E4D3B',
-                color: post.userJoined ? '#031812' : '#FFFFFF',
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-bold shadow-sm transition cursor-pointer ${
-                post.userJoined
-                  ? 'border-[#D4AF37] bg-[#D4AF37] text-[#031812]'
-                  : 'border-[#D4AF37]/75 bg-[#0E4D3B] text-[#FFFFFF] hover:bg-[#13634C]'
-              }`}
+              className="wall-art-action inline-flex min-h-9 items-center gap-1.5 rounded-full border px-4 py-1.5 text-xs font-semibold transition cursor-pointer"
             >
               {post.userJoined ? (
                 <Check className="h-3.5 w-3.5" aria-hidden />
               ) : (
-                <Plus className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
+                <Plus className="h-3.5 w-3.5" aria-hidden />
               )}
               <span>
                 {post.userJoined
@@ -544,9 +552,9 @@ export function WallPostCard({
       ) : post.type === 'podcast' ? (
         <div
           data-wall-podcast-card={post.id}
-          className={`relative flex flex-col justify-between overflow-hidden rounded-xl border border-[#D4AF37]/35 p-4 text-[#F3E8C8] shadow-sm ${themeSpec.classes}`}
+          className="wall-art relative flex flex-col justify-between rounded-xl border p-4 sm:p-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">
+          <div className="wall-art-accent flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider">
             <span className="inline-flex items-center gap-1.5">
               <Headphones className="h-3.5 w-3.5" aria-hidden />
               <span>{referenceClip ? 'Verse audio reference' : 'Research Podcast Episode'}</span>
@@ -554,7 +562,7 @@ export function WallPostCard({
             {post.podcastAudioUrl && !referenceClip && post.podcastDuration && <span>{post.podcastDuration}</span>}
           </div>
 
-          <h4 className="mt-1.5 font-display text-sm font-bold text-white sm:text-base">
+          <h4 className="wall-art-ink mt-2 text-base font-semibold leading-snug sm:text-lg">
             {post.podcastTitle || `Roundtable on Surah ${post.surahName} ${post.surah}:${post.ayah}`}
           </h4>
 
@@ -565,11 +573,12 @@ export function WallPostCard({
               durationLabel={referenceClip ? undefined : post.podcastDuration}
               lang={post.lang}
               playButtonDataId={post.id}
+              className="wall-art-wave"
             />
           )}
           {publicEpisodeHref ? (
-            <a className="mt-3 inline-flex min-h-10 items-center text-sm font-semibold text-white underline" href={publicEpisodeHref}>Open shared episode</a>
-          ) : !post.podcastAudioUrl && <p className="mt-2 text-sm text-[#F9E7B9]">This post has no audio attachment.</p>}
+            <a className="wall-art-accent mt-2 inline-flex min-h-10 items-center self-start text-sm font-semibold underline underline-offset-4" href={publicEpisodeHref}>Open shared episode</a>
+          ) : !post.podcastAudioUrl && <p className="wall-art-ink mt-2 text-sm">This post has no audio attachment.</p>}
 
           {/* Key Citations */}
           {(post.podcastCitations?.length ?? 0) > 0 && (
@@ -577,7 +586,7 @@ export function WallPostCard({
               {post.podcastCitations!.map(cite => (
                 <span
                   key={cite}
-                  className="rounded-full border border-[#D4AF37]/40 bg-[#D4AF37]/15 px-2 py-0.5 text-[10px] font-semibold text-[#F9E7B9]"
+                  className="wall-art-chip rounded-full border px-2.5 py-1 text-[11px] font-semibold"
                 >
                   ✦ {cite}
                 </span>
@@ -585,7 +594,7 @@ export function WallPostCard({
             </div>
           )}
 
-          <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-white/15 pt-2 text-[10px] font-medium tracking-wide text-[#D4AF37]/75">
+          <div className="wall-art-footnote mt-3 flex items-center justify-between gap-2 border-t pt-2 text-[11px]">
             <span className="truncate">{BRAND_FOOTER_LEFT}</span>
             <span className="shrink-0">{BRAND_FOOTER_RIGHT}</span>
           </div>
@@ -593,19 +602,19 @@ export function WallPostCard({
       ) : (
       <div
         data-wall-ayah-card={post.id}
-        className={`relative flex min-h-[14rem] w-full flex-col justify-between overflow-hidden rounded-xl border border-[#D4AF37]/30 p-4 text-[#F3E8C8] shadow-sm sm:aspect-[16/9] sm:min-h-0 sm:p-5 ${themeSpec.classes}`}
+        className="wall-art relative flex min-h-[14rem] w-full flex-col justify-between overflow-hidden rounded-xl border p-4 sm:p-6"
       >
         {/* Subtle Inner Frame Line */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-2.5 rounded-lg border border-white/10"
+          className="wall-art-rule pointer-events-none absolute inset-2 rounded-lg border opacity-60"
         />
 
         {/* Geometric Star Rosette SVG Watermark */}
         <svg
           aria-hidden
-          viewBox="0 0 200 200"
-          className="pointer-events-none absolute left-1/2 top-1/2 h-48 w-48 -translate-x-1/2 -translate-y-1/2 text-[#D4AF37]/[0.05] sm:h-60 sm:w-60"
+          viewBox="-42 0 200 200"
+          className="wall-art-accent pointer-events-none absolute right-0 top-3 h-44 w-44 overflow-hidden opacity-[0.09] sm:h-56 sm:w-56"
         >
           <g fill="none" stroke="currentColor" strokeWidth="1.2">
             <rect x="42" y="42" width="116" height="116" />
@@ -616,46 +625,43 @@ export function WallPostCard({
           </g>
         </svg>
 
-        {/* Top Row: Gold Pill Badge + Gold Bismillah */}
-        <div className="relative z-10 flex items-center justify-between gap-2">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
           <a
             href={openHref}
-            className="inline-flex shrink-0 items-center rounded-full border border-[#D4AF37]/50 bg-[#D4AF37]/15 px-3 py-0.5 text-[10px] font-semibold tracking-[0.12em] text-[#D4AF37] transition hover:border-[#D4AF37] sm:text-[11px]"
+            className="wall-art-chip inline-flex max-w-full items-center rounded-full border px-3 py-1 text-[11px] font-semibold tracking-wide hover:underline"
           >
             {badge}
           </a>
-          <span lang="ar" dir="rtl" className="quran-face truncate text-xs text-[#D4AF37]/90 sm:text-base">
+          <span lang="ar" dir="rtl" className="wall-art-accent quran-face text-sm sm:text-base">
             ۞ {CARD_BISMILLAH}
           </span>
         </div>
 
-        {/* Center: Pure White Glowing Arabic + Quoted Warm Ivory Translation */}
-        <div className="relative z-10 my-auto flex flex-col items-center justify-center px-2 py-1.5 text-center sm:px-5">
+        <div className="relative z-10 my-auto flex flex-col items-center justify-center px-2 py-5 text-center sm:px-5 sm:py-7">
           <p
             lang="ar"
             dir="rtl"
-            style={{ textShadow: '0 0 20px rgba(212,175,55,0.22)' }}
-            className="kf-script-wrap quran-face max-h-28 overflow-y-auto text-lg leading-[2.05] text-[#FFFFFF] sm:max-h-32 sm:text-xl"
+            className="wall-art-ink kf-script-wrap quran-face w-full text-xl leading-[2.05] sm:text-2xl"
           >
             {post.arabic}
           </p>
 
-          <div aria-hidden className="my-1.5 flex items-center gap-2 text-[#D4AF37]/55">
-            <span className="h-px w-8 bg-[#D4AF37]/35 sm:w-12" />
+          <div aria-hidden className="wall-art-accent my-2 flex items-center gap-2 opacity-65">
+            <span className="h-px w-8 bg-current opacity-50 sm:w-12" />
             <span className="text-[9px]">◆</span>
-            <span className="h-px w-8 bg-[#D4AF37]/35 sm:w-12" />
+            <span className="h-px w-8 bg-current opacity-50 sm:w-12" />
           </div>
 
           <p
             lang={post.lang}
-            className={`${wallFontClass(post.lang, quoted)} max-h-20 max-w-xl overflow-y-auto text-xs leading-relaxed text-[#F3E8C8] sm:max-h-24 sm:text-[14px]`}
+            className={`wall-art-ink kf-script-wrap ${wallFontClass(post.lang, quoted)} max-w-prose text-sm leading-relaxed sm:text-base`}
           >
             {quoted}
           </p>
         </div>
 
         {/* Discreet Brand Footer */}
-        <div className="relative z-10 flex items-center justify-between gap-2 border-t border-white/15 pt-2 text-[10px] font-medium tracking-wide text-[#D4AF37]/75">
+        <div className="wall-art-footnote relative z-10 flex items-center justify-between gap-2 border-t pt-2 text-[11px]">
           <span className="truncate">{BRAND_FOOTER_LEFT}</span>
           <span className="shrink-0">{BRAND_FOOTER_RIGHT}</span>
         </div>
@@ -668,7 +674,7 @@ export function WallPostCard({
               translationText={post.translation}
               explanationText={post.reflection}
               lang={post.lang}
-              variant="dark"
+              variant="wall"
               compact
             />
           </div>

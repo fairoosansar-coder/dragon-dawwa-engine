@@ -1,11 +1,17 @@
 import { useEffect, useRef } from 'react';
 import type { StudioCueMarkerKind } from '../../shared/research/comparative.ts';
 import { getStudioLblAnalyser, peekStudioLblAnalyser } from './studioLblAnalyser.ts';
+import { BayanResonanceOrb } from './BayanResonanceOrb.tsx';
 
 export type StudioAcousticMode = 'mandala' | 'ribbon';
 
 export interface StudioAcousticVisualizerProps {
   mode: StudioAcousticMode;
+  variant?: 'bayan';
+  /** Optional ink for the ribbon on a light paper surface. */
+  ribbonInk?: string;
+  /** Return the playing studio master when it owns playback. LBL uses the shared player. */
+  getAudioSource?: () => HTMLAudioElement | null;
   active: boolean;
   /** Amber-gold palette + slower halo for ar-XA / Arabic scripture. */
   gold?: boolean;
@@ -89,9 +95,18 @@ function sampleLevels(
  * - mandala: 64-band polar Astrolabe Resonance Mandala around Rub el Hizb star
  * - ribbon: Harmonic Calligraphic Silk Ribbon (replaces blocky EQ bars)
  */
-export function StudioAcousticVisualizer({
+export function StudioAcousticVisualizer(props: StudioAcousticVisualizerProps) {
+  if (props.mode === 'mandala' && props.variant === 'bayan') {
+    return <BayanResonanceOrb {...props} />;
+  }
+  return <AcousticCanvas {...props} />;
+}
+
+function AcousticCanvas({
   mode,
   active,
+  ribbonInk,
+  getAudioSource,
   gold = false,
   cuePulse = null,
   beamAngleDeg = null,
@@ -101,6 +116,7 @@ export function StudioAcousticVisualizer({
   height,
 }: StudioAcousticVisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const repaint = useRef<(() => void) | null>(null);
   const activeRef = useRef(active);
   const goldRef = useRef(gold);
   const cuePulseRef = useRef(cuePulse);
@@ -128,9 +144,8 @@ export function StudioAcousticVisualizer({
     let beamFrom = beamCurrent;
     let beamTo = beamCurrent;
     let beamT = 1;
-    const prefersReduce =
-      typeof matchMedia === 'function'
-      && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const motionPreference = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+    let prefersReduce = motionPreference?.matches ?? false;
     const bins = new Uint8Array(new ArrayBuffer(128));
     const dust = Array.from({ length: 18 }, (_, i) => ({
       x: (i * 37) % 100 / 100,
@@ -362,6 +377,7 @@ export function StudioAcousticVisualizer({
     };
 
     const draw = () => {
+      prefersReduce = motionPreference?.matches ?? false;
       const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
       const displayW = canvas.clientWidth || cssW;
       const displayH = canvas.clientHeight || cssH;
@@ -375,16 +391,17 @@ export function StudioAcousticVisualizer({
       g.clearRect(0, 0, displayW, displayH);
 
       // Reduced-motion: never drive organic/analyser animation — calm static frame only.
-      const motionActive = activeRef.current && !prefersReduce;
+      const motionActive = activeRef.current && !prefersReduce && !document.hidden;
+      const source = motionActive ? getAudioSource?.() : null;
       if (motionActive && !acquired) {
-        getStudioLblAnalyser(true);
+        getStudioLblAnalyser(true, source);
         acquired = true;
       } else if (!motionActive && acquired) {
         getStudioLblAnalyser(false);
         acquired = false;
       }
 
-      const analyser = peekStudioLblAnalyser();
+      const analyser = motionActive ? peekStudioLblAnalyser(source) : null;
       const { levels } = sampleLevels(bins, analyser, motionActive, phase);
       const pulse = cuePulseRef.current;
       const useGold = goldRef.current || pulse === 'arabic_recitation';
@@ -405,21 +422,42 @@ export function StudioAcousticVisualizer({
         drawMandala(displayW, displayH, levels, motionActive, useGold);
       } else {
         drawRibbon(displayW, displayH, levels, motionActive, useGold);
+        if (ribbonInk) {
+          g.save();
+          g.globalCompositeOperation = 'source-in';
+          g.fillStyle = ribbonInk;
+          g.fillRect(0, 0, displayW, displayH);
+          g.restore();
+        }
       }
 
       if (!prefersReduce) {
         const cuePhaseBoost = pulse === 'climax' ? 0.04 : pulse === 'hook' ? 0.02 : 0;
         phase += motionActive ? (useGold ? 0.08 : 0.12) + cuePhaseBoost : 0.025;
       }
-      raf = requestAnimationFrame(draw);
+      if (motionActive) raf = requestAnimationFrame(draw);
     };
 
-    draw();
+    const refresh = () => {
+      cancelAnimationFrame(raf);
+      draw();
+    };
+    repaint.current = refresh;
+    const sizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(refresh) : null;
+    sizeObserver?.observe(canvas);
+    motionPreference?.addEventListener('change', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    refresh();
     return () => {
       cancelAnimationFrame(raf);
+      repaint.current = null;
+      sizeObserver?.disconnect();
+      motionPreference?.removeEventListener('change', refresh);
+      document.removeEventListener('visibilitychange', refresh);
       if (acquired) getStudioLblAnalyser(false);
     };
-  }, [mode, cssW, cssH]);
+  }, [mode, cssW, cssH, getAudioSource, ribbonInk]);
+  useEffect(() => { repaint.current?.(); }, [active, gold, cuePulse, beamAngleDeg]);
 
   return (
     <canvas

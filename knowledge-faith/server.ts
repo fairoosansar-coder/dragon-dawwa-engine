@@ -55,6 +55,7 @@ import {
   moderateServerWallPost,
   probeGoogleRedirectUriAccepted,
   reactToServerWallPost,
+  viewerWallReactions,
   readGoogleOAuthNonceCookie,
   registerSeekerAccount,
   isPlatformAuditor,
@@ -1566,7 +1567,12 @@ app.get(
   }),
 );
 
-app.get('/api/wall/posts', route(async (_req, res) => res.json({ posts: listServerWallPosts() })));
+app.get('/api/wall/posts', route(async (req, res) => {
+  const posts = listServerWallPosts();
+  const seeker = getRequestSeeker(req);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({ posts, viewerReactions: seeker ? viewerWallReactions(posts, seeker) : {} });
+}));
 
 app.post(
   '/api/wall/posts',
@@ -1595,7 +1601,10 @@ app.post(
   wallLimiter,
   route(async (req, res) => {
     const reactionId = typeof req.body?.reactionId === 'string' ? req.body.reactionId : 'amin';
-    res.status(200).json(reactToServerWallPost(String(req.params.id), reactionId));
+    const selection = typeof req.body?.active === 'boolean'
+      ? { active: req.body.active, seeker: getRequestSeeker(req) }
+      : undefined;
+    res.status(200).json(reactToServerWallPost(String(req.params.id), reactionId, selection));
   }),
 );
 

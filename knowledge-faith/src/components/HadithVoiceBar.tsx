@@ -46,7 +46,7 @@ export function HadithVoiceBar({
   explanationText?: string | null;
   lessonsList?: string[] | null;
   lang: Lang;
-  variant?: 'light' | 'dark';
+  variant?: 'light' | 'dark' | 'wall';
   compact?: boolean;
   onActivePartChange?: (part: ActiveHadithSpeechPart) => void;
   onActiveLineChange?: (info: {
@@ -201,7 +201,8 @@ export function HadithVoiceBar({
     <div
       data-testid="hadith-voice-selector"
       data-hadith-voice-bar={hadithKey}
-      style={{
+      data-voice-surface={variant}
+      style={variant === 'wall' ? undefined : {
         backgroundColor: isDark ? 'rgba(4, 27, 20, 0.88)' : '#F8F5EC',
         color: isDark ? '#FBF9F5' : '#1C1917',
       }}
@@ -214,11 +215,11 @@ export function HadithVoiceBar({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span
-            style={{
+            style={variant === 'wall' ? undefined : {
               backgroundColor: isDark ? 'rgba(231, 201, 138, 0.18)' : '#073C30',
               color: '#F9E7B9',
             }}
-            className="inline-flex items-center gap-1 rounded-full border border-[#D4AF37]/45 px-2.5 py-0.5 text-[11px] font-bold tracking-wide"
+            className="voice-label inline-flex items-center gap-1 rounded-full border border-[#D4AF37]/45 px-2.5 py-0.5 text-[11px] font-bold tracking-wide"
           >
             <Sparkles className="h-3 w-3 text-[#D4AF37]" aria-hidden />
             <span>Hadith narration</span>
@@ -232,7 +233,7 @@ export function HadithVoiceBar({
                 aria-label="Preferred translation voice"
                 value={profile.id}
                 onChange={e => setVoiceProfile(e.target.value as HadithVoiceProfileId)}
-                style={{
+                style={variant === 'wall' ? undefined : {
                   backgroundColor: isDark ? '#0A3528' : '#FFFFFF',
                   color: isDark ? '#FBF9F5' : '#1C1917',
                 }}
@@ -270,7 +271,7 @@ export function HadithVoiceBar({
                 data-testid="hadith-tts-mode-matn"
                 aria-pressed={ttsMode === 'matn'}
                 onClick={() => setTtsMode('matn')}
-                style={{
+                style={variant === 'wall' ? undefined : {
                   backgroundColor: ttsMode === 'matn' ? '#073C30' : 'transparent',
                   color: ttsMode === 'matn' ? '#F9E7B9' : isDark ? '#FBF9F5' : '#1C1917',
                 }}
@@ -288,7 +289,7 @@ export function HadithVoiceBar({
                 data-testid="hadith-tts-mode-full"
                 aria-pressed={ttsMode === 'full'}
                 onClick={() => setTtsMode('full')}
-                style={{
+                style={variant === 'wall' ? undefined : {
                   backgroundColor: ttsMode === 'full' ? '#073C30' : 'transparent',
                   color: ttsMode === 'full' ? '#F9E7B9' : isDark ? '#FBF9F5' : '#1C1917',
                 }}
@@ -318,7 +319,7 @@ export function HadithVoiceBar({
                   data-testid={`hadith-voice-speed-${rate}`}
                   aria-pressed={active}
                   onClick={() => handleSpeedChange(rate)}
-                  style={{
+                  style={variant === 'wall' ? undefined : {
                     backgroundColor: active ? '#D4AF37' : 'transparent',
                     color: active ? '#041B14' : isDark ? '#FBF9F5' : '#1C1917',
                   }}
@@ -335,14 +336,15 @@ export function HadithVoiceBar({
       {arabicClean && !compact && (
         <p className="mt-2 text-xs leading-relaxed">Arabic uses a dedicated voice. Matching Qur’an verses may use a reciter’s recording.</p>
       )}
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+      <div className="voice-actions mt-2.5 flex flex-wrap items-center gap-2">
         {arabicClean && (
           <button
             type="button"
             data-testid="hadith-play-arabic-btn"
             aria-pressed={isArPlaying}
+            aria-busy={isArLoading}
             onClick={handlePlayArabic}
-            style={{
+            style={variant === 'wall' ? undefined : {
               backgroundColor:
                 isArPlaying || isArLoading ? '#D4AF37' : isDark ? '#FBF9F5' : '#073C30',
               color:
@@ -372,8 +374,9 @@ export function HadithVoiceBar({
             type="button"
             data-testid="hadith-play-translation-btn"
             aria-pressed={isTrPlaying}
+            aria-busy={isTrLoading}
             onClick={handlePlayTranslation}
-            style={{
+            style={variant === 'wall' ? undefined : {
               backgroundColor:
                 isTrPlaying || isTrLoading ? '#D4AF37' : isDark ? '#0E4D3B' : '#FFFFFF',
               color:
@@ -405,8 +408,9 @@ export function HadithVoiceBar({
             type="button"
             data-testid="hadith-play-explanation-btn"
             aria-pressed={isExPlaying}
+            aria-busy={isExLoading}
             onClick={handlePlayExplanation}
-            style={{
+            style={variant === 'wall' ? undefined : {
               backgroundColor:
                 isExPlaying || isExLoading ? '#D4AF37' : isDark ? '#0E4D3B' : '#FFFFFF',
               color:
@@ -438,8 +442,9 @@ export function HadithVoiceBar({
             type="button"
             data-testid="hadith-play-lessons-btn"
             aria-pressed={isLsPlaying}
+            aria-busy={isLsLoading}
             onClick={handlePlayLessons}
-            style={{
+            style={variant === 'wall' ? undefined : {
               backgroundColor:
                 isLsPlaying || isLsLoading ? '#D4AF37' : isDark ? '#0E4D3B' : '#FFFFFF',
               color:
@@ -471,8 +476,9 @@ export function HadithVoiceBar({
             type="button"
             data-testid="hadith-play-both-btn"
             aria-pressed={isBothPlaying}
+            aria-busy={isBothLoading}
             onClick={() => void handlePlayBoth()}
-            style={{
+            style={variant === 'wall' ? undefined : {
               backgroundColor:
                 isBothPlaying || isBothLoading
                   ? '#D4AF37'
@@ -514,19 +520,19 @@ export function HadithVoiceBar({
       {lineTts.active && (
         <div
           data-testid="line-tts-progress-strip"
-          style={{
+          style={variant === 'wall' ? undefined : {
             backgroundColor: isDark ? 'rgba(3, 24, 18, 0.85)' : '#FFFFFF',
             color: isDark ? '#F9E7B9' : '#073C30',
           }}
-          className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D4AF37]/40 px-3 py-1.5 text-xs"
+          className="voice-progress mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D4AF37]/40 px-3 py-1.5 text-xs"
         >
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <span className="inline-flex h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
+            <span className="voice-progress-dot inline-flex h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-500" />
             <span className="font-mono text-[11px] font-bold">
               Reading Line {lineTts.currentIndex + 1} of {lineTts.lines.length}
             </span>
             {lineTts.nextLineReady && (
-              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+              <span className="voice-next-ready rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
                 Next line ready
               </span>
             )}

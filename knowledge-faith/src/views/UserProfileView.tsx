@@ -15,7 +15,7 @@ import {
 import type { ViewProps } from '../App.tsx';
 import { ProfileSettingsPanel } from '../components/ProfileSettingsPanel.tsx';
 import { SeekerAvatar } from '../components/SeekerAuthModal.tsx';
-import { ReflectionModal, type PresetVerseOption } from '../components/wall/ReflectionModal.tsx';
+import { ReflectionModal, presetReadingLink, type PresetVerseOption } from '../components/wall/ReflectionModal.tsx';
 import { WallPostCard } from '../components/wall/WallPostCard.tsx';
 import { SEEKER_AUTH_EVENT, useSeekerAuth } from '../lib/seekerAuth.ts';
 import { useApp } from '../lib/store.tsx';
@@ -27,7 +27,6 @@ import {
   deleteFaithWallPost,
   FAITH_WALL_EVENT,
   publishFaithWallPost,
-  readingLinkHash,
   resolveUserProfilePortfolio,
   sanitizeWallTheme,
   toggleFaithWallBookmark,
@@ -125,16 +124,7 @@ export function UserProfileView({ sub }: ViewProps) {
     isAnonymous?: boolean;
   }) => {
     const { type, preset, podcast, reflection, authorName, theme, isAnonymous } = input;
-    const hash =
-      type === 'podcast'
-        ? '#/podcast'
-        : readingLinkHash({
-            surah: preset.surah,
-            ayah: preset.ayah,
-            lang: preset.lang,
-            edition: preset.lang === 'ta' ? 'tamil_omar_brief' : preset.lang === 'si' ? 'sinhalese_mahir' : 'english_rwwad',
-            mode: 'book',
-          });
+    const hash = type === 'podcast' ? '#/podcast' : presetReadingLink(preset);
     const created = await publishFaithWallPost({
       type: type ?? 'reflection',
       isAnonymous: Boolean(isAnonymous),

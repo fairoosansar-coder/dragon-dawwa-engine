@@ -27,7 +27,7 @@ describe('Card B studio cleanup (DD-240)', () => {
     assert.equal(board.includes('RoundtableStage'), false);
     assert.equal(board.includes('roundtable-play-all-btn'), false);
     assert.match(board, /seven-agent-roundtable-studio/);
-    assert.match(board, /Live studio playback is on Card B above/);
+    assert.match(board, /Play the discussion in Card B above/);
     // Transcript chapter/turn clicks must not start a second voice-only session.
     assert.equal(board.includes("handlePlayRoundtable(chip.index, 'transcript')"), false);
     assert.equal(board.includes("handlePlayRoundtable(idx, 'transcript')"), false);
@@ -69,7 +69,8 @@ describe('Card B studio cleanup (DD-240)', () => {
     assert.match(lineTts, /voiceId:\s*registryVoice\.elevenLabsVoiceId/);
     assert.match(lineTts, /comparative host/);
     assert.match(board, /listen-agent-\$\{agent\.agentNumber\}-btn/);
-    assert.match(board, /இந்த முகவரைக் கேளுங்கள்/);
+    assert.match(board, /const listenThisAgentLabel = 'Listen to This Agent'/);
+    assert.match(board, /listenThisAgentLabel.*reportLanguageName/);
     const registrySrc = read('src/shared/agentRegistry.ts');
     assert.match(registrySrc, /personaLocalized/);
     assert.match(registrySrc, /முகவர்\|නියෝජිත/);
