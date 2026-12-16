@@ -1093,6 +1093,21 @@ function IslamicSevenAgentResearchBoard({
     setMixActiveTurn(-1);
   }, [dossier.roundtableScriptText]);
 
+  const cancelAgentStinger = () => {
+    agentStingerGenRef.current += 1;
+    agentStingerAbortRef.current?.abort();
+    agentStingerAbortRef.current = null;
+    if (agentStingerAudioRef.current) {
+      try {
+        agentStingerAudioRef.current.pause();
+        agentStingerAudioRef.current.src = '';
+      } catch {
+        /* ignore */
+      }
+      agentStingerAudioRef.current = null;
+    }
+  };
+
   const closeMorePanel = (restoreFocus = false) => {
     setMoreOpen(false);
     if (restoreFocus) {
@@ -1110,18 +1125,7 @@ function IslamicSevenAgentResearchBoard({
       mixRequestGenRef.current += 1;
       mixAbortRef.current?.abort();
       mixAbortRef.current = null;
-      agentStingerGenRef.current += 1;
-      agentStingerAbortRef.current?.abort();
-      agentStingerAbortRef.current = null;
-      if (agentStingerAudioRef.current) {
-        try {
-          agentStingerAudioRef.current.pause();
-          agentStingerAudioRef.current.src = '';
-        } catch {
-          /* ignore */
-        }
-        agentStingerAudioRef.current = null;
-      }
+      cancelAgentStinger();
       bindExternalStop(null);
       if (mixAudioRef.current) {
         mixAudioRef.current.pause();
@@ -1277,17 +1281,7 @@ function IslamicSevenAgentResearchBoard({
         language: labelLang,
       });
       // Switching agents must stop obsolete playback (prior agent LBL + stinger).
-      agentStingerAbortRef.current?.abort();
-      agentStingerGenRef.current += 1;
-      if (agentStingerAudioRef.current) {
-        try {
-          agentStingerAudioRef.current.pause();
-          agentStingerAudioRef.current.src = '';
-        } catch {
-          /* ignore */
-        }
-        agentStingerAudioRef.current = null;
-      }
+      cancelAgentStinger();
       stopLeftoverBayanPlayback();
       sharedLineTts.stop();
     }
@@ -1305,17 +1299,7 @@ function IslamicSevenAgentResearchBoard({
       return;
     }
     const seat = String(agent.agentNumber).padStart(2, '0');
-    const stingerGen = ++agentStingerGenRef.current;
-    agentStingerAbortRef.current?.abort();
-    if (agentStingerAudioRef.current) {
-      try {
-        agentStingerAudioRef.current.pause();
-        agentStingerAudioRef.current.src = '';
-      } catch {
-        /* ignore */
-      }
-      agentStingerAudioRef.current = null;
-    }
+    const stingerGen = agentStingerGenRef.current;
     const abort = new AbortController();
     agentStingerAbortRef.current = abort;
     void (async () => {
@@ -1829,7 +1813,7 @@ function IslamicSevenAgentResearchBoard({
           color: isAgentPlaying || isAgentLoading ? '#78350F' : '#073C30',
           borderColor: isAgentPlaying || isAgentLoading ? '#F59E0B' : '#D6C8A9',
         }}
-        className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+        className="inline-flex min-h-11 min-w-0 max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer"
       >
         {isAgentLoading ? (
           <AudioLoadingSpinner size={12} className="text-[#B45309]" />
@@ -2170,6 +2154,10 @@ function IslamicSevenAgentResearchBoard({
               dossier={dossier}
               lang={lang}
               disabled={sourcesOnly}
+              onLeaveAgentVoice={() => {
+                cancelAgentStinger();
+                if (sharedLineTts.getSnapshot().sessionId?.startsWith(`${sessionPrefix}agent-`)) sharedLineTts.stop();
+              }}
               agentVoiceControls={visibleAgents.map(agent => (
                 <div key={agent.agentNumber}>{renderAgentListen(agent, true)}</div>
               ))}

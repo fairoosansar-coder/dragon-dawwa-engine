@@ -8,8 +8,7 @@
  * Live Play and Download MP3 share the same mastered pipeline
  * (`bayan-mix` / `studio-mix`: Arabic same-narrator EL, masjid aecho, halal beds, −16 LUFS).
  * Warm master is preferred for audible Play; LBL ElevenLabs is the fallback
- * while the mix is building. One audio owner — path buttons play, never
- * toggle-off an already-playing session when intent=play.
+ * while the mix is building. Browsing modes does not request a mix.
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -251,6 +250,7 @@ export function UnifiedStudioPack({
   lang,
   disabled = false,
   agentVoiceControls,
+  onLeaveAgentVoice,
   initialBayanPayload = null,
   initialPodcastPayload = null,
   onMasterReady,
@@ -259,6 +259,7 @@ export function UnifiedStudioPack({
   lang: Lang;
   disabled?: boolean;
   agentVoiceControls: ReactNode;
+  onLeaveAgentVoice: () => void;
   /** Hydrated Card A master from Saved Archive / Platform Audit (instant Play + Download). */
   initialBayanPayload?: ArchiveStudioPayload | null;
   /** Hydrated Card B master from Saved Archive / Platform Audit. */
@@ -2066,6 +2067,7 @@ export function UnifiedStudioPack({
   };
 
   const selectMode = (mode: StudioMode) => {
+    if (mode !== 'agents') onLeaveAgentVoice();
     // Leaving the mode that owns a pending mix must abort autoplay.
     if (mode === 'agents') {
       cancelPendingMixPlayback();
