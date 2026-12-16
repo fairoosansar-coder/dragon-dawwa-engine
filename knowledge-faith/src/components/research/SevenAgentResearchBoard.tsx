@@ -1189,6 +1189,12 @@ function IslamicSevenAgentResearchBoard({
   const handlePlayAgent = (agent: SpecialistAgentFinding) => {
     if (sourcesOnly) return;
     const sid = `${sessionPrefix}agent-${agent.agentNumber}`;
+    if (
+      introAgent === agent.agentNumber
+      || (lineTts.sessionId === sid && lineTts.status === 'loading')
+    ) {
+      return;
+    }
     const body = agentReportBody(agent);
     const lines = splitTextIntoSpeechLines(
       [

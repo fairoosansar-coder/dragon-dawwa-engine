@@ -1211,13 +1211,13 @@ function rememberWallPost(post: FaithWallPost) {
 }
 
 export function listAllFaithWallPosts(includeAllStatuses = false): FaithWallPost[] {
-  const liked = readLikedSet();
-  const reactionsMap = readUserReactionsMap();
+  const session = readSeekerSession();
+  const liked = session ? new Set<string>() : readLikedSet();
+  const reactionsMap = session ? {} : readUserReactionsMap();
   const repliesMap = readRepliesMap();
   const savedSet = readSavedPostIds();
   const joinedSet = readJoinedSunnahSet();
   const modMap = readModerationMap();
-  const session = readSeekerSession();
   const overrides = session ? readReactionOverrides(session.user.id) : {};
   const local = readStoredWallPosts();
   const snapshot = communityPosts;
@@ -1392,16 +1392,7 @@ export function toggleFaithWallReaction(postId: string, reactionId: string): Fai
     const overrides = readReactionOverrides(userId);
     const current = overrides[postId] ?? {};
     const serverActive = confirmedReactions.userId === userId && confirmedReactions.selected[postId]?.includes(reactionId);
-    // A guest or pre-upgrade toggle belongs to the device until this reader
-    // explicitly changes it. Never assume it was counted by the server.
-    const local = readUserReactionsMap();
-    const deviceReactions = new Set(local[postId] ?? []);
-    const hadDeviceReaction = deviceReactions.delete(reactionId);
-    if (hadDeviceReaction) saveUserReactionsMap({ ...local, [postId]: [...deviceReactions] });
-    const liked = readLikedSet();
-    const hadDeviceLike = reactionId === 'amin' && liked.delete(postId);
-    if (hadDeviceLike) saveLikedSet(liked);
-    const active = !(current[reactionId] ?? (serverActive || hadDeviceReaction || hadDeviceLike));
+    const active = !(current[reactionId] ?? Boolean(serverActive));
     saveReactionOverrides(userId, { ...overrides, [postId]: { ...current, [reactionId]: active } });
     if (typeof fetch === 'function' && session.token) {
       // Serialize this reader's operations on one post. Another post remains independent.

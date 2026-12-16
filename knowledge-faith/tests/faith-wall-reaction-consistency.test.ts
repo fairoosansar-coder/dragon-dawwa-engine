@@ -74,6 +74,28 @@ test('guest and failed selections remain a local delta over real community count
   assert.deepEqual(state().userReactions, []);
 });
 
+test('signed-in readers ignore legacy device reactions so prior votes are not counted twice', async t => {
+  const storage = browser(t);
+  storage.set('kf-public-faith-wall-reactions', JSON.stringify({ [basePost.id]: ['amin'] }));
+  storage.set('kf-public-faith-wall-likes', JSON.stringify([basePost.id]));
+  writeSeekerSession({ token: 'unit-token', user: { id: 'upgraded-reader' } } as SeekerSession);
+  const calls: boolean[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      calls.push(JSON.parse(String(init.body)).active);
+      return Response.json({ ok: true });
+    }
+    return Response.json({ posts: [{ ...basePost, likes: 5, reactions: { amin: 5 } }], viewerReactions: {} });
+  });
+  await refreshCommunityWallPosts();
+  assert.equal(state().likes, 5);
+  assert.equal(state().reactions?.amin, 5);
+  assert.deepEqual(state().userReactions, []);
+  toggleFaithWallReaction(basePost.id, 'amin');
+  await flush();
+  assert.deepEqual(calls, [true]);
+});
+
 test('a stale GET and overlapping add/remove/add settle in click order without double counting', async t => {
   browser(t);
   writeSeekerSession({ token: 'unit-token', user: { id: 'rapid-reader' } } as SeekerSession);
