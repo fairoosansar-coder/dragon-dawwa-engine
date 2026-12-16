@@ -51,6 +51,20 @@ export function measureBayanVoice(
   };
 }
 
+/** Hold and ease down the speech envelope across brief mirror realignment seeks. */
+export function decayBayanVoice(previous: BayanVoiceMotion, deltaMs: number): BayanVoiceMotion {
+  const decay = Math.exp(-deltaMs / 88);
+  const level = previous.level * decay;
+  if (level < 0.003) return silent;
+  return {
+    level,
+    low: previous.low * decay,
+    mid: previous.mid * decay,
+    high: previous.high * decay,
+    attack: previous.attack * Math.exp(-deltaMs / 82),
+  };
+}
+
 /** Both canvases sample the same playback element and envelope once per animation frame. */
 export function useBayanPlaybackMotion(
   active: boolean, source: () => HTMLAudioElement | null, stage: RefObject<HTMLDivElement | null>,
@@ -95,7 +109,7 @@ export function useBayanPlaybackMotion(
       }
       const analyser = peekStudioLblAnalyser(media, true);
       if (!analyser) {
-        frame = silent;
+        frame = decayBayanVoice(frame, delta);
         return frame;
       }
       if (samples.length !== analyser.fftSize) {

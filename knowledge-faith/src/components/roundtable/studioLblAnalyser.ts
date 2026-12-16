@@ -68,7 +68,7 @@ function pauseMirror(): void {
 }
 
 /** Keep mirror src / rate / time / play state aligned with shared LBL audio. */
-function syncMirrorFromShared(shared: HTMLAudioElement, g: Graph, tolerance = 0.35): void {
+function syncMirrorFromShared(shared: HTMLAudioElement, g: Graph): void {
   const src = shared.currentSrc || shared.src || '';
   if (!src) {
     pauseMirror();
@@ -96,7 +96,7 @@ function syncMirrorFromShared(shared: HTMLAudioElement, g: Graph, tolerance = 0.
 
   try {
     const drift = Math.abs((g.el.currentTime || 0) - (shared.currentTime || 0));
-    if (drift > tolerance && Number.isFinite(shared.currentTime)) {
+    if (drift > 0.35 && Number.isFinite(shared.currentTime)) {
       g.el.currentTime = Math.max(0, shared.currentTime);
     }
   } catch {
@@ -155,10 +155,10 @@ export function peekStudioLblAnalyser(master?: HTMLAudioElement | null, requireA
     return null;
   }
   if (graph.ctx.state === 'suspended') void graph.ctx.resume().catch(() => {});
-  syncMirrorFromShared(shared, graph, requireAligned ? 0.085 : 0.35);
+  syncMirrorFromShared(shared, graph);
   if (requireAligned && (graph.ctx.state !== 'running' || graph.el.paused || graph.el.seeking
       || graph.el.readyState < 2 || graph.el.currentSrc !== (shared.currentSrc || shared.src)
-      || Math.abs(graph.el.currentTime - shared.currentTime) > 0.12)) return null;
+      || Math.abs(graph.el.currentTime - shared.currentTime) > 0.35)) return null;
   return graph.analyser;
 }
 
