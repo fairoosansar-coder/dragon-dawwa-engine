@@ -23,6 +23,7 @@ import { usePendingAction } from '../../lib/usePendingAction.ts';
 import { HadithVoiceBar } from '../HadithVoiceBar.tsx';
 import { LivingWavePlayer } from '../audio/LivingWavePlayer.tsx';
 import { SeekerAvatar } from '../SeekerAuthModal.tsx';
+import { WallReadingPreview } from './WallReadingPreview.tsx';
 import { ThemeSwatches } from './WallThemePicker.tsx';
 import {
   BRAND_FOOTER_LEFT,
@@ -55,6 +56,7 @@ export function WallPostCard({
   post,
   owned,
   defaultExpressOpen = false,
+  readingPreview = false,
   onReact,
   onJoinSunnah,
   onToggleSave,
@@ -69,6 +71,7 @@ export function WallPostCard({
   post: FaithWallPost;
   owned: boolean;
   defaultExpressOpen?: boolean;
+  readingPreview?: boolean;
   onReact: (postId: string, reactionId: string) => void;
   onJoinSunnah?: (postId: string) => void;
   onToggleSave: (postId: string) => void;
@@ -82,7 +85,7 @@ export function WallPostCard({
 }) {
   const [expressOpen, setExpressOpen] = useState(defaultExpressOpen);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [repliesOpen, setRepliesOpen] = useState(Boolean((post.replies?.length ?? 0) > 0));
+  const [repliesOpen, setRepliesOpen] = useState(!readingPreview && Boolean((post.replies?.length ?? 0) > 0));
   const [replyDraft, setReplyDraft] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [editingDraft, setEditingDraft] = useState(post.reflection);
@@ -138,6 +141,12 @@ export function WallPostCard({
         edition: post.lang === 'ta' ? 'tamil_omar_brief' : post.lang === 'si' ? 'sinhalese_mahir' : 'english_rwwad',
         mode: 'book',
       });
+
+  const menuSourceHref = readingPreview && publicEpisodeHref ? publicEpisodeHref : openHref;
+  const menuSourceLabel = readingPreview && post.hadithCollection ? 'Hadith source'
+    : readingPreview && publicEpisodeHref ? 'Open shared episode'
+    : readingPreview && /^#\/podcast(?:[/?]|$)/.test(openHref) ? 'Open podcast library'
+    : 'Open Ayah in Reader';
 
   const userReactedSet = new Set(post.userReactions ?? []);
   const reactionCounts = post.reactions ?? {};
@@ -210,9 +219,32 @@ export function WallPostCard({
     setRepliesOpen(true);
   };
 
+  const podcastAudio = post.type === 'podcast' && post.podcastAudioUrl ? (
+    <LivingWavePlayer
+      audioId={podcastAudioId}
+      audioUrl={post.podcastAudioUrl}
+      durationLabel={referenceClip ? undefined : post.podcastDuration}
+      lang={post.lang}
+      playButtonDataId={post.id}
+      className="wall-art-wave"
+    />
+  ) : null;
+  const hadithAudio = post.hadithCollection ? (
+    <HadithVoiceBar
+      hadithKey={`wall-${post.id}`}
+      arabicText={post.arabic}
+      translationText={post.translation}
+      explanationText={post.reflection}
+      lang={post.lang}
+      variant="wall"
+      compact
+    />
+  ) : null;
+
   return (
     <article
       data-faith-wall-card={post.id}
+      data-reading-preview={readingPreview || undefined}
       data-post-theme={displayedTheme}
       style={wallThemeStyle(displayedTheme)}
       data-post-type={post.type ?? 'reflection'}
@@ -397,12 +429,12 @@ export function WallPostCard({
             {menuOpen && (
               <div className="absolute right-0 top-full z-30 mt-1 w-48 rounded-xl border border-stone-200 bg-white p-1.5 text-xs shadow-lg">
                 <a
-                  href={openHref}
+                  href={menuSourceHref}
                   onClick={() => setMenuOpen(false)}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-stone-700 hover:bg-stone-100"
                 >
                   <BookOpen className="h-3.5 w-3.5 text-emerald-700" aria-hidden />
-                  <span>Open Ayah in Reader</span>
+                  <span>{menuSourceLabel}</span>
                 </a>
                 <button
                   type="button"
@@ -464,7 +496,7 @@ export function WallPostCard({
           </fieldset>
           {editError && <p role="alert" className="mt-2 text-sm text-red-800">{editError}</p>}
         </form>
-      ) : post.reflection ? (
+      ) : !readingPreview && post.reflection ? (
         <p
           lang={post.lang}
           data-wall-card-reflection
@@ -473,11 +505,14 @@ export function WallPostCard({
           {post.reflection}
         </p>
       ) : (
-        <div className="my-1.5" />
+        !readingPreview && <div className="my-1.5" />
       )}
 
       {/* Shared content keeps the palette chosen by the author. */}
-      {post.type === 'good_deed' ? (
+      {readingPreview ? (
+        <WallReadingPreview post={post} sourceHref={openHref} episodeHref={publicEpisodeHref}
+          audio={post.type === 'podcast' ? podcastAudio : hadithAudio} referenceClip={referenceClip} />
+      ) : post.type === 'good_deed' ? (
         <div
           data-wall-good-deed-card={post.id}
           className="wall-art relative flex flex-col justify-between rounded-xl border p-4 sm:p-5"
@@ -566,16 +601,7 @@ export function WallPostCard({
             {post.podcastTitle || `Roundtable on Surah ${post.surahName} ${post.surah}:${post.ayah}`}
           </h4>
 
-          {post.podcastAudioUrl && (
-            <LivingWavePlayer
-              audioId={podcastAudioId}
-              audioUrl={post.podcastAudioUrl}
-              durationLabel={referenceClip ? undefined : post.podcastDuration}
-              lang={post.lang}
-              playButtonDataId={post.id}
-              className="wall-art-wave"
-            />
-          )}
+          {podcastAudio}
           {publicEpisodeHref ? (
             <a className="wall-art-accent mt-2 inline-flex min-h-10 items-center self-start text-sm font-semibold underline underline-offset-4" href={publicEpisodeHref}>Open shared episode</a>
           ) : !post.podcastAudioUrl && <p className="wall-art-ink mt-2 text-sm">This post has no audio attachment.</p>}
@@ -666,19 +692,7 @@ export function WallPostCard({
           <span className="shrink-0">{BRAND_FOOTER_RIGHT}</span>
         </div>
 
-        {post.hadithCollection && (
-          <div className="relative z-10 mt-2.5">
-            <HadithVoiceBar
-              hadithKey={`wall-${post.id}`}
-              arabicText={post.arabic}
-              translationText={post.translation}
-              explanationText={post.reflection}
-              lang={post.lang}
-              variant="wall"
-              compact
-            />
-          </div>
-        )}
+        {hadithAudio && <div className="relative z-10 mt-2.5">{hadithAudio}</div>}
       </div>
       )}
 
@@ -689,7 +703,7 @@ export function WallPostCard({
       >
         {/* Left Side: Active Reaction Chips + 1-Tap Join Sunnah + [ + React ] Trigger on a single clean row */}
         <div className="flex min-w-0 flex-wrap items-center gap-1 sm:flex-nowrap">
-          {post.type !== 'good_deed' && onJoinSunnah && (
+          {(post.type !== 'good_deed' || readingPreview) && onJoinSunnah && (
             <button
               type="button"
               data-testid="join-sunnah-btn"

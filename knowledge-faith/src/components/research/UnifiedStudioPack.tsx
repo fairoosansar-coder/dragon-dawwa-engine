@@ -359,6 +359,7 @@ export function UnifiedStudioPack({
   /** Collapse within the active mode card (does not reveal other modes). */
   const [roundtableExpanded, setRoundtableExpanded] = useState(true);
   const [bayanExpanded, setBayanExpanded] = useState(true);
+  const bayanVisualsRef = useRef<HTMLDivElement>(null);
   const [chapterLabel, setChapterLabel] = useState('');
   const [speakerLabel, setSpeakerLabel] = useState('');
   const [activeTurn, setActiveTurn] = useState(-1);
@@ -468,7 +469,7 @@ export function UnifiedStudioPack({
   const bayanIsPlaying =
     (activeCard === 'bayan' && playing) || bayanLblPlaying;
   const readBayanVoice = useBayanPlaybackMotion(
-    studioMode === 'bayan' && bayanExpanded && bayanIsPlaying, getBayanSource,
+    studioMode === 'bayan' && bayanExpanded && bayanIsPlaying, getBayanSource, bayanVisualsRef,
   );
   const bayanIsLoading = busyCard === 'bayan' || bayanLblLoading;
   const roundtableIsPlaying =
@@ -2469,7 +2470,7 @@ export function UnifiedStudioPack({
             >
               <BayanVoiceContext.Provider value={readBayanVoice}>
                 <div data-testid="bayan-pack-split">
-                  <div data-testid="bayan-pack-teleprompter">
+                  <div ref={bayanVisualsRef} data-testid="bayan-pack-teleprompter">
                     <LiveSyncedTeleprompter
                       mode="bayan"
                       lang={STUDIO_UI_LANG}

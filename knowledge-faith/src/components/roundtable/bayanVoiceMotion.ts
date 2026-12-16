@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo } from 'react';
+import { createContext, useContext, useEffect, useMemo, type RefObject } from 'react';
 import { getStudioLblAnalyser, peekStudioLblAnalyser } from './studioLblAnalyser.ts';
 
 export interface BayanVoiceMotion {
@@ -52,9 +52,12 @@ export function measureBayanVoice(
 }
 
 /** Both canvases sample the same playback element and envelope once per animation frame. */
-export function useBayanPlaybackMotion(active: boolean, source: () => HTMLAudioElement | null): Reader {
+export function useBayanPlaybackMotion(
+  active: boolean, source: () => HTMLAudioElement | null, stage: RefObject<HTMLDivElement | null>,
+): Reader {
   const meter = useMemo(() => {
     let acquired = false;
+    let canSample = false;
     let lastTime = -1;
     let lastMedia: HTMLAudioElement | null = null;
     let lastUrl = '';
@@ -70,7 +73,7 @@ export function useBayanPlaybackMotion(active: boolean, source: () => HTMLAudioE
       lastUrl = '';
     }
     function read(time: number) {
-      if (!active || document.hidden) return silent;
+      if (!active || !canSample || document.hidden) return silent;
       const media = source();
       if (!media || media.paused || media.ended || media.seeking || media.muted || media.volume === 0) {
         stop();
@@ -104,20 +107,36 @@ export function useBayanPlaybackMotion(active: boolean, source: () => HTMLAudioE
       frame = measureBayanVoice(samples, bins, analyser.context.sampleRate / analyser.fftSize, frame, delta);
       return frame;
     }
-    return { read, stop };
+    function setVisible(visible: boolean) {
+      canSample = visible;
+      if (!visible) stop();
+    }
+    return { read, setVisible };
   }, [active, source]);
 
   useEffect(() => {
     if (!active) return;
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const suspend = () => { if (motion.matches || document.hidden) meter.stop(); };
-    motion.addEventListener('change', suspend);
-    document.addEventListener('visibilitychange', suspend);
+    const visible = new Set<Element>();
+    const sync = () => meter.setVisible(visible.size > 0 && !motion.matches && !document.hidden);
+    // The meter serves two independent canvases. Stop its muted decoder only when both leave view.
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) visible.add(entry.target);
+        else visible.delete(entry.target);
+      }
+      sync();
+    });
+    stage.current?.querySelectorAll('.bayan-emblem canvas, canvas.bayan-breeze-wave')
+      .forEach(canvas => observer.observe(canvas));
+    motion.addEventListener('change', sync);
+    document.addEventListener('visibilitychange', sync);
     return () => {
-      meter.stop();
-      motion.removeEventListener('change', suspend);
-      document.removeEventListener('visibilitychange', suspend);
+      observer.disconnect();
+      meter.setVisible(false);
+      motion.removeEventListener('change', sync);
+      document.removeEventListener('visibilitychange', sync);
     };
-  }, [active, meter]);
+  }, [active, meter, stage]);
   return meter.read;
 }
