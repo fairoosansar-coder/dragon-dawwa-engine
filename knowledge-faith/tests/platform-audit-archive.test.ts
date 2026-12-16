@@ -203,6 +203,7 @@ describe('archive store hydration', () => {
 
   it('persists dossier + bayan/podcast payloads and lists DESC', () => {
     const dossier = sampleDossier();
+    const timings = [{ segmentId: 'opening', offsetSec: 3, durationSec: .12, voiceRms40ms: 'BAAk' }];
     const first = upsertArchiveSession({
       id: dossier.id,
       userId: 'user-a',
@@ -213,6 +214,7 @@ describe('archive store hydration', () => {
       dossier,
       bayanPayload: {
         script: 'Bayan script',
+        timings,
         audioBase64: Buffer.from('bayan-mp3').toString('base64'),
         mimeType: 'audio/mpeg',
         ready: true,
@@ -251,6 +253,7 @@ describe('archive store hydration', () => {
 
     const loaded = getArchiveSession(first.id);
     assert.ok(loaded?.dossier.agents.length === 7);
+    assert.deepEqual(loaded.bayanPayload?.timings, timings);
     assert.match(String(loaded?.bayanPayload?.audioUrl), /\/api\/archive\//);
   });
 

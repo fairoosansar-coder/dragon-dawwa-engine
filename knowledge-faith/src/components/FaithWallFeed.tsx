@@ -1,7 +1,7 @@
 import { WallFeed } from './wall/WallFeed.tsx';
 
-export function FaithWallFeed({ compact = false }: { compact?: boolean }) {
-  return <WallFeed compact={compact} />;
+export function FaithWallFeed(props: { compact?: boolean; readingPreview?: boolean }) {
+  return <WallFeed {...props} />;
 }
 
 export default FaithWallFeed;

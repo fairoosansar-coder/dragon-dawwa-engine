@@ -13,6 +13,7 @@ import { shownVerses, translationRequest } from '../shared/quranenc.ts';
 import { useApp, useStored } from '../lib/store.tsx';
 import { VerseCard } from '../components/cards.tsx';
 import { FaithWallFeed } from '../components/FaithWallFeed.tsx';
+import '../components/wall/wall-reading-preview.css';
 import { ADMIN_SETTINGS_EVENT, readAdminSettings, submitScholarQuestion } from '../lib/verseShare.ts';
 import { KnowledgeShelf } from './KnowledgePaths.tsx';
 import { LibraryReader } from './LibraryReader.tsx';
@@ -267,7 +268,7 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
         </Card>
       </div>
 
-      <FaithWallFeed compact />
+      <FaithWallFeed compact readingPreview={sub === 'scholar'} />
 
       <ScholarDraft focus={sub === 'scholar'} />
 

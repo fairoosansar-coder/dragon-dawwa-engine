@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Lang } from '../../shared/sources.ts';
 import './bayan-stage.css';
 import type { StudioCueMarkerKind } from '../../shared/research/comparative.ts';
+import { BayanBreezeWave } from './BayanBreezeWave.tsx';
 import { StudioAcousticVisualizer } from './StudioAcousticVisualizer.tsx';
 import {
   containsArabicScript,
@@ -136,17 +137,20 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
         </div>
       </div>
 
-      {/* Harmonic Calligraphic Silk Ribbon — replaces blocky yellow EQ bars. */}
-      <StudioAcousticVisualizer
-        mode="ribbon"
-        getAudioSource={getAudioSource}
-        height={emblem || mode === 'podcast' ? 25 : undefined}
-        className="teleprompt-ribbon"
-        active={isPlaying}
-        gold={arabic && isPlaying}
-        cuePulse={isPlaying ? cuePulse : null}
-        testId={`${testId}-eq`}
-      />
+      {mode === 'bayan' ? (
+        <BayanBreezeWave active={isPlaying} gold={arabic && isPlaying} testId={`${testId}-eq`} />
+      ) : (
+        <StudioAcousticVisualizer
+          mode="ribbon"
+          getAudioSource={getAudioSource}
+          height={25}
+          className="teleprompt-ribbon"
+          active={isPlaying}
+          gold={arabic && isPlaying}
+          cuePulse={isPlaying ? cuePulse : null}
+          testId={`${testId}-eq`}
+        />
+      )}
 
       <div
         data-testid={`${testId}-line`}

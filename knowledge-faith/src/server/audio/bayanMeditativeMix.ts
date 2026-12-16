@@ -42,6 +42,7 @@ import {
   runFfprobeDurationSeconds,
   writeSilenceWavNode,
 } from './ffmpegTools.ts';
+import { bayanNarrationEnvelope } from './bayanNarrationEnvelope.ts';
 import { PROSODY_BEAT_PRESETS } from './prosodyDirector.ts';
 
 export interface BayanMixClip {
@@ -60,6 +61,8 @@ export interface BayanMixTiming {
   movementId: string;
   offsetSec: number;
   durationSec: number;
+  /** Base64 RMS bytes at 40 ms per frame, measured before adding ambience. */
+  voiceRms40ms?: string;
   kind?: 'arabic' | 'vernacular';
 }
 
@@ -370,7 +373,8 @@ export async function mixMeditativeBayanEpisode(input: {
       if (!(await toPcmWav(raw, wav, input.signal))) continue;
       const norm = path.join(work, `speech-norm-${i}.wav`);
       const loud = await softNormalize(wav, norm, LOUDNESS_TARGET, input.signal);
-      let speechClip = loud.ok ? norm : wav;
+      const dryNarration = loud.ok ? norm : wav;
+      let speechClip = dryNarration;
       const clipKind: 'arabic' | 'vernacular' =
         clip.kind
         || (isArabicBayanSegmentId(seg.id) || containsArabicScript(seg.text) ? 'arabic' : 'vernacular');
@@ -399,6 +403,7 @@ export async function mixMeditativeBayanEpisode(input: {
         movementId: seg.movementId,
         offsetSec: cursor,
         durationSec: dur,
+        voiceRms40ms: (await bayanNarrationEnvelope(dryNarration, input.signal)) ?? '',
         kind: clipKind,
       });
       timelineParts.push(speechClip);
@@ -443,7 +448,7 @@ export async function mixMeditativeBayanEpisode(input: {
         ], input.signal);
         if (duck.code === 0 && existsSync(ducked)) {
           timelineParts.push(ducked);
-          cursor += MOVEMENT_GAP_CHIME_SEC;
+          cursor += (await runFfprobeDurationSeconds(ducked, input.signal)) || MOVEMENT_GAP_CHIME_SEC;
         }
       }
     }

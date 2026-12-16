@@ -138,7 +138,7 @@ const GOOD_DEED_PRESETS: Record<
   },
 };
 
-export function WallFeed({ compact = false }: { compact?: boolean }) {
+export function WallFeed({ compact = false, readingPreview = false }: { compact?: boolean; readingPreview?: boolean }) {
   const { saved, lang, t } = useApp();
   const { user, openModal: openAuthModal } = useSeekerAuth();
   const audio = useAudioState();
@@ -436,10 +436,11 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
           </a>
         </header>
 
-        <div data-faith-wall-grid data-faith-wall-stream className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div data-faith-wall-grid data-faith-wall-stream className={readingPreview ? 'scholar-reading-list' : 'grid grid-cols-1 gap-4 lg:grid-cols-2'}>
           {displayed.map(post => (
             <WallPostCard
               key={post.id}
+              readingPreview={readingPreview}
               post={post}
               owned={isOwnedByUser(post)}
               onReact={handleReact}

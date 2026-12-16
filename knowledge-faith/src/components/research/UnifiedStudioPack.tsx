@@ -2,8 +2,8 @@
  * Studio Pack for Islamic Knowledge Hub — exclusive mode tabs:
  * Bayan | Podcast (7-Agent + Host) | 7 agent individual voice-over.
  * Only the selected mode’s stage/controls render. Bayan uses the shared
- * Astrolabe Resonance Mandala (StudioAcousticVisualizer). Podcast uses
- * RoundtableStage pack embed (precision 8-orb radial + mandala + silk ribbon).
+ * voice envelope for its fluid orb and wave. Podcast uses an eight-seat
+ * roundtable with a rotating dial and a fixed level meter.
  *
  * Live Play and Download MP3 share the same mastered pipeline
  * (`bayan-mix` / `studio-mix`: Arabic same-narrator EL, masjid aecho, halal beds, −16 LUFS).
@@ -31,6 +31,7 @@ import {
 } from '../../client/lib/analytics.ts';
 import {
   bindExternalStop,
+  getSharedAudioElement,
   bindPlaybackOwnershipLost,
   claimPlayback,
   setAudioPlaybackRate,
@@ -40,6 +41,9 @@ import {
   sharedLineTts,
   useLineByLineTts,
 } from '../../lib/lineByLineTts.ts';
+import { createBayanNarrationSampler, type BayanNarrationTiming } from '../../shared/research/bayanNarrationTiming.ts';
+import { BayanVoiceContext, useBayanPlaybackMotion } from '../roundtable/bayanVoiceMotion.ts';
+import { prepareStudioVoiceAnalyser } from '../roundtable/studioLblAnalyser.ts';
 import { profileFontClass } from '../../lib/typography.ts';
 import { scrollBehavior } from '../../lib/scroll.ts';
 import {
@@ -127,11 +131,9 @@ function bayanLblStartForSegment(
 
 const TTS_FIRST_LINE_TIMEOUT_MS = 12_000;
 
-interface MixTiming {
+interface MixTiming extends BayanNarrationTiming {
   lineId?: string;
   segmentId?: string;
-  offsetSec: number;
-  durationSec: number;
   role?: BayanVoiceRole;
   movementId?: string;
 }
@@ -305,6 +307,7 @@ export function UnifiedStudioPack({
   const requestGenRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const timingsRef = useRef<MixTiming[]>([]);
+  const masterNarrationRef = useRef<ReturnType<typeof createBayanNarrationSampler> | null>(null);
   const activeCardRef = useRef<PackCard | null>(null);
   type WarmMasterPayload = {
     audioBase64: string;
@@ -356,6 +359,7 @@ export function UnifiedStudioPack({
   /** Collapse within the active mode card (does not reveal other modes). */
   const [roundtableExpanded, setRoundtableExpanded] = useState(true);
   const [bayanExpanded, setBayanExpanded] = useState(true);
+  const bayanVisualsRef = useRef<HTMLDivElement>(null);
   const [chapterLabel, setChapterLabel] = useState('');
   const [speakerLabel, setSpeakerLabel] = useState('');
   const [activeTurn, setActiveTurn] = useState(-1);
@@ -371,8 +375,18 @@ export function UnifiedStudioPack({
   const audioOwnerRef = useRef<'lbl' | 'mix' | null>(null);
   const getRoundtableMaster = useCallback(() =>
     audioOwnerRef.current === 'mix' && activeCardRef.current === 'roundtable' ? audioRef.current : null, []);
-  const getBayanMaster = useCallback(() =>
-    audioOwnerRef.current === 'mix' && activeCardRef.current === 'bayan' ? audioRef.current : null, []);
+  const getBayanSource = useCallback(() => {
+    if (audioOwnerRef.current === 'mix' && activeCardRef.current === 'bayan') return audioRef.current;
+    if (audioOwnerRef.current === 'lbl' && ownedLblSessionRef.current === bayanSessionId) return getSharedAudioElement();
+    return null;
+  }, [bayanSessionId]);
+  const getBayanMasterRms = useCallback((media: HTMLAudioElement) => {
+    if (audioOwnerRef.current !== 'mix') return null;
+    if (activeCardRef.current !== 'bayan' || media !== audioRef.current) return 0;
+    // Missing metadata cannot distinguish the audible backing pad from narration.
+    const read = masterNarrationRef.current;
+    return read ? read(media.currentTime) : 0;
+  }, []);
   /** Studio analytics: one completed event per card play session at ≥85% *listened* lines. */
   const cardPlayStartedAtRef = useRef<Partial<Record<PackCard, number>>>({});
   const cardCompletedFiredRef = useRef<Partial<Record<PackCard, boolean>>>({});
@@ -461,6 +475,9 @@ export function UnifiedStudioPack({
 
   const bayanIsPlaying =
     (activeCard === 'bayan' && playing) || bayanLblPlaying;
+  const readBayanVoice = useBayanPlaybackMotion(
+    studioMode === 'bayan' && bayanExpanded && bayanIsPlaying, getBayanSource, bayanVisualsRef, getBayanMasterRms,
+  );
   const bayanIsLoading = busyCard === 'bayan' || bayanLblLoading;
   const roundtableIsPlaying =
     (activeCard === 'roundtable' && playing) || rtLblPlaying;
@@ -753,6 +770,7 @@ export function UnifiedStudioPack({
     stopPlayback();
     revokeUrl();
     timingsRef.current = [];
+    masterNarrationRef.current = null;
     roundtablePremixRef.current = null;
     bayanMixRef.current = null;
     stopLeftoverBayanPlayback();
@@ -1391,6 +1409,7 @@ export function UnifiedStudioPack({
       audioRef.current = null;
     }
     timingsRef.current = payload.timings || [];
+    masterNarrationRef.current = card === 'bayan' ? createBayanNarrationSampler(timingsRef.current) : null;
     const bytes = Uint8Array.from(atob(payload.audioBase64), c => c.charCodeAt(0));
     const blob = new Blob([bytes], { type: payload.mimeType || 'audio/mpeg' });
     const url = URL.createObjectURL(blob);
@@ -1710,6 +1729,7 @@ export function UnifiedStudioPack({
   ) => {
     if (disabled) return;
     const intent: MixIntent = opts?.intent ?? 'toggle';
+    if (card === 'bayan' && !bayanIsPlaying) prepareStudioVoiceAnalyser();
 
     // Path / CTA callers use intent=play so an already-playing session is never toggled off.
     // Paused sessions resume for either intent (preserve progress — Codex P2).
@@ -2457,128 +2477,128 @@ export function UnifiedStudioPack({
               // ResearchDesk themes omit --brand-green; night supplies orb tokens.
               data-theme="night"
             >
-              <div data-testid="bayan-pack-split">
-                <div data-testid="bayan-pack-teleprompter">
-                  <LiveSyncedTeleprompter
-                    mode="bayan"
-                    getAudioSource={getBayanMaster}
-                    lang={STUDIO_UI_LANG}
-                    emblem={
-                      <div
-                        className="bayan-emblem"
-                        data-testid="bayan-reactive-emblem"
-                        role="img"
-                        aria-label="Bayan voice orb"
-                        data-orb-state={bayanOrbState}
-                        data-gold-resonance={bayanArabicLive && bayanIsPlaying ? 'true' : 'false'}
-                      >
-                        <StudioAcousticVisualizer
-                          mode="mandala"
-                          variant="bayan"
-                          getAudioSource={getBayanMaster}
-                          active={bayanIsPlaying || bayanOrbState === 'speaking'}
-                          gold={bayanArabicLive && bayanIsPlaying}
-                          cuePulse={lblCuePulse}
-                          testId="bayan-astrolabe-mandala"
-                        />
-                      </div>
-                    }
-                    badgeHeading={
-                      bayanIsPlaying
-                        ? 'Now speaking'
-                        : bayanLblActive
-                          ? 'Paused'
-                          : 'Ready to play'
-                    }
-                    speakerName={
-                      speakerLabel
-                      || bayanSpeakerBadge('narrator', STUDIO_UI_LANG)
-                    }
-                    chapterTitle={
-                      chapterLabel
-                      || bayanMovementHeading('opening', STUDIO_UI_LANG)
-                    }
-                    lineText={bayanLineText}
-                    nextLineText={bayanNextText}
-                    speechIndex={
-                      bayanLblActive && bayanMemberIndex >= 0
-                        ? bayanMemberIndex
-                        : activeCard === 'bayan' || bayanLblActive
-                          ? Math.max(0, activeTurn)
-                          : -1
-                    }
-                    speechCount={
-                      bayanLblActive && bayanMemberCount > 0
-                        ? bayanMemberCount
-                        : bayanSegments.length
-                    }
-                    isPlaying={bayanIsPlaying}
-                    cuePulse={lblCuePulse}
-                    onSeekIndex={index => {
-                      // Timeline emits global member-line indices (line perception).
-                      // Map member → containing TTS batch before jumpToLine.
-                      if (
-                        bayanLblActive
-                        && lineTts.sessionId === bayanSessionId
-                        && bayanSpeechLines.length > 0
-                      ) {
-                        const memberIdx = Math.max(
-                          0,
-                          Math.min(
-                            index,
-                            Math.max(0, (bayanMemberCount || 1) - 1),
-                          ),
-                        );
-                        claimLblOwnership(bayanSessionId, { resume: true });
-                        // Resolve batch + member source for chapter/speaker badges.
-                        let remaining = memberIdx;
-                        let batchIdx = 0;
-                        let memberInBatch = 0;
-                        const members = lineTts.batchMembers ?? [];
-                        for (let i = 0; i < members.length; i++) {
-                          const count = members[i]?.length || 0;
-                          if (remaining < count) {
-                            batchIdx = i;
-                            memberInBatch = remaining;
-                            break;
-                          }
-                          remaining -= count;
-                          batchIdx = i;
-                        }
-                        const sourceIdx =
-                          lineTts.batchMemberSourceIndices?.[batchIdx]?.[memberInBatch]
-                          ?? lineTts.lineSourceIndices?.[batchIdx]
-                          ?? lineTts.currentSourceIndex;
-                        const seg =
-                          sourceIdx >= 0 ? bayanSegments[sourceIdx] : undefined;
-                        if (seg) {
-                          setActiveTurn(sourceIdx);
-                          setChapterLabel(
-                            bayanMovementHeading(seg.movementId, STUDIO_UI_LANG),
-                          );
-                          setSpeakerLabel(bayanSpeakerBadge(seg.role, STUDIO_UI_LANG));
-                        }
-                        void lineTts.jumpToMemberLine(memberIdx);
-                        return;
+              <BayanVoiceContext.Provider value={readBayanVoice}>
+                <div data-testid="bayan-pack-split">
+                  <div ref={bayanVisualsRef} data-testid="bayan-pack-teleprompter">
+                    <LiveSyncedTeleprompter
+                      mode="bayan"
+                      lang={STUDIO_UI_LANG}
+                      emblem={
+                        <div
+                          className="bayan-emblem"
+                          data-testid="bayan-reactive-emblem"
+                          role="img"
+                          aria-label="Bayan voice orb"
+                          data-orb-state={bayanOrbState}
+                          data-gold-resonance={bayanArabicLive && bayanIsPlaying ? 'true' : 'false'}
+                        >
+                          <StudioAcousticVisualizer
+                            mode="mandala"
+                            variant="bayan"
+                            active={bayanIsPlaying || bayanOrbState === 'speaking'}
+                            gold={bayanArabicLive && bayanIsPlaying}
+                            cuePulse={lblCuePulse}
+                            testId="bayan-astrolabe-mandala"
+                          />
+                        </div>
                       }
-                      void requestMix('bayan', index, { chapterSeek: true });
-                    }}
-                    chapterPills={BAYAN_CHAPTER_PILLS}
-                    activeChapterId={bayanActiveChapterId}
-                    onChapterClick={id => {
-                      const idx = bayanSegments.findIndex(
-                        seg => seg.movementId === id && seg.role === 'presenter',
-                      );
-                      const fallback = bayanSegments.findIndex(
-                        seg => seg.movementId === id,
-                      );
-                      const target = idx >= 0 ? idx : fallback;
-                      if (target < 0) return;
-                      void requestMix('bayan', target, { chapterSeek: true });
-                    }}
-                  />
+                      badgeHeading={
+                        bayanIsPlaying
+                          ? 'Now speaking'
+                          : bayanLblActive
+                            ? 'Paused'
+                            : 'Ready to play'
+                      }
+                      speakerName={
+                        speakerLabel
+                        || bayanSpeakerBadge('narrator', STUDIO_UI_LANG)
+                      }
+                      chapterTitle={
+                        chapterLabel
+                        || bayanMovementHeading('opening', STUDIO_UI_LANG)
+                      }
+                      lineText={bayanLineText}
+                      nextLineText={bayanNextText}
+                      speechIndex={
+                        bayanLblActive && bayanMemberIndex >= 0
+                          ? bayanMemberIndex
+                          : activeCard === 'bayan' || bayanLblActive
+                            ? Math.max(0, activeTurn)
+                            : -1
+                      }
+                      speechCount={
+                        bayanLblActive && bayanMemberCount > 0
+                          ? bayanMemberCount
+                          : bayanSegments.length
+                      }
+                      isPlaying={bayanIsPlaying}
+                      cuePulse={lblCuePulse}
+                      onSeekIndex={index => {
+                        // Timeline emits global member-line indices (line perception).
+                        // Map member → containing TTS batch before jumpToLine.
+                        if (
+                          bayanLblActive
+                          && lineTts.sessionId === bayanSessionId
+                          && bayanSpeechLines.length > 0
+                        ) {
+                          const memberIdx = Math.max(
+                            0,
+                            Math.min(
+                              index,
+                              Math.max(0, (bayanMemberCount || 1) - 1),
+                            ),
+                          );
+                          claimLblOwnership(bayanSessionId, { resume: true });
+                          // Resolve batch + member source for chapter/speaker badges.
+                          let remaining = memberIdx;
+                          let batchIdx = 0;
+                          let memberInBatch = 0;
+                          const members = lineTts.batchMembers ?? [];
+                          for (let i = 0; i < members.length; i++) {
+                            const count = members[i]?.length || 0;
+                            if (remaining < count) {
+                              batchIdx = i;
+                              memberInBatch = remaining;
+                              break;
+                            }
+                            remaining -= count;
+                            batchIdx = i;
+                          }
+                          const sourceIdx =
+                            lineTts.batchMemberSourceIndices?.[batchIdx]?.[memberInBatch]
+                            ?? lineTts.lineSourceIndices?.[batchIdx]
+                            ?? lineTts.currentSourceIndex;
+                          const seg =
+                            sourceIdx >= 0 ? bayanSegments[sourceIdx] : undefined;
+                          if (seg) {
+                            setActiveTurn(sourceIdx);
+                            setChapterLabel(
+                              bayanMovementHeading(seg.movementId, STUDIO_UI_LANG),
+                            );
+                            setSpeakerLabel(bayanSpeakerBadge(seg.role, STUDIO_UI_LANG));
+                          }
+                          void lineTts.jumpToMemberLine(memberIdx);
+                          return;
+                        }
+                        void requestMix('bayan', index, { chapterSeek: true });
+                      }}
+                      chapterPills={BAYAN_CHAPTER_PILLS}
+                      activeChapterId={bayanActiveChapterId}
+                      onChapterClick={id => {
+                        const idx = bayanSegments.findIndex(
+                          seg => seg.movementId === id && seg.role === 'presenter',
+                        );
+                        const fallback = bayanSegments.findIndex(
+                          seg => seg.movementId === id,
+                        );
+                        const target = idx >= 0 ? idx : fallback;
+                        if (target < 0) return;
+                        void requestMix('bayan', target, { chapterSeek: true });
+                      }}
+                    />
+                  </div>
                 </div>
-              </div>
+              </BayanVoiceContext.Provider>
             </div>
             <div
               data-testid="bayan-studio-bar"
