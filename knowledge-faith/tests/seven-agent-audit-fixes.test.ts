@@ -640,6 +640,56 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     assert.ok(persisted);
     assert.equal(persisted.id, persistedId);
     assert.equal(await getSevenAgentDossierById(persistedId, 'en', { ownerId: 'reader-b' }), null);
+
+    // Non-gold question with gold-ring prose / meta dialogue, and legacy ta board
+    // omitting roundtableTurns and pipelineTiming, must still reopen cleanly.
+    const goldMentionHash = '3333444455556666777788889999aaaa';
+    const goldMentionId = `7agent-${goldMentionHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${goldMentionHash}.json`),
+      JSON.stringify({
+        id: goldMentionId,
+        question: 'What jewelry rules apply to men in Islam?',
+        lang: 'en',
+        status: 'live_synthesis',
+        reportOrigin: 'live_synthesis',
+        verdictHeadline: 'Gold rings and gold jewelry are prohibited for men',
+        executiveSummary: 'Classical rulings cite Muslim 2089, Nasa’i 5148, and Bukhari 5863 alongside silver ring exceptions.',
+        agents: validAgents,
+        roundtableTurns: [
+          { speaker: 'host', text: 'Let us avoid any unrelated prior dossier and focus on this question.' },
+        ],
+        pipelineTiming: { stage7Complete: true },
+        createdAt: '2026-05-01T12:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${goldMentionHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    const reopenedGoldMention = await getSevenAgentDossierById(goldMentionId, 'en', { ownerId: 'reader-a' });
+    assert.ok(reopenedGoldMention);
+    assert.equal(reopenedGoldMention.id, goldMentionId);
+
+    const legacyHash = '444455556666777788889999aaaabbbb';
+    const legacyId = `7agent-${legacyHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${legacyHash}.json`),
+      JSON.stringify({
+        id: legacyId,
+        question: 'திருக்குர்ஆன் 49:6 செய்திகளை உறுதிப்படுத்துவது பற்றி என்ன கூறுகிறது?',
+        lang: 'ta',
+        status: 'live_synthesis',
+        reportOrigin: 'live_synthesis',
+        verdictHeadline: 'செய்திகளை உறுதிப்படுத்தி செயல்பட வேண்டும்',
+        executiveSummary: 'திருக்குர்ஆன் 49:6 செய்திகளை ஆராய்ந்து உறுதிப்படுத்தும்படி கட்டளையிடுகிறது.',
+        agents: [],
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${legacyHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    const reopenedLegacy = await getSevenAgentDossierById(legacyId, 'ta', { ownerId: 'reader-a' });
+    assert.ok(reopenedLegacy);
+    assert.equal(reopenedLegacy.id, legacyId);
   });
 });
 

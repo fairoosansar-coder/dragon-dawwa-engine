@@ -3176,7 +3176,7 @@ function cacheAcceptableForQuestion(
 ): boolean {
   if (!cached.agents || cached.agents.length !== 7) return false;
   if (typeof cached.question !== 'string' || !cached.question.trim()) return false;
-  if (!Array.isArray(cached.roundtableTurns)) return false;
+  if (cached.roundtableTurns !== undefined && !Array.isArray(cached.roundtableTurns)) return false;
   if (normalizeResearchQuestion(cached.question) !== normalizeResearchQuestion(cleanQ)) return false;
   if (cached.verdictClassification === 'AWAITING LIVE SYNTHESIS') return false;
   if (cached.status === 'sources_only' || cached.status === 'unavailable') return false;
