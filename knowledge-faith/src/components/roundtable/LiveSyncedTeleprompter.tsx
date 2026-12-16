@@ -220,7 +220,11 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
           <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">
             {copy.next}{nextSpeakerName ? ` · ${nextSpeakerName}` : ''}
           </span>
-          {nextLineText}
+          {splitArabicSpans(nextLineText).map((span, index) => (
+            <bdi key={index} lang={span.arabic ? 'ar' : vernacularLang(span.text)} dir={span.arabic ? 'rtl' : 'ltr'}>
+              {index > 0 ? ' ' : ''}{span.text}
+            </bdi>
+          ))}
         </p>
       ) : null}
 
