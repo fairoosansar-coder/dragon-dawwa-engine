@@ -8,6 +8,8 @@ export type StudioAcousticMode = 'mandala' | 'ribbon';
 export interface StudioAcousticVisualizerProps {
   mode: StudioAcousticMode;
   variant?: 'bayan';
+  /** Optional ink for the ribbon on a light paper surface. */
+  ribbonInk?: string;
   /** Return the playing studio master when it owns playback. LBL uses the shared player. */
   getAudioSource?: () => HTMLAudioElement | null;
   active: boolean;
@@ -103,6 +105,7 @@ export function StudioAcousticVisualizer(props: StudioAcousticVisualizerProps) {
 function AcousticCanvas({
   mode,
   active,
+  ribbonInk,
   getAudioSource,
   gold = false,
   cuePulse = null,
@@ -113,6 +116,7 @@ function AcousticCanvas({
   height,
 }: StudioAcousticVisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const repaint = useRef<(() => void) | null>(null);
   const activeRef = useRef(active);
   const goldRef = useRef(gold);
   const cuePulseRef = useRef(cuePulse);
@@ -387,7 +391,7 @@ function AcousticCanvas({
       g.clearRect(0, 0, displayW, displayH);
 
       // Reduced-motion: never drive organic/analyser animation — calm static frame only.
-      const motionActive = activeRef.current && !prefersReduce;
+      const motionActive = activeRef.current && !prefersReduce && !document.hidden;
       const source = motionActive ? getAudioSource?.() : null;
       if (motionActive && !acquired) {
         getStudioLblAnalyser(true, source);
@@ -418,21 +422,42 @@ function AcousticCanvas({
         drawMandala(displayW, displayH, levels, motionActive, useGold);
       } else {
         drawRibbon(displayW, displayH, levels, motionActive, useGold);
+        if (ribbonInk) {
+          g.save();
+          g.globalCompositeOperation = 'source-in';
+          g.fillStyle = ribbonInk;
+          g.fillRect(0, 0, displayW, displayH);
+          g.restore();
+        }
       }
 
       if (!prefersReduce) {
         const cuePhaseBoost = pulse === 'climax' ? 0.04 : pulse === 'hook' ? 0.02 : 0;
         phase += motionActive ? (useGold ? 0.08 : 0.12) + cuePhaseBoost : 0.025;
       }
-      raf = requestAnimationFrame(draw);
+      if (motionActive) raf = requestAnimationFrame(draw);
     };
 
-    draw();
+    const refresh = () => {
+      cancelAnimationFrame(raf);
+      draw();
+    };
+    repaint.current = refresh;
+    const sizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(refresh) : null;
+    sizeObserver?.observe(canvas);
+    motionPreference?.addEventListener('change', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    refresh();
     return () => {
       cancelAnimationFrame(raf);
+      repaint.current = null;
+      sizeObserver?.disconnect();
+      motionPreference?.removeEventListener('change', refresh);
+      document.removeEventListener('visibilitychange', refresh);
       if (acquired) getStudioLblAnalyser(false);
     };
-  }, [mode, cssW, cssH, getAudioSource]);
+  }, [mode, cssW, cssH, getAudioSource, ribbonInk]);
+  useEffect(() => { repaint.current?.(); }, [active, gold, cuePulse, beamAngleDeg]);
 
   return (
     <canvas

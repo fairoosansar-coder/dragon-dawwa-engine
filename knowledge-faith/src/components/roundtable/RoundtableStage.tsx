@@ -1,6 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
-import { packSpeakerMeta } from '../research/studioStageAdapter.ts';
+import { packSpeakerMeta, studioIdForCastKey } from '../research/studioStageAdapter.ts';
 import type { Lang } from '../../shared/sources.ts';
 import {
   CAST,
@@ -18,7 +18,8 @@ import { RoundtableOrb } from './RoundtableOrb.tsx';
 import { SeatMoreButton } from './SeatPopover.tsx';
 import { containsArabicScript } from './scriptDisplay.ts';
 import type { StudioCueMarkerKind } from '../../shared/research/comparative.ts';
-import { StudioAcousticVisualizer } from './StudioAcousticVisualizer.tsx';
+import { PodcastDialMeter } from './PodcastDialMeter.tsx';
+import './podcast-table.css';
 import { StudioIcon } from './icons.tsx';
 import type { CastKey, IconKey, OrbState, ScriptLine } from './types.ts';
 
@@ -37,6 +38,7 @@ export interface RoundtableStageProps {
   currentIndex: number;
   orbState: OrbState;
   liveLevels?: boolean;
+  getAudioSource?: () => HTMLAudioElement | null;
   isPlaying: boolean;
   imranVoiceLabel?: string;
   onPlayPause: () => void;
@@ -77,6 +79,7 @@ export function RoundtableStage(props: RoundtableStageProps) {
     currentIndex,
     orbState,
     liveLevels,
+    getAudioSource,
     isPlaying,
     imranVoiceLabel,
     onPlayPause,
@@ -149,36 +152,29 @@ export function RoundtableStage(props: RoundtableStageProps) {
 
   const lineText = current?.type === 'speech' ? stripCues(current.text) : '';
   const transportHidden = hideTransport || pack;
-  const panelMeta = pack
-    ? {
-        name: packMeta!.name,
-        role: packMeta!.role,
-        // Omit voice chip while idle/waiting (empty voiceLabel from packSpeakerMeta).
-        voiceLabel:
-          activeSpeaker && (orbState === 'speaking' || orbState === 'paused')
-            ? packMeta!.voiceLabel
-            : '',
-        icon: packMeta!.icon,
-      }
-    : null;
-
-  const voiceChip = panelMeta?.voiceLabel?.trim()
-    ? panelMeta.voiceLabel.toUpperCase()
-    : '';
+  const copy = lang === 'ta'
+    ? { live: 'ஒலிபரப்பில்', paused: 'இடைநிறுத்தம்', ready: 'தயார்', loading: 'தயாராகிறது', table: 'கலந்துரையாடல்', absent: 'இந்த அத்தியாயத்தில் பேசவில்லை' }
+    : lang === 'si'
+      ? { live: 'විකාශය වෙමින්', paused: 'විරාමය', ready: 'සූදානම්', loading: 'සූදානම් වෙමින්', table: 'වටමේසය', absent: 'මෙම කථාංගයේ කතා නොකරයි' }
+      : { live: 'On air', paused: 'Paused', ready: 'Ready to play', loading: 'Preparing audio', table: 'Roundtable', absent: 'No speaking turn in this episode' };
   const speakingNow = isPlaying || orbState === 'speaking';
-  const pausedNow = !speakingNow && (orbState === 'paused' || Boolean(voiceChip));
-  const teleprompterBadge = speakingNow
-    ? (voiceChip ? `Now speaking · Voice ${voiceChip}` : 'Now speaking')
-    : pausedNow
-      ? (voiceChip ? `Paused · Voice ${voiceChip}` : 'Paused')
-      : 'Waiting · Studio';
+  const teleprompterBadge = speakingNow ? copy.live
+    : orbState === 'preparing' ? copy.loading
+    : activeSpeaker && orbState === 'paused' ? copy.paused : copy.ready;
+  const heardSeats = useMemo(() => new Set(speechLines.map(line => line.speaker)), [speechLines]);
+  const nextSpeech = speechLines[speechIndex + 1];
+  const nextSpeakerName = nextSpeech && nextSpeech.speaker !== 'Narrator' ? packSpeakerMeta(nextSpeech.speaker, lang).short : undefined;
 
   const packTeleprompter = (
     <LiveSyncedTeleprompter
       mode="podcast"
+      lang={lang}
+      className="podcast-transcript"
+      getAudioSource={getAudioSource}
+      nextSpeakerName={nextSpeakerName}
       badgeHeading={teleprompterBadge}
-      speakerName={panelMeta?.name ?? 'Studio'}
-      speakerRole={panelMeta?.role ?? 'Waiting'}
+      speakerName={activeSpeaker ? packMeta?.name ?? copy.table : copy.table}
+      speakerRole={activeSpeaker ? packMeta?.role : undefined}
       chapterTitle={
         chapterPills.find(p => p.id === activeChapterId)?.label
         || chapterPills[0]?.label
@@ -188,18 +184,17 @@ export function RoundtableStage(props: RoundtableStageProps) {
       speechIndex={speechIndex}
       speechCount={speechLines.length}
       isPlaying={isPlaying || orbState === 'speaking'}
-      onSeekIndex={onSeekIndex}
+      onSeekIndex={index => {
+        const turn = speechLines[index];
+        if (turn) onSeekIndex?.(lines.indexOf(turn));
+      }}
       chapterPills={chapterPills.map(({ id, label }) => ({ id, label }))}
       activeChapterId={activeChapterId}
       onChapterClick={id => {
         const pill = chapterPills.find(p => p.id === id);
         if (pill) onChapterSeek?.(pill.turnIndex);
       }}
-      icon={
-        panelMeta ? (
-          <StudioIcon name={panelMeta.icon} size={20} />
-        ) : undefined
-      }
+      icon={<StudioIcon name={packMeta?.icon ?? 'mic'} size={20} />}
       cuePulse={isPlaying || orbState === 'speaking' ? cuePulse : null}
     />
   );
@@ -261,114 +256,97 @@ export function RoundtableStage(props: RoundtableStageProps) {
     && (isPlaying || orbState === 'speaking');
 
   /** Card B desktop: 5/7 split — orbs left, live TTS teleprompter right. */
-  const packDesktop = pack ? (
+  const packLayout = pack ? (
     <div
-      className="hidden grid-cols-1 gap-4 lg:grid lg:grid-cols-12 lg:items-stretch"
+      className="podcast-table-layout grid grid-cols-1 lg:grid-cols-12"
       data-testid="roundtable-pack-split"
     >
-      <div className="lg:col-span-5" data-testid="roundtable-pack-orbs">
+      <div className="podcast-table-bay lg:col-span-5" data-testid="roundtable-pack-orbs">
         <PackPrecisionOrbStage
           seats={seatedKeys}
           activeSeat={activeSeat}
           orbState={orbState}
           isPlaying={isPlaying || orbState === 'speaking'}
           gold={packGold}
-          cuePulse={isPlaying ? cuePulse : null}
           beamAngleDeg={packBeamAngle}
+          getAudioSource={getAudioSource}
+          heardSeats={heardSeats}
+          absentLabel={copy.absent}
           onJumpToSpeaker={onJumpToSpeaker}
           lang={lang}
-          speakerLabel={speakerLabel}
+          speakerLabel={[copy.table, activeSpeaker ? packMeta?.short : null, teleprompterBadge].filter(Boolean).join(' · ')}
         />
       </div>
-      <div className="lg:col-span-7" data-testid="roundtable-pack-teleprompter">
+      <div className="podcast-reading-bay lg:col-span-7" data-testid="roundtable-pack-teleprompter">
         {packTeleprompter}
       </div>
     </div>
   ) : null;
 
-  const phone = (
-    <div className={`space-y-3.5 ${pack ? 'lg:hidden' : 'md:hidden'}`}>
-      {pack ? (
-        <PackPrecisionOrbStage
-          seats={seatedKeys}
-          activeSeat={activeSeat}
-          orbState={orbState}
-          isPlaying={isPlaying || orbState === 'speaking'}
-          gold={packGold}
-          cuePulse={isPlaying ? cuePulse : null}
-          beamAngleDeg={packBeamAngle}
-          onJumpToSpeaker={onJumpToSpeaker}
-          lang={lang}
-          speakerLabel={speakerLabel}
-        />
-      ) : (
-        <div ref={phoneBox} className="w-full" style={{ height: 372 * phoneK }}>
-          <div
-            style={{
-              width: 358,
-              height: 372,
-              transform: `scale(${phoneK})`,
-              transformOrigin: 'top left',
-            }}
-          >
-            <StageCanvas
-              size={358}
-              center={179}
-              ringOuter={138}
-              ringOuterSoft={143}
-              ringDashed={110}
-              orbSize={180}
-              orbOffset={89}
-              seatRadius={138}
-              disc={48}
-              icon={22}
-              showArabic={false}
-              beamR1={82}
-              beamR2={108}
-              seats={seatedKeys}
-              activeSeat={activeSeat}
-              orbState={orbState}
-              liveLevels={liveLevels}
-              imranVoiceLabel={imranVoiceLabel}
-              onJumpToSpeaker={onJumpToSpeaker}
-              onPauseBroadcast={onPauseBroadcast}
-              speakerLabel={speakerLabel}
-              compact
-              showHearVoice
-              seatMetaMode="dossier"
-              lang={lang}
-            />
-          </div>
+  const phone = !pack ? (
+    <div className="space-y-3.5 md:hidden">
+      <div ref={phoneBox} className="w-full" style={{ height: 372 * phoneK }}>
+        <div
+          style={{
+            width: 358,
+            height: 372,
+            transform: `scale(${phoneK})`,
+            transformOrigin: 'top left',
+          }}
+        >
+          <StageCanvas
+            size={358}
+            center={179}
+            ringOuter={138}
+            ringOuterSoft={143}
+            ringDashed={110}
+            orbSize={180}
+            orbOffset={89}
+            seatRadius={138}
+            disc={48}
+            icon={22}
+            showArabic={false}
+            beamR1={82}
+            beamR2={108}
+            seats={seatedKeys}
+            activeSeat={activeSeat}
+            orbState={orbState}
+            liveLevels={liveLevels}
+            imranVoiceLabel={imranVoiceLabel}
+            onJumpToSpeaker={onJumpToSpeaker}
+            onPauseBroadcast={onPauseBroadcast}
+            speakerLabel={speakerLabel}
+            compact
+            showHearVoice
+            seatMetaMode="dossier"
+            lang={lang}
+          />
         </div>
-      )}
-      {pack ? (
-        packTeleprompter
-      ) : (
-        <NowSpeakingPanel
-          castKey={activeSpeaker}
-          lineText={lineText}
-          speechIndex={speechIndex}
-          speechCount={speechLines.length}
-          upNext={upNext}
-          isPlaying={isPlaying}
-          imranVoiceLabel={imranVoiceLabel}
-          onPlayPause={onPlayPause}
-          onPrev={onPrev}
-          onNext={onNext}
-          onRestart={onRestart}
-          secondaryControls={secondaryControls}
-          dense
-          hideTransport={transportHidden}
-          hideUpNext={false}
-          speakerMeta={null}
-        />
-      )}
+      </div>
+      <NowSpeakingPanel
+        castKey={activeSpeaker}
+        lineText={lineText}
+        speechIndex={speechIndex}
+        speechCount={speechLines.length}
+        upNext={upNext}
+        isPlaying={isPlaying}
+        imranVoiceLabel={imranVoiceLabel}
+        onPlayPause={onPlayPause}
+        onPrev={onPrev}
+        onNext={onNext}
+        onRestart={onRestart}
+        secondaryControls={secondaryControls}
+        dense
+        hideTransport={transportHidden}
+        hideUpNext={false}
+        speakerMeta={null}
+      />
     </div>
-  );
+  ) : null;
 
   return (
     <div
-      className="rt-studio space-y-4"
+      className={pack ? 'rt-studio podcast-broadcast' : 'rt-studio space-y-4'}
       // ResearchDesk themes (parchment/obsidian/sepia) omit --brand-green;
       // night tokens keep RoundtableOrb gradients + surface vars opaque.
       data-theme="night"
@@ -376,12 +354,11 @@ export function RoundtableStage(props: RoundtableStageProps) {
       data-orb-design="roundtable-v2"
       data-pack-split={pack ? 'side-by-side' : undefined}
     >
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      {!pack && <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-amber-400 md:text-[11px]">
-            {pack ? 'Live Acoustic Studio Stage' : 'Live Studio · Roundtable'}
+            Live Studio · Roundtable
           </p>
-          {!pack && (
             <div className="mt-1 flex flex-wrap items-baseline gap-3">
               <h2 className="font-display text-[26px] font-semibold leading-[30px] text-white md:text-[34px] md:leading-10">
                 <span className="md:hidden">The Roundtable</span>
@@ -391,12 +368,6 @@ export function RoundtableStage(props: RoundtableStageProps) {
                 مجلس العلم
               </span>
             </div>
-          )}
-          {pack && (
-            <p className="mt-1 text-sm font-semibold text-amber-50">
-              Split stage · orbs · live teleprompter
-            </p>
-          )}
         </div>
         <div className="inline-flex items-center gap-2 rounded-full border border-[var(--gold-border)] bg-[var(--surface-raised)] px-3 py-1.5">
           <span
@@ -407,13 +378,9 @@ export function RoundtableStage(props: RoundtableStageProps) {
             {orbState === 'speaking' ? 'On Air' : 'Paused'}
           </span>
         </div>
-      </header>
-      {/* Pack: lg side-by-side (5/7) + phone stack. Full: desktop + phone pair. */}
+      </header>}
       {pack ? (
-        <>
-          {packDesktop}
-          {phone}
-        </>
+        packLayout
       ) : (
         <>
           <div className="hidden md:block">{desktop}</div>
@@ -427,109 +394,88 @@ export function RoundtableStage(props: RoundtableStageProps) {
 /**
  * Card B precision 8-orb radial stage:
  * startAngle −90° (Host at 12:00), exact 45° steps, orbit ≈39% of square container.
- * Center Astrolabe Resonance Mandala + readable 2-line seat captions (no ellipsis).
+ * A damped broadcast meter and the movable arm identify the live seat.
  */
-function PackPrecisionOrbStage(props: {
+function PackPrecisionOrbStage({
+  seats, activeSeat, orbState, isPlaying, gold, beamAngleDeg, getAudioSource,
+  heardSeats, absentLabel, onJumpToSpeaker, lang, speakerLabel,
+}: {
   seats: readonly CastKey[];
   activeSeat: number;
   orbState: OrbState;
   isPlaying: boolean;
   gold: boolean;
-  cuePulse?: StudioCueMarkerKind | null;
   beamAngleDeg: number | null;
+  getAudioSource?: () => HTMLAudioElement | null;
+  heardSeats: Set<CastKey>;
+  absentLabel: string;
   onJumpToSpeaker: (speaker: CastKey) => void;
   lang: Lang;
   speakerLabel: string;
 }) {
-  const {
-    seats,
-    activeSeat,
-    isPlaying,
-    gold,
-    cuePulse = null,
-    beamAngleDeg,
-    onJumpToSpeaker,
-    lang,
-    speakerLabel,
-  } = props;
+  const arm = useRef<HTMLDivElement>(null);
+  const bearing = useRef(-90);
+  useLayoutEffect(() => {
+    if (beamAngleDeg === null || !arm.current) return;
+    bearing.current += ((beamAngleDeg - bearing.current) % 360 + 540) % 360 - 180;
+    arm.current.style.transform = `rotate(${bearing.current}deg)`;
+  }, [beamAngleDeg]);
 
   return (
     <div
-      className="relative mx-auto aspect-square w-full max-w-[400px] overflow-visible"
+      className="podcast-table relative mx-auto aspect-square w-full max-w-[400px]"
       data-testid="pack-precision-orb-stage"
       data-orbit-radius-pct={PACK_ORBIT_RADIUS_PCT}
       data-orbit-start={PACK_ORBIT_START_DEG}
       data-seat-count={seats.length}
+      data-orb-state={orbState}
+      data-gold={gold}
+      role="group"
       aria-label={speakerLabel}
     >
-      {/* Soft radial stage wash */}
-      <div
-        className="pointer-events-none absolute inset-[8%] rounded-full opacity-80"
-        style={{
-          background:
-            'radial-gradient(ellipse at 50% 45%, rgba(16,185,129,0.16), transparent 62%), radial-gradient(ellipse at 70% 70%, rgba(245,158,11,0.08), transparent 55%)',
-        }}
-        aria-hidden
-      />
-
-      <div className="absolute inset-[18%] flex items-center justify-center">
-        <StudioAcousticVisualizer
-          mode="mandala"
-          active={isPlaying}
-          gold={gold}
-          cuePulse={cuePulse}
-          beamAngleDeg={beamAngleDeg}
-          testId="pack-astrolabe-mandala"
-          className="max-w-full"
-        />
+      <div className="podcast-turntable" aria-hidden>
+        <div className="podcast-table-arm" ref={arm} hidden={activeSeat < 0} />
       </div>
-
+      <PodcastDialMeter testId="pack-astrolabe-mandala" active={isPlaying} getAudioSource={getAudioSource} />
       {seats.map((key, i) => {
         const angleDeg = packOrbitAngleDeg(i);
-        const rad = (angleDeg * Math.PI) / 180;
-        const xPct = 50 + PACK_ORBIT_RADIUS_PCT * Math.cos(rad);
-        const yPct = 50 + PACK_ORBIT_RADIUS_PCT * Math.sin(rad);
+        const rad = angleDeg * Math.PI / 180;
         const on = i === activeSeat;
         const disc = on ? PACK_ORB_DISC_ACTIVE : PACK_ORB_DISC_DEFAULT;
-        const persona = CAST[key];
         const registry = packSpeakerMeta(key, lang);
-        const seatName = registry.short;
+        const castId = studioIdForCastKey(key);
+        const available = heardSeats.has(key);
+        const identity = castId && castId !== 'host' ? registry.name + ' · ' + castId : registry.name;
+        const seatLabel = `${identity}, ${registry.role}${available ? '' : ' · ' + absentLabel}`;
         return (
           <div
             key={key}
-            className={`rt-seat absolute flex flex-col items-center overflow-visible ${on ? 'is-on' : ''}`}
+            className="podcast-seat"
             data-seat-key={key}
             data-orbit-angle={angleDeg}
-            // Anchor the *disc* center on the 39% orbit — not the disc+caption block.
-            // translateY = −disc/2 so labels hang below the ray without pulling orbs inward.
+            data-current={on}
+            data-available={available}
             style={{
-              left: `${xPct}%`,
-              top: `${yPct}%`,
-              width: 92,
+              left: `${50 + PACK_ORBIT_RADIUS_PCT * Math.cos(rad)}%`,
+              top: `${50 + PACK_ORBIT_RADIUS_PCT * Math.sin(rad)}%`,
               transform: `translate(-50%, -${disc / 2}px)`,
-            }}
+              '--seat-size': `${disc}px`,
+            } as CSSProperties}
           >
             <button
               type="button"
-              aria-label={`${registry.name}, ${registry.role}`}
+              aria-label={seatLabel}
+              aria-current={on ? 'true' : undefined}
+              title={seatLabel}
+              disabled={!available}
               onClick={() => onJumpToSpeaker(key)}
-              className="group flex w-full max-w-full flex-col items-center overflow-visible"
             >
-              <span
-                className={`rt-disc flex items-center justify-center rounded-full border-[1.5px] border-slate-700 bg-[var(--surface-panel)] ${
-                  on ? 'border-amber-300' : ''
-                }`}
-                style={{ width: disc, height: disc }}
-              >
-                <StudioIcon name={registry.icon ?? persona.icon} size={on ? 22 : 18} />
+              <span className="podcast-seat-disc">
+                <StudioIcon name={registry.icon} size={19} />
+                {castId && castId !== 'host' && <small className="podcast-seat-id">{castId}</small>}
               </span>
-              <span
-                className={`rt-name mt-1 max-w-[92px] text-center text-[11px] leading-tight break-words font-semibold ${
-                  on ? 'text-amber-50' : 'text-slate-300'
-                }`}
-                title={registry.name}
-              >
-                {seatName}
+              <span className="podcast-seat-caption max-w-[92px] text-[11px] leading-tight break-words">
+                {registry.short}
               </span>
             </button>
           </div>

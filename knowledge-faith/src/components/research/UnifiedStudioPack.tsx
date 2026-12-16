@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  ArrowUpRight,
   ChevronDown,
   ChevronUp,
   Download,
@@ -40,6 +41,7 @@ import {
   useLineByLineTts,
 } from '../../lib/lineByLineTts.ts';
 import { profileFontClass } from '../../lib/typography.ts';
+import { scrollBehavior } from '../../lib/scroll.ts';
 import {
   episodeMasterKey,
   episodeMasterScriptDigest,
@@ -76,6 +78,7 @@ import { resolveArchiveAudio } from '../../lib/archiveApi.ts';
 import { LiveSyncedTeleprompter } from '../roundtable/LiveSyncedTeleprompter.tsx';
 import { containsArabicScript } from '../roundtable/scriptDisplay.ts';
 import { StudioAcousticVisualizer } from '../roundtable/StudioAcousticVisualizer.tsx';
+import './studioListeningPanels.css';
 import { RoundtableStage } from '../roundtable/RoundtableStage.tsx';
 import type { CastKey } from '../roundtable/types.ts';
 import { AudioLoadingSpinner } from '../AudioLoadingSpinner.tsx';
@@ -389,6 +392,8 @@ export function UnifiedStudioPack({
   const [mixCuePulse, setMixCuePulse] = useState<StudioCueMarkerKind | null>(null);
   /** Which transport owns audible output — prevents LBL ↔ premix fights. */
   const audioOwnerRef = useRef<'lbl' | 'mix' | null>(null);
+  const getRoundtableMaster = useCallback(() =>
+    audioOwnerRef.current === 'mix' && activeCardRef.current === 'roundtable' ? audioRef.current : null, []);
   const getBayanMaster = useCallback(() =>
     audioOwnerRef.current === 'mix' && activeCardRef.current === 'bayan' ? audioRef.current : null, []);
   /** Studio analytics: one completed event per card play session at ≥85% *listened* lines. */
@@ -2056,22 +2061,21 @@ export function UnifiedStudioPack({
     stopOwnedLblIfNeeded();
     setStudioMode('agents');
     // Agent cards live under board detailExpanded — expand first if grid is unmounted.
-    const grid = document.getElementById('seven-agent-cards-grid');
-    if (grid) {
-      grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
+    const focusReports = () => {
+      const grid = document.getElementById('seven-agent-cards-grid');
+      if (!grid) return false;
+      grid.focus({ preventScroll: true });
+      grid.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+      return true;
+    };
+    if (focusReports()) return;
     const expandBtn = document.querySelector(
       '[data-testid="board-expand-detail-btn"]',
     ) as HTMLButtonElement | null;
     if (expandBtn && expandBtn.getAttribute('aria-expanded') !== 'true') {
       expandBtn.click();
     }
-    window.setTimeout(() => {
-      document
-        .getElementById('seven-agent-cards-grid')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 80);
+    window.requestAnimationFrame(focusReports);
   };
 
   const selectMode = (mode: StudioMode) => {
@@ -2116,7 +2120,7 @@ export function UnifiedStudioPack({
       if (mode === 'podcast' ? !roundtableReady : !bayanReady) return;
       event.preventDefault();
       selectMode(mode);
-      studio.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      studio.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
       void requestMix(mode === 'podcast' ? 'roundtable' : 'bayan', 0, { intent: 'play' });
     };
     studio.addEventListener('studio-play-request', handlePlayRequest);
@@ -2280,10 +2284,10 @@ export function UnifiedStudioPack({
         >
           <Users className="h-3.5 w-3.5 text-emerald-800" aria-hidden />
           {label === 'ta'
-            ? '7 முகவர் குரல்'
+            ? 'ஆய்வாளர் விளக்கங்கள்'
             : label === 'si'
-              ? 'නියෝජිත 7 හඬ'
-              : '7 agent voice-over'}
+              ? 'විශේෂඥ විග්‍රහ'
+              : 'Agent explanations'}
         </button>
       </div>
 
@@ -2294,12 +2298,7 @@ export function UnifiedStudioPack({
         role="tabpanel"
         aria-labelledby="studio-mode-podcast"
         data-testid="studio-pack-card-roundtable"
-        style={{
-          backgroundColor: '#0B3B2E',
-          borderColor: '#14532D',
-          color: '#F9E7B9',
-        }}
-        className={`${cardShell} scroll-mt-16`}
+        className="research-podcast-panel scroll-mt-16"
       >
         {!roundtableReady && (
           <p role="status" className="mb-2 text-sm text-amber-100">
@@ -2308,239 +2307,166 @@ export function UnifiedStudioPack({
               'The script for this section is not ready yet.'}
           </p>
         )}
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
-              <Radio className="h-3 w-3" aria-hidden />
-              {label === 'ta'
-                ? 'அட்டை B · நேரடி 7-முகவர் வட்டமேசை'
-                : label === 'si'
-                  ? 'කාඩ් B · සජීවී නියෝජිත 7 වටමේසය'
-                  : 'Card B · Live 7-Agent Roundtable'}
-            </p>
-            <h4 className="mt-0.5 text-sm font-extrabold text-amber-50">
-              {label === 'ta'
-                ? 'உயர் ஆற்றல் அறிஞர் வட்டம்'
-                : label === 'si'
-                  ? 'උසස් ශාස්ත්‍රීය වටමේසය'
-                  : 'Classic High-Energy Scholarly Roundtable'}
-            </h4>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span
-              className="rounded-full border border-amber-500/40 bg-emerald-950/50 px-2 py-0.5 text-[10px] font-bold text-amber-100"
-              data-testid="roundtable-ambient-pill"
-            >
-              {bayanAmbientPillLabel(lang)}
-            </span>
-            <button
-              type="button"
-              data-testid="roundtable-minimize-btn"
-              aria-expanded={roundtableExpanded}
-              aria-controls="studio-pack-roundtable-body"
-              onClick={() => setRoundtableExpanded(v => !v)}
-              className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-emerald-950/40 px-2 py-1 text-[10px] font-bold text-amber-100"
-            >
-              {roundtableExpanded ? (
-                <ChevronUp className="h-3 w-3" aria-hidden />
-              ) : (
-                <ChevronDown className="h-3 w-3" aria-hidden />
-              )}
-              {roundtableExpanded
-                ? label === 'ta'
-                  ? 'சுருக்கு'
-                  : label === 'si'
-                    ? 'හකුළන්න'
-                    : 'Minimize'
-                : label === 'ta'
-                  ? 'விரி'
-                  : label === 'si'
-                    ? 'විහිදුවන්න'
-                    : 'Expand'}
-            </button>
-          </div>
-        </div>
-
-        {roundtableExpanded && (
-          <div id="studio-pack-roundtable-body" data-testid="studio-pack-roundtable-body">
-            {roundtableTurns.length > 0 && (
-              <div className="mt-2">
-                <RoundtableStage
-                  variant="pack"
-                  hideTransport
-                  lang={lang}
-                  lines={roundtableStageLines}
-                  currentIndex={roundtableStageIndex}
-                  orbState={roundtableOrbState}
-                  liveLevels={false}
-                  isPlaying={stagePlaying}
-                  cuePulse={lblCuePulse}
-                  chapterPills={chapterPills}
-                  activeChapterId={activeRoundtableChapterId}
-                  onChapterSeek={turnIndex => {
-                    setPodcastFocused(true);
-                    void requestMix('roundtable', turnIndex, { chapterSeek: true });
-                  }}
-                  onSeekIndex={index => {
-                    setPodcastFocused(true);
-                    void requestMix('roundtable', index, { chapterSeek: true });
-                  }}
-                  onPlayPause={() => {
-                    setPodcastFocused(true);
-                    void requestMix('roundtable');
-                  }}
-                  onPrev={() => {
-                    const prev = Math.max(0, roundtableStageIndex - 1);
-                    void requestMix('roundtable', prev, { chapterSeek: true });
-                  }}
-                  onNext={() => {
-                    const next = Math.min(
-                      Math.max(0, roundtableStageLines.length - 1),
-                      Math.max(0, roundtableStageIndex) + 1,
-                    );
-                    void requestMix('roundtable', next, { chapterSeek: true });
-                  }}
-                  onRestart={() => {
-                    void requestMix('roundtable', 0, { chapterSeek: true });
-                  }}
-                  onJumpToSpeaker={(speaker: CastKey) => {
-                    const idx = roundtableStageLines.findIndex(
-                      line => line.type === 'speech' && line.speaker === speaker,
-                    );
-                    if (idx < 0) return;
-                    setPodcastFocused(true);
-                    void requestMix('roundtable', idx, { chapterSeek: true });
-                  }}
-                  onPauseBroadcast={() => {
-                    if (rtLblPlaying) lineTts.pause();
-                    else if (audioRef.current && audioOwnerRef.current === 'mix') {
-                      audioRef.current.pause();
-                      setPlaying(false);
-                    }
-                  }}
-                />
-              </div>
+        <header className="listening-panel-header">
+          <h4 lang={lang} className="listening-panel-title">
+            <Radio size={20} aria-hidden />
+            {label === 'ta' ? 'ஆய்வு வட்டமேசை' : label === 'si' ? 'පර්යේෂණ වටමේසය' : 'Research roundtable'}
+          </h4>
+          <button
+            type="button"
+            data-testid="roundtable-minimize-btn"
+            aria-expanded={roundtableExpanded}
+            aria-controls="studio-pack-roundtable-body"
+            onClick={() => setRoundtableExpanded(v => !v)}
+            className="listening-panel-action"
+          >
+            {roundtableExpanded ? (
+              <ChevronUp className="h-3 w-3" aria-hidden />
+            ) : (
+              <ChevronDown className="h-3 w-3" aria-hidden />
             )}
+            <span className="podcast-collapse-label">
+              {roundtableExpanded
+                ? label === 'ta' ? 'சுருக்கு' : label === 'si' ? 'හකුළන්න' : 'Minimize'
+                : label === 'ta' ? 'விரி' : label === 'si' ? 'විහිදුවන්න' : 'Expand'}
+            </span>
+          </button>
+        </header>
 
-            {/* Chapter pills also live inside the teleprompter; keep a compact bar for a11y/tests. */}
-            <div className="mt-2 flex flex-wrap gap-1 lg:hidden" data-testid="roundtable-chapter-pills">
-              {chapterPills.map(pill => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  data-testid={`roundtable-chapter-${pill.id}`}
-                  disabled={disabled || !roundtableReady}
-                  onClick={() =>
-                    void requestMix('roundtable', pill.turnIndex, { chapterSeek: true })
-                  }
-                  className="rounded-full border border-amber-500/40 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-bold text-amber-100 disabled:opacity-40"
-                >
-                  {pill.label}
-                </button>
-              ))}
-            </div>
-
-            <div
-              data-testid="roundtable-studio-bar"
-              className="mt-2.5 flex flex-wrap items-center gap-1.5"
-            >
-              <span
-                data-testid="roundtable-speaker-badge"
-                className="rounded-md border border-amber-500/30 bg-emerald-950/50 px-2 py-1 text-[10px] font-bold text-amber-50"
-              >
-                <Headphones className="mr-1 inline h-3 w-3" aria-hidden />
-                {activeCard === 'roundtable' || rtLblActive
-                  ? speakerLabel || 'Brother Feroz (Host)'
-                  : label === 'ta'
-                    ? 'பாட்காஸ்ட் · 7-முகவர் + தொகுப்பாளர்'
-                    : label === 'si'
-                      ? 'පොඩ්කාස්ට් · නියෝජිත 7 + සත්කාරක'
-                      : 'Podcast · 7-Agent + Host'}
-              </span>
-              <button
-                type="button"
-                data-testid="roundtable-studio-play-btn"
-                aria-label={
-                  roundtableIsPlaying ? 'Pause podcast' : 'Play podcast'
+        <div id="studio-pack-roundtable-body" data-testid="studio-pack-roundtable-body" hidden={!roundtableExpanded}>
+          {roundtableExpanded && roundtableTurns.length > 0 && (
+            <RoundtableStage
+              variant="pack"
+              getAudioSource={getRoundtableMaster}
+              hideTransport
+              lang={lang}
+              lines={roundtableStageLines}
+              currentIndex={roundtableStageIndex}
+              orbState={roundtableOrbState}
+              liveLevels={false}
+              isPlaying={stagePlaying}
+              cuePulse={lblCuePulse}
+              chapterPills={chapterPills}
+              activeChapterId={activeRoundtableChapterId}
+              onChapterSeek={turnIndex => {
+                setPodcastFocused(true);
+                void requestMix('roundtable', turnIndex, { chapterSeek: true });
+              }}
+              onSeekIndex={index => {
+                setPodcastFocused(true);
+                void requestMix('roundtable', index, { chapterSeek: true });
+              }}
+              onPlayPause={() => {
+                setPodcastFocused(true);
+                void requestMix('roundtable');
+              }}
+              onPrev={() => {
+                const prev = Math.max(0, roundtableStageIndex - 1);
+                void requestMix('roundtable', prev, { chapterSeek: true });
+              }}
+              onNext={() => {
+                const next = Math.min(
+                  Math.max(0, roundtableStageLines.length - 1),
+                  Math.max(0, roundtableStageIndex) + 1,
+                );
+                void requestMix('roundtable', next, { chapterSeek: true });
+              }}
+              onRestart={() => {
+                void requestMix('roundtable', 0, { chapterSeek: true });
+              }}
+              onJumpToSpeaker={(speaker: CastKey) => {
+                const idx = roundtableStageLines.findIndex(
+                  line => line.type === 'speech' && line.speaker === speaker,
+                );
+                if (idx < 0) return;
+                setPodcastFocused(true);
+                void requestMix('roundtable', idx, { chapterSeek: true });
+              }}
+              onPauseBroadcast={() => {
+                if (rtLblPlaying) lineTts.pause();
+                else if (audioRef.current && audioOwnerRef.current === 'mix') {
+                  audioRef.current.pause();
+                  setPlaying(false);
                 }
-                disabled={disabled || !roundtableReady}
-                onClick={() => {
-                  setPodcastFocused(true);
-                  void requestMix('roundtable');
-                }}
-                className="inline-flex min-h-9 min-w-9 items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-emerald-950 disabled:opacity-50"
-              >
-                {roundtableIsLoading ? (
-                  <AudioLoadingSpinner size={14} className="text-emerald-800" />
-                ) : roundtableIsPlaying ? (
-                  <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
-                ) : (
-                  <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
-                )}
-                {roundtableIsPlaying
-                  ? label === 'ta'
-                    ? 'இடைநிறுத்து'
-                    : label === 'si'
-                      ? 'විරාමය'
-                      : 'Pause'
-                  : label === 'ta'
-                    ? 'இயக்கு'
-                    : label === 'si'
-                      ? 'වාදනය'
-                      : 'Play'}
-              </button>
-              {([1, 1.15] as const).map(rate => (
-                <button
-                  key={rate}
-                  type="button"
-                  data-testid={`roundtable-speed-${rate}`}
-                  onClick={() => setRtSpeed(rate)}
-                  className={`rounded-md border px-2 py-1 text-[10px] font-bold ${
-                    rtSpeed === rate
-                      ? 'border-amber-300 bg-amber-200 text-emerald-950'
-                      : 'border-amber-500/30 bg-emerald-950/40 text-amber-100'
-                  }`}
-                >
-                  {rate === 1 ? '1.0×' : '1.15×'}
-                </button>
-              ))}
+              }}
+            />
+          )}
+        </div>
+        <div data-testid="roundtable-studio-bar" className="research-podcast-transport">
+          <button
+            type="button"
+            data-testid="roundtable-studio-play-btn"
+            disabled={disabled || !roundtableReady}
+            onClick={() => {
+              setPodcastFocused(true);
+              void requestMix('roundtable');
+            }}
+            className="research-podcast-play"
+          >
+            {roundtableIsLoading ? (
+              <AudioLoadingSpinner size={14} className="text-emerald-800" />
+            ) : roundtableIsPlaying ? (
+              <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
+            ) : (
+              <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
+            )}
+            {roundtableIsPlaying
+              ? label === 'ta'
+                ? 'இடைநிறுத்து'
+                : label === 'si'
+                  ? 'විරාමය'
+                  : 'Pause'
+              : label === 'ta'
+                ? 'இயக்கு'
+                : label === 'si'
+                  ? 'වාදනය'
+                  : 'Play'}
+          </button>
+          <div className="research-podcast-speeds" role="group" aria-label={label === 'si' ? 'වාදන වේගය' : label === 'ta' ? 'இயக்க வேகம்' : 'Playback speed'}>
+            {([1, 1.15] as const).map(rate => (
               <button
+                key={rate}
                 type="button"
-                data-testid="roundtable-download-mp3"
-                disabled={!roundtableMp3Ready}
-                onClick={() => {
-                  const payload =
-                    downloadPayload?.card === 'roundtable'
-                      ? downloadPayload
-                      : roundtablePremixRef.current
-                        ? {
-                            audioBase64: roundtablePremixRef.current.audioBase64,
-                            mimeType: roundtablePremixRef.current.mimeType,
-                          }
-                        : null;
-                  if (!payload) return;
-                  downloadBase64Audio(
-                    payload.audioBase64,
-                    payload.mimeType,
-                    `classic-roundtable-${dossier.id || 'episode'}.mp3`,
-                  );
-                  trackEvent('studio_mp3_downloaded', {
-                    card: studioCardId('roundtable'),
-                    language: lang,
-                  });
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-emerald-950/40 px-2 py-1.5 text-[11px] font-bold text-amber-50 disabled:opacity-40"
+                data-testid={`roundtable-speed-${rate}`}
+                onClick={() => setRtSpeed(rate)}
+                aria-pressed={rtSpeed === rate}
               >
-                <Download className="h-3 w-3" aria-hidden />
-                {label === 'ta'
-                  ? 'பாட்காஸ்ட் MP3'
-                  : label === 'si'
-                    ? 'පොඩ්කාස්ට් MP3'
-                    : 'Download Podcast MP3'}
+                {rate === 1 ? '1.0×' : '1.15×'}
               </button>
-            </div>
+            ))}
           </div>
-        )}
+          <button
+            type="button"
+            data-testid="roundtable-download-mp3"
+            aria-label={label === 'ta' ? 'பாட்காஸ்ட் MP3 பதிவிறக்கு' : label === 'si' ? 'පොඩ්කාස්ට් MP3 බාගන්න' : 'Download podcast MP3'}
+            disabled={!roundtableMp3Ready}
+            onClick={() => {
+              const payload =
+                downloadPayload?.card === 'roundtable'
+                  ? downloadPayload
+                  : roundtablePremixRef.current
+                    ? {
+                        audioBase64: roundtablePremixRef.current.audioBase64,
+                        mimeType: roundtablePremixRef.current.mimeType,
+                      }
+                    : null;
+              if (!payload) return;
+              downloadBase64Audio(
+                payload.audioBase64,
+                payload.mimeType,
+                `classic-roundtable-${dossier.id || 'episode'}.mp3`,
+              );
+              trackEvent('studio_mp3_downloaded', {
+                card: studioCardId('roundtable'),
+                language: lang,
+              });
+            }}
+            className="research-podcast-download"
+          >
+            <Download className="h-3 w-3" aria-hidden />
+            MP3
+          </button>
+        </div>
       </article>
       )}
 
@@ -2857,37 +2783,21 @@ export function UnifiedStudioPack({
         <article
           id="studio-pack-card-agents"
           role="tabpanel"
-        aria-labelledby="studio-mode-agents"
-        data-testid="studio-pack-card-agents"
-          className={`${cardShell} scroll-mt-16 border-stone-300 bg-white`}
+          aria-labelledby="studio-mode-agents"
+          data-testid="studio-pack-card-agents"
+          className="research-explanations-panel scroll-mt-16"
         >
-          <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
-            <Users className="h-3 w-3" aria-hidden />
-            {label === 'ta'
-              ? '7 முகவர் · தனி குரல்'
-              : label === 'si'
-                ? 'නියෝජිත 7 · තනි හඬ'
-                : '7 agents · Individual voice-over'}
-          </p>
-          <h4 className="mt-1 text-base font-bold text-emerald-950">
-            {label === 'ta' ? 'ஆய்வாளரின் அறிக்கையைக் கேளுங்கள்' : label === 'si' ? 'පර්යේෂක වාර්තාවකට සවන් දෙන්න' : 'Listen to a specialist’s report'}
-          </h4>
-          <div className="mt-3 grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {agentVoiceControls}
-          </div>
-          <button
-            type="button"
-            data-testid="agents-mode-focus-btn"
-            onClick={focusAgents}
-            className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-emerald-800 bg-[#073C30] px-3 py-1.5 text-[11px] font-bold text-[#F9E7B9]"
-          >
-            <Users className="h-3.5 w-3.5 text-amber-200" aria-hidden />
-            {label === 'ta'
-              ? 'முகவர் அட்டைகளுக்குச் செல்'
-              : label === 'si'
-                ? 'නියෝජිත කාඩ් වෙත යන්න'
-                : 'Go to agent cards'}
-          </button>
+          <header className="listening-panel-header">
+            <h4 lang={lang} className="listening-panel-title">
+              <Users size={20} aria-hidden />
+              {label === 'ta' ? 'தனிப்பட்ட விளக்கங்கள்' : label === 'si' ? 'වෙන වෙනම විශේෂඥ විග්‍රහ' : 'Individual explanations'}
+            </h4>
+            <button type="button" data-testid="agents-mode-focus-btn" onClick={focusAgents} className="listening-panel-action">
+              {label === 'ta' ? 'முழு அறிக்கைகள்' : label === 'si' ? 'සම්පූර්ණ වාර්තා' : 'Full reports'}
+              <ArrowUpRight size={15} aria-hidden />
+            </button>
+          </header>
+          {agentVoiceControls}
         </article>
       )}
 

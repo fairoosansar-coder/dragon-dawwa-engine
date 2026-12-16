@@ -25,6 +25,12 @@ const CAST_BY_STUDIO: Record<StudioCastId, CastKey> = {
   '07': 'Shaykh Yusuf al-Azhari',
 };
 
+// Use each research discipline's glyph in the seat and its speaking panel.
+const PACK_DISCIPLINE_ICON: Record<StudioCastId, IconKey> = {
+  host: 'mic', '01': 'book', '02': 'scroll', '03': 'chain',
+  '04': 'scale', '05': 'compare', '06': 'scan', '07': 'report',
+};
+
 const STUDIO_BY_CAST: Record<CastKey, StudioCastId | null> = {
   Host: 'host',
   'Dr. Layla al-Kasimi': '01',
@@ -119,7 +125,7 @@ export function packSpeakerMeta(
     role: entry?.titles[lang] ?? entry?.titles.en ?? dossier.role,
     // Card B Play is ElevenLabs LBL — never advertise Gemini dossier voices here.
     voiceLabel: entry?.elevenLabsName ?? 'ElevenLabs',
-    icon: dossier.icon,
+    icon: studioId ? PACK_DISCIPLINE_ICON[studioId] : dossier.icon,
   };
 }
 

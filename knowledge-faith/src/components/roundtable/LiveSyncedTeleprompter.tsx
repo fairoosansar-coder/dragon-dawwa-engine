@@ -33,6 +33,7 @@ export interface LiveSyncedTeleprompterProps {
   chapterTitle?: string;
   lineText: string;
   nextLineText?: string;
+  nextSpeakerName?: string;
   speechIndex: number;
   speechCount: number;
   isPlaying: boolean;
@@ -65,6 +66,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
     chapterTitle,
     lineText,
     nextLineText,
+    nextSpeakerName,
     speechIndex,
     speechCount,
     isPlaying,
@@ -102,7 +104,11 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
       className={`${emblem ? 'bayan-reading-panel' : 'flex min-h-0 min-w-0 flex-col gap-3 rounded-[20px] border border-emerald-800/50 bg-[#071411]/90 p-4 shadow-[inset_0_0_40px_rgba(7,60,48,.35)] sm:p-5'} ${className}`}
     >
       {emblem}
-      <div className="teleprompt-speaker flex items-start gap-3">
+      <div
+        className="teleprompt-speaker flex items-start gap-3"
+        aria-live={mode === 'podcast' ? 'polite' : undefined}
+        aria-atomic={mode === 'podcast' ? true : undefined}
+      >
         {icon ? (
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] border border-amber-500/40 bg-emerald-950/70">
             {icon}
@@ -134,7 +140,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
       <StudioAcousticVisualizer
         mode="ribbon"
         getAudioSource={getAudioSource}
-        height={emblem ? 25 : undefined}
+        height={emblem || mode === 'podcast' ? 25 : undefined}
         className="teleprompt-ribbon"
         active={isPlaying}
         gold={arabic && isPlaying}
@@ -174,7 +180,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
                       arabic ? 'text-[#F7F2E4]' : 'text-amber-50'
                     }`}
                   >
-                    <PhraseEmphasis text={span.text} active={isPlaying} />
+                    <PhraseEmphasis text={span.text} active={isPlaying && mode === 'bayan'} />
                   </p>
                 ),
               )}
@@ -212,7 +218,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
           dir="ltr"
         >
           <span className="mr-1 font-mono text-[9px] uppercase tracking-wider text-slate-500">
-            {copy.next}
+            {copy.next}{nextSpeakerName ? ` · ${nextSpeakerName}` : ''}
           </span>
           {nextLineText}
         </p>
@@ -267,6 +273,7 @@ export function LiveSyncedTeleprompter(props: LiveSyncedTeleprompterProps) {
                 key={pill.id}
                 type="button"
                 data-testid={`${testId}-chapter-${pill.id}`}
+                aria-current={on ? 'step' : undefined}
                 onClick={() => onChapterClick?.(pill.id)}
                 className={`rounded-full border px-2.5 py-1 text-[10px] font-bold transition-colors ${
                   on

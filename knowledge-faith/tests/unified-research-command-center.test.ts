@@ -107,7 +107,11 @@ describe('per-agent full report + Bayan narration helpers', () => {
     assert.match(board, /Listen to This Agent/);
     assert.match(board, /data-testid="listen-full-bayan-btn"/);
     assert.match(board, /Full Bayan \(Card A master\)/);
-    assert.match(board, /data-testid="listen-full-bayan-btn"[\s\S]*?requestStudioPlayback\('bayan'\)/);
+    assert.match(board, /data-testid="listen-full-bayan-btn"[\s\S]*?onClick=\{playFullBayan\}/);
+    assert.match(board, /onFullBayan=\{playFullBayan\}/);
+    assert.match(board, /const playFullBayan = \(\) => \{\s*if \(requestStudioPlayback\('bayan'\)\)/);
+    const folio = readFileSync(`${root}/src/components/research/AgentVoiceFolio.tsx`, 'utf8');
+    assert.match(folio, /data-testid="agent-folio-full-bayan" onClick=\{onFullBayan\}/);
     assert.match(board, /agentReportBody\(agent\)/);
     assert.match(board, /bayanNarrationText\(dossier\)/);
     assert.match(board, /data-islamic-bayan="true"/);

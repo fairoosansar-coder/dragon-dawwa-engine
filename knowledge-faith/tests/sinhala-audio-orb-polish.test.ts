@@ -81,7 +81,9 @@ describe('Sinhala audio + LIVE orb polish', () => {
     assert.match(comparative, /fill-current/);
     assert.match(pack, /roundtable-studio-play-btn[\s\S]*fill-current/);
     assert.match(pack, /bayan-studio-play-btn[\s\S]*fill-current/);
-    assert.match(pack, /min-h-9/);
+    const listeningPanels = read('src/components/research/studioListeningPanels.css');
+    assert.match(pack, /data-testid="roundtable-studio-bar" className="research-podcast-transport"/);
+    assert.match(listeningPanels, /\.research-podcast-transport button\s*\{[^}]*min-height:\s*44px/);
     assert.match(board, /science-card-listen-btn[\s\S]*Play className/);
     assert.match(board, /listen-agent-[\s\S]*Play className|fill-current text-\[#B45309\]/);
   });
