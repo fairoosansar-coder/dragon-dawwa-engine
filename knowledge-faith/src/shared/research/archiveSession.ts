@@ -61,6 +61,7 @@ export interface ArchiveStudioPayload {
     segmentId?: string;
     offsetSec: number;
     durationSec: number;
+    voiceRms40ms?: string;
     role?: string;
     movementId?: string;
   }>;

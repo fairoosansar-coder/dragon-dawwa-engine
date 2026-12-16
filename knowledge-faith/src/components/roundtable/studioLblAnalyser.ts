@@ -68,7 +68,7 @@ function pauseMirror(): void {
 }
 
 /** Keep mirror src / rate / time / play state aligned with shared LBL audio. */
-function syncMirrorFromShared(shared: HTMLAudioElement, g: Graph): void {
+function syncMirrorFromShared(shared: HTMLAudioElement, g: Graph, tolerance = 0.35, snap = false): void {
   const src = shared.currentSrc || shared.src || '';
   if (!src) {
     pauseMirror();
@@ -96,7 +96,7 @@ function syncMirrorFromShared(shared: HTMLAudioElement, g: Graph): void {
 
   try {
     const drift = Math.abs((g.el.currentTime || 0) - (shared.currentTime || 0));
-    if (drift > 0.35 && Number.isFinite(shared.currentTime)) {
+    if ((snap || (!g.el.seeking && drift > tolerance)) && Number.isFinite(shared.currentTime)) {
       g.el.currentTime = Math.max(0, shared.currentTime);
     }
   } catch {
@@ -147,7 +147,11 @@ export function getStudioLblAnalyser(active: boolean, master?: HTMLAudioElement 
 }
 
 /** Sync mirror while at least one consumer is active (no acquire/release). */
-export function peekStudioLblAnalyser(master?: HTMLAudioElement | null, requireAligned = false): AnalyserNode | null {
+export function peekStudioLblAnalyser(master?: HTMLAudioElement | null): AnalyserNode | null;
+export function peekStudioLblAnalyser(master: HTMLAudioElement, aligned: true, snap?: boolean): AnalyserNode | 'realigning' | null;
+export function peekStudioLblAnalyser(
+  master?: HTMLAudioElement | null, aligned = false, snap = false,
+): AnalyserNode | 'realigning' | null {
   if (!graph || consumers <= 0 || typeof window === 'undefined') return null;
   const shared = master ?? getSharedAudioElement();
   if (!shared) {
@@ -155,10 +159,15 @@ export function peekStudioLblAnalyser(master?: HTMLAudioElement | null, requireA
     return null;
   }
   if (graph.ctx.state === 'suspended') void graph.ctx.resume().catch(() => {});
-  syncMirrorFromShared(shared, graph);
-  if (requireAligned && (graph.ctx.state !== 'running' || graph.el.paused || graph.el.seeking
-      || graph.el.readyState < 2 || graph.el.currentSrc !== (shared.currentSrc || shared.src)
-      || Math.abs(graph.el.currentTime - shared.currentTime) > 0.35)) return null;
+  syncMirrorFromShared(shared, graph, aligned ? 0.085 : 0.35, snap);
+  if (aligned) {
+    const mirror = graph.el;
+    if (graph.ctx.state !== 'running' || mirror.error || mirror.paused
+        || !mirror.currentSrc || mirror.currentSrc !== (shared.currentSrc || shared.src)) return null;
+    // Only a clock correction on the same, running stream can bridge the last measured voice sample.
+    if (mirror.seeking || Math.abs(mirror.currentTime - shared.currentTime) > 0.12) return 'realigning';
+    if (mirror.readyState < 2) return null;
+  }
   return graph.analyser;
 }
 

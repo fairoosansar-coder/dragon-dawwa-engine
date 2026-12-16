@@ -41,6 +41,7 @@ import {
   sharedLineTts,
   useLineByLineTts,
 } from '../../lib/lineByLineTts.ts';
+import { createBayanNarrationSampler, type BayanNarrationTiming } from '../../shared/research/bayanNarrationTiming.ts';
 import { BayanVoiceContext, useBayanPlaybackMotion } from '../roundtable/bayanVoiceMotion.ts';
 import { prepareStudioVoiceAnalyser } from '../roundtable/studioLblAnalyser.ts';
 import { profileFontClass } from '../../lib/typography.ts';
@@ -130,11 +131,9 @@ function bayanLblStartForSegment(
 
 const TTS_FIRST_LINE_TIMEOUT_MS = 12_000;
 
-interface MixTiming {
+interface MixTiming extends BayanNarrationTiming {
   lineId?: string;
   segmentId?: string;
-  offsetSec: number;
-  durationSec: number;
   role?: BayanVoiceRole;
   movementId?: string;
 }
@@ -308,6 +307,7 @@ export function UnifiedStudioPack({
   const requestGenRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const timingsRef = useRef<MixTiming[]>([]);
+  const masterNarrationRef = useRef<ReturnType<typeof createBayanNarrationSampler> | null>(null);
   const activeCardRef = useRef<PackCard | null>(null);
   type WarmMasterPayload = {
     audioBase64: string;
@@ -380,6 +380,13 @@ export function UnifiedStudioPack({
     if (audioOwnerRef.current === 'lbl' && ownedLblSessionRef.current === bayanSessionId) return getSharedAudioElement();
     return null;
   }, [bayanSessionId]);
+  const getBayanMasterRms = useCallback((media: HTMLAudioElement) => {
+    if (audioOwnerRef.current !== 'mix') return null;
+    if (activeCardRef.current !== 'bayan' || media !== audioRef.current) return 0;
+    // Missing metadata cannot distinguish the audible backing pad from narration.
+    const read = masterNarrationRef.current;
+    return read ? read(media.currentTime) : 0;
+  }, []);
   /** Studio analytics: one completed event per card play session at ≥85% *listened* lines. */
   const cardPlayStartedAtRef = useRef<Partial<Record<PackCard, number>>>({});
   const cardCompletedFiredRef = useRef<Partial<Record<PackCard, boolean>>>({});
@@ -469,7 +476,7 @@ export function UnifiedStudioPack({
   const bayanIsPlaying =
     (activeCard === 'bayan' && playing) || bayanLblPlaying;
   const readBayanVoice = useBayanPlaybackMotion(
-    studioMode === 'bayan' && bayanExpanded && bayanIsPlaying, getBayanSource, bayanVisualsRef,
+    studioMode === 'bayan' && bayanExpanded && bayanIsPlaying, getBayanSource, bayanVisualsRef, getBayanMasterRms,
   );
   const bayanIsLoading = busyCard === 'bayan' || bayanLblLoading;
   const roundtableIsPlaying =
@@ -763,6 +770,7 @@ export function UnifiedStudioPack({
     stopPlayback();
     revokeUrl();
     timingsRef.current = [];
+    masterNarrationRef.current = null;
     roundtablePremixRef.current = null;
     bayanMixRef.current = null;
     stopLeftoverBayanPlayback();
@@ -1401,6 +1409,7 @@ export function UnifiedStudioPack({
       audioRef.current = null;
     }
     timingsRef.current = payload.timings || [];
+    masterNarrationRef.current = card === 'bayan' ? createBayanNarrationSampler(timingsRef.current) : null;
     const bytes = Uint8Array.from(atob(payload.audioBase64), c => c.charCodeAt(0));
     const blob = new Blob([bytes], { type: payload.mimeType || 'audio/mpeg' });
     const url = URL.createObjectURL(blob);

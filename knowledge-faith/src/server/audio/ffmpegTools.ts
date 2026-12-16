@@ -259,6 +259,8 @@ function readFilePrefix(file: string, maxBytes: number): Buffer | null {
 }
 
 export interface PcmWavHeaderInfo {
+  dataOffset: number;
+  dataBytes: number;
   durationSec: number;
   sampleRate: number;
   channels: number;
@@ -282,6 +284,7 @@ export function readPcmWavHeader(file: string): PcmWavHeaderInfo | null {
     let channels = 0;
     let bitsPerSample = 0;
     let dataBytes = 0;
+    let dataOffset = 0;
     while (offset + 8 <= buf.length) {
       const id = buf.toString('ascii', offset, offset + 4);
       const size = buf.readUInt32LE(offset + 4);
@@ -295,6 +298,7 @@ export function readPcmWavHeader(file: string): PcmWavHeaderInfo | null {
         bitsPerSample = buf.readUInt16LE(start + 14);
       } else if (id === 'data') {
         dataBytes = size;
+        dataOffset = start;
         break;
       }
       // Skip chunk body in the peek buffer (do not require payload to be present).
@@ -309,6 +313,8 @@ export function readPcmWavHeader(file: string): PcmWavHeaderInfo | null {
     const bytesPerSec = sampleRate * channels * (bitsPerSample / 8);
     if (!(bytesPerSec > 0)) return null;
     return {
+      dataOffset,
+      dataBytes,
       durationSec: dataBytes / bytesPerSec,
       sampleRate,
       channels,
