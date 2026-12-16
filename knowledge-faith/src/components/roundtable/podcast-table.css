@@ -29,17 +29,38 @@
     radial-gradient(circle at 42% 24%, #244657, #132b39 48%, #101e2b 67%, #233a42 79%, #101e28);
   box-shadow: inset 0 0 0 3px #0c1c29, inset 0 0 0 4px #62767d85, 0 6px 16px #020e191c;
 }
-.podcast-turntable::before, .podcast-turntable::after {
-  content: "";
+.podcast-dial-ring {
   position: absolute;
-  inset: 13%;
-  border: 1px solid #b8a37654;
+  display: block;
   border-radius: 50%;
+  pointer-events: none;
+  transform-origin: center;
+  animation: podcast-dial-revolve var(--revolution) linear infinite;
+  animation-play-state: paused;
 }
-.podcast-turntable::after {
-  inset: 20%;
-  border-color: #90a6a338;
-  background: radial-gradient(circle at 30% 22%, #6a888824, transparent 68%);
+.podcast-dial-ring--outer {
+  --revolution: 96s;
+  inset: 2.3%;
+  background:
+    conic-gradient(from 12deg, transparent 0 4deg, #ffe5ab 4deg 6deg, transparent 6deg 8deg, #dcb473 8deg 31deg, transparent 31deg 150deg, #c1dad8 150deg 160deg, transparent 160deg 247deg, #b79761 247deg 256deg, transparent 256deg),
+    repeating-conic-gradient(#acb8b7a8 0 1.1deg, #3b515a55 1.1deg 6deg);
+  mask-image: radial-gradient(closest-side, transparent calc(100% - 4px), #000 calc(100% - 3.4px) calc(100% - .7px), transparent 100%);
+}
+.podcast-dial-ring--middle {
+  --revolution: 216s;
+  inset: 17%;
+  animation-direction: reverse;
+  background:
+    conic-gradient(from 54deg, #bfe8e4 0 21deg, transparent 21deg 24deg, #f4deb0 24deg 26deg, transparent 26deg 124deg, #879fa3 124deg 138deg, transparent 138deg 239deg, #d7bd8d 239deg 246deg, transparent 246deg),
+    repeating-conic-gradient(#8ca5ac83 0 1.4deg, #61767955 1.4deg 12deg);
+  mask-image: radial-gradient(closest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px) calc(100% - .65px), transparent 100%);
+}
+@keyframes podcast-dial-revolve {
+  from { transform: rotate(0turn); }
+  to { transform: rotate(1turn); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .podcast-table[data-on-air=true] .podcast-dial-ring { animation-play-state: running; }
 }
 .podcast-table-arm {
   position: absolute;

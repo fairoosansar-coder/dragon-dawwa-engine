@@ -61,7 +61,13 @@
 .bayan-reading-panel .teleprompt-ribbon {
   grid-area: ribbon;
   min-width: 0;
-  opacity: .78;
+}
+
+.bayan-breeze-wave {
+  display: block;
+  width: 100%;
+  height: clamp(2rem, 4cqi, 2.55rem);
+  pointer-events: none;
 }
 
 .bayan-reading-panel .teleprompt-line {

@@ -1,51 +1,48 @@
 import { useEffect, useRef } from 'react';
 import type { StudioAcousticVisualizerProps } from './StudioAcousticVisualizer.tsx';
-import { BAYAN_ORB_SIZE, paintBayanGlass, paintBayanResonance } from './bayanOrbArtwork.ts';
-import { peekStudioLblAnalyser } from './studioLblAnalyser.ts';
+import { BAYAN_ORB_SIZE, createBayanOrbInks, paintBayanOrb } from './bayanOrbArtwork.ts';
+import { useBayanVoiceMotion, type BayanVoiceMotion } from './bayanVoiceMotion.ts';
+
+const STILL: BayanVoiceMotion = { level: 0, low: 0, mid: 0, high: 0, attack: 0 };
+const FRAME_INTERVAL = 1000 / 30;
 
 export function BayanResonanceOrb({
-  active, gold = false, cuePulse, getAudioSource, className = '', testId = 'studio-acoustic-mandala',
+  active, gold = false, cuePulse, className = '', testId = 'studio-acoustic-mandala',
 }: StudioAcousticVisualizerProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const elapsed = useRef(0);
+  const phase = useRef(0);
+  const readVoice = useBayanVoiceMotion();
   const golden = gold || cuePulse === 'arabic_recitation';
-  const emphasis = cuePulse === 'climax' ? 1.25 : cuePulse === 'hook' ? 1.12 : 1;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
-    const glass = document.createElement('canvas');
-    const glassContext = glass.getContext('2d');
-    if (!glassContext) return;
-
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const levels = new Uint8Array(128);
     let frame = 0;
     let previousTime = 0;
     let inView = true;
+    let wasSilent = false;
+    let inks: ReturnType<typeof createBayanOrbInks>;
 
-    const paint = () => {
-      const size = canvas.width;
-      context.setTransform(1, 0, 0, 1, 0, 0);
-      context.clearRect(0, 0, size, size);
-      context.drawImage(glass, 0, 0);
-      const scale = size / BAYAN_ORB_SIZE;
-      context.setTransform(scale, 0, 0, scale, 0, 0);
-      paintBayanResonance(context, golden, elapsed.current, levels, emphasis);
+    const paint = (voice: BayanVoiceMotion) => {
+      context.clearRect(-150, -150, BAYAN_ORB_SIZE, BAYAN_ORB_SIZE);
+      paintBayanOrb(context, inks, voice, phase.current);
     };
 
     const animate = (time: number) => {
-      // The sphere's fine detail is cached. Its few live highlights update at 24 fps.
-      if (!previousTime || time - previousTime >= 1000 / 24) {
-        if (previousTime) elapsed.current += Math.min(0.1, (time - previousTime) / 1000);
+      const delta = time - previousTime;
+      if (!previousTime || delta >= FRAME_INTERVAL - 1) {
+        const voice = readVoice(time);
+        const silent = voice.level === 0 && voice.low === 0 && voice.mid === 0
+          && voice.high === 0 && voice.attack === 0;
+        if (!silent || !wasSilent) {
+          // Phase only advances when the narrator supplies energy.
+          if (previousTime) phase.current += Math.min(.08, delta / 1000) * (voice.level * 2.9 + voice.mid * .8);
+          paint(voice);
+        }
         previousTime = time;
-        // The Bayan teleprompter already owns the playback analyser. This reader
-        // neither requests a new audio graph nor generates a substitute signal.
-        const analyser = peekStudioLblAnalyser(getAudioSource?.());
-        if (analyser) analyser.getByteFrequencyData(levels);
-        else levels.fill(0);
-        paint();
+        wasSilent = silent;
       }
       frame = window.requestAnimationFrame(animate);
     };
@@ -53,22 +50,24 @@ export function BayanResonanceOrb({
     const syncPlayback = () => {
       window.cancelAnimationFrame(frame);
       previousTime = 0;
+      wasSilent = false;
       if (active && !motion.matches && inView && !document.hidden) {
         frame = window.requestAnimationFrame(animate);
       } else {
-        levels.fill(0);
-        paint();
+        paint(STILL);
       }
     };
 
     const resize = () => {
-      const size = Math.max(1, Math.round(canvas.clientWidth * Math.min(2, window.devicePixelRatio || 1)));
-      if (glass.width === size && glass.height === size) return;
-      glass.width = glass.height = canvas.width = canvas.height = size;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const size = Math.max(1, Math.round(canvas.clientWidth * dpr));
+      if (inks && canvas.width === size && canvas.height === size) return;
+      canvas.width = canvas.height = size;
       const scale = size / BAYAN_ORB_SIZE;
-      glassContext.setTransform(scale, 0, 0, scale, 0, 0);
-      paintBayanGlass(glassContext, golden);
-      paint();
+      context.setTransform(scale, 0, 0, scale, size / 2, size / 2);
+      inks = createBayanOrbInks(context, golden);
+      wasSilent = false;
+      paint(STILL);
     };
 
     resize();
@@ -89,7 +88,7 @@ export function BayanResonanceOrb({
       motion.removeEventListener('change', syncPlayback);
       document.removeEventListener('visibilitychange', syncPlayback);
     };
-  }, [active, golden, emphasis, getAudioSource]);
+  }, [active, golden, readVoice]);
 
   return (
     <canvas
@@ -99,7 +98,7 @@ export function BayanResonanceOrb({
       height={BAYAN_ORB_SIZE}
       data-testid={testId}
       data-mode="mandala"
-      data-orb-art="bayan-glass"
+      data-orb-art="bayan-liquid"
       data-active={active}
       data-gold={golden}
       data-cue-pulse={cuePulse || 'none'}

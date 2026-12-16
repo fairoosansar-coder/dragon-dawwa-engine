@@ -429,11 +429,14 @@ function PackPrecisionOrbStage({
       data-orbit-start={PACK_ORBIT_START_DEG}
       data-seat-count={seats.length}
       data-orb-state={orbState}
+      data-on-air={isPlaying}
       data-gold={gold}
       role="group"
       aria-label={speakerLabel}
     >
       <div className="podcast-turntable" aria-hidden>
+        <span className="podcast-dial-ring podcast-dial-ring--outer" />
+        <span className="podcast-dial-ring podcast-dial-ring--middle" />
         <div className="podcast-table-arm" ref={arm} hidden={activeSeat < 0} />
       </div>
       <PodcastDialMeter testId="pack-astrolabe-mandala" active={isPlaying} getAudioSource={getAudioSource} />
