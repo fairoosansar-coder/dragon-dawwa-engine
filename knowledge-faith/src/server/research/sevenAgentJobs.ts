@@ -212,6 +212,7 @@ export function startSevenAgentAsyncJob(input: {
       const dossier = await advanceStages(jobId, () =>
         runSevenAgentResearch(input.question, input.lang, {
           jobId: input.researchJobId?.trim() || null,
+          ownerId: input.userId,
           signal: controller.signal,
           onAsyncStage: stage => {
             if (isCancelled(jobId)) return;

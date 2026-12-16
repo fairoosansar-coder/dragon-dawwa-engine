@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { JSDOM } from 'jsdom';
+import { SevenAgentLiveStudioStage } from '../src/components/research/SevenAgentLiveStudioStage.tsx';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -15,7 +19,6 @@ const html = read('index.html');
 const wallFeed = read('src/components/wall/WallFeed.tsx');
 const seeker = read('src/components/SeekerAuthModal.tsx');
 const profileSettings = read('src/components/ProfileSettingsPanel.tsx');
-const liveStage = read('src/components/research/SevenAgentLiveStudioStage.tsx');
 const comparativeStage = read('src/components/research/ComparativeLiveStudioStage.tsx');
 const researchBoard = read('src/components/research/SevenAgentResearchBoard.tsx');
 
@@ -110,11 +113,18 @@ describe('phone-friendly UI shell', () => {
   });
 
   it('makes Research Studio orb stages fit phone grids without horizontal overflow', () => {
-    assert.match(liveStage, /grid-cols-2 gap-3 min-\[400px\]:grid-cols-4/);
-    assert.match(liveStage, /aspect-square/);
-    // Phone track stays compact; sm+ restores ~64px orbs (never sm:max-w smaller than phone).
-    assert.match(liveStage, /max-w-\[4\.5rem\][^\n]*sm:h-16 sm:w-16 sm:max-w-none/);
-    assert.equal(/sm:max-w-\[4rem\]/.test(liveStage), false);
+    const markup = renderToStaticMarkup(createElement(SevenAgentLiveStudioStage, {
+      lang: 'en', turns: [], activeTurnIndex: -1, playing: false,
+    }));
+    const grid = JSDOM.fragment(markup).querySelector('[data-testid="seven-agent-orb-grid"]');
+    assert.ok(grid);
+    assert.ok(grid.classList.contains('grid-cols-4'));
+    assert.ok(grid.classList.contains('lg:grid-cols-8'));
+    assert.equal(grid.children.length, 8);
+    for (const seat of grid.children) {
+      assert.ok(seat.classList.contains('min-w-0'));
+      assert.ok(seat.querySelector('.aspect-square.w-full'));
+    }
     assert.match(comparativeStage, /data-testid="studio-voice-orbs"/);
     assert.match(comparativeStage, /grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-4/);
     assert.match(comparativeStage, /aspect-square w-full max-w-\[6\.5rem\]/);

@@ -517,6 +517,7 @@ function splitSpeechChunks(text: string, maxLen = 175): string[] {
 async function synthesizeWithNeuralStreamFallback(
   text: string,
   lang: HadithSpeechLang,
+  requireNarration = false,
 ): Promise<{ audioBase64: string; mimeType: string; modelUsed: string; engine: 'neural-stream' }> {
   const tl = lang === 'ar' ? 'ar' : lang === 'ta' ? 'ta' : lang === 'si' ? 'si' : 'en';
   const chunks = splitSpeechChunks(text, 175);
@@ -540,7 +541,7 @@ async function synthesizeWithNeuralStreamFallback(
     /* offline or blocked */
   }
 
-  if (buffers.length > 0) {
+  if (buffers.length > 0 && (!requireNarration || buffers.length === chunks.length)) {
     return {
       audioBase64: Buffer.concat(buffers).toString('base64'),
       mimeType: 'audio/mpeg',
@@ -548,6 +549,8 @@ async function synthesizeWithNeuralStreamFallback(
       engine: 'neural-stream',
     };
   }
+
+  if (requireNarration) throw new Error('Narration unavailable for this section.');
 
   // Deterministic clean 1.2s soft harmonic WAV buffer when completely offline (e.g. unit tests)
   const sampleRate = 24000;
@@ -599,6 +602,7 @@ export async function synthesizeHadithVoice(input: {
    * even when a registry voiceId is present.
    */
   sameNarratorArabic?: boolean;
+  requireNarration?: boolean;
   /** Cancel in-flight ElevenLabs / fallback attempts (Download mix abort). */
   signal?: AbortSignal;
   /** Prefer ElevenLabs with-timestamps for teleprompter line sync inside TTS batches. */
@@ -805,12 +809,12 @@ export async function synthesizeHadithVoice(input: {
   // alignment — teleprompter falls back to proportional member fractions; skipping
   // would re-bill the provider for the same audio.
   const memHit = memoryTtsCache.get(hash);
-  if (memHit) {
+  if (memHit && (!input.requireNarration || memHit.modelUsed !== 'eleven_v4-offline-synth')) {
     return { ...memHit, cached: true };
   }
 
   const diskHit = readDiskCache(hash);
-  if (diskHit) {
+  if (diskHit && (!input.requireNarration || diskHit.modelUsed !== 'eleven_v4-offline-synth')) {
     memoryTtsCache.set(hash, diskHit);
     return diskHit;
   }
@@ -1017,7 +1021,7 @@ export async function synthesizeHadithVoice(input: {
   }
 
   // 3. Neural Speech Stream / Offline Synth fallback
-  const fallback = await synthesizeWithNeuralStreamFallback(plainSpeech || cleaned, lang);
+  const fallback = await synthesizeWithNeuralStreamFallback(plainSpeech || cleaned, lang, input.requireNarration);
   const entry: HadithTtsResponse = {
     audioBase64: fallback.audioBase64,
     mimeType: fallback.mimeType,

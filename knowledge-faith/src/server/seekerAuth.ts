@@ -33,6 +33,10 @@ export interface SeekerProfile {
 
 export type PublicSeekerProfile = SeekerProfile;
 
+// Authority is bound to this verified sign-in, never to the mutable account profile.
+const ownerSessions = new WeakSet<SeekerProfile>();
+const ephemeralKey = crypto.randomBytes(32).toString('hex');
+
 export const GOOGLE_CALLBACK_ALIASES = [
   '/api/auth/google/callback',
   '/auth/google/callback',
@@ -127,11 +131,24 @@ export interface StoredWallPost {
   updatedAt?: string;
 }
 
-export function sanitizeAnonymousServerWallPost(post: StoredWallPost): StoredWallPost {
+type PersistedWallPost = StoredWallPost & { anonymousOwnerDigest?: string };
+
+function anonymousOwnerDigest(postId: string, userId: string): string {
+  const key = accountsById.get(userId)?.salt || secretKey();
+  return crypto.createHmac('sha256', key).update(JSON.stringify([userId, postId])).digest('hex');
+}
+
+function ownsWallPost(post: PersistedWallPost, seeker: SeekerProfile): boolean {
+  if (post.isAnonymous) return post.anonymousOwnerDigest === anonymousOwnerDigest(post.id, seeker.id);
+  return post.userId === seeker.id;
+}
+
+export function sanitizeAnonymousServerWallPost(post: PersistedWallPost): StoredWallPost {
   const isAnon = Boolean(post.isAnonymous || (post as { anonymous?: boolean }).anonymous);
   if (!isAnon) return post;
+  const { anonymousOwnerDigest: _privateOwner, ...publicFields } = post;
   const cleaned: StoredWallPost = {
-    ...post,
+    ...publicFields,
     isAnonymous: true,
     userId: undefined,
     authorId: undefined,
@@ -186,7 +203,7 @@ const accountsByGoogleSub = new Map<string, StoredAccount>();
 const revokedTokens = new Set<string>();
 /** Session ids (`sid`) shared across re-issued tokens; logout revokes the whole family. */
 const revokedSessionIds = new Set<string>();
-const wallPosts: StoredWallPost[] = [];
+const wallPosts: PersistedWallPost[] = [];
 const unansweredQuestions: UnansweredQuestionRecord[] = [];
 let adminSettings: AdminSettings = {
   moderationMode: 'instant',
@@ -196,7 +213,7 @@ let adminSettings: AdminSettings = {
 let storeLoaded = false;
 
 function secretKey(): string {
-  return process.env.SEEKER_SESSION_SECRET || process.env.GEMINI_API_KEY || 'dragon-dawwa-seeker-session-secret-key-2026';
+  return process.env.SEEKER_SESSION_SECRET || process.env.GEMINI_API_KEY || ephemeralKey;
 }
 
 function storeFilePath(): string {
@@ -373,7 +390,7 @@ function loadStore() {
   try {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as {
       accounts?: StoredAccount[];
-      posts?: StoredWallPost[];
+      posts?: PersistedWallPost[];
       adminSettings?: Partial<AdminSettings>;
       questions?: UnansweredQuestionRecord[];
     };
@@ -442,14 +459,8 @@ function hashPassword(password: string, salt: string): string {
   return crypto.scryptSync(password, salt, 32).toString('hex');
 }
 
-function inferRole(email: string, name: string, explicitRole?: unknown): SeekerRole {
-  if (explicitRole === 'admin' || explicitRole === 'scholar' || explicitRole === 'researcher' || explicitRole === 'seeker') {
-    return explicitRole;
-  }
-  if (/feroz|fairoos|admin/i.test(email) || /feroz|fairoos/i.test(name)) {
-    return 'admin';
-  }
-  return 'seeker';
+function profileRole(value: unknown): SeekerRole {
+  return value === 'scholar' || value === 'researcher' ? value : 'seeker';
 }
 
 function toPublicProfile(account: StoredAccount): SeekerProfile {
@@ -470,7 +481,7 @@ function toPublicProfile(account: StoredAccount): SeekerProfile {
     emblem: account.emblem,
     provider: account.provider,
     authProvider: account.authProvider,
-    role: account.role ?? inferRole(account.email, account.name),
+    role: profileRole(account.role),
     bannerUrl: account.bannerUrl ?? '/assets/banner-art.jpg',
     googleSub: account.googleSub ?? null,
     avatarUrl: account.avatarUrl ?? null,
@@ -524,9 +535,10 @@ export function issueSeekerToken(
       emblem: profile.emblem,
       provider: profile.provider,
       authProvider: profile.authProvider,
-      role: profile.role ?? inferRole(profile.email, profile.name),
+      role: profileRole(profile.role),
       bannerUrl: profile.bannerUrl ?? '/assets/banner-art.jpg',
       googleSub: profile.googleSub ?? null,
+      ownerGoogleSub: isSiteOwner(profile) ? profile.googleSub : undefined,
       avatarUrl: profile.avatarUrl ?? null,
       verified: profile.verified,
       createdAt: profile.createdAt,
@@ -573,7 +585,13 @@ export function verifySeekerToken(token: string | null | undefined): SeekerProfi
     if (!id || !email) return null;
     loadStore();
     const stored = accountsById.get(id);
-    if (stored) return toPublicProfile(stored);
+    if (stored) {
+      const user = toPublicProfile(stored);
+      if (decoded.ownerGoogleSub && decoded.ownerGoogleSub === user.googleSub && email === user.email) {
+        ownerSessions.add(user);
+      }
+      return user;
+    }
     const provider = sanitizeProvider(decoded.provider);
     const name = typeof decoded.name === 'string' && decoded.name ? decoded.name : 'Community Seeker';
     return {
@@ -586,7 +604,7 @@ export function verifySeekerToken(token: string | null | undefined): SeekerProfi
       emblem: sanitizeEmblem(decoded.emblem),
       provider,
       authProvider: sanitizeAuthMethod(decoded.authProvider, provider),
-      role: inferRole(email, name, decoded.role),
+      role: profileRole(decoded.role),
       bannerUrl: typeof decoded.bannerUrl === 'string' && decoded.bannerUrl ? decoded.bannerUrl : '/assets/banner-art.jpg',
       googleSub: typeof decoded.googleSub === 'string' && decoded.googleSub ? decoded.googleSub : null,
       avatarUrl: sanitizeAvatarUrl(decoded.avatarUrl),
@@ -666,6 +684,25 @@ export function requireSeekerAuth(req: Request, res: Response, next: () => void)
 
 /** Hard-coded Platform Audit operator + optional ADMIN_AUDIT_EMAILS CSV allowlist. */
 export const DEFAULT_PLATFORM_AUDITOR_EMAIL = 'ferozansarlk@gmail.com';
+
+export function isSiteOwner(seeker: SeekerProfile | null | undefined): boolean {
+  return Boolean(seeker && ownerSessions.has(seeker)
+    && seeker.authProvider === 'google' && seeker.googleSub && seeker.verified
+    && seeker.email.trim().toLowerCase() === DEFAULT_PLATFORM_AUDITOR_EMAIL);
+}
+
+export function requireSiteOwner(req: Request, res: Response, next: () => void) {
+  const seeker = getRequestSeeker(req);
+  if (!seeker) {
+    res.status(401).json({ error: AUTH_REQUIRED_MESSAGE, requiresAuth: true });
+    return;
+  }
+  if (!isSiteOwner(seeker)) {
+    res.status(403).json({ error: 'Verified site owner access required.' });
+    return;
+  }
+  next();
+}
 
 export function platformAuditorEmails(): Set<string> {
   const fromEnv = String(process.env.ADMIN_AUDIT_EMAILS || '')
@@ -934,7 +971,7 @@ export async function verifyGoogleIdToken(
   const emailVerified = data.email_verified === true || data.email_verified === 'true';
   const exp = Number(data.exp ?? 0);
 
-  if (targetClientId && aud !== targetClientId) {
+  if ((targetClientId && aud !== targetClientId) || (email === DEFAULT_PLATFORM_AUDITOR_EMAIL && !targetClientId)) {
     throw new UpstreamError('Google ID token audience does not match this application.', 401);
   }
   if (iss && !VALID_GOOGLE_ISSUERS.has(iss) && iss !== cfg.issuer) {
@@ -975,6 +1012,7 @@ export async function verifyGoogleAccessToken(
     `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`,
   ).catch(() => null);
 
+  let tokenInfoAudience = '';
   let tokenInfoSub = '';
   let tokenInfoEmail = '';
   let tokenInfoVerified = false;
@@ -988,6 +1026,7 @@ export async function verifyGoogleAccessToken(
     if (exp > 0 && exp * 1000 < Date.now() - 30_000) {
       throw new UpstreamError('Google access token has expired.', 401);
     }
+    tokenInfoAudience = aud;
     tokenInfoSub = typeof info.sub === 'string' ? info.sub.trim() : '';
     tokenInfoEmail = typeof info.email === 'string' ? info.email.trim().toLowerCase() : '';
     tokenInfoVerified = info.email_verified === true || info.email_verified === 'true';
@@ -1006,10 +1045,13 @@ export async function verifyGoogleAccessToken(
     typeof profile.email === 'string' && profile.email.trim()
       ? profile.email.trim().toLowerCase()
       : tokenInfoEmail;
+  if (email === DEFAULT_PLATFORM_AUDITOR_EMAIL && (!targetClientId || tokenInfoAudience !== targetClientId)) {
+    throw new UpstreamError('Google could not verify this access token for this application.', 401);
+  }
   const emailVerified =
     profile.email_verified === true ||
     profile.email_verified === 'true' ||
-    tokenInfoVerified;
+    (profile.email_verified == null && tokenInfoVerified && tokenInfoEmail === email && tokenInfoSub === sub);
 
   if (!sub || !email) {
     throw new UpstreamError('Google user profile did not include subject and email.', 401);
@@ -1035,6 +1077,9 @@ export function upsertGoogleSeekerAccount(claims: VerifiedGoogleClaims): {
     throw new UpstreamError('Google account profile is missing required identity claims.', 400);
   }
 
+  if (email === DEFAULT_PLATFORM_AUDITOR_EMAIL && claims.emailVerified !== true) {
+    throw new UpstreamError('Google must verify the site owner email address.', 403);
+  }
   const bySub = accountsByGoogleSub.get(claims.sub);
   const byEmail = claims.emailVerified !== false ? accountsByEmail.get(email) : undefined;
   const existing = bySub ?? byEmail;
@@ -1068,7 +1113,7 @@ export function upsertGoogleSeekerAccount(claims: VerifiedGoogleClaims): {
   indexAccount(account);
 
   for (const post of wallPosts) {
-    if (!post.isAnonymous && post.userId === account.id) {
+    if (!post.isAnonymous && !post.isOfficialBroadcast && post.userId === account.id) {
       post.authorName = account.name;
       post.authorRole = account.kunyah;
       post.authorEmblem = account.emblem;
@@ -1080,6 +1125,7 @@ export function upsertGoogleSeekerAccount(claims: VerifiedGoogleClaims): {
   saveStore();
 
   const user = toPublicProfile(account);
+  if (claims.emailVerified === true && email === DEFAULT_PLATFORM_AUDITOR_EMAIL) ownerSessions.add(user);
   const token = issueSeekerToken(user);
   return { token, user };
 }
@@ -1178,7 +1224,7 @@ export async function exchangeGoogleOAuthCode(
       claims = {
         sub: decoded.sub,
         email: decoded.email.toLowerCase(),
-        emailVerified: decoded.email_verified !== false,
+        emailVerified: decoded.email_verified === true || decoded.email_verified === 'true',
         name: typeof decoded.name === 'string' ? decoded.name : undefined,
         picture: sanitizeAvatarUrl(decoded.picture),
         iss: typeof decoded.iss === 'string' ? decoded.iss : undefined,
@@ -1197,7 +1243,7 @@ export async function exchangeGoogleOAuthCode(
         claims = {
           sub: profile.sub,
           email: profile.email.toLowerCase(),
-          emailVerified: profile.email_verified !== false,
+          emailVerified: profile.email_verified === true || profile.email_verified === 'true',
           name: typeof profile.name === 'string' ? profile.name : undefined,
           picture: sanitizeAvatarUrl(profile.picture),
         };
@@ -1420,7 +1466,7 @@ export function updateSeekerAccountProfile(
     typeof input.bannerUrl === 'string' && input.bannerUrl.trim()
       ? input.bannerUrl.trim().slice(0, 500)
       : stored?.bannerUrl ?? current.bannerUrl ?? '/assets/banner-art.jpg';
-  const role = inferRole(stored?.email ?? current.email, name, input.role ?? stored?.role ?? current.role);
+  const role = profileRole(input.role ?? stored?.role ?? current.role);
 
   const updated: StoredAccount = {
     id: current.id,
@@ -1444,7 +1490,7 @@ export function updateSeekerAccountProfile(
   indexAccount(updated);
 
   for (const post of wallPosts) {
-    if (!post.isAnonymous && post.userId === updated.id) {
+    if (!post.isAnonymous && !post.isOfficialBroadcast && post.userId === updated.id) {
       post.authorName = updated.name;
       post.authorRole = updated.kunyah;
       post.authorEmblem = updated.emblem;
@@ -1455,6 +1501,7 @@ export function updateSeekerAccountProfile(
   saveStore();
 
   const user = toPublicProfile(updated);
+  if (isSiteOwner(current)) ownerSessions.add(user);
   const token = issueSeekerToken(user);
   return { token, user };
 }
@@ -1476,9 +1523,9 @@ export function revokeSeekerSessionFromRequest(req: Request) {
   }
 }
 
-export function listServerWallPosts(): StoredWallPost[] {
+export function listServerWallPosts(moderator?: SeekerProfile | null): StoredWallPost[] {
   loadStore();
-  return [...wallPosts]
+  return wallPosts.filter(post => isSiteOwner(moderator) || (post.status !== 'pending' && post.status !== 'rejected'))
     .map(p => (p.isAnonymous ? sanitizeAnonymousServerWallPost(p) : p))
     .sort((a, b) => {
       if (Boolean(b.isPinned) !== Boolean(a.isPinned)) return b.isPinned ? 1 : -1;
@@ -1528,11 +1575,15 @@ export function createServerWallPost(
     }
   }
 
-  const isOfficialBroadcast = Boolean(body.isOfficialBroadcast);
+  const owner = isSiteOwner(seeker);
+  if (!owner && (body.isOfficialBroadcast || body.isPinned)) {
+    throw new UpstreamError('Verified site owner access required.', 403);
+  }
+  const isOfficialBroadcast = owner && body.isOfficialBroadcast === true;
   const isAnon = Boolean(body.isAnonymous || body.anonymous);
   const isPinned = Boolean(body.isPinned || isOfficialBroadcast);
   const defaultStatus: WallPostStatus =
-    isOfficialBroadcast || body.status === 'approved'
+    isOfficialBroadcast || owner && body.status === 'approved'
       ? 'approved'
       : body.status === 'pending' || adminSettings.moderationMode === 'review'
         ? 'pending'
@@ -1541,11 +1592,7 @@ export function createServerWallPost(
   const id =
     typeof body.id === 'string' && /^[A-Za-z0-9._-]{4,120}$/.test(body.id)
       ? body.id
-      : postType === 'podcast'
-        ? `wall-pod-${Date.now()}`
-        : postType === 'good_deed'
-          ? `wall-deed-${Date.now()}`
-          : `wall-${surah || 1}-${ayah || 1}-${Date.now()}`;
+      : `wall-${crypto.randomUUID()}`;
 
   const resolvedAuthorName = isAnon
     ? 'Anonymous Seeker'
@@ -1557,7 +1604,7 @@ export function createServerWallPost(
     id,
     userId: isAnon
       ? undefined
-      : seeker?.id ?? (typeof body.userId === 'string' ? body.userId.slice(0, 80) : undefined),
+      : seeker?.id,
     type: postType,
     status: defaultStatus,
     isPinned,
@@ -1608,13 +1655,17 @@ export function createServerWallPost(
     url: String(body.url ?? '').slice(0, 400),
     createdAt: new Date().toISOString(),
   };
-  const post = isAnon ? sanitizeAnonymousServerWallPost(rawPost) : rawPost;
-  const existingIdx = wallPosts.findIndex(item => item.id === post.id);
-  if (existingIdx !== -1) wallPosts.splice(existingIdx, 1);
+  const post: PersistedWallPost = isAnon ? sanitizeAnonymousServerWallPost(rawPost) : rawPost;
+  if (isAnon && seeker) post.anonymousOwnerDigest = anonymousOwnerDigest(post.id, seeker.id);
+  const existing = wallPosts.find(item => item.id === post.id);
+  if (existing) {
+    if (seeker && ownsWallPost(existing, seeker)) return sanitizeAnonymousServerWallPost(existing);
+    throw new UpstreamError('A post with this ID already exists.', 409);
+  }
   wallPosts.unshift(post);
   if (wallPosts.length > 100) wallPosts.pop();
   saveStore();
-  return post;
+  return sanitizeAnonymousServerWallPost(post);
 }
 
 export function moderateServerWallPost(
@@ -1635,7 +1686,7 @@ export function moderateServerWallPost(
   }
   post.updatedAt = new Date().toISOString();
   saveStore();
-  return post;
+  return sanitizeAnonymousServerWallPost(post);
 }
 
 export function getServerAdminSettings(): AdminSettings {
@@ -1675,10 +1726,16 @@ export function createServerQuestion(
   loadStore();
   const question = typeof body.question === 'string' ? body.question.trim().slice(0, 1200) : '';
   if (!question) throw new UpstreamError('Question text is required.', 400);
+  const id = typeof body.id === 'string' && body.id ? body.id.slice(0, 80) : `q-${crypto.randomUUID()}`;
+  const existing = unansweredQuestions.find(item => item.id === id);
+  if (existing) {
+    if (seeker && existing.userId === seeker.id && existing.question === question) return existing;
+    throw new UpstreamError('A question with this ID already exists.', 409);
+  }
   const record: UnansweredQuestionRecord = {
-    id: typeof body.id === 'string' && body.id ? body.id.slice(0, 80) : `q-${Date.now()}`,
-    userId: seeker?.id ?? (typeof body.userId === 'string' ? body.userId : undefined),
-    userName: seeker?.name ?? (typeof body.userName === 'string' ? body.userName : 'Community Seeker'),
+    id,
+    userId: seeker?.id,
+    userName: seeker?.name ?? 'Community Seeker',
     question,
     language: toLang(body.language ?? body.lang),
     status: 'open',
@@ -1740,7 +1797,8 @@ export function getServerUserProfile(idOrHandle: string): {
   if (!found) return null;
   const profile = toPublicProfile(found);
   const posts = wallPosts.filter(
-    p => !p.isAnonymous && (p.userId === profile.id || p.authorName === profile.name) && p.status !== 'rejected',
+    p => !p.isAnonymous && p.status !== 'rejected' && p.status !== 'pending' &&
+      (p.userId === profile.id || (!p.userId && !p.isOfficialBroadcast && p.authorName === profile.name)),
   );
   return { profile, posts };
 }
@@ -1755,28 +1813,23 @@ export function updateServerWallPost(
   if (!seeker) throw new UpstreamError('Sign in to edit your Faith Wall reflections.', 401);
   const post = wallPosts.find(item => item.id === postId);
   if (!post) throw new UpstreamError('Faith Wall post not found.', 404);
-  if (post.userId && post.userId !== seeker.id) {
+  if ((post.isOfficialBroadcast || post.isPinned || !ownsWallPost(post, seeker)) && !isSiteOwner(seeker)) {
     throw new UpstreamError('You can only edit reflections on your own Faith Wall.', 403);
   }
+  if (!isSiteOwner(seeker) && adminSettings.moderationMode === 'review') post.status = 'pending';
   post.reflection = reflection.trim().slice(0, 500);
   if (theme !== undefined) {
     post.theme = sanitizeTheme(theme);
   }
-  if (post.isAnonymous) {
-    const sanitized = sanitizeAnonymousServerWallPost({
-      ...post,
-      updatedAt: new Date().toISOString(),
-    });
-    Object.assign(post, sanitized);
-  } else {
+  if (!post.isAnonymous && post.userId === seeker.id && !post.isOfficialBroadcast) {
     post.authorName = seeker.name;
     post.authorRole = seeker.kunyah;
     post.authorEmblem = seeker.emblem;
     post.authorAvatarUrl = seeker.avatarUrl;
     post.authorAuthProvider = seeker.authProvider;
     post.verified = true;
-    post.updatedAt = new Date().toISOString();
   }
+  post.updatedAt = new Date().toISOString();
   saveStore();
   return post.isAnonymous ? sanitizeAnonymousServerWallPost(post) : post;
 }
@@ -1831,7 +1884,7 @@ export function deleteServerWallPost(postId: string, seeker: SeekerProfile | nul
   const index = wallPosts.findIndex(item => item.id === postId);
   if (index === -1) throw new UpstreamError('Faith Wall post not found.', 404);
   const post = wallPosts[index];
-  if (post.userId && post.userId !== seeker.id) {
+  if ((post.isOfficialBroadcast || post.isPinned || !ownsWallPost(post, seeker)) && !isSiteOwner(seeker)) {
     throw new UpstreamError('You can only delete reflections from your own Faith Wall.', 403);
   }
   wallPosts.splice(index, 1);

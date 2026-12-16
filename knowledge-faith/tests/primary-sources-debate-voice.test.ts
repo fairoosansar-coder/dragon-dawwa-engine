@@ -35,7 +35,7 @@ import {
 import { formatPubMedEvidenceLines } from '../src/server/research/sources/pubmedClient.ts';
 import { bayanTtsRouteSummary } from '../src/server/audio/bayanVoices.ts';
 import { roundtableTtsRouteSummary } from '../src/server/audio/roundtableVoices.ts';
-import { AGENT_REGISTRY } from '../src/shared/agentRegistry.ts';
+import { AGENT_REGISTRY, STUDIO_CAST_ORDER } from '../src/shared/agentRegistry.ts';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
@@ -246,7 +246,6 @@ describe('5-step Adversarial Debate Defense (en/ta/si prompts + nativeRoundtable
 
 describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => {
   it('maps Bayan + Roundtable routes to registry ElevenLabs ids when configured', () => {
-    // In CI without keys, route falls back to google — still assert wiring + Yusuf id.
     assert.equal(AGENT_REGISTRY['07'].elevenLabsVoiceId, '0Xr3l2lRTBCHqKRYOVtZ');
     const bayanSrc = read('src/server/audio/bayanVoices.ts');
     const rtSrc = read('src/server/audio/roundtableVoices.ts');
@@ -270,14 +269,28 @@ describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => 
     assert.match(premix, /ELEVENLABS_STUDIO_MODEL_ID|elModel=/);
     assert.match(premix, /allStudioElevenLabs/);
     assert.match(premix, /mixedStudioFallback/);
-    assert.match(pack, /same ElevenLabs voice identity/);
+    assert.match(pack, /speaker = bayanNarratorSpeaker\('narrator'\)/);
+    assert.match(pack, /sameNarratorArabic: true/);
     assert.match(read('supabase/migrations/20261208_turath_lookup_cache.sql'), /turath_lookup_cache/);
     assert.match(read('src/server/research/engine.ts'), /PUBMED_RIGHTS/);
-    // Route summary returns elevenlabs only when key present; google otherwise.
-    const bayanRoute = bayanTtsRouteSummary('en');
-    const rtRoute = roundtableTtsRouteSummary('en');
-    assert.ok(bayanRoute.primary === 'elevenlabs' || bayanRoute.primary === 'google');
-    assert.ok(rtRoute.primary === 'elevenlabs' || rtRoute.primary === 'google');
+    const originalKey = process.env.ELEVENLABS_API_KEY;
+    try {
+      process.env.ELEVENLABS_API_KEY = 'local-route-summary-fixture';
+      const bayan = bayanTtsRouteSummary('en');
+      const roundtable = roundtableTtsRouteSummary('en');
+      assert.equal(bayan.primary, 'elevenlabs');
+      assert.equal(bayan.narrator, AGENT_REGISTRY['07'].elevenLabsVoiceId);
+      assert.equal(roundtable.primary, 'elevenlabs');
+      assert.deepEqual(roundtable.cast, STUDIO_CAST_ORDER.map(seat => ({
+        seat, voice: AGENT_REGISTRY[seat].elevenLabsVoiceId,
+      })));
+      process.env.ELEVENLABS_API_KEY = '';
+      assert.equal(bayanTtsRouteSummary('en').primary, 'google');
+      assert.equal(roundtableTtsRouteSummary('en').primary, 'google');
+    } finally {
+      if (originalKey === undefined) delete process.env.ELEVENLABS_API_KEY;
+      else process.env.ELEVENLABS_API_KEY = originalKey;
+    }
   });
 
   it('does not integrate usul.ai', () => {

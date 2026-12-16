@@ -1,25 +1,30 @@
+import { useRemote } from '../../lib/api.ts';
+import { ErrorNote, Loading } from '../ui.tsx';
+import { useAdminAction } from './useAdminAction.ts';
 import { useState } from 'react';
 import { CheckCircle2, Clock, Headphones, Shield, Sparkles, XCircle } from 'lucide-react';
 import {
-  listAllFaithWallPosts,
   moderateFaithWallPost,
-  readAdminSettings,
+  type ClientAdminSettings,
   saveAdminSettings,
   type FaithWallPost,
   type ModerationMode,
 } from '../../lib/verseShare.ts';
 
 export function AdminModeration({ onChanged }: { onChanged?: () => void }) {
-  const [posts, setPosts] = useState<FaithWallPost[]>(() => listAllFaithWallPosts(true));
-  const [mode, setMode] = useState<ModerationMode>(() => readAdminSettings().moderationMode);
+  const queue = useRemote<{ posts: FaithWallPost[] }>('/api/admin/wall/posts');
+  const settings = useRemote<ClientAdminSettings>('/api/admin/settings');
+  const posts = queue.data?.posts ?? [];
+  const mode = settings.data?.moderationMode;
+  const action = useAdminAction();
   const [toast, setToast] = useState<string | null>(null);
 
   const pending = posts.filter(p => p.status === 'pending');
   const approved = posts.filter(p => p.status === 'approved');
 
   const handleModeChange = async (nextMode: ModerationMode) => {
-    setMode(nextMode);
     await saveAdminSettings({ moderationMode: nextMode });
+    settings.reload();
     setToast(
       nextMode === 'instant'
         ? 'Moderation Policy: Auto-approve posts (Instant) active.'
@@ -29,8 +34,8 @@ export function AdminModeration({ onChanged }: { onChanged?: () => void }) {
   };
 
   const handleDecision = async (postId: string, status: 'approved' | 'rejected') => {
-    const next = await moderateFaithWallPost(postId, { status });
-    setPosts(next);
+    await moderateFaithWallPost(postId, { status });
+    queue.reload();
     setToast(
       status === 'approved'
         ? 'Approved reflection! Now live on Community Faith Wall & Author Profile.'
@@ -38,6 +43,10 @@ export function AdminModeration({ onChanged }: { onChanged?: () => void }) {
     );
     onChanged?.();
   };
+
+  if (queue.error) return <ErrorNote message={queue.error} onRetry={queue.reload} />;
+  if (settings.error) return <ErrorNote message={settings.error} onRetry={settings.reload} />;
+  if (!queue.data || !settings.data) return <Loading />;
 
   return (
     <div data-admin-moderation className="space-y-4">
@@ -62,7 +71,8 @@ export function AdminModeration({ onChanged }: { onChanged?: () => void }) {
             type="button"
             data-moderation-mode="instant"
             aria-pressed={mode === 'instant'}
-            onClick={() => void handleModeChange('instant')}
+            disabled={action.pending || queue.loading || settings.loading}
+              onClick={() => void action.run(() => handleModeChange('instant'))}
             className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
               mode === 'instant'
                 ? 'bg-[#073C30] text-white shadow-xs'
@@ -75,7 +85,8 @@ export function AdminModeration({ onChanged }: { onChanged?: () => void }) {
             type="button"
             data-moderation-mode="review"
             aria-pressed={mode === 'review'}
-            onClick={() => void handleModeChange('review')}
+            disabled={action.pending || queue.loading || settings.loading}
+              onClick={() => void action.run(() => handleModeChange('review'))}
             className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
               mode === 'review'
                 ? 'bg-[#073C30] text-white shadow-xs'
@@ -87,7 +98,8 @@ export function AdminModeration({ onChanged }: { onChanged?: () => void }) {
         </div>
       </div>
 
-      {toast && (
+      {action.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{action.error}</p>}
+      {!action.error && toast && (
         <div
           role="status"
           data-admin-moderation-toast
@@ -165,7 +177,8 @@ export function AdminModeration({ onChanged }: { onChanged?: () => void }) {
                     <button
                       type="button"
                       data-admin-approve={post.id}
-                      onClick={() => void handleDecision(post.id, 'approved')}
+                      disabled={action.pending || queue.loading || settings.loading}
+                      onClick={() => void action.run(() => handleDecision(post.id, 'approved'))}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-800"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
@@ -174,7 +187,8 @@ export function AdminModeration({ onChanged }: { onChanged?: () => void }) {
                     <button
                       type="button"
                       data-admin-reject={post.id}
-                      onClick={() => void handleDecision(post.id, 'rejected')}
+                      disabled={action.pending || queue.loading || settings.loading}
+                      onClick={() => void action.run(() => handleDecision(post.id, 'rejected'))}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100"
                     >
                       <XCircle className="h-3.5 w-3.5" aria-hidden />

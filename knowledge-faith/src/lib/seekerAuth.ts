@@ -57,6 +57,7 @@ const DEFAULT_GOOGLE_CONFIG: GoogleAuthClientConfig = {
 };
 
 let memorySession: SeekerSession | null = null;
+let sessionStorageUnavailable = false;
 let memoryGoogleConfig: GoogleAuthClientConfig = DEFAULT_GOOGLE_CONFIG;
 let modalRequestedOpen = false;
 let pendingRouteTarget: string | null = null;
@@ -308,14 +309,19 @@ export function readSeekerSession(): SeekerSession | null {
         }
         window.localStorage.removeItem(SESSION_TOKEN_KEY);
       }
+      if (!sessionStorageUnavailable) return null;
     } catch {
-      /* ignore */
+      /* Storage is disabled. */
     }
   }
   if (memorySession?.token?.startsWith('local-token-')) {
     memorySession = null;
   }
   return memorySession;
+}
+
+export function accountStorageKey(key: string, ownerId = readSeekerSession()?.user.id): string {
+  return ownerId ? `${key}:user:${encodeURIComponent(ownerId)}` : `${key}:guest`;
 }
 
 export const getSession = readSeekerSession;
@@ -331,8 +337,9 @@ export function writeSeekerSession(session: SeekerSession | null): void {
         window.localStorage.removeItem(SESSION_STORAGE_KEY);
         window.localStorage.removeItem(SESSION_TOKEN_KEY);
       }
+      sessionStorageUnavailable = false;
     } catch {
-      /* keep in memory */
+      sessionStorageUnavailable = true;
     }
     window.dispatchEvent(new Event(SEEKER_AUTH_EVENT));
   }

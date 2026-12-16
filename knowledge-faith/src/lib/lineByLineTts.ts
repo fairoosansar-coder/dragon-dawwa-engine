@@ -259,7 +259,7 @@ export interface LineByLineDeps {
     voiceProfile: HadithVoiceProfileId,
     speed: HadithPlaybackSpeed,
     speaker?: string | null,
-    opts?: { sameNarratorArabic?: boolean },
+    opts?: { sameNarratorArabic?: boolean; requireNarration?: boolean },
   ) => Promise<string | null>;
   playAudioLine: (
     audioId: string,
@@ -283,16 +283,17 @@ async function defaultFetchLineAudio(
   voiceProfile: HadithVoiceProfileId,
   speed: HadithPlaybackSpeed,
   speaker?: string | null,
-  opts?: { sameNarratorArabic?: boolean },
+  opts?: { sameNarratorArabic?: boolean; requireNarration?: boolean },
 ): Promise<string | null> {
   // Batches are ≤ TTS_BATCH_SOFT_MAX_CHARS; never silently truncate under the server 3000 cap.
   const clean = lineText.trim().slice(0, TTS_FETCH_CHAR_LIMIT);
   if (!clean) return null;
   const speakerKey = speaker?.trim() || '';
   const sameNarratorArabic = opts?.sameNarratorArabic === true;
+  const narrationKey = opts?.requireNarration ? 'narration' : 'default';
   const key = speakerKey
-    ? `speaker:${speakerKey}|${lang}|${speed}|ts|sn=${sameNarratorArabic ? 1 : 0}|${clean}`
-    : `${voiceProfile}|${lang}|${speed}|ts|sn=${sameNarratorArabic ? 1 : 0}|${clean}`;
+    ? `speaker:${speakerKey}|${lang}|${speed}|ts|${narrationKey}|sn=${sameNarratorArabic ? 1 : 0}|${clean}`
+    : `${voiceProfile}|${lang}|${speed}|ts|${narrationKey}|sn=${sameNarratorArabic ? 1 : 0}|${clean}`;
   const cached = audioUrlMemoryCache.get(key);
   if (cached) return cached;
 
@@ -315,6 +316,7 @@ async function defaultFetchLineAudio(
         speed,
         // Prefer ElevenLabs with-timestamps so teleprompter can highlight member lines.
         withTimestamps: true,
+        ...(opts?.requireNarration ? { requireNarration: true } : {}),
         // Card A/B / 7-agent Listen: registry eleven_v4 (same cast as studio-mix).
         // Comparative desks still resolve via server comparative cast → multilingual_v2 fallback chain.
         modelId: ELEVENLABS_STUDIO_MODEL_ID,
@@ -351,6 +353,7 @@ async function defaultFetchLineAudio(
       return null;
     }
     const payload = (await res.json()) as HadithTtsResponse;
+    if (opts?.requireNarration && payload?.modelUsed === 'eleven_v4-offline-synth') return null;
     if (!payload?.audioBase64) {
       if (hardSameNarratorArabic) {
         throw new Error(
@@ -442,6 +445,8 @@ export class LineByLineTtsController {
     }
   }
 
+  private requireNarration = false;
+  private onSessionComplete?: () => void;
   private runToken = 0;
   private prefetchPromises = new Map<number, Promise<string | null>>();
   private resolvedUrls = new Map<number, string>();
@@ -526,6 +531,7 @@ export class LineByLineTtsController {
     const promise = this.deps
       .fetchLineAudio(lineText, lang, voiceProfile, speed, speaker, {
         sameNarratorArabic,
+        requireNarration: this.requireNarration,
       })
       .then(url => {
         if (token !== this.runToken) {
@@ -567,6 +573,7 @@ export class LineByLineTtsController {
     sessionId: string;
     /** Card A Bayan LBL — enables Arabic same-narrator EL. Omit for Roundtable. */
     sameNarratorArabic?: boolean;
+    requireNarration?: boolean;
     text?: string;
     lines?: string[];
     /** Per-line speaker for distinct Gemini voices (roundtable / agent Listen). */
@@ -602,6 +609,8 @@ export class LineByLineTtsController {
       })),
     );
     if (!batches.length) return;
+    this.requireNarration = input.requireNarration === true;
+    this.onSessionComplete = input.onComplete;
 
     const lines = batches.map(b => b.text);
     const lineSpeakers = batches.map(b => b.speaker);
@@ -707,6 +716,12 @@ export class LineByLineTtsController {
             || 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.',
           index,
         );
+        return;
+      }
+      if (this.requireNarration) {
+        this.deps.stopCurrent();
+        this.clearSpeechFallback(true);
+        this.emit({ status: 'failed', error: 'Narration unavailable for this section.', currentIndex: index });
         return;
       }
       // Fallback to browser SpeechSynthesis for this batch if audio URL is unavailable.
@@ -859,7 +874,7 @@ export class LineByLineTtsController {
     this.clearSpeechFallback(false);
     const token = ++this.runToken;
     this.prefetchPromises.clear();
-    await this.playLineAtIndex(index, token);
+    await this.playLineAtIndex(index, token, this.onSessionComplete);
   }
 
   /**

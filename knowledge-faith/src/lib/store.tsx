@@ -1,9 +1,11 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { toLang, type Lang } from '../shared/sources.ts';
 import type { HadithRef } from '../shared/refs.ts';
 import type { SevenAgentResearchDossier } from '../shared/sevenAgentTypes.ts';
 import { STRINGS, type Strings } from './i18n.ts';
 import { useRemote } from './api.ts';
+import { accountStorageKey, readSeekerSession, SEEKER_AUTH_EVENT } from './seekerAuth.ts';
+import { ADMIN_SETTINGS_EVENT, readAdminSettings, refreshPublicAdminSettings } from './verseShare.ts';
 
 const storedListeners = new Map<string, Set<(value: unknown) => void>>();
 
@@ -100,7 +102,14 @@ export const UI_THEMES: Record<UiThemeId, { label: string; subtitle: string; san
   },
 };
 
+interface ResearchHistory {
+  items: SevenAgentResearchDossier[];
+  saved: SevenAgentResearchDossier[];
+}
+
 interface AppState {
+  researchHistory: { data: ResearchHistory | null; loading: boolean; error: string | null; reload: () => void };
+  showResearchHistory: () => void;
   lang: Lang;
   setLang: (lang: Lang) => void;
   uiTheme: UiThemeId;
@@ -115,14 +124,38 @@ interface AppState {
   toggleDossier: (dossier: SevenAgentResearchDossier) => void;
   isVerseSaved: (key: string) => boolean;
   isHadithSaved: (ref: HadithRef) => boolean;
-  isDossierSaved: (idOrQuestion: string) => boolean;
+  isDossierSaved: (idOrQuestion: string, language?: Lang) => boolean;
   notes: Record<string, string>;
   setVerseNote: (key: string, note: string) => void;
 }
 
 const AppContext = createContext<AppState | null>(null);
 
+function subscribeAccount(change: () => void) {
+  window.addEventListener(SEEKER_AUTH_EVENT, change);
+  window.addEventListener('storage', change);
+  return () => {
+    window.removeEventListener(SEEKER_AUTH_EVENT, change);
+    window.removeEventListener('storage', change);
+  };
+}
+
+function activeOwner(): string {
+  return readSeekerSession()?.user.id ?? '';
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
+  const ownerId = useSyncExternalStore(subscribeAccount, activeOwner, () => '');
+  useEffect(() => {
+    const refresh = () => { void refreshPublicAdminSettings().catch(() => {}); };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
+  return <ScopedAppProvider key={ownerId} ownerId={ownerId}>{children}</ScopedAppProvider>;
+}
+
+function ScopedAppProvider({ children, ownerId }: { children: ReactNode; ownerId: string }) {
   const [storedLang, setLang] = useStored<Lang>('kf-lang', 'en');
   const lang = toLang(storedLang);
   const [storedTheme, setUiTheme] = useStored<UiThemeId>('kf-ui-theme-v2', 'parchment');
@@ -132,8 +165,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     storedScale === 'compact' || storedScale === 'comfortable' || storedScale === 'large'
       ? storedScale
       : 'standard';
-  const [saved, setSaved] = useStored<Saved>('kf-saved', { verses: [], hadith: [] });
+  const [saved, setSaved] = useStored<Saved>(accountStorageKey('kf-saved', ownerId), { verses: [], hadith: [] });
   const { data: config } = useRemote<AppConfig>('/api/config');
+
+  const [historyRequested, requestHistory] = useState(false);
+  const showResearchHistory = useCallback(() => requestHistory(true), []);
+  const researchHistory = useRemote<ResearchHistory>(ownerId && historyRequested ? '/api/research/seven-agents/history' : null);
+  const [saveError, setSaveError] = useState('');
+  const savePending = useRef(false);
+  const [palette, setPalette] = useState(() => readAdminSettings().deskPalette);
+  useEffect(() => {
+    const sync = () => setPalette(readAdminSettings().deskPalette);
+    window.addEventListener(ADMIN_SETTINGS_EVENT, sync);
+    sync();
+    return () => window.removeEventListener(ADMIN_SETTINGS_EVENT, sync);
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = 'en';
@@ -147,7 +193,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     root.dataset.theme = uiTheme;
     root.style.setProperty('--color-sand', themeSpec.sand);
     root.style.setProperty('--color-parchment', themeSpec.parchment);
-    root.style.setProperty('--color-pine', themeSpec.pine);
+    root.dataset.deskPalette = palette;
+    root.style.setProperty('--color-pine', palette === 'amethyst-obsidian' ? '#301743' : palette === 'parchment-slate' ? '#16233B' : themeSpec.pine);
     root.style.setProperty('--color-ink', themeSpec.ink);
     root.style.setProperty('--color-muted', themeSpec.muted);
     root.style.backgroundColor = themeSpec.sand;
@@ -155,7 +202,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       document.body.style.backgroundColor = themeSpec.sand;
       document.body.style.color = themeSpec.ink;
     }
-  }, [uiTheme]);
+  }, [uiTheme, palette]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -198,46 +245,50 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [setSaved],
   );
 
-  const sameDossier = (a: SevenAgentResearchDossier, idOrQuestion: string) => {
-    const clean = idOrQuestion.trim().toLowerCase();
-    return a.id.toLowerCase() === clean || a.question.trim().toLowerCase() === clean;
-  };
+  // A confirmed server list is authoritative. A device cache remains available offline.
+  const confirmedSaves = useRef<SevenAgentResearchDossier[] | null>(null);
+  const [lastConfirmation, setLastConfirmation] = useState<SevenAgentResearchDossier[] | null>(null);
+  useEffect(() => {
+    if (researchHistory.data && !confirmedSaves.current) {
+      setSaved(current => ({ ...current, dossiers: researchHistory.data!.saved }));
+    }
+  }, [researchHistory.data, setSaved]);
 
-  const toggleDossier = useCallback(
-    (dossier: SevenAgentResearchDossier) => {
-      let nextSavedState = true;
-      setSaved(s => {
-        const list = s.dossiers ?? [];
-        const exists = list.some(
-          d => sameDossier(d, dossier.id) || sameDossier(d, dossier.question),
-        );
-        nextSavedState = !exists;
-        const nextDossiers = exists
-          ? list.filter(
-              d => !sameDossier(d, dossier.id) && !sameDossier(d, dossier.question),
-            )
-          : [dossier, ...list];
-        return {
-          ...s,
-          dossiers: nextDossiers,
-        };
-      });
-      if (typeof fetch === 'function') {
-        void fetch('/api/research/seven-agents/save', {
+  const dossiers = lastConfirmation ?? researchHistory.data?.saved ?? saved.dossiers;
+  const visibleSaved = useMemo(() => ({ ...saved, dossiers }), [saved, dossiers]);
+
+  const toggleDossier = useCallback(async (dossier: SevenAgentResearchDossier) => {
+    if (savePending.current || activeOwner() !== ownerId) return;
+    const matches = (item: SevenAgentResearchDossier) => item.lang === dossier.lang &&
+      (item.id === dossier.id || item.question.trim().toLowerCase() === dossier.question.trim().toLowerCase());
+    const list = dossiers ?? [];
+    const shouldSave = !list.some(matches);
+    let next = shouldSave ? [dossier, ...list] : list.filter(item => !matches(item));
+    savePending.current = true;
+    setSaveError('');
+    try {
+      if (ownerId) {
+        const session = readSeekerSession();
+        if (!session || session.user.id !== ownerId) return;
+        const res = await fetch('/api/research/seven-agents/save', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id: dossier.id,
-            question: dossier.question,
-            lang: dossier.lang,
-            dossier,
-            saved: nextSavedState,
-          }),
-        }).catch(() => {});
+          headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dossier, saved: shouldSave }),
+        });
+        if (!res.ok) throw new Error(`Could not update this bookmark (${res.status}). Please try again.`);
+        const result = await res.json() as { items: SevenAgentResearchDossier[] };
+        if (activeOwner() !== ownerId) return;
+        next = result.items;
+        confirmedSaves.current = next;
+        setLastConfirmation(next);
       }
-    },
-    [setSaved],
-  );
+      setSaved(current => ({ ...current, dossiers: next }));
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not update this bookmark. Please try again.');
+    } finally {
+      savePending.current = false;
+    }
+  }, [dossiers, ownerId, setSaved]);
 
   const value = useMemo<AppState>(
     () => ({
@@ -249,25 +300,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setFontScale,
       t: STRINGS.en,
       config,
-      saved,
+      saved: visibleSaved,
+      researchHistory,
+      showResearchHistory,
       toggleVerse,
       toggleHadith,
       toggleDossier,
       isVerseSaved: key => saved.verses.includes(key),
       isHadithSaved: ref => saved.hadith.some(h => sameHadith(h, ref)),
-      isDossierSaved: idOrQuestion =>
-        (saved.dossiers ?? []).some(d => sameDossier(d, idOrQuestion)),
+      isDossierSaved: (idOrQuestion, language = lang) =>
+        (dossiers ?? []).some(d => d.lang === language && (d.id === idOrQuestion || d.question.trim().toLowerCase() === idOrQuestion.trim().toLowerCase())),
       notes: saved.notes ?? {},
       setVerseNote,
     }),
-    [lang, setLang, uiTheme, setUiTheme, fontScale, setFontScale, config, saved, toggleVerse, toggleHadith, toggleDossier, setVerseNote],
+    [lang, setLang, uiTheme, setUiTheme, fontScale, setFontScale, config, saved, dossiers, visibleSaved, researchHistory, showResearchHistory, toggleVerse, toggleHadith, toggleDossier, setVerseNote],
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      {children}
+      {saveError && <div role="alert" className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-xl border border-amber-300 bg-white p-3 text-sm text-stone-900 shadow-lg">
+        {saveError}<button type="button" className="font-semibold underline" onClick={() => setSaveError('')}>Dismiss</button>
+      </div>}
+    </AppContext.Provider>
+  );
 }
 
 export function useApp(): AppState {
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error('useApp must be used inside AppProvider');
   return ctx;
+}
+
+
+/** Load personal history only on a surface that displays saved research. */
+export function useSavedResearchHistory() {
+  const { researchHistory, showResearchHistory } = useApp();
+  useEffect(showResearchHistory, [showResearchHistory]);
+  return researchHistory;
 }

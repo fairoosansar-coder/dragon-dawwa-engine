@@ -105,13 +105,10 @@ function HadithReading({ id }: { id: string }) {
       {remote.loading && !hadith && <Loading />}
       {remote.error && <ErrorNote message={remote.error} onRetry={remote.error === t.hadeethUnavailable ? undefined : remote.reload} />}
       {hadith && (
-        <article className="space-y-4">
+        <article className="mx-auto max-w-[52rem] space-y-5">
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <a href={researchStudioHref(hadith.text)} className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#0E382B] px-4 text-sm font-semibold text-white">
-              Explore Isnad
-            </a>
-            <a href={researchStudioHref(hadith.text)} className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#0E382B]/20 px-4 text-sm font-semibold text-[#0E382B]">
-              Generate Podcast Episode
+              {t.researchHadith}
             </a>
           </div>
           <h2 className="font-display text-2xl font-bold text-pine" lang={hadith.lang}>
@@ -366,7 +363,8 @@ function HadithReading({ id }: { id: string }) {
 function CategoryList({ categoryId }: { categoryId: string }) {
   const { t, lang } = useApp();
   const hash = useLocationHash();
-  const page = Number(new URLSearchParams(hash.split('?')[1] ?? '').get('page')) || 1;
+  const requestedPage = Number(new URLSearchParams(hash.split('?')[1] ?? '').get('page'));
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const remote = useRemote<HadeethListPage>(`/api/hadeeth/list?lang=${lang}&category=${categoryId}&page=${page}`);
   const data = remote.data && remote.data.lang === lang && remote.data.categoryId === categoryId && remote.data.page === page ? remote.data : null;
   return (

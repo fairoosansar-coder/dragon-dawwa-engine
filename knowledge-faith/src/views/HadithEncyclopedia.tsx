@@ -241,7 +241,7 @@ function SearchHits({ phrase, sahihOnly }: { phrase: string; sahihOnly: boolean 
 }
 
 function FeaturedWisdom() {
-  const { lang } = useApp();
+  const { lang, t } = useApp();
   const direct = useRemote<EncyclopediaHadith>(`/api/hadeeth/${FEATURED_HADEETH_ID}?lang=${lang}`);
   const directMatch = direct.data && direct.data.id === FEATURED_HADEETH_ID && direct.data.lang === lang && isBrotherhoodRecord(direct.data) ? direct.data : null;
   const needSearch = !direct.loading && !directMatch;
@@ -300,7 +300,6 @@ function FeaturedWisdom() {
           </p>
           {narrator && <p className="text-sm text-[#E7C98A]">Narrator: {narrator}</p>}
 
-          {/* ElevenLabs v4 Voice Bar (Arabic Matn + Translation + Sequential Play) */}
           <HadithVoiceBar
             hadithKey={`featured-${hadith.id}`}
             arabicText={hadith.arabic}
@@ -313,13 +312,10 @@ function FeaturedWisdom() {
 
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <a href={researchStudioHref(hadith.text)} className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#FBF9F5]/40 px-4 text-sm font-semibold text-[#FBF9F5]">
-              விளக்கம் & ஆய்வு
+              {t.researchHadith}
             </a>
             <a href={`#/hadith/${hadith.id}?lang=${hadith.lang}`} className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E7C98A]/70 px-4 text-sm font-semibold text-[#E7C98A]">
               HadeethEnc explanation
-            </a>
-            <a href={researchStudioHref(hadith.text)} className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#E7C98A]/70 px-4 text-sm font-semibold text-[#E7C98A]">
-              Generate Podcast Episode
             </a>
           </div>
         </div>
@@ -398,7 +394,7 @@ function DomainGrid() {
 }
 
 export function HadithEncyclopedia() {
-  const { lang } = useApp();
+  const { lang, t } = useApp();
   const { query } = useShell();
   const [draft, setDraft] = useState('');
   const [submitted, setSubmitted] = useState('');
@@ -414,12 +410,9 @@ export function HadithEncyclopedia() {
           className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[78%_center] sm:object-[60%_center]"
         />
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#041B14]/92 via-[#041B14]/58 to-[#041B14]/8" />
-        <div className="relative max-w-[16rem] space-y-1.5 px-4 py-4 sm:max-w-md sm:px-6 sm:py-5">
-          <p lang="ta" className="text-xs font-semibold text-[#E6C665]">ஹதீஸ் களஞ்சியம்</p>
-          <h1 className="font-display text-lg font-bold text-[#F9E7B9] sm:text-xl">Hadith Encyclopedia</h1>
-          <p lang="ta" className="text-xs leading-relaxed text-stone-200">
-            அரபு மூலம், தமிழ் மொழிபெயர்ப்பு, மற்றும் வெளியிடப்பட்ட தரம். விளக்கம் அந்தப் பதிவில் இருந்தால் மட்டும்.
-          </p>
+        <div className="relative max-w-xl px-5 py-7 sm:px-8 sm:py-10">
+          <h1 className="font-display text-3xl font-semibold leading-tight text-[#f9e7b9] sm:text-4xl">{t.navHadith}</h1>
+          <p className="mt-2 text-sm leading-relaxed text-stone-100">{t.hadeethNote}</p>
         </div>
       </header>
       <EncyclopediaSearch value={draft} onChange={setDraft} onSearch={setSubmitted} />

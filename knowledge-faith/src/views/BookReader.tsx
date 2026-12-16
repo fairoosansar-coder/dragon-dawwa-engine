@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../lib/seekerAuth.ts';
 import { useEffect, useMemo, useState } from 'react';
 import { Settings } from 'lucide-react';
 import { useRemote } from '../lib/api.ts';
@@ -263,7 +264,7 @@ export function BookReader({
 
   useEffect(() => {
     function onStorage(event: StorageEvent) {
-      if (event.key === BOOK_PAGE_BOOKMARKS_KEY) refreshBookmarks();
+      if (event.key === accountStorageKey(BOOK_PAGE_BOOKMARKS_KEY)) refreshBookmarks();
     }
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);

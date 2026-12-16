@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { LineByLineTtsController, splitTextIntoSpeechLines } from '../src/lib/lineByLineTts.ts';
 import { loadLocalizedAyahStudy } from '../src/server/ayahStudyService.ts';
@@ -66,33 +69,72 @@ test('kutub shelf is the six indexed collections', () => {
   }
 });
 
-test('ElevenLabs v4 Hadith voice status and synthesis support Arabic matn and translation with caching', async () => {
+test('Hadith Arabic uses a dedicated Arabic voice while translation uses the chosen profile', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'hadith-voice-test-'));
+  const overrides = {
+    DD_PERSIST_DIR: dir,
+    GOOGLE_TTS_API_KEY: 'test-google-speech-key',
+    ELEVENLABS_API_KEY: 'test-translation-voice-key',
+    R2_BUCKET: '',
+    GEMINI_API_KEY: '',
+  };
+  for (const [key, value] of Object.entries(overrides)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const hosts: string[] = [];
+  const clip = Buffer.alloc(192, 3).toString('base64');
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const host = new URL(url).hostname;
+    hosts.push(host);
+    if (host === 'texttospeech.googleapis.com') return Response.json({ audioContent: clip });
+    if (host === 'api.elevenlabs.io') return Response.json({ audio_base64: clip });
+    throw new Error('Unexpected provider');
+  });
   const status = getHadithTtsStatus();
-  assert.equal(status.configured, true);
-  assert.equal(status.defaultModel, 'eleven_v4');
   assert.equal(status.voices.length, HADITH_VOICE_PROFILES.length);
-  assert.equal(resolveHadithVoiceProfile('tariq').id, 'tariq');
-  assert.equal(resolveHadithVoiceProfile('yusuf').id, 'yusuf');
   assert.equal(resolveHadithVoiceProfile('noor').id, 'noor');
+  const arabic = { text: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ', lang: 'ar', voiceProfile: 'tariq', requireNarration: true };
+  const ar = await synthesizeHadithVoice(arabic);
+  assert.equal(ar.engine, 'google-ar-xa');
+  assert.equal(ar.voiceLabel.includes('ar-XA'), true);
+  assert.deepEqual(hosts, ['texttospeech.googleapis.com']);
+  assert.equal((await synthesizeHadithVoice(arabic)).cached, true);
+  const en = await synthesizeHadithVoice({ text: 'Actions are judged by intentions.', lang: 'en', voiceProfile: 'noor', withTimestamps: true, requireNarration: true });
+  assert.equal(en.engine, 'elevenlabs-v4');
+  assert.equal(en.voiceProfile, 'noor');
+  assert.equal(hosts.at(-1), 'api.elevenlabs.io');
+  process.env.GOOGLE_TTS_API_KEY = '';
+  await assert.rejects(synthesizeHadithVoice({ ...arabic, text: 'حديث آخر في طلب العلم' }), /Arabic speech unavailable/);
+  process.env.ELEVENLABS_API_KEY = '';
+  const offline = { text: 'Offline narration check.', lang: 'en', withTimestamps: true };
+  assert.equal((await synthesizeHadithVoice(offline)).modelUsed, 'eleven_v4-offline-synth');
+  await assert.rejects(synthesizeHadithVoice({ ...offline, requireNarration: true }), /Narration unavailable/);
+});
 
-  const arResult = await synthesizeHadithVoice({
-    text: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ',
-    lang: 'ar',
-    voiceProfile: 'tariq',
-    speed: 1,
+test('Hadith reader reports an unavailable section without playing replacement audio', async () => {
+  let plays = 0;
+  const controller = new LineByLineTtsController({
+    fetchLineAudio: async (_text, _lang, _profile, _speed, _speaker, opts) => {
+      assert.equal(opts?.requireNarration, true);
+      return null;
+    },
+    playAudioLine: async () => { plays++; },
+    stopCurrent: () => {},
   });
-  assert.equal(arResult.lang, 'ar');
-  assert.equal(arResult.voiceProfile, 'tariq');
-  assert.equal(arResult.audioBase64.length > 64, true);
-
-  const cachedAr = await synthesizeHadithVoice({
-    text: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ',
-    lang: 'ar',
-    voiceProfile: 'tariq',
-    speed: 1,
-  });
-  assert.equal(cachedAr.cached, true);
-  assert.equal(cachedAr.audioBase64, arResult.audioBase64);
+  for (const lang of ['ar', 'en'] as const) {
+    await controller.startSession({
+      sessionId: 'test-hadith-reader', lines: [lang === 'ar' ? 'حديث عربي' : 'A translation.'], lang, requireNarration: true,
+    });
+    assert.equal(controller.getSnapshot().status, 'failed');
+    assert.match(controller.getSnapshot().error ?? '', /unavailable for this section/);
+  }
+  assert.equal(plays, 0);
 });
 
 test('Line-by-Line TTS rolling lookahead batches sentences and prefetches N+1 and N+2', async () => {
@@ -271,15 +313,15 @@ test('Seven-Agent Research & Modern Science Foresight synthesizes all 7 speciali
   assert.equal(/[\u0D80-\u0DFF]/u.test(si.verdictHeadline), true);
   assert.equal(/[\u0D80-\u0DFF]/u.test(si.scienceForesight.summary), true);
 
-  const savedRes = await toggleServerSavedDossier({ dossier: en, saved: true });
+  const ownerId = 'test-hadith-researcher';
+  const savedRes = await toggleServerSavedDossier(ownerId, { dossier: en, saved: true });
   assert.equal(savedRes.saved, true);
   assert.equal(savedRes.savedIds.includes(en.id), true);
 
-  const lookedUp = await getSevenAgentDossierById(en.id, 'en');
+  const lookedUp = await getSevenAgentDossierById(en.id, 'en', { ownerId });
   assert.ok(lookedUp);
   assert.equal(lookedUp.id, en.id);
 
-  const history = await listSevenAgentHistory('en');
-  assert.equal(history.items.length >= 1, true);
+  const history = await listSevenAgentHistory(ownerId);
   assert.equal(history.saved.some(d => d.id === en.id), true);
 });

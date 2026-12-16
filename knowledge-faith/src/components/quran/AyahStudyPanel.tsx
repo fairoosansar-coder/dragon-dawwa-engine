@@ -145,7 +145,7 @@ export function AyahStudyPanel({
       </header>
 
       {verse && (
-        <div className="space-y-5">
+        <div className="space-y-5 rounded-3xl border border-gold/35 bg-parchment px-4 py-6 shadow-sm sm:px-7">
           <p lang="ar" dir="rtl" className="quran-face text-3xl text-ink sm:text-4xl">
             {verse.arabic}
           </p>
@@ -175,7 +175,7 @@ export function AyahStudyPanel({
       {/* Dragon Dawwa Tafsir & Commentary in Selected Language */}
       <div className="space-y-4" data-testid="dragon-dawwa-tafsir-section">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <label className="flex min-w-[16rem] flex-1 flex-col gap-1 text-xs font-semibold text-pine">
+          <label className="flex w-full min-w-0 flex-1 flex-col gap-1 text-xs font-semibold text-pine">
             <span>
               {lang === 'ta'
                 ? 'Dragon Dawwa தஃப்ஸீர் (Tafsir) மூலம்'

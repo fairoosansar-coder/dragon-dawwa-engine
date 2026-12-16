@@ -11,8 +11,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useRemote } from '../../lib/api.ts';
-import { useApp } from '../../lib/store.tsx';
+import { useApp, useSavedResearchHistory } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import {
   formatDossierEvidenceLabel,
@@ -31,11 +30,7 @@ import {
 } from '../../engine/utils/savedResearch.ts';
 import { languageLabel } from '../../engine/utils/contentLanguage.ts';
 
-interface HistoryPayload {
-  items: SevenAgentResearchDossier[];
-  saved: SevenAgentResearchDossier[];
-  savedIds: string[];
-}
+
 
 export type JobHistoryItem = {
   id: string;
@@ -68,7 +63,7 @@ export function RecentSevenAgentDossiers({
 }) {
   const { t, lang, uiTheme, saved, isDossierSaved, toggleDossier } = useApp();
   const isObsidian = uiTheme === 'obsidian';
-  const remote = useRemote<HistoryPayload>(`/api/research/seven-agents/history?lang=${lang}`);
+  const remote = useSavedResearchHistory();
   const [open, setOpen] = useState(defaultOpen);
   const [localSaved, setLocalSaved] = useState<SavedResearchRecord[]>([]);
 
@@ -82,17 +77,16 @@ export function RecentSevenAgentDossiers({
   const combined = useMemo(() => {
     const map = new Map<string, SevenAgentResearchDossier>();
     const merge = (d: SevenAgentResearchDossier) => {
-      const k = d.question.trim().toLowerCase();
+      const k = `${d.lang ?? lang}:${d.question.trim().toLowerCase()}`;
       const existing = map.get(k);
       map.set(k, existing ? preferNewerDossier(existing, d) : d);
     };
     for (const d of saved.dossiers ?? []) merge(d);
-    for (const d of remote.data?.saved ?? []) merge(d);
     for (const d of remote.data?.items ?? []) merge(d);
     // Show the full merged set in the drawer (desk history keeps up to 20;
     // Saved Library remains available for bookmark management).
     return sortDossiersNewestFirst([...map.values()]);
-  }, [saved.dossiers, remote.data]);
+  }, [saved.dossiers, remote.data, lang]);
 
   // Hide prior-desk links that already appear as finished 7-agent cards (same question).
   // Keep the job link when the only matching dossier is sources_only / unavailable.
@@ -224,7 +218,7 @@ export function RecentSevenAgentDossiers({
           {combined.length > 0 && (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {combined.map(item => {
-                const isSaved = isDossierSaved(item.id) || isDossierSaved(item.question);
+                const isSaved = isDossierSaved(item.id, item.lang) || isDossierSaved(item.question, item.lang);
                 const isCurrent =
                   activeQuestion?.trim().toLowerCase() === item.question.trim().toLowerCase();
                 const itemLang: Lang = item.lang ?? lang;

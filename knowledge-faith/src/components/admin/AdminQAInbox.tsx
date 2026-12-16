@@ -1,22 +1,24 @@
+import { useRemote } from '../../lib/api.ts';
+import { ErrorNote, Loading } from '../ui.tsx';
+import { useAdminAction } from './useAdminAction.ts';
 import { useState } from 'react';
 import { CheckCircle2, HelpCircle, MessageSquarePlus, Send, ShieldCheck } from 'lucide-react';
 import {
   answerScholarQuestion,
-  listScholarQuestions,
   submitScholarQuestion,
   type ScholarQuestionItem,
 } from '../../lib/verseShare.ts';
 import { LANGUAGE_NAMES, type Lang } from '../../shared/sources.ts';
 
 export function AdminQAInbox() {
-  const [questions, setQuestions] = useState<ScholarQuestionItem[]>(() => listScholarQuestions());
-  const [activeId, setActiveId] = useState<string | null>(
-    () => listScholarQuestions().find(q => q.status === 'open')?.id ?? null,
-  );
+  const inbox = useRemote<{ questions: ScholarQuestionItem[] }>('/api/admin/questions');
+  const questions = inbox.data?.questions ?? [];
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [answerDraft, setAnswerDraft] = useState('');
-  const [citationsDraft, setCitationsDraft] = useState('Qur’an 4:101, Sahih Muslim 686');
+  const [citationsDraft, setCitationsDraft] = useState('');
   const [newQuestionDraft, setNewQuestionDraft] = useState('');
   const [newQuestionLang, setNewQuestionLang] = useState<Lang>('en');
+  const action = useAdminAction();
   const [toast, setToast] = useState<string | null>(null);
 
   const openQuestions = questions.filter(q => q.status === 'open');
@@ -28,14 +30,15 @@ export function AdminQAInbox() {
       .split(',')
       .map(c => c.trim())
       .filter(Boolean);
-    const next = await answerScholarQuestion({
+    await answerScholarQuestion({
       id,
       answer: answerDraft,
       citations,
     });
-    setQuestions(next);
+    inbox.reload();
+    setCitationsDraft('');
     setAnswerDraft('');
-    setActiveId(next.find(q => q.status === 'open')?.id ?? null);
+    setActiveId(null);
     setToast('Published verified scholarly response! Now visible in the Seeker Q&A Knowledge Archive.');
   };
 
@@ -45,11 +48,13 @@ export function AdminQAInbox() {
       question: newQuestionDraft,
       language: newQuestionLang,
     });
-    const next = listScholarQuestions();
-    setQuestions(next);
+    inbox.reload();
     setNewQuestionDraft('');
     setToast('Added seeker question to the Scholar Q&A Inbox.');
   };
+
+  if (inbox.error) return <ErrorNote message={inbox.error} onRetry={inbox.reload} />;
+  if (!inbox.data) return <Loading />;
 
   return (
     <div data-admin-qa-inbox className="space-y-4">
@@ -87,7 +92,8 @@ export function AdminQAInbox() {
           <button
             type="button"
             data-qa-new-question-submit
-            onClick={() => void handleFlagNewQuestion()}
+            disabled={action.pending || inbox.loading}
+            onClick={() => void action.run(handleFlagNewQuestion)}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#073C30] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#0A2E23]"
           >
             <MessageSquarePlus className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />
@@ -96,7 +102,8 @@ export function AdminQAInbox() {
         </div>
       </div>
 
-      {toast && (
+      {action.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{action.error}</p>}
+      {!action.error && toast && (
         <div
           role="status"
           data-admin-qa-toast
@@ -132,7 +139,7 @@ export function AdminQAInbox() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveId(expanded ? null : item.id)}
+                  onClick={() => { setActiveId(expanded ? null : item.id); setAnswerDraft(''); setCitationsDraft(''); }}
                   className="text-xs font-semibold text-emerald-800 hover:underline"
                 >
                   {expanded ? 'Hide Editor' : 'Draft Verified Response →'}
@@ -169,7 +176,8 @@ export function AdminQAInbox() {
                     <button
                       type="button"
                       data-qa-publish-answer={item.id}
-                      onClick={() => void handlePublishAnswer(item.id)}
+                      disabled={action.pending || inbox.loading}
+                      onClick={() => void action.run(() => handlePublishAnswer(item.id))}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#073C30] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#0A2E23]"
                     >
                       <Send className="h-3.5 w-3.5 text-[#D4AF37]" aria-hidden />

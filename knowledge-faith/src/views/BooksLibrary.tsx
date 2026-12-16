@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../lib/seekerAuth.ts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LANGUAGE_NAMES, LANGS, type Lang } from '../shared/sources.ts';
 import { authorLine, bookMatches, type BookCard, type BookMeta, type BookShelfResponse, type BookStats } from '../shared/bookShelf.ts';
@@ -32,8 +33,8 @@ function writeHash(patch: Record<string, string | null>) {
   if (window.location.hash !== next) window.location.hash = next;
 }
 
-function shelfOf(value: string | null): 'all' | 'essential' | 'saved' {
-  return value === 'essential' || value === 'saved' ? value : 'all';
+function shelfOf(value: string | null): 'all' | 'new' | 'essential' | 'audio' | 'saved' {
+  return value === 'new' || value === 'essential' || value === 'audio' || value === 'saved' ? value : 'all';
 }
 
 export default function BooksLibrary({ sub, segments = [], params = new URLSearchParams() }: ViewProps) {
@@ -49,7 +50,8 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
   const { query, setQuery } = useShell();
   const saved = useSavedBooks();
   const shelf = shelfOf(params.get('shelf'));
-  const page = Math.max(1, Number(params.get('page')) || 1);
+  const requestedPage = Number(params.get('page'));
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   const category = /^\d{1,12}$/.test(params.get('category') || '') ? (params.get('category') as string) : '';
   const format = params.get('format') === 'pdf' ? 'pdf' : 'any';
   const sort = params.get('sort') === 'title' ? 'title' : 'newest';
@@ -86,7 +88,7 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
     : `/api/library/books?lang=${lang}&page=${page}`
       + (category ? `&category=${category}` : '')
       + (searching ? `&q=${encodeURIComponent(committed.trim())}` : '')
-      + (shelf === 'essential' ? '&shelf=essential' : '')
+      + (shelf !== 'all' ? `&shelf=${shelf}` : '')
       + (format === 'pdf' ? '&format=pdf' : '')
       + (sort === 'title' ? '&sort=title' : '');
 
@@ -102,6 +104,7 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
     && remote.data.page === page
     && remote.data.query === (searching ? committed.trim() : '')
     && remote.data.essential === (shelf === 'essential')
+    && remote.data.shelf === (shelf === 'audio' || shelf === 'new' ? shelf : undefined)
     && remote.data.format === format
     && remote.data.sort === sort
     && (remote.data.categoryId ?? null) === (category ? Number(category) : null)
@@ -131,7 +134,7 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
   const view = shelf === 'saved' ? savedView : live;
   const savedCount = saved.books.filter(book => book.language === lang).length;
   const [pageBookmarks, setPageBookmarks] = useState<BookPageLocator[]>(() => readBookPageBookmarks());
-  const preview = view?.items.find(item => item.id === detailsId) ?? view?.featured ?? saved.books.filter(book => book.id === detailsId).map(cardFromSaved)[0] ?? null;
+  const preview = view?.items.find(item => item.id === detailsId) ?? (view?.featured?.id === detailsId ? view.featured : null) ?? saved.books.filter(book => book.id === detailsId).map(cardFromSaved)[0] ?? null;
   const showFeatured = shelf === 'all' && !searching && !category && format === 'any' && sort === 'newest' && page === 1 && view?.featured;
 
   useEffect(() => {
@@ -140,7 +143,7 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
     }
     refresh();
     function onStorage(event: StorageEvent) {
-      if (event.key === BOOK_PAGE_BOOKMARKS_KEY) refresh();
+      if (event.key === accountStorageKey(BOOK_PAGE_BOOKMARKS_KEY)) refresh();
     }
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -216,7 +219,9 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
       <div className="flex flex-wrap gap-2 border-b border-pine/10">
         {([
           ['all', 'All books', counts?.[lang] ?? null],
+          ['new', 'New arrivals', null],
           ['essential', 'Essential', essentialCount],
+          ['audio', 'With audio', null],
           ['saved', 'Saved', savedCount],
         ] as const).map(([id, label, count]) => (
           <button
@@ -248,7 +253,7 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
             value={shelf === 'saved' ? '' : category}
             disabled={shelf === 'saved'}
             onChange={event => writeHash({ category: event.target.value || null, page: null, details: null })}
-            className="rounded-full border border-pine/20 bg-white px-3 py-2 text-sm text-ink disabled:opacity-50"
+            className="max-w-full rounded-full border border-pine/20 bg-white px-3 py-2 text-sm text-ink disabled:opacity-50"
           >
             <option value="">All categories</option>
             {categories.map(item => (
@@ -261,7 +266,7 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
           <select
             value={format}
             onChange={event => writeHash({ format: event.target.value === 'pdf' ? 'pdf' : null, page: null })}
-            className="rounded-full border border-pine/20 bg-white px-3 py-2 text-sm text-ink"
+            className="max-w-full rounded-full border border-pine/20 bg-white px-3 py-2 text-sm text-ink"
           >
             <option value="any">Any format</option>
             <option value="pdf">PDF</option>
@@ -272,7 +277,7 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
           <select
             value={sort}
             onChange={event => writeHash({ sort: event.target.value === 'title' ? 'title' : null, page: null })}
-            className="rounded-full border border-pine/20 bg-white px-3 py-2 text-sm text-ink"
+            className="max-w-full rounded-full border border-pine/20 bg-white px-3 py-2 text-sm text-ink"
           >
             <option value="newest">Newest</option>
             <option value="title">Title</option>
@@ -337,7 +342,7 @@ function BooksShelf({ params }: { params: URLSearchParams }) {
           </p>
           {view.items.length === 0 && (
             <p className="rounded-2xl bg-parchment px-4 py-6 text-sm text-ink/75">
-              {shelf === 'saved' ? 'No saved books in this language.' : searching ? 'No books match that search.' : 'No books in this catalogue.'}
+              {shelf === 'saved' ? 'No saved books in this language.' : shelf === 'audio' ? 'No books with audio match these filters.' : shelf === 'new' ? 'No dated publications match these filters.' : searching ? 'No books match that search.' : 'No books in this catalogue.'}
             </p>
           )}
           <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
@@ -380,7 +385,7 @@ function BookTile({ item, lang, onDetails }: { item: BookCard; lang: Lang; onDet
   const credit = authorLine(item) ?? item.publisher;
   return (
     <li className="flex h-full min-w-0 flex-col">
-      <button type="button" onClick={onDetails} className="block w-full text-left">
+      <button type="button" aria-label={`Book details: ${item.title}`} onClick={onDetails} className="block w-full rounded-xl text-left">
         <BookCover title={item.title} image={item.image} essential={item.essential} />
       </button>
       <h3 className="mt-2 line-clamp-2 font-display text-sm font-bold leading-snug text-pine" lang={language}>

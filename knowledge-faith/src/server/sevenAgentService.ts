@@ -1,7 +1,7 @@
 import { Type, type Schema } from '@google/genai';
 import { studioDirection, studioCopy, speakableTurn, spokenFinding, spokenHostOpen, listenerProbe } from '../shared/research/studioDialogue.ts';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   matchModernWorldBenchmark,
@@ -64,6 +64,8 @@ import {
 } from './modernWorldDossiers.ts';
 import { isAjwaPoisonQuestion, modernWorldNativeRoundtable } from './modernWorldNativeRoundtables.ts';
 import { composeNativeRoundtableTurns } from './nativeRoundtable.ts';
+import { UpstreamError } from './http.ts';
+import { ownedArchiveSessions } from './research/archiveStore.ts';
 import { persistRoot } from './persist.ts';
 import {
   buildGuaranteedSevenAgentStudioCues,
@@ -155,12 +157,98 @@ function readDiskDossier(hash: string): SevenAgentResearchDossier | null {
   }
 }
 
-function writeDiskDossier(hash: string, dossier: SevenAgentResearchDossier): void {
+function writeDiskDossier(
+  hash: string,
+  dossier: SevenAgentResearchDossier,
+  ownerId?: string | null,
+): void {
   try {
     writeFileSync(dossierCachePath(hash), JSON.stringify(dossier), 'utf8');
+    rememberDiskOwner(hash, ownerId);
   } catch {
     /* ignore */
   }
+}
+
+/** Sidecar owner set for a content-addressed cache file — never rewrite unattributed JSON. */
+function diskOwnersPath(hash: string): string {
+  return path.join(persistRoot(), 'seven-agent-cache', `${hash}.owners.json`);
+}
+
+function readDiskOwners(hash: string): string[] {
+  try {
+    const file = diskOwnersPath(hash);
+    if (!existsSync(file)) return [];
+    const parsed = JSON.parse(readFileSync(file, 'utf8'));
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && Boolean(id.trim()));
+  } catch {
+    return [];
+  }
+}
+
+function rememberDiskOwner(hash: string, ownerId: string | null | undefined): void {
+  const id = typeof ownerId === 'string' ? ownerId.trim() : '';
+  if (!id) return;
+  try {
+    const existing = readDiskOwners(hash);
+    if (existing.includes(id)) return;
+    const dir = path.join(persistRoot(), 'seven-agent-cache');
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    writeFileSync(diskOwnersPath(hash), JSON.stringify([...existing, id]), 'utf8');
+  } catch {
+    /* ignore */
+  }
+}
+
+function isPublicDiskDossier(dossier: SevenAgentResearchDossier): boolean {
+  if (dossier.reportOrigin === 'curated_benchmark') return true;
+  const id = typeof dossier.id === 'string' ? dossier.id : '';
+  return id.startsWith('7agent-modern-') || id.startsWith('7agent-gold');
+}
+
+function findDiskDossierEntry(
+  id: string,
+): { hash: string; dossier: SevenAgentResearchDossier } | null {
+  const match = /^7agent-([0-9a-f]{16})$/.exec(id);
+  if (!match) return null;
+  const prefix = match[1]!;
+  try {
+    const dir = path.join(persistRoot(), 'seven-agent-cache');
+    if (!existsSync(dir)) return null;
+    for (const file of readdirSync(dir)) {
+      if (!file.startsWith(prefix) || !/^[0-9a-f]{32}\.json$/.test(file)) continue;
+      try {
+        const parsed = JSON.parse(readFileSync(path.join(dir, file), 'utf8')) as SevenAgentResearchDossier;
+        if (parsed && parsed.id === id) {
+          return { hash: file.replace(/\.json$/, ''), dossier: parsed };
+        }
+      } catch {
+        /* ignore malformed cache file */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+/**
+ * Reopen a generated-report disk cache by id only when the caller owns it,
+ * or the report is a public benchmark / curated board. Unattributed files stay
+ * on disk untouched and are not world-readable.
+ */
+function readAccessibleDiskDossierById(
+  id: string,
+  ownerId: string | null | undefined,
+): SevenAgentResearchDossier | null {
+  const found = findDiskDossierEntry(id);
+  if (!found) return null;
+  if (isPublicDiskDossier(found.dossier)) return found.dossier;
+  const requester = typeof ownerId === 'string' ? ownerId.trim() : '';
+  if (!requester) return null;
+  if (readDiskOwners(found.hash).includes(requester)) return found.dossier;
+  return null;
 }
 
 function historyIndexPath(): string {
@@ -175,7 +263,7 @@ function historyIndexPath(): string {
   return path.join(dir, 'history-index.json');
 }
 
-function savedDossiersPath(): string {
+function savedDossiersPath(ownerId: string): string {
   const dir = path.join(persistRoot(), 'seven-agent-cache');
   if (!existsSync(dir)) {
     try {
@@ -184,7 +272,7 @@ function savedDossiersPath(): string {
       /* ignore */
     }
   }
-  return path.join(dir, 'saved-dossiers.json');
+  return path.join(dir, `saved-dossiers-${createHash('sha256').update(ownerId).digest('hex')}.json`);
 }
 
 function readHistoryList(): SevenAgentResearchDossier[] {
@@ -207,25 +295,20 @@ function writeHistoryList(items: SevenAgentResearchDossier[]): void {
   }
 }
 
-export function readServerSavedDossiers(): SevenAgentResearchDossier[] {
-  try {
-    const file = savedDossiersPath();
-    if (!existsSync(file)) return [];
-    const parsed = JSON.parse(readFileSync(file, 'utf8'));
-    return Array.isArray(parsed) ? (parsed as SevenAgentResearchDossier[]) : [];
-  } catch {
-    return [];
-  }
+function readServerSavedDossiers(ownerId: string): SevenAgentResearchDossier[] {
+  const file = savedDossiersPath(ownerId);
+  if (!existsSync(file)) return [];
+  const parsed = JSON.parse(readFileSync(file, 'utf8'));
+  if (!Array.isArray(parsed)) throw new Error('Could not read saved research.');
+  return parsed;
 }
 
-function writeServerSavedDossiers(items: SevenAgentResearchDossier[]): SevenAgentResearchDossier[] {
-  // Persist by save/MRU order (prepend stays first). Display sorts by createdAt on read.
+function writeServerSavedDossiers(ownerId: string, items: SevenAgentResearchDossier[]): SevenAgentResearchDossier[] {
   const capped = capByInsertOrder(items, 50);
-  try {
-    writeFileSync(savedDossiersPath(), JSON.stringify(capped), 'utf8');
-  } catch {
-    /* ignore */
-  }
+  const file = savedDossiersPath(ownerId);
+  const temp = file + '.' + randomUUID() + '.tmp';
+  writeFileSync(temp, JSON.stringify(capped), 'utf8');
+  renameSync(temp, file);
   return capped;
 }
 
@@ -3092,6 +3175,8 @@ function cacheAcceptableForQuestion(
   requestedLang: Lang,
 ): boolean {
   if (!cached.agents || cached.agents.length !== 7) return false;
+  if (typeof cached.question !== 'string' || !cached.question.trim()) return false;
+  if (cached.roundtableTurns !== undefined && !Array.isArray(cached.roundtableTurns)) return false;
   if (normalizeResearchQuestion(cached.question) !== normalizeResearchQuestion(cleanQ)) return false;
   if (cached.verdictClassification === 'AWAITING LIVE SYNTHESIS') return false;
   if (cached.status === 'sources_only' || cached.status === 'unavailable') return false;
@@ -3108,6 +3193,23 @@ function cacheAcceptableForQuestion(
   const modern = matchModernWorldBenchmark(cleanQ);
   if (modern && looksLikeGoldRingDossierContent(cached)) return false;
   if (modern && looksLikeMetaCacheIsolationDialogue(cached.roundtableTurns)) return false;
+  return true;
+}
+
+/**
+ * Reopen acceptance mirrors generation persist gates — not the stricter
+ * question-reuse filters in cacheAcceptableForQuestion — so an owner can
+ * reload the board generation already wrote without a 404.
+ */
+function diskReopenAcceptable(
+  dossier: SevenAgentResearchDossier,
+  requestedLang: Lang,
+): boolean {
+  if (dossier.lang !== requestedLang) return false;
+  if (typeof dossier.question !== 'string' || !dossier.question.trim()) return false;
+  if (dossier.status !== 'live_synthesis' && dossier.status !== 'authored') return false;
+  if (dossierNeedsLocalization(dossier, requestedLang)) return false;
+  if (!stage7StudioScriptsSettled(dossier)) return false;
   return true;
 }
 
@@ -3132,6 +3234,8 @@ export async function runSevenAgentResearch(
   lang: Lang,
   options?: {
     jobId?: string | null;
+    /** Authenticated seeker who generated this run — persisted on the disk-cache sidecar. */
+    ownerId?: string | null;
     /** Progressive async-job stages (Islamic Deep Research poll UI). */
     onAsyncStage?: (stage: SevenAgentAsyncStage) => void;
     /** Publish the 01–06 dossier (and later Stage-7 card updates) before the job is terminal. */
@@ -3140,6 +3244,7 @@ export async function runSevenAgentResearch(
     signal?: AbortSignal | null;
   },
 ): Promise<SevenAgentResearchDossier> {
+  const ownerId = typeof options?.ownerId === 'string' ? options.ownerId.trim() : '';
   const notify = (stage: SevenAgentAsyncStage) => {
     try {
       options?.onAsyncStage?.(stage);
@@ -3179,6 +3284,9 @@ export async function runSevenAgentResearch(
   const cached = readDiskDossier(hash);
   if (cached && cacheAcceptableForQuestion(cached, cleanQ, lang)) {
     assertNotCancelled();
+    // Same question hash is content-addressed — record this seeker as an owner
+    // without rewriting the shared generated-report JSON.
+    if (ownerId) rememberDiskOwner(hash, ownerId);
     const hydrated = withSevenAgentStudioAudio(
       withProvenance(
         { ...cached, id: stableId, question: cleanQ },
@@ -3216,10 +3324,14 @@ export async function runSevenAgentResearch(
         lang,
       });
       // Job poll / UI unlock only. Disk cache + history wait until Stage 7 settles
-      // so a crash/cancel cannot freeze fallback scripts as cached_dossier.
-      if (stage7StudioScriptsSettled(stamped)) {
+      // and localization passes so a crash/cancel or English fallback cannot freeze
+      // an invalid board as cached_dossier.
+      if (
+        stage7StudioScriptsSettled(stamped)
+        && !dossierNeedsLocalization(stamped, lang)
+      ) {
         if (stamped.status === 'live_synthesis' || stamped.status === 'authored') {
-          writeDiskDossier(hash, stamped);
+          writeDiskDossier(hash, stamped, ownerId || null);
         }
         recordInHistory(stamped);
       }
@@ -3307,7 +3419,7 @@ export async function runSevenAgentResearch(
       && stage7StudioScriptsSettled(liveAudio)
       && !dossierNeedsLocalization(liveAudio, lang);
     if (persistFinished) {
-      writeDiskDossier(hash, liveAudio);
+      writeDiskDossier(hash, liveAudio, ownerId || null);
       recordInHistory(liveAudio);
     }
     notify('ready');
@@ -3341,32 +3453,28 @@ export async function runSevenAgentResearch(
   assertNotCancelled();
   // Persist only when the board actually matches the requested language script.
   if (!dossierNeedsLocalization(localized, lang)) {
-    writeDiskDossier(hash, localized);
+    writeDiskDossier(hash, localized, ownerId || null);
   }
   recordInHistory(localized);
   notify('ready');
   return localized;
 }
 
-export async function listSevenAgentHistory(lang?: Lang): Promise<{
+export async function listSevenAgentHistory(ownerId: string): Promise<{
   items: SevenAgentResearchDossier[];
   saved: SevenAgentResearchDossier[];
   savedIds: string[];
 }> {
-  let history = readHistoryList();
-  if (history.length === 0) {
-    const seeded = await runSevenAgentResearch(
-      'Can man wear gold ? or small ring or related in gold ?',
-      lang ?? 'en',
-    );
-    history = [seeded];
-  }
-  const saved = sortDossiersNewestFirst(readServerSavedDossiers());
-  const savedIds = saved.map(item => item.id);
+  const saved = sortDossiersNewestFirst(readServerSavedDossiers(ownerId));
+  const history = ownedArchiveSessions(ownerId).map(session => session.dossier);
+  return { items: sortDossiersNewestFirst(history), saved, savedIds: saved.map(item => item.id) };
+}
+
+function normalizeReopenedDossier(dossier: SevenAgentResearchDossier): SevenAgentResearchDossier {
   return {
-    items: sortDossiersNewestFirst(history),
-    saved,
-    savedIds,
+    ...dossier,
+    agents: Array.isArray(dossier.agents) ? dossier.agents : [],
+    roundtableTurns: Array.isArray(dossier.roundtableTurns) ? dossier.roundtableTurns : [],
   };
 }
 
@@ -3375,91 +3483,84 @@ async function withJobHydration(
   lang: Lang,
   jobId?: string | null,
 ): Promise<SevenAgentResearchDossier> {
+  const safe = normalizeReopenedDossier(dossier);
   const retrievedPassages = hydrateRetrievedPassagesFromResearchJobs({
-    question: dossier.question,
+    question: safe.question,
     language: lang,
     jobId,
   });
-  if (!retrievedPassages.length) return dossier;
-  if (dossier.retrievedPassages?.length) return dossier;
+  if (!retrievedPassages.length) return safe;
+  if (safe.retrievedPassages?.length) return safe;
   // Unavailable / empty sources_only stubs upgrade to an honest sources_only board.
   // buildGenericTopicFallbackDossier already emits native ta/si copy when lang is ta/si.
-  if (dossier.status === 'unavailable' || dossier.status === 'sources_only') {
+  if (safe.status === 'unavailable' || safe.status === 'sources_only') {
     const fallbackBoard: SevenAgentResearchDossier = {
       ...buildGenericTopicFallbackDossier(
-        dossier.question,
+        safe.question,
         retrievedPassages,
         lang,
-        dossier.synthesisFailCode ?? 'UNKNOWN',
-        dossier.synthesisFailDetail ?? '',
+        safe.synthesisFailCode ?? 'UNKNOWN',
+        safe.synthesisFailDetail ?? '',
       ),
-      id: dossier.id,
-      createdAt: dossier.createdAt,
+      id: safe.id,
+      createdAt: safe.createdAt,
     };
     if (!dossierNeedsLocalization(fallbackBoard, lang)) {
-      return { ...fallbackBoard, lang };
+      return normalizeReopenedDossier({ ...fallbackBoard, lang });
     }
     // Residual English prose (e.g. older EN stub) — run native localize once.
     const localized = await localizeDossierToLanguage({ ...fallbackBoard, lang: 'en' }, lang);
-    return {
+    return normalizeReopenedDossier({
       ...localized,
-      id: dossier.id,
+      id: safe.id,
       lang,
-      createdAt: dossier.createdAt,
+      createdAt: safe.createdAt,
       retrievedPassages: localized.retrievedPassages?.length
         ? localized.retrievedPassages
         : retrievedPassages,
       synthesisFailCode: fallbackBoard.synthesisFailCode ?? localized.synthesisFailCode ?? null,
       synthesisFailDetail: fallbackBoard.synthesisFailDetail ?? localized.synthesisFailDetail ?? null,
-    };
+    });
   }
-  return { ...dossier, retrievedPassages };
+  return normalizeReopenedDossier({ ...safe, retrievedPassages });
 }
 
 export async function getSevenAgentDossierById(
   id: string,
   lang: Lang = 'en',
-  options?: { jobId?: string | null },
+  options?: { jobId?: string | null; ownerId?: string | null },
 ): Promise<SevenAgentResearchDossier | null> {
   const cleanId = id.trim();
   const jobId = options?.jobId ?? null;
   const modernById = resolveModernWorldDossierById(cleanId);
   if (modernById) {
-    return runSevenAgentResearch(modernById.question, lang, { jobId });
+    return runSevenAgentResearch(modernById.question, lang, {
+      jobId,
+      ownerId: options?.ownerId,
+    });
   }
-  const fromSaved = readServerSavedDossiers().find(item => item.id === cleanId);
-  if (fromSaved) {
-    if (!isGoldOrRingQuestion(fromSaved.question) && looksLikeGoldRingDossierContent(fromSaved)) {
-      return runSevenAgentResearch(fromSaved.question, lang, { jobId });
-    }
-    const resolved =
-      fromSaved.lang === lang
-        ? fromSaved
-        : await runSevenAgentResearch(fromSaved.question, lang, { jobId });
-    return withJobHydration(resolved, lang, jobId);
+  if (options?.ownerId) {
+    const ownerId = options.ownerId;
+    const matches = (item: SevenAgentResearchDossier) => item.id === cleanId && item.lang === lang;
+    const owned = readServerSavedDossiers(ownerId).find(matches)
+      ?? ownedArchiveSessions(ownerId).map(session => session.dossier).find(matches);
+    if (owned) return withJobHydration(owned, lang, jobId);
   }
-  const fromHistory = readHistoryList().find(item => item.id === cleanId);
-  if (fromHistory) {
-    if (!isGoldOrRingQuestion(fromHistory.question) && looksLikeGoldRingDossierContent(fromHistory)) {
-      return runSevenAgentResearch(fromHistory.question, lang, { jobId });
-    }
-    const resolved =
-      fromHistory.lang === lang
-        ? fromHistory
-        : await runSevenAgentResearch(fromHistory.question, lang, { jobId });
-    return withJobHydration(resolved, lang, jobId);
+  const fromCache = readAccessibleDiskDossierById(cleanId, options?.ownerId);
+  if (fromCache && diskReopenAcceptable(fromCache, lang)) {
+    return withJobHydration(fromCache, lang, jobId);
   }
   if (cleanId.startsWith('7agent-gold')) {
     return runSevenAgentResearch(
       'Can man wear gold ? or small ring or related in gold ?',
       lang,
-      { jobId },
+      { jobId, ownerId: options?.ownerId },
     );
   }
   return null;
 }
 
-export async function toggleServerSavedDossier(input: {
+export async function toggleServerSavedDossier(ownerId: string, input: {
   id?: string;
   question?: string;
   lang?: Lang;
@@ -3470,47 +3571,21 @@ export async function toggleServerSavedDossier(input: {
   savedIds: string[];
   items: SevenAgentResearchDossier[];
 }> {
-  const current = readServerSavedDossiers();
-  let target = input.dossier ?? null;
-  if (!target && input.id) {
-    target = await getSevenAgentDossierById(input.id, input.lang ?? 'en');
+  const current = readServerSavedDossiers(ownerId);
+  const matchesLookup = (item: SevenAgentResearchDossier) =>
+    item.lang === (input.lang ?? 'en') &&
+    (input.id ? item.id === input.id : item.question.trim().toLowerCase() === input.question?.trim().toLowerCase());
+  const target = input.dossier ?? current.find(matchesLookup)
+    ?? ownedArchiveSessions(ownerId).map(session => session.dossier).find(matchesLookup);
+  if (!target || typeof target.id !== 'string' || !target.id.trim() || typeof target.question !== 'string'
+    || !target.question.trim() || !['en', 'si', 'ta'].includes(target.lang) || !Array.isArray(target.agents)) {
+    throw new UpstreamError('A valid research dossier is required.', 400);
   }
-  if (!target && input.question) {
-    target = await runSevenAgentResearch(input.question, input.lang ?? 'en');
-  }
-  if (!target) {
-    return {
-      saved: false,
-      savedIds: current.map(i => i.id),
-      items: current,
-    };
-  }
-
-  recordInHistory(target);
-  const exists = current.some(
-    item =>
-      item.id === target!.id ||
-      item.question.trim().toLowerCase() === target!.question.trim().toLowerCase(),
-  );
-  const shouldSave = input.saved !== undefined ? input.saved : !exists;
-
-  const next = shouldSave
-    ? [
-        target,
-        ...current.filter(
-          item =>
-            item.id !== target!.id &&
-            item.question.trim().toLowerCase() !== target!.question.trim().toLowerCase(),
-        ),
-      ]
-    : current.filter(
-        item =>
-          item.id !== target!.id &&
-          item.question.trim().toLowerCase() !== target!.question.trim().toLowerCase(),
-      );
-
-  // Persist and return the same capped+sorted list so savedIds match disk.
-  const persisted = writeServerSavedDossiers(next);
+  const matches = (item: SevenAgentResearchDossier) => item.lang === target.lang &&
+    (item.id === target.id || item.question.trim().toLowerCase() === target.question.trim().toLowerCase());
+  const shouldSave = input.saved ?? !current.some(matches);
+  const others = current.filter(item => !matches(item));
+  const persisted = writeServerSavedDossiers(ownerId, shouldSave ? [target, ...others] : others);
   return {
     saved: shouldSave,
     savedIds: persisted.map(i => i.id),

@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Bookmark, Info, MoreHorizontal, Pause, Play, Repeat, Share2, SkipBack, SkipForward } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Bookmark, Info, MoreHorizontal, Pause, Play, Repeat, Share2, SkipBack, SkipForward, X } from 'lucide-react';
 import { SharePosterModal, type SharePosterPayload } from '../../client/components/SharePosterModal.tsx';
 import { useRemote } from '../../lib/api.ts';
 import { pauseAudio, useAudioState } from '../../lib/audio.ts';
@@ -361,14 +361,14 @@ export function ReadingSheet({
                 </p>
               )}
               <div className="mt-2 flex items-center justify-end gap-1">
-                <button type="button" aria-label={`${t.sheetPlayVerse} ${verse.ayah}`} className="rounded-full p-2 text-[#16233B]" onClick={() => (versePlaying ? pauseAudio() : onPlayAyah(verse.ayah))}>
+                <button type="button" aria-label={`${versePlaying ? t.sheetPause : t.sheetPlayVerse} ${verse.ayah}`} className="rounded-full p-2 text-[#16233B]" onClick={() => (versePlaying ? pauseAudio() : onPlayAyah(verse.ayah))}>
                   {versePlaying ? <Pause className="h-4 w-4" strokeWidth={2.25} /> : <Play className="h-4 w-4" strokeWidth={2.25} />}
                 </button>
-                <button type="button" aria-pressed={isVerseSaved(verse.key)} aria-label={t.wordSave} className="rounded-full p-2 text-[#16233B]" onClick={() => toggleVerse(verse.key)}>
+                <button type="button" aria-pressed={isVerseSaved(verse.key)} aria-label={`${t.wordSave} · ${verse.key}`} className="rounded-full p-2.5 text-pine hover:bg-mint aria-pressed:bg-mint" onClick={() => toggleVerse(verse.key)}>
                   <Bookmark className="h-4 w-4" strokeWidth={2.25} />
                 </button>
                 <div className="relative">
-                  <button type="button" data-verse-more aria-label={t.settings} className="rounded-full p-2 text-[#16233B]" onClick={() => setMoreAyah(current => (current === verse.ayah ? null : verse.ayah))}>
+                  <button type="button" data-verse-more aria-expanded={moreAyah === verse.ayah} aria-haspopup="menu" aria-label={t.settings} className="rounded-full p-2 text-[#16233B]" onClick={() => setMoreAyah(current => (current === verse.ayah ? null : verse.ayah))}>
                     <MoreHorizontal className="h-4 w-4" strokeWidth={2.25} />
                   </button>
                   {verseMenu(verse)}
@@ -526,6 +526,12 @@ function WordList({ remote }: { remote: { data: McpMorphology | null; error: str
 function TranslationPicker({ current, onClose, onChoose }: { current: string; onClose: () => void; onChoose: (lang: Lang, key: string) => void }) {
   const { t } = useApp();
   const [query, setQuery] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current;
+    node?.showModal();
+    return () => node?.close();
+  }, []);
   const english = useRemote<QuranEncEdition[]>('/api/quran/editions?lang=en');
   const tamil = useRemote<QuranEncEdition[]>('/api/quran/editions?lang=ta');
   const sinhala = useRemote<QuranEncEdition[]>('/api/quran/editions?lang=si');
@@ -536,17 +542,30 @@ function TranslationPicker({ current, onClose, onChoose }: { current: string; on
   ];
   const needle = query.trim().toLowerCase();
   return (
-    <div data-translation-picker className="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-16" onClick={onClose}>
-      <div className="max-h-[70vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-4 shadow-xl" onClick={event => event.stopPropagation()}>
+    <dialog
+      ref={dialog}
+      data-translation-picker
+      aria-label={t.menuTranslations}
+      className="fixed inset-0 m-auto max-h-[80dvh] w-[min(32rem,92vw)] overflow-y-auto rounded-3xl border border-gold/50 bg-sand p-0 text-ink shadow-xl backdrop:bg-black/45"
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+    >
+      <div className="p-5 sm:p-6">
+        <div className="mb-3 flex items-center justify-between gap-4">
+          <h2 className="font-display text-xl font-semibold text-pine">{t.menuTranslations}</h2>
+          <button type="button" onClick={onClose} aria-label={t.cancelResearch} className="grid size-11 place-items-center rounded-full border border-pine/15 hover:bg-mint"><X size={18} aria-hidden /></button>
+        </div>
         <label className="block text-xs font-medium text-muted">
-          {t.menuTranslations}
-          <input value={query} onChange={event => setQuery(event.target.value)} className="mt-1 w-full rounded-lg border border-[#d5deea] px-3 py-2 text-sm text-ink" />
+          <span className="sr-only">{t.menuTranslations}</span>
+          <input type="search" placeholder={t.menuTranslations} value={query} onChange={event => setQuery(event.target.value)} className="mt-1 w-full rounded-lg border border-[#d5deea] px-3 py-2 text-sm text-ink" />
         </label>
         {groups.map(group => {
           const rows = (group.remote.data ?? []).filter(item => item.languageIso === group.lang && (!needle || item.title.toLowerCase().includes(needle)));
           return (
             <section key={group.lang} className="mt-4">
               <h3 className="text-xs font-semibold uppercase tracking-wide text-[#5c6b7a]">{LANGUAGE_NAMES[group.lang].english}</h3>
+              {group.remote.loading && <p className="mt-2 text-sm text-muted" role="status">{t.loading}</p>}
+              {!group.remote.loading && !group.remote.error && rows.length === 0 && <p className="mt-2 text-sm text-muted">{t.noResults}</p>}
               {group.remote.error ? <p className="mt-2 text-sm text-muted">{group.remote.error}</p> : null}
               <ul className="mt-2">
                 {rows.map(item => (
@@ -554,6 +573,7 @@ function TranslationPicker({ current, onClose, onChoose }: { current: string; on
                     <button
                       type="button"
                       data-edition={item.key}
+                      aria-pressed={item.key === current}
                       className={`block w-full rounded-lg px-2 py-2 text-left text-sm ${item.key === current ? 'bg-[#e7eef6] font-medium text-[#1c3d66]' : 'text-ink'}`}
                       onClick={() => {
                         onChoose(group.lang, item.key);
@@ -569,7 +589,7 @@ function TranslationPicker({ current, onClose, onChoose }: { current: string; on
           );
         })}
       </div>
-    </div>
+    </dialog>
   );
 }
 

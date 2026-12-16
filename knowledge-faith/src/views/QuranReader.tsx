@@ -291,16 +291,16 @@ function Library({
         />
       )}
       {mineWelcome || section === 'wall' ? null : section === 'home' ? (
-        <header data-quran-hero className="relative overflow-hidden rounded-xl border border-[#D4AF37]/35 bg-[#0A3D2E]">
+        <header data-quran-hero className="relative isolate overflow-hidden rounded-3xl border border-gold/50 bg-[#0A3D2E] shadow-sm">
           <img
             src="/assets/geometric-edge.jpg"
             alt=""
             className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[100%_72%]"
           />
-          <div className="relative max-w-[72%] px-4 py-4 sm:max-w-xl sm:px-6 sm:py-5">
-            <p className="text-[9px] font-semibold tracking-[0.24em] text-[#E6C665]">QUR’AN</p>
-            <h1 className="ms-quran-title mt-1 font-display text-lg font-bold leading-snug text-[#F9E7B9] sm:text-xl">{t.quranTitle}</h1>
-            <p className="mt-1 text-xs text-stone-300">{t.quranSubtitle}</p>
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-linear-to-r from-[#082b22] via-[#082b22]/85 to-[#082b22]/15" />
+          <div className="relative max-w-xl px-5 py-7 sm:px-8 sm:py-10">
+            <h1 className="ms-quran-title font-display text-3xl font-semibold leading-tight text-[#F9E7B9] sm:text-4xl">{t.quranTitle}</h1>
+            <p className="mt-2 max-w-prose text-sm leading-relaxed text-stone-100">{t.quranSubtitle}</p>
           </div>
         </header>
       ) : (
@@ -336,7 +336,7 @@ function Library({
       {section === 'search' && <SearchField className="max-w-xl" placeholder={t.quranSearch} />}
       {section === 'search' && <QuranMcpSearch query={raw} lang={lang} onOpen={(number, verse) => onOpen(number, verse, 'book')} />}
       {section === 'home' && (
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label={t.quranTitle}>
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t.quranTitle}>
           <Button variant={listTab === 'surahs' ? 'primary' : 'soft'} aria-pressed={listTab === 'surahs'} onClick={() => setListTab('surahs')}>
             {t.surahs}
           </Button>
@@ -363,6 +363,7 @@ function Library({
             <div className="relative px-6 py-10 text-center sm:px-10 sm:py-12">
               <h1 className="font-display text-3xl font-bold text-[#123A2E] sm:text-4xl">{t.quranMine}</h1>
               <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[#1a2744]">{t.bookmarksEmpty}</p>
+              <a href="#/quran" className="mt-4 inline-flex min-h-11 items-center rounded-full bg-pine px-5 text-sm font-semibold text-white">{t.surahs}</a>
             </div>
           </section>
         ) : bookmarks.length === 0 ? (
@@ -386,14 +387,14 @@ function Library({
           {surahs.loading && <Loading />}
           {surahs.error && <ErrorNote message={surahs.error} onRetry={surahs.reload} />}
           {!surahs.loading && !surahs.error && filtered.length === 0 && <EmptyState>{t.noResults}</EmptyState>}
-          <ul className="grid grid-cols-1 gap-px bg-pine/10 md:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
             {filtered.map(item => (
-              <li key={item.number} className={item.number === surah ? 'bg-mint' : 'bg-sand'}>
+              <li key={item.number} className="min-w-0">
                 <button
                   type="button"
                   onClick={() => onOpen(item.number, 1, prefer)}
                   aria-current={item.number === surah ? 'true' : undefined}
-                  className="flex w-full items-center gap-3 px-3 py-3 text-left"
+                  className="flex h-full w-full items-center gap-3 rounded-xl border border-pine/15 bg-sand px-3 py-3 text-left hover:border-gold hover:bg-white aria-current:border-gold aria-current:bg-mint"
                 >
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-gold bg-sand text-sm font-semibold text-pine">
                     {item.number}
@@ -407,7 +408,7 @@ function Library({
                       {item.numberOfAyahs} {item.numberOfAyahs === 1 ? t.verseOne : t.verseMany}
                     </span>
                   </span>
-                  <span className="max-w-[9rem] shrink-0 text-right text-sm font-medium text-ink">{item.englishName}</span>
+                  <span className="max-w-[40%] break-words text-right text-sm font-medium text-ink">{item.englishName}</span>
                 </button>
               </li>
             ))}
@@ -675,7 +676,7 @@ function Edition({
   useEffect(() => {
     if (mode !== 'book') return;
     const onKey = (event: KeyboardEvent) => {
-      if (settingsOpen) return;
+      if (settingsOpen || event.defaultPrevented || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       const tag = (event.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {

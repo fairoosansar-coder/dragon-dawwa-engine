@@ -179,7 +179,7 @@ describe('Agent Dossiers newest-first ordering', () => {
     assert.match(saved, /sortDossiersNewestFirst/);
     assert.match(saved, /preferNewerDossier/);
     assert.match(service, /sortDossiersNewestFirst\(history\)/);
-    assert.match(service, /sortDossiersNewestFirst\(readServerSavedDossiers\(\)\)/);
+    assert.match(service, /sortDossiersNewestFirst\(readServerSavedDossiers\(ownerId\)\)/);
     assert.match(service, /capByInsertOrder\(items, 50\)/);
     assert.match(service, /capByInsertOrder\(items, 40\)/);
     assert.equal(service.includes('capThenSortDossiersNewestFirst'), false);

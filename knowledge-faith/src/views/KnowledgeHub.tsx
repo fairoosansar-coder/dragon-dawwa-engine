@@ -36,7 +36,7 @@ function VerseList({ refs }: { refs: string[] }) {
   const url = request ? withPronunciation(request.url, pronunciation) : null;
   const { data, error, loading, reload } = useRemote<Verse[]>(url);
   const verses = loading || quranEdition.loading ? null : shownVerses(data, lang, request?.editionKey ?? null);
-  if (loading || quranEdition.loading || (request && data && !verses && !error)) return <Loading />;
+  if (loading || quranEdition.loading) return <Loading />;
   if (quranEdition.error) return <ErrorNote message={quranEdition.error} onRetry={quranEdition.reload} />;
   if (error) return <ErrorNote message={error} onRetry={reload} />;
   if (request && data && !verses) return <p className="text-sm text-muted">{t.quranEncUnread}</p>;
@@ -48,6 +48,8 @@ function ScholarDraft({ focus }: { focus: boolean }) {
   const [draft, setDraft] = useStored<string>('kf-scholar-draft', '');
   const [copied, setCopied] = useState(false);
   const [flaggedToScholar, setFlaggedToScholar] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (focus) ref.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
@@ -63,14 +65,19 @@ function ScholarDraft({ focus }: { focus: boolean }) {
     }
   }
 
-  function handleSendToScholarInbox() {
+  async function handleSendToScholarInbox() {
     if (draft.trim().length < 5) return;
-    submitScholarQuestion({
-      question: draft.trim(),
-      language: lang,
-    });
-    setFlaggedToScholar(true);
-    setTimeout(() => setFlaggedToScholar(false), 3500);
+    setSending(true);
+    setSendError(null);
+    try {
+      await submitScholarQuestion({ question: draft.trim(), language: lang });
+      setFlaggedToScholar(true);
+      setTimeout(() => setFlaggedToScholar(false), 3500);
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : 'Unable to send the question.');
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -92,7 +99,7 @@ function ScholarDraft({ focus }: { focus: boolean }) {
           {copied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
           {copied ? t.scholarCopied : t.sidebarQuestion}
         </Button>
-        <Button variant="soft" onClick={handleSendToScholarInbox} disabled={draft.trim().length < 5}>
+        <Button variant="soft" onClick={handleSendToScholarInbox} disabled={sending || draft.trim().length < 5}>
           <Sparkles className="h-4 w-4" aria-hidden />
           {flaggedToScholar ? 'Queued in Scholar Q&A Inbox' : 'Flag for Verified Scholar Q&A'}
         </Button>
@@ -106,6 +113,7 @@ function ScholarDraft({ focus }: { focus: boolean }) {
           </a>
         </span>
       </div>
+      {sendError && <p role="alert" className="mt-2 text-sm text-red-800">{sendError}</p>}
     </section>
   );
 }
@@ -176,19 +184,16 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
           alt=""
           className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-15 mix-blend-overlay"
         />
-        <div className="relative flex min-h-[116px] flex-col justify-between gap-3 px-4 py-3.5 sm:max-h-[128px] sm:flex-row sm:items-center sm:px-6 sm:py-4">
+        <div className="relative flex flex-col justify-between gap-5 px-5 py-6 sm:flex-row sm:items-center sm:px-7 sm:py-7">
           <div className="min-w-0 max-w-xl text-left">
-            <p style={{ color: '#E6C665' }} className="text-[11px] font-semibold tracking-widest text-[#E6C665]">
-              ✦ Knowledge Hub
-            </p>
-            <h1 style={{ color: '#FFFFFF' }} className="mt-1 font-serif text-lg font-bold tracking-tight text-[#FFFFFF] sm:text-xl">
-              Discover, deepen, and explore the Prophet’s path.
+            <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-white sm:text-4xl">
+              {t.navHub}
             </h1>
-            <p style={{ color: '#D6D3D1' }} className="mt-0.5 text-xs leading-snug text-stone-300">
-              Research questions open in the Unified Research Desk — one studio for Host Seeker, Isnad, and 7-agent synthesis.
+            <p className="mt-2 max-w-lg text-sm leading-relaxed text-stone-200">
+              {t.tagline}
             </p>
           </div>
-          <div className="flex shrink-0 flex-col items-start sm:items-end sm:text-right">
+          <div className="flex shrink-0 flex-col items-start border-t border-[#E6C665]/35 pt-4 sm:items-end sm:border-s sm:border-t-0 sm:ps-6 sm:pt-0 sm:text-right">
             <p
               dir="rtl"
               lang="ar"
@@ -225,6 +230,7 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
 
       <section className="space-y-2.5" data-testid="hub-desk-cards" aria-label={t.shortcuts}>
         <SectionTitle>{t.shortcuts}</SectionTitle>
+        {cards.length === 0 && <EmptyState>{t.noResults}</EmptyState>}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {cards.map(card => (
             <FeatureCard key={card.href} title={card.title} body={card.body} href={card.href} icon={card.icon} />
@@ -250,7 +256,7 @@ export default function KnowledgeHub({ sub, segments = [] }: ViewProps) {
               {displaySurah(surah)}:{displayAyah(place.ayah)} · {current.englishNameTranslation} · {current.numberOfAyahs}
             </p>
           )}
-          <a href="#/quran/study" className="mt-2.5 inline-flex items-center rounded-full bg-moss px-3 py-1 text-xs font-medium text-white">
+          <a href={`#/quran/study/${surah}/${place.ayah}`} className="mt-2.5 inline-flex min-h-10 items-center rounded-full bg-moss px-4 py-2 text-sm font-medium text-white">
             {t.continueReading}
           </a>
         </Card>

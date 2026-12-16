@@ -58,6 +58,8 @@ import {
   readGoogleOAuthNonceCookie,
   registerSeekerAccount,
   isPlatformAuditor,
+  isSiteOwner,
+  requireSiteOwner,
   reissueSeekerTokenForRequest,
   requirePlatformAuditor,
   requireSeekerAuth,
@@ -523,6 +525,7 @@ function bookShelfQuery(req: Request) {
     categoryId: Number.isInteger(category) && category > 0 ? category : null,
     q,
     essential: req.query.shelf === 'essential',
+    shelf: req.query.shelf === 'audio' ? 'audio' as const : req.query.shelf === 'new' ? 'new' as const : undefined,
     format: req.query.format === 'pdf' ? 'pdf' as const : 'any' as const,
     sort: req.query.sort === 'title' ? 'title' as const : 'newest' as const,
   };
@@ -596,7 +599,10 @@ const sevenAgentHandler = route(async (req, res) => {
     res.status(202).json(publicSevenAgentAsyncPayload(job));
     return;
   }
-  const dossier = await runSevenAgentResearch(question, lang, { jobId });
+  const dossier = await runSevenAgentResearch(question, lang, {
+    jobId,
+    ownerId: seeker?.id,
+  });
   recordCompletedResearchForAudit({
     dossier,
     userId: seeker?.id,
@@ -728,21 +734,23 @@ app.post(
 
 app.get(
   '/api/research/seven-agents/history',
+  requireSeekerAuth,
   route(async (req, res) => {
-    const lang = req.query.lang ? toLang(req.query.lang) : undefined;
-    res.json(await listSevenAgentHistory(lang));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.json(await listSevenAgentHistory(getRequestSeeker(req)!.id));
   }),
 );
 
 app.post(
   '/api/research/seven-agents/save',
+  requireSeekerAuth,
   route(async (req, res) => {
     const id = typeof req.body?.id === 'string' ? req.body.id : undefined;
     const question = typeof req.body?.question === 'string' ? req.body.question : undefined;
     const lang = toLang(req.body?.lang);
     const dossier = req.body?.dossier && typeof req.body.dossier === 'object' ? req.body.dossier : undefined;
     const saved = typeof req.body?.saved === 'boolean' ? req.body.saved : undefined;
-    res.json(await toggleServerSavedDossier({ id, question, lang, dossier, saved }));
+    res.json(await toggleServerSavedDossier(getRequestSeeker(req)!.id, { id, question, lang, dossier, saved }));
   }),
 );
 
@@ -768,7 +776,7 @@ app.post(
     let dossierStatus: string | null = null;
     let retrievedPassages: Array<{ locator?: string | null; arabic?: string | null }> = [];
     if (dossierId) {
-      const found = await getSevenAgentDossierById(dossierId, lang).catch(() => null);
+      const found = await getSevenAgentDossierById(dossierId, lang, { ownerId: getRequestSeeker(req)?.id }).catch(() => null);
       dossierStatus = found?.status ?? null;
       if (found?.roundtableTurns?.length) {
         turns = found.roundtableTurns;
@@ -932,7 +940,7 @@ app.post(
     let retrievedPassages: Array<{ locator?: string | null; arabic?: string | null }> = [];
 
     if (dossierId) {
-      const found = await getSevenAgentDossierById(dossierId, lang).catch(() => null);
+      const found = await getSevenAgentDossierById(dossierId, lang, { ownerId: getRequestSeeker(req)?.id }).catch(() => null);
       dossierStatus = found?.status ?? null;
       if (found) {
         islamicBayan = found.islamicBayan ?? null;
@@ -1008,7 +1016,8 @@ app.get(
     const lang = toLang(req.query.lang);
     const jobRaw = req.query.jobId ?? req.query.job;
     const jobId = typeof jobRaw === 'string' && jobRaw.trim() ? jobRaw.trim() : null;
-    const found = await getSevenAgentDossierById(id, lang, { jobId });
+    res.setHeader('Cache-Control', 'private, no-store');
+    const found = await getSevenAgentDossierById(id, lang, { jobId, ownerId: getRequestSeeker(req)?.id });
     if (!found) throw new UpstreamError('Research dossier not found.', 404);
     res.json(found);
   }),
@@ -1097,12 +1106,17 @@ app.post(
 
 app.get('/api/sources/hadeethenc', route(async (_req, res) => res.json(collectionSummary())));
 
-app.get('/api/research/episodes', route(async (_req, res) => res.json({ episodes: listSavedEpisodes() })));
+app.get('/api/research/episodes', requireSeekerAuth, route(async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.json({ episodes: listSavedEpisodes(getRequestSeeker(req)!.id) });
+}));
 
 app.get(
   '/api/research/episodes/:id',
+  requireSeekerAuth,
   route(async (req, res) => {
-    const episode = readSavedEpisode(String(req.params.id));
+    res.setHeader('Cache-Control', 'private, no-store');
+    const episode = readSavedEpisode(getRequestSeeker(req)!.id, String(req.params.id));
     if (!episode) throw new UpstreamError('Unknown saved episode', 404);
     res.json(episode);
   }),
@@ -1116,6 +1130,7 @@ app.post(
     if (!lines.length) throw new UpstreamError('A saved episode needs its transcript.', 400);
     const audio = typeof req.body?.audioBase64 === 'string' ? req.body.audioBase64 : undefined;
     const saved = saveEpisodeAudio(
+      getRequestSeeker(req)!.id,
       {
         id: text(req.body?.id, 120, 'id'),
         jobId: typeof req.body?.jobId === 'string' ? req.body.jobId.slice(0, 80) : '',
@@ -1200,13 +1215,14 @@ app.get(
   route(async (req, res) => {
     const user = getRequestSeeker(req);
     if (!user) {
-      res.json({ authenticated: false, user: null, isPlatformAuditor: false });
+      res.json({ authenticated: false, user: null, isPlatformAuditor: false, isSiteOwner: false });
       return;
     }
     res.json({
       authenticated: true,
       user,
       isPlatformAuditor: isPlatformAuditor(user),
+      isSiteOwner: isSiteOwner(user),
     });
   }),
 );
@@ -1541,9 +1557,11 @@ app.put(
 
 app.get(
   '/api/podcasts',
-  route(async (_req, res) => {
+  route(async (req, res) => {
+    const ownerId = getRequestSeeker(req)?.id;
+    res.setHeader('Cache-Control', 'private, no-store');
     res.json({
-      episodes: [...listSavedEpisodes(), ...listCommunityPodcasts()],
+      episodes: [...(ownerId ? listSavedEpisodes(ownerId) : []), ...listCommunityPodcasts()],
     });
   }),
 );
@@ -1611,8 +1629,13 @@ app.delete(
   }),
 );
 
+app.get('/api/admin/wall/posts', requireSiteOwner, route(async (req, res) => {
+  res.json({ posts: listServerWallPosts(getRequestSeeker(req)) });
+}));
+
 app.patch(
   '/api/admin/wall/posts/:id',
+  requireSiteOwner,
   wallLimiter,
   route(async (req, res) => {
     const post = moderateServerWallPost(String(req.params.id), req.body ?? {});
@@ -1629,6 +1652,7 @@ app.get(
 
 app.put(
   '/api/admin/settings',
+  requireSiteOwner,
   wallLimiter,
   route(async (req, res) => {
     res.json(updateServerAdminSettings(req.body ?? {}));
@@ -1637,6 +1661,7 @@ app.put(
 
 app.get(
   '/api/admin/questions',
+  requireSiteOwner,
   route(async (_req, res) => {
     res.json({ questions: listServerQuestions() });
   }),
@@ -1654,6 +1679,7 @@ app.post(
 
 app.patch(
   '/api/admin/questions/:id',
+  requireSiteOwner,
   wallLimiter,
   route(async (req, res) => {
     const seeker = getRequestSeeker(req);
@@ -2120,6 +2146,7 @@ const hadithTtsHandler = route(async (req, res) => {
     voiceName,
     voiceId,
     sameNarratorArabic,
+    requireNarration: req.body?.requireNarration === true,
     withTimestamps,
   });
   res.json(result);

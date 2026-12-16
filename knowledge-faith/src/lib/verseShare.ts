@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { authFetch } from './api.ts';
 import type { Lang } from '../shared/sources.ts';
 import { readSeekerSession, sanitizeSeekerEmblem, type SeekerAuthMethod, type SeekerEmblem } from './seekerAuth.ts';
 
@@ -882,13 +883,36 @@ export function readAdminSettings(): ClientAdminSettings {
   return { ...memoryAdminSettings };
 }
 
+async function confirmMutation<T>(url: string, method: string, payload: unknown): Promise<T> {
+  const res = await authFetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    const reason = await res.json().catch(() => null);
+    throw new Error(reason?.error || `Request failed (${res.status}).`);
+  }
+  return res.json() as Promise<T>;
+}
+
+let settingsRevision = 0;
+
+export async function refreshPublicAdminSettings(): Promise<void> {
+  const revision = settingsRevision;
+  const res = await fetch('/api/admin/settings');
+  if (!res.ok) return;
+  const settings = await res.json() as ClientAdminSettings;
+  if (settingsRevision === revision && settings && typeof settings.heroBannerUrl === 'string') applyAdminSettings(settings);
+}
+
 export async function saveAdminSettings(patch: Partial<ClientAdminSettings>): Promise<ClientAdminSettings> {
-  const current = readAdminSettings();
-  const next: ClientAdminSettings = {
-    moderationMode: patch.moderationMode ?? current.moderationMode,
-    heroBannerUrl: patch.heroBannerUrl ?? current.heroBannerUrl,
-    deskPalette: patch.deskPalette ?? current.deskPalette,
-  };
+  const next = await confirmMutation<ClientAdminSettings>('/api/admin/settings', 'PUT', patch);
+  settingsRevision++;
+  return applyAdminSettings(next);
+}
+
+function applyAdminSettings(next: ClientAdminSettings): ClientAdminSettings {
   memoryAdminSettings = next;
   if (typeof window !== 'undefined') {
     try {
@@ -897,17 +921,6 @@ export async function saveAdminSettings(patch: Partial<ClientAdminSettings>): Pr
       /* ignore */
     }
     window.dispatchEvent(new Event(ADMIN_SETTINGS_EVENT));
-  }
-  if (typeof fetch === 'function') {
-    try {
-      await fetch('/api/admin/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next),
-      });
-    } catch {
-      /* local settings already saved */
-    }
   }
   return next;
 }
@@ -1318,6 +1331,7 @@ export async function moderateFaithWallPost(
   postId: string,
   patch: { status?: WallPostStatus; isPinned?: boolean },
 ): Promise<FaithWallPost[]> {
+  await confirmMutation(`/api/admin/wall/posts/${encodeURIComponent(postId)}`, 'PATCH', patch);
   const modMap = readModerationMap();
   modMap[postId] = { ...(modMap[postId] ?? {}), ...patch };
   saveModerationMap(modMap);
@@ -1336,17 +1350,6 @@ export async function moderateFaithWallPost(
     window.dispatchEvent(new Event(FAITH_WALL_EVENT));
   }
 
-  if (typeof fetch === 'function') {
-    try {
-      await fetch(`/api/admin/wall/posts/${encodeURIComponent(postId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-    } catch {
-      /* local moderation already saved */
-    }
-  }
   return listAllFaithWallPosts(true);
 }
 
@@ -1579,11 +1582,21 @@ export async function publishFaithWallPost(input: {
   };
   const post = isAnon ? sanitizeAnonymousFaithWallPost(rawPost) : rawPost;
 
+  if (isOfficial) {
+    const { cardDataUrl: _card, ...payload } = post;
+    const published = await confirmMutation<Pick<FaithWallPost, 'id' | 'isOfficialBroadcast' | 'status' | 'isPinned'>>('/api/wall/posts', 'POST', payload);
+    if (!published.isOfficialBroadcast || published.status !== 'approved') {
+      throw new Error('The server did not confirm official publication.');
+    }
+    post.id = published.id;
+    post.isPinned = published.isPinned;
+  }
+
   const existingUserPosts = readStoredWallPosts();
   const next = [post, ...existingUserPosts.filter(item => item.id !== post.id)].slice(0, 50);
   persistUserPosts(next);
 
-  if (typeof fetch === 'function') {
+  if (!isOfficial && typeof fetch === 'function') {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (session?.token) headers.Authorization = `Bearer ${session.token}`;
@@ -1682,20 +1695,9 @@ export async function submitScholarQuestion(input: {
     status: 'open',
     createdAt: new Date().toISOString(),
   };
-  const all = listScholarQuestions();
-  saveScholarQuestionsList([item, ...all.filter(q => q.id !== item.id)]);
-  if (typeof fetch === 'function') {
-    try {
-      await fetch('/api/questions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(item),
-      });
-    } catch {
-      /* ignore */
-    }
-  }
-  return item;
+  const created = await confirmMutation<ScholarQuestionItem>('/api/questions', 'POST', item);
+  saveScholarQuestionsList([created, ...listScholarQuestions().filter(q => q.id !== created.id)]);
+  return created;
 }
 
 export async function answerScholarQuestion(input: {
@@ -1704,37 +1706,14 @@ export async function answerScholarQuestion(input: {
   answeredBy?: string;
   citations?: string[];
 }): Promise<ScholarQuestionItem[]> {
-  const session = readSeekerSession();
-  const all = listScholarQuestions();
-  const updated = all.map(q => {
-    if (q.id !== input.id) return q;
-    return {
-      ...q,
-      status: 'answered' as const,
-      answer: input.answer.trim().slice(0, 4000),
-      answeredBy:
-        input.answeredBy?.trim() ||
-        (session?.user ? `${session.user.name} · Institutional Scholarly Board` : 'Institutional Scholarly Board'),
-      citations: input.citations ?? q.citations,
-      answeredAt: new Date().toISOString(),
-    };
-  });
+  const answered = await confirmMutation<ScholarQuestionItem>(`/api/admin/questions/${encodeURIComponent(input.id)}`, 'PATCH', input);
+  const updated = [answered, ...listScholarQuestions().filter(q => q.id !== answered.id)];
   saveScholarQuestionsList(updated);
-  if (typeof fetch === 'function') {
-    try {
-      await fetch(`/api/admin/questions/${encodeURIComponent(input.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-    } catch {
-      /* ignore */
-    }
-  }
   return updated;
 }
 
 export interface UserProfilePortfolio {
+  found: boolean;
   id: string;
   name: string;
   handle: string;
@@ -1786,6 +1765,7 @@ export function resolveUserProfilePortfolio(targetIdOrHandle?: string | null): U
     const roleLabel = currentUser.kunyah || 'Community Researcher';
 
     return {
+      found: true,
       id: currentUser.id,
       name: currentUser.name,
       handle,
@@ -1797,7 +1777,7 @@ export function resolveUserProfilePortfolio(targetIdOrHandle?: string | null): U
       emblem: currentUser.emblem,
       avatarUrl: currentUser.avatarUrl ?? null,
       bannerUrl: currentUser.bannerUrl || settings.heroBannerUrl || '/assets/banner-art.jpg',
-      joinedAt: currentUser.createdAt || '2026-10-01T00:00:00.000Z',
+      joinedAt: currentUser.createdAt || '',
       isSelf: true,
       approvedPosts,
       pendingPosts,
@@ -1826,6 +1806,7 @@ export function resolveUserProfilePortfolio(targetIdOrHandle?: string | null): U
   const handle = sample.authorHandle || `@${authorName.toLowerCase().replace(/[^a-z0-9]+/g, '')}`;
 
   return {
+    found: matchingPosts.length > 0,
     id: sample.userId || handle,
     name: authorName,
     handle,
@@ -1835,7 +1816,7 @@ export function resolveUserProfilePortfolio(targetIdOrHandle?: string | null): U
     emblem: sample.authorEmblem ?? 'rub-el-hizb',
     avatarUrl: sample.authorAvatarUrl ?? null,
     bannerUrl: settings.heroBannerUrl || '/assets/banner-art.jpg',
-    joinedAt: sample.createdAt || '2026-10-15T00:00:00.000Z',
+    joinedAt: '',
     isSelf: false,
     approvedPosts,
     pendingPosts: [],

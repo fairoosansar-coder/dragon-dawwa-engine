@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../../lib/seekerAuth.ts';
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ResponsiveContainer,
@@ -203,7 +204,7 @@ export const HadithThemeFrequencyChart: React.FC<HadithThemeFrequencyChartProps>
   const loadSearchHistory = useCallback(() => {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
-        const stored = localStorage.getItem('dragon_dawwa_recent_searches');
+        const stored = localStorage.getItem(accountStorageKey('dragon_dawwa_recent_searches'));
         if (stored) {
           const parsed = JSON.parse(stored);
           if (Array.isArray(parsed) && parsed.length > 0) {
@@ -239,7 +240,7 @@ export const HadithThemeFrequencyChart: React.FC<HadithThemeFrequencyChartProps>
     };
 
     const handleStorageEvent = (e: StorageEvent) => {
-      if (e.key === 'dragon_dawwa_recent_searches') {
+      if (e.key === accountStorageKey('dragon_dawwa_recent_searches')) {
         loadSearchHistory();
       }
     };

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ import {
   getSevenAgentDossierById,
   hydrateRetrievedPassagesFromResearchJobs,
   runSevenAgentResearch,
+  toggleServerSavedDossier,
 } from '../src/server/sevenAgentService.ts';
 import {
   clearSharedResearchJobs,
@@ -305,7 +307,7 @@ describe('seven-agent audit fixes — ResearchDesk precedence & badges', () => {
     assert.match(boardSource, /Executive Verdict Unavailable/);
     assert.match(boardSource, /retrievedPassages\?\.length/);
     assert.match(boardSource, /reportOriginLabel/);
-    assert.match(serverSource, /getSevenAgentDossierById\(id, lang, \{ jobId \}\)/);
+    assert.match(serverSource, /getSevenAgentDossierById\(id, lang, \{ jobId, ownerId: getRequestSeeker\(req\)\?\.id \}\)/);
     assert.match(serviceSource, /withJobHydration/);
     assert.match(serviceSource, /freshPassages/);
     assert.match(serviceSource, /localizeDossierToLanguage\(\{ \.\.\.fallbackBoard/);
@@ -375,7 +377,19 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     clearSharedResearchJobs();
   });
 
-  it('hydrates report-id reopen and synthesis fallback from an aligned job', async () => {
+  it('keeps unfinished reports out of history and hydrates an explicitly saved report on reopen', async context => {
+    const previousDir = process.env.DD_PERSIST_DIR;
+    const previousSynthesis = process.env.SEVEN_AGENT_LIVE_SYNTHESIS;
+    const dir = mkdtempSync(path.join(tmpdir(), 'seven-agent-reopen-'));
+    context.after(() => {
+      if (previousDir === undefined) delete process.env.DD_PERSIST_DIR;
+      else process.env.DD_PERSIST_DIR = previousDir;
+      if (previousSynthesis === undefined) delete process.env.SEVEN_AGENT_LIVE_SYNTHESIS;
+      else process.env.SEVEN_AGENT_LIVE_SYNTHESIS = previousSynthesis;
+      clearSharedResearchJobs();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    process.env.DD_PERSIST_DIR = dir;
     process.env.SEVEN_AGENT_LIVE_SYNTHESIS = '0';
     clearSharedResearchJobs();
     const question = 'What does Qur’an 49:6 teach about verifying news?';
@@ -392,7 +406,7 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     assert.equal(live.retrievedPassages?.[0]?.id, 'Q49-6');
     assert.match(live.verdictHeadline, /Sources Found/);
 
-    // Persist an empty unavailable stub, then reopen by id with the job.
+    // An unavailable response is ephemeral until the user explicitly saves it.
     const emptyStub = await runSevenAgentResearch(
       'A unique offline question with no shared research job yet xyz-7721',
       'en',
@@ -409,14 +423,275 @@ describe('seven-agent audit fixes — job hydration validation', () => {
       ),
       { scope: 'knowledge', teams: [], bookId: null, noticeId: null, forwardedFrom: null },
     );
+    const ownerId = 'first-seeker';
+    assert.equal(await getSevenAgentDossierById(emptyStub.id, 'en', {
+      ownerId, jobId: 'job-stub-hydrate',
+    }), null);
+    const saved = await toggleServerSavedDossier(ownerId, { dossier: emptyStub, saved: true });
+    assert.ok(saved.savedIds.includes(emptyStub.id));
+    assert.equal(await getSevenAgentDossierById(emptyStub.id, 'en', { jobId: 'job-stub-hydrate' }), null);
+    assert.equal(await getSevenAgentDossierById(emptyStub.id, 'en', {
+      ownerId: 'another-seeker', jobId: 'job-stub-hydrate',
+    }), null);
     const reopened = await getSevenAgentDossierById(emptyStub.id, 'en', {
-      jobId: 'job-stub-hydrate',
+      ownerId, jobId: 'job-stub-hydrate',
     });
     assert.ok(reopened);
-    assert.equal(reopened!.status, 'sources_only');
-    assert.equal(reopened!.retrievedPassages?.length, 1);
-    assert.equal(reopened!.retrievedPassages?.[0]?.id, 'Q49-6');
+    assert.equal(reopened.status, 'sources_only');
+    assert.equal(reopened.retrievedPassages?.length, 1);
+    assert.equal(reopened.retrievedPassages?.[0]?.id, 'Q49-6');
+  });
+
+  it('isolates disk-cached live reports by owner and preserves unattributed files', async context => {
+    const previousDir = process.env.DD_PERSIST_DIR;
+    const dir = mkdtempSync(path.join(tmpdir(), 'seven-agent-cache-reopen-'));
+    context.after(() => {
+      if (previousDir === undefined) delete process.env.DD_PERSIST_DIR;
+      else process.env.DD_PERSIST_DIR = previousDir;
+      clearSharedResearchJobs();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    process.env.DD_PERSIST_DIR = dir;
     clearSharedResearchJobs();
+
+    const hash = '0123456789abcdef0123456789abcdef';
+    const dossierId = `7agent-${hash.slice(0, 16)}`;
+    const question = 'What does Qur’an 49:6 teach about verifying news?';
+    const validAgents = Array.from({ length: 7 }, (_, i) => ({
+      seat: i + 1,
+      summary: `Agent ${i + 1} verified Qur’an 49:6 on checking reports before acting.`,
+    }));
+    const validTurns = [
+      { speaker: 'host', text: 'Welcome to the study.' },
+      { speaker: 'agent_1', text: 'Qur’an 49:6 instructs believers to verify news before acting.' },
+    ];
+    const cacheDir = path.join(dir, 'seven-agent-cache');
+    mkdirSync(cacheDir, { recursive: true });
+    const privateLive = {
+      id: dossierId,
+      question,
+      lang: 'en',
+      status: 'live_synthesis',
+      reportOrigin: 'live_synthesis',
+      verdictHeadline: 'Verify reports before acting',
+      executiveSummary: 'Qur’an 49:6 instructs believers to verify news.',
+      agents: validAgents,
+      roundtableTurns: validTurns,
+      pipelineTiming: { stage7Complete: true },
+      createdAt: '2026-05-01T12:00:00.000Z',
+    };
+    writeFileSync(path.join(cacheDir, `${hash}.json`), JSON.stringify(privateLive), 'utf8');
+    // Ownership sidecar only — do not rewrite the generated-report JSON body.
+    writeFileSync(path.join(cacheDir, `${hash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+
+    const unattributedHash = 'fedcba9876543210fedcba9876543210';
+    const unattributedId = `7agent-${unattributedHash.slice(0, 16)}`;
+    const unattributedPath = path.join(cacheDir, `${unattributedHash}.json`);
+    const unattributedBody = JSON.stringify({
+      id: unattributedId,
+      question: 'An older unattributed live report',
+      lang: 'en',
+      status: 'live_synthesis',
+      reportOrigin: 'live_synthesis',
+      verdictHeadline: 'Legacy',
+      executiveSummary: 'Left in place without owners.',
+      agents: validAgents,
+      roundtableTurns: validTurns,
+      pipelineTiming: { stage7Complete: true },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    writeFileSync(unattributedPath, unattributedBody, 'utf8');
+
+    const publicHash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const publicId = `7agent-${publicHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${publicHash}.json`),
+      JSON.stringify({
+        id: publicId,
+        question: 'Public curated benchmark board',
+        lang: 'en',
+        status: 'authored',
+        reportOrigin: 'curated_benchmark',
+        verdictHeadline: 'Public board',
+        executiveSummary: 'Explicitly public benchmark content.',
+        agents: validAgents,
+        roundtableTurns: validTurns,
+        pipelineTiming: { stage7Complete: true },
+        createdAt: '2026-02-01T00:00:00.000Z',
+      }),
+      'utf8',
+    );
+
+    rememberCompletedSharedJob(
+      jobResponse(
+        'job-live-cache-hydrate',
+        question,
+        'en',
+        [passage('Q49-6', "Qur'an 49:6", 'Investigate news carefully.')],
+      ),
+      { scope: 'knowledge', teams: [], bookId: null, noticeId: null, forwardedFrom: null },
+    );
+
+    // Owner A can reopen the disk-cached live report (not only a saved-list row).
+    const forA = await getSevenAgentDossierById(dossierId, 'en', {
+      ownerId: 'reader-a',
+      jobId: 'job-live-cache-hydrate',
+    });
+    assert.ok(forA);
+    assert.equal(forA.id, dossierId);
+    assert.equal(forA.status, 'live_synthesis');
+    assert.equal(forA.retrievedPassages?.length, 1);
+    assert.equal(forA.retrievedPassages?.[0]?.id, 'Q49-6');
+
+    // Reader B and signed-out callers cannot retrieve A's private live report.
+    assert.equal(
+      await getSevenAgentDossierById(dossierId, 'en', {
+        ownerId: 'reader-b',
+        jobId: 'job-live-cache-hydrate',
+      }),
+      null,
+    );
+    assert.equal(
+      await getSevenAgentDossierById(dossierId, 'en', { jobId: 'job-live-cache-hydrate' }),
+      null,
+    );
+
+    // Unattributed generated-report files stay on disk and stay inaccessible by id.
+    assert.equal(await getSevenAgentDossierById(unattributedId, 'en', { ownerId: 'reader-a' }), null);
+    assert.equal(await getSevenAgentDossierById(unattributedId, 'en'), null);
+    assert.equal(readFileSync(unattributedPath, 'utf8'), unattributedBody);
+
+    // Public curated benchmarks remain reopenable without a private owner claim.
+    const publicBoard = await getSevenAgentDossierById(publicId, 'en');
+    assert.ok(publicBoard);
+    assert.equal(publicBoard.id, publicId);
+    assert.equal(publicBoard.reportOrigin, 'curated_benchmark');
+
+    // Language mismatch must not trigger unauthenticated synthesis.
+    assert.equal(await getSevenAgentDossierById(dossierId, 'ta', { ownerId: 'reader-a' }), null);
+    assert.equal(await getSevenAgentDossierById(publicId, 'ta'), null);
+
+    // Unlocalized Tamil-stamped or unsettled disk cache entries must be rejected.
+    const badTaHash = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const badTaId = `7agent-${badTaHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${badTaHash}.json`),
+      JSON.stringify({
+        id: badTaId,
+        question,
+        lang: 'ta',
+        status: 'live_synthesis',
+        verdictHeadline: 'Verify reports before acting',
+        executiveSummary: 'English prose stamped as Tamil should never be served from disk cache.',
+        agents: validAgents,
+        roundtableTurns: validTurns,
+        pipelineTiming: { stage7Complete: true },
+        createdAt: '2026-05-01T12:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${badTaHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    assert.equal(await getSevenAgentDossierById(badTaId, 'ta', { ownerId: 'reader-a' }), null);
+
+    const unsettledHash = '11112222333344445555666677778888';
+    const unsettledId = `7agent-${unsettledHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${unsettledHash}.json`),
+      JSON.stringify({
+        id: unsettledId,
+        question,
+        lang: 'en',
+        status: 'live_synthesis',
+        verdictHeadline: 'Verify reports before acting',
+        executiveSummary: 'Qur’an 49:6 instructs believers to verify news.',
+        agents: validAgents,
+        roundtableTurns: validTurns,
+        pipelineTiming: { stage7Complete: false },
+        createdAt: '2026-05-01T12:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${unsettledHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    assert.equal(await getSevenAgentDossierById(unsettledId, 'en', { ownerId: 'reader-a' }), null);
+
+    // A board generation would persist (settled + localized) must reopen for its
+    // owner even when stricter question-reuse filters would reject a cache HIT.
+    const persistedHash = '99998888777766665555444433332222';
+    const persistedId = `7agent-${persistedHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${persistedHash}.json`),
+      JSON.stringify({
+        id: persistedId,
+        question: 'Can a man wear a small gold ring?',
+        lang: 'en',
+        status: 'live_synthesis',
+        reportOrigin: 'live_synthesis',
+        verdictHeadline: 'Gold and rings for men',
+        executiveSummary: 'Classical guidance on gold ornaments for men.',
+        agents: validAgents,
+        roundtableTurns: validTurns,
+        pipelineTiming: { stage7Complete: true },
+        createdAt: '2026-05-02T12:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${persistedHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    const persisted = await getSevenAgentDossierById(persistedId, 'en', { ownerId: 'reader-a' });
+    assert.ok(persisted);
+    assert.equal(persisted.id, persistedId);
+    assert.equal(await getSevenAgentDossierById(persistedId, 'en', { ownerId: 'reader-b' }), null);
+
+    // Non-gold question with gold-ring prose / meta dialogue, and legacy ta board
+    // omitting roundtableTurns and pipelineTiming, must still reopen cleanly.
+    const goldMentionHash = '3333444455556666777788889999aaaa';
+    const goldMentionId = `7agent-${goldMentionHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${goldMentionHash}.json`),
+      JSON.stringify({
+        id: goldMentionId,
+        question: 'What jewelry rules apply to men in Islam?',
+        lang: 'en',
+        status: 'live_synthesis',
+        reportOrigin: 'live_synthesis',
+        verdictHeadline: 'Gold rings and gold jewelry are prohibited for men',
+        executiveSummary: 'Classical rulings cite Muslim 2089, Nasa’i 5148, and Bukhari 5863 alongside silver ring exceptions.',
+        agents: validAgents,
+        roundtableTurns: [
+          { speaker: 'host', text: 'Let us avoid any unrelated prior dossier and focus on this question.' },
+        ],
+        pipelineTiming: { stage7Complete: true },
+        createdAt: '2026-05-01T12:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${goldMentionHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    const reopenedGoldMention = await getSevenAgentDossierById(goldMentionId, 'en', { ownerId: 'reader-a' });
+    assert.ok(reopenedGoldMention);
+    assert.equal(reopenedGoldMention.id, goldMentionId);
+
+    const legacyHash = '444455556666777788889999aaaabbbb';
+    const legacyId = `7agent-${legacyHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${legacyHash}.json`),
+      JSON.stringify({
+        id: legacyId,
+        question: 'திருக்குர்ஆன் 49:6 செய்திகளை உறுதிப்படுத்துவது பற்றி என்ன கூறுகிறது?',
+        lang: 'ta',
+        status: 'live_synthesis',
+        reportOrigin: 'live_synthesis',
+        verdictHeadline: 'செய்திகளை உறுதிப்படுத்தி செயல்பட வேண்டும்',
+        executiveSummary: 'திருக்குர்ஆன் 49:6 செய்திகளை ஆராய்ந்து உறுதிப்படுத்தும்படி கட்டளையிடுகிறது.',
+        agents: [],
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${legacyHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    const reopenedLegacy = await getSevenAgentDossierById(legacyId, 'ta', { ownerId: 'reader-a' });
+    assert.ok(reopenedLegacy);
+    assert.equal(reopenedLegacy.id, legacyId);
+    assert.ok(Array.isArray(reopenedLegacy.roundtableTurns));
+    assert.equal(reopenedLegacy.roundtableTurns.length, 0);
   });
 });
 

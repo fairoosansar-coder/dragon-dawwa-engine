@@ -269,7 +269,7 @@ export function SavedView({ segments }: { segments: string[] }) {
         <ul className="mt-3 space-y-2">
           {bookmarks.map(item => {
             const guide = GUIDES.find(entry => entry.id === item.guideId);
-            const href = guide ? `#/spiritual/${guide.path.join('/')}` : '#/spiritual';
+            const href = guide ? `#/spiritual/${guide.path.join('/')}/${item.section}` : '#/spiritual';
             return (
               <li key={`${item.guideId}-${item.section}`} className="flex items-center justify-between gap-3">
                 <a className="underline" href={href}>

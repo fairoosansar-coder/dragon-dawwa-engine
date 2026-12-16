@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   activeHalalCueMarker,
   buildHalalCueMarkers,
@@ -238,7 +239,7 @@ describe('halal goosebump sound design', () => {
   it('does not map comparative cue: ids onto roundtable goosebump stems', () => {
     const src = readFileSync(
       path.join(
-        path.dirname(new URL(import.meta.url).pathname),
+        path.dirname(fileURLToPath(import.meta.url)),
         '../src/server/audio/comparativeEpisodeMix.ts',
       ),
       'utf8',

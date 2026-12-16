@@ -126,6 +126,10 @@ export function WallPostCard({
     `${post.arabic} ${post.translation} ${post.reflection}`,
   );
 
+  const publicEpisodeHref = post.type === 'podcast' && post.podcastId && /^#\/podcast(?:$|\?episode=)/.test(post.url)
+    ? `#/podcast?episode=${encodeURIComponent(post.podcastId)}&lang=${post.lang}`
+    : null;
+  const referenceClip = Boolean(post.podcastAudioUrl && /(?:cdn\.islamic\.network\/quran\/audio|d\.quranenc\.com\/data\/audio)/.test(post.podcastAudioUrl));
   const openHref = post.url.startsWith('#')
     ? post.url
     : readingLinkHash({
@@ -545,23 +549,27 @@ export function WallPostCard({
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">
             <span className="inline-flex items-center gap-1.5">
               <Headphones className="h-3.5 w-3.5" aria-hidden />
-              <span>Research Podcast Episode</span>
+              <span>{referenceClip ? 'Verse audio reference' : 'Research Podcast Episode'}</span>
             </span>
-            <span>{post.podcastDuration || '06:42'}</span>
+            {post.podcastAudioUrl && !referenceClip && post.podcastDuration && <span>{post.podcastDuration}</span>}
           </div>
 
           <h4 className="mt-1.5 font-display text-sm font-bold text-white sm:text-base">
             {post.podcastTitle || `Roundtable on Surah ${post.surahName} ${post.surah}:${post.ayah}`}
           </h4>
 
-          {/* Living Acoustic Wave & Luminous Resonance Player */}
-          <LivingWavePlayer
-            audioId={podcastAudioId}
-            audioUrl={post.podcastAudioUrl || 'https://cdn.islamic.network/quran/audio/128/ar.alafasy/1.mp3'}
-            durationLabel={post.podcastDuration || '06:42'}
-            lang={post.lang}
-            playButtonDataId={post.id}
-          />
+          {post.podcastAudioUrl && (
+            <LivingWavePlayer
+              audioId={podcastAudioId}
+              audioUrl={post.podcastAudioUrl}
+              durationLabel={referenceClip ? undefined : post.podcastDuration}
+              lang={post.lang}
+              playButtonDataId={post.id}
+            />
+          )}
+          {publicEpisodeHref ? (
+            <a className="mt-3 inline-flex min-h-10 items-center text-sm font-semibold text-white underline" href={publicEpisodeHref}>Open shared episode</a>
+          ) : !post.podcastAudioUrl && <p className="mt-2 text-sm text-[#F9E7B9]">This post has no audio attachment.</p>}
 
           {/* Key Citations */}
           {(post.podcastCitations?.length ?? 0) > 0 && (

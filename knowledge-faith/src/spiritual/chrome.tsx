@@ -12,7 +12,11 @@ export function useSp() {
 
 export function PageBack({ segments }: { segments: string[] }) {
   const { s } = useSp();
-  const href = segments.length > 1 ? spiritualHref(segments.slice(0, -1)) : spiritualHref();
+  // Occasions are listed in the calendar; the collection has no index of its own.
+  const parent = segments[0] === 'fasting' && segments[1] === 'occasions'
+    ? ['fasting', 'calendar']
+    : segments.slice(0, -1);
+  const href = spiritualHref(parent);
   return (
     <a href={href} className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-dd-emerald hover:bg-dd-gold/15">
       ← {s.back}
@@ -56,7 +60,7 @@ export function Geometry({ name, className = 'h-16 w-16 shrink-0 rounded-2xl sha
 }
 
 export function Panel({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-3xl border border-dd-emerald/10 bg-parchment p-5 shadow-sm sm:p-6 ${className}`}>{children}</section>;
+  return <section className={`worship-panel rounded-3xl border border-dd-emerald/10 bg-parchment p-5 shadow-sm sm:p-6 ${className}`}>{children}</section>;
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {

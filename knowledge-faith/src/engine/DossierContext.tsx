@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../lib/seekerAuth.ts';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { DragonDawwaAnalysis, SampleHadithPreset } from './types/hadith.ts';
@@ -272,9 +273,12 @@ export function DossierProvider({ children }: { children: ReactNode }) {
     [lang],
   );
 
+  const workbenchOwnerKey = useRef(accountStorageKey('workbench')).current;
   const rememberSelection = useCallback((record: Partial<SavedResearchRecord> & { question: string; language: Lang }) => {
-    writeSavedResearch(upsertSavedResearch(readSavedResearch(), record));
-  }, []);
+    if (accountStorageKey('workbench') === workbenchOwnerKey) {
+      writeSavedResearch(upsertSavedResearch(readSavedResearch(), record));
+    }
+  }, [workbenchOwnerKey]);
 
   const run = useCallback(
     async (nextMatn: string, nextIsnad: string, language?: Lang) => {

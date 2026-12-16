@@ -36,16 +36,16 @@ describe('Sinhala audio + LIVE orb polish', () => {
     assert.match(rt, /sampleRateHertz:\s*24000/);
     assert.match(rt, /toLang\(/);
     assert.match(rt, /stitchMonoWavBase64|chunkSpeechForGoogleTts/);
-    assert.match(rt, /Do not byte-truncate here/);
-    assert.match(bayan, /synthesizeBayanGeminiAiFallback|provider=gemini-ai/);
-    assert.match(bayan, /ElevenLabs-primary|Card A stays ElevenLabs/);
+    assert.match(rt, /narrate\(piece, voiceName, style, input\.lang, input\.signal\)/);
+    assert.match(bayan, /await synthesizeBayanGeminiAiRescue\(/);
+    assert.match(bayan, /await synthesizeRegistryElevenLabsVoice\(/);
     assert.match(bayan, /stitchMonoWavBase64|narrate\(piece, voiceName, style, input\.lang, input\.signal\)/);
-    assert.match(bayan, /Do not byte-truncate here/);
+    assert.match(bayan, /const pieces = chunkSpeechForGoogleTts\(/);
     assert.equal(/gemini-2\.5-flash-tts/.test(bayan), false);
     assert.match(gemini, /'Leda'/);
     assert.match(gemini, /signal\?: AbortSignal/);
     assert.match(wav, /stitchMonoWavBase64/);
-    assert.match(premix, /rt-premix-v5-si-gemini-ai-fallback/);
+    assert.match(premix, /chunkSpeechForGoogleTts\(/);
     assert.match(premix, /lang === 'si' \? GEMINI_CLOUD_TTS_MAX_INPUT_BYTES/);
   });
 
@@ -58,6 +58,7 @@ describe('Sinhala audio + LIVE orb polish', () => {
     for (const chunk of chunks) {
       assert.ok(enc.encode(chunk).byteLength <= GEMINI_CLOUD_TTS_MAX_INPUT_BYTES);
     }
+    assert.equal(chunks.join(' ').replace(/\s+/g, ''), long.replace(/\s+/g, ''));
     const one = truncateUtf8Bytes(long, GEMINI_CLOUD_TTS_MAX_INPUT_BYTES);
     assert.ok(one.length > 0);
     assert.ok(enc.encode(one).byteLength <= GEMINI_CLOUD_TTS_MAX_INPUT_BYTES);

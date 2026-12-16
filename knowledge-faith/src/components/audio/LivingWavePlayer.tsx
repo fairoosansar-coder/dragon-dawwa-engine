@@ -14,12 +14,12 @@ import { AudioLoadingSpinner, loadingAudioLabel } from '../AudioLoadingSpinner.t
 const SPEED_OPTIONS = [1, 1.15, 0.85] as const;
 
 export function parseDurationSeconds(label?: string): number {
-  if (!label) return 350;
+  if (!label) return 0;
   const parts = label.trim().split(':').map(Number);
   if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
     return Math.max(1, parts[0] * 60 + parts[1]);
   }
-  return 350;
+  return 0;
 }
 
 export function formatClockLabel(seconds: number): string {
@@ -153,6 +153,7 @@ export interface LivingWaveExternalControl {
   onSeek?: (targetSeconds: number) => void;
   rate?: number;
   onRateChange?: (nextRate: number) => void;
+  rates?: readonly number[];
 }
 
 export interface LivingWavePlayerProps {
@@ -169,8 +170,8 @@ export interface LivingWavePlayerProps {
 
 export function LivingWavePlayer({
   audioId,
-  audioUrl = 'https://cdn.islamic.network/quran/audio/128/ar.alafasy/1.mp3',
-  durationLabel = '05:50',
+  audioUrl = '',
+  durationLabel,
   lang = 'en',
   speakerLabel,
   playButtonDataId,
@@ -202,22 +203,19 @@ export function LivingWavePlayer({
       : 0;
   const totalSeconds = rawDuration > 0 ? rawDuration : fallbackTotalSeconds;
 
-  const [syntheticElapsed, setSyntheticElapsed] = useState(0);
   const rawCurrentTime = externalControl
     ? externalControl.currentTime
     : isActiveShared
       ? sharedAudio.currentTime
       : 0;
 
-  const effectiveCurrentTime =
-    rawCurrentTime > 0 ? rawCurrentTime : isPlaying ? syntheticElapsed : 0;
+  const effectiveCurrentTime = Math.max(0, rawCurrentTime);
 
   const progressRatio = useMemo(() => {
     if (totalSeconds <= 0) return 0;
     const ratio = effectiveCurrentTime / totalSeconds;
-    if (ratio > 0) return Math.max(0.02, Math.min(1, ratio));
-    return isPlaying ? 0.08 : 0.24;
-  }, [effectiveCurrentTime, isPlaying, totalSeconds]);
+    return Math.min(1, ratio);
+  }, [effectiveCurrentTime, totalSeconds]);
 
   const progressPct = Math.round(progressRatio * 100);
 
@@ -241,7 +239,6 @@ export function LivingWavePlayer({
 
   useEffect(() => {
     if (!isPlaying) {
-      if (!isActiveShared) setSyntheticElapsed(0);
       return;
     }
     if (prefersReducedMotion) return;
@@ -252,7 +249,6 @@ export function LivingWavePlayer({
       const dt = Math.min(0.06, Math.max(0.004, (now - lastTs) / 1000));
       lastTs = now;
       setPhase(prev => (prev + dt * 3.8 * activeRate) % (Math.PI * 20));
-      setSyntheticElapsed(prev => (prev + dt * activeRate) % totalSeconds);
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
@@ -277,6 +273,7 @@ export function LivingWavePlayer({
       externalControl.onToggle();
       return;
     }
+    if (!audioUrl) return;
     if (isPlaying || isLoading) {
       pauseAudio();
     } else {
@@ -299,7 +296,7 @@ export function LivingWavePlayer({
       return;
     }
 
-    setSyntheticElapsed(targetSec);
+    if (!audioUrl) return;
     if (!isActiveShared || (!isPlaying && !isLoading)) {
       void playAudio(audioId, audioUrl).then(() => {
         seekAudio(audioId, targetSec);
@@ -310,8 +307,9 @@ export function LivingWavePlayer({
   };
 
   const handleCycleSpeed = () => {
-    const currentIndex = SPEED_OPTIONS.findIndex(s => Math.abs(s - activeRate) < 0.03);
-    const nextRate = SPEED_OPTIONS[(currentIndex + 1) % SPEED_OPTIONS.length];
+    const rates = externalControl?.rates?.length ? externalControl.rates : SPEED_OPTIONS;
+    const currentIndex = rates.findIndex(s => Math.abs(s - activeRate) < 0.03);
+    const nextRate = rates[(currentIndex + 1) % rates.length];
     if (externalControl?.onRateChange) {
       externalControl.onRateChange(nextRate);
     } else {
@@ -328,8 +326,8 @@ export function LivingWavePlayer({
 
   const timeDisplay =
     isPlaying || effectiveCurrentTime > 0
-      ? `${formatClockLabel(effectiveCurrentTime)} / ${durationLabel || formatClockLabel(totalSeconds)}`
-      : durationLabel || formatClockLabel(totalSeconds);
+      ? `${formatClockLabel(effectiveCurrentTime)} / ${totalSeconds ? formatClockLabel(totalSeconds) : '—'}`
+      : totalSeconds ? formatClockLabel(totalSeconds) : '—';
 
   const playheadX = Number((progressRatio * 360).toFixed(2));
 
@@ -387,7 +385,7 @@ export function LivingWavePlayer({
             type="button"
             data-testid="living-wave-speed-pill"
             onClick={handleCycleSpeed}
-            title="Cycle playback speed (1x · 1.15x · 0.85x)"
+            title="Change playback speed"
             className="rounded-full border border-[#D4AF37]/35 bg-[#073C30]/80 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-[#F9E7B9] transition hover:border-[#D4AF37] hover:bg-[#0A4A3B] cursor-pointer"
           >
             {activeRate}x

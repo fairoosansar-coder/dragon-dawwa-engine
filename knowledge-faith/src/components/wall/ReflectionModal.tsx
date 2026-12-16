@@ -115,49 +115,6 @@ export const FEATURED_WALL_VERSES: PresetVerseOption[] = [
   },
 ];
 
-function loadAvailablePodcasts(): CompletedPodcastOption[] {
-  const result = [...SEEDED_COMPLETED_PODCASTS];
-  if (typeof window !== 'undefined') {
-    try {
-      const raw = window.localStorage.getItem('kf-research-episodes');
-      if (raw) {
-        const parsed = JSON.parse(raw) as Array<{
-          id?: string;
-          question?: string;
-          language?: Lang;
-          lines?: Array<{ text?: string }>;
-          sources?: string[];
-          createdAt?: string;
-        }>;
-        if (Array.isArray(parsed)) {
-          for (const ep of parsed) {
-            if (ep?.id && ep?.question && !result.some(item => item.id === ep.id)) {
-              result.unshift({
-                id: ep.id,
-                title: ep.question,
-                summary: ep.lines?.[0]?.text || 'Completed 4-persona scholarly roundtable episode.',
-                duration: '06:15',
-                audioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.alafasy/1.mp3',
-                lang: ep.language ?? 'en',
-                citations: ep.sources?.slice(0, 4) ?? ['Qur’an & Sunnah Dossier'],
-                surah: 1,
-                ayah: 1,
-                surahName: 'Al-Faatiha',
-                arabic: 'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
-                translation: ep.lines?.[0]?.text || ep.question,
-                createdAt: ep.createdAt || new Date().toISOString(),
-              });
-            }
-          }
-        }
-      }
-    } catch {
-      /* ignore */
-    }
-  }
-  return result;
-}
-
 export function ThemeSwatches({
   selected,
   onSelect,
@@ -220,7 +177,7 @@ export function ReflectionModal({
   const { user, openModal: openAuthModal } = useSeekerAuth();
   const [selectedDoor, setSelectedDoor] = useState<'reflection' | 'podcast' | null>(initialDoor);
   const [selectedPresetKey, setSelectedPresetKey] = useState(FEATURED_WALL_VERSES[0].key);
-  const [podcasts] = useState<CompletedPodcastOption[]>(() => loadAvailablePodcasts());
+  const podcasts = SEEDED_COMPLETED_PODCASTS;
   const [selectedPodcastId, setSelectedPodcastId] = useState(SEEDED_COMPLETED_PODCASTS[0].id);
   const [authorName, setAuthorName] = useState('');
   const [isAnonymous, setIsAnonymous] = useState(false);
@@ -368,10 +325,10 @@ export function ReflectionModal({
               Door 2 · Broadcast Audio
             </span>
             <span className="mt-0.5 block font-display text-xs font-bold text-stone-900 sm:text-sm">
-              Share a Research Podcast Episode
+              Share a verse audio reference
             </span>
             <span className="mt-0.5 block text-[11px] leading-snug text-stone-600">
-              Embed a completed 4-scholar roundtable audio episode with its primary citations.
+              Attach a recorded verse or translation and its references.
             </span>
           </div>
         </button>
@@ -539,7 +496,7 @@ export function ReflectionModal({
         <div data-door-panel="podcast" className="mt-4 space-y-4">
           {/* Door 2 Step 1: Select Completed Podcast Episode */}
           <label className="block text-xs font-semibold text-stone-700">
-            Step 1 · Select Completed Research Podcast Episode
+            Choose a verse audio reference
             <select
               data-door2-podcast-select
               value={selectedPodcastId}
@@ -548,11 +505,13 @@ export function ReflectionModal({
             >
               {podcasts.map(ep => (
                 <option key={ep.id} value={ep.id}>
-                  {ep.title} ({ep.duration})
+                  {ep.title}
                 </option>
               ))}
             </select>
           </label>
+
+          <a className="inline-flex min-h-10 items-center text-sm font-semibold text-pine underline" href={`#/podcast?lang=${selectedPodcast.lang}`} onClick={onClose}>Share a research episode from Podcast Studio</a>
 
           {/* Door 2 Step 2: Auto-Embedded Audio Wave Player & Citations Preview */}
           <div
@@ -562,22 +521,21 @@ export function ReflectionModal({
             <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-[#D4AF37]">
               <span className="inline-flex items-center gap-1.5">
                 <Headphones className="h-3.5 w-3.5" aria-hidden />
-                <span>4-Scholar Roundtable Episode</span>
+                <span>{selectedPodcast.lang === 'ta' ? 'Tamil verse meaning' : 'Qur’an recitation'}</span>
               </span>
-              <span>{selectedPodcast.duration}</span>
+              <span>{selectedPodcast.surah}:{selectedPodcast.ayah}</span>
             </div>
             <h4 className="mt-1.5 font-display text-base font-bold text-white">
               {selectedPodcast.title}
             </h4>
             <p className="mt-1 text-xs leading-relaxed text-[#F5EEDC]/80">
-              {selectedPodcast.summary}
+              {selectedPodcast.translation}
             </p>
 
             {/* Living Acoustic Wave Preview Player */}
             <LivingWavePlayer
               audioId={`modal-pod-preview-${selectedPodcast.id}`}
               audioUrl={selectedPodcast.audioUrl}
-              durationLabel={selectedPodcast.duration}
               lang={selectedPodcast.lang}
               compact
             />

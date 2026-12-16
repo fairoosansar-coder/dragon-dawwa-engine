@@ -5,6 +5,7 @@ import {
   SEARCH_PAGE_SIZE,
   bookCard,
   bookMatches,
+  sourceShelfBooks,
   hasPdf,
   parseBookList,
   parseSearchPage,
@@ -27,6 +28,7 @@ export interface BookQuery {
   categoryId: number | null;
   q: string;
   essential: boolean;
+  shelf?: 'audio' | 'new';
   format: 'any' | 'pdf';
   sort: 'newest' | 'title';
 }
@@ -190,11 +192,14 @@ function sortTitle(items: BookCard[], lang: Lang): BookCard[] {
 }
 
 export async function loadBookShelf(query: BookQuery): Promise<BookShelfResponse> {
-  const plain = !query.q && !query.categoryId && !query.essential && query.format === 'any' && query.sort === 'newest';
+  const plain = !query.shelf && !query.q && !query.categoryId && !query.essential && query.format === 'any' && query.sort === 'newest';
   let featured: BookCard | null = null;
   let result: { page: number; pages: number; total: number | null; from: number; to: number; items: BookCard[] };
 
-  if (query.q) {
+  if (query.shelf) {
+    const cards = query.categoryId ? await loadCategoryBooks(query.lang, query.categoryId) : await loadCatalogue(query.lang);
+    result = windowOf(sourceShelfBooks(cards, query.shelf, query), query.page, BOOK_PAGE_SIZE);
+  } else if (query.q) {
     if (query.categoryId) {
       let items = (await loadCategoryBooks(query.lang, query.categoryId)).filter(item => bookMatches(item, query.q));
       if (query.essential) items = items.filter(item => item.essential);
@@ -276,6 +281,7 @@ export async function loadBookShelf(query: BookQuery): Promise<BookShelfResponse
     query: query.q,
     categoryId: query.categoryId,
     essential: query.essential,
+    shelf: query.shelf,
     format: query.format,
     sort: query.sort,
     items: result.items,

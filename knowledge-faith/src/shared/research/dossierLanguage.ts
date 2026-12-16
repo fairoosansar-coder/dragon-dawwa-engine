@@ -15,7 +15,7 @@ export function dossierBodyProseSample(dossier: SevenAgentResearchDossier): stri
     bayan?.quranicPropheticAnchor ?? '',
     bayan?.fiqhHikmah ?? '',
     bayan?.modernForesightNaseehah ?? '',
-    ...dossier.agents.flatMap(a => [
+    ...(Array.isArray(dossier.agents) ? dossier.agents : []).flatMap(a => [
       a.executiveHeadline ?? '',
       a.summary,
       a.detailedAnalysis ?? '',
@@ -29,7 +29,7 @@ export function dossierBodyProseSample(dossier: SevenAgentResearchDossier): stri
       p.oneStepAheadNote,
     ]),
     // Skip turn[0] host open (always language-aware templates).
-    ...dossier.roundtableTurns.slice(1).map(t => t.text),
+    ...(Array.isArray(dossier.roundtableTurns) ? dossier.roundtableTurns : []).slice(1).map(t => t.text),
   ].join(' ');
 }
 

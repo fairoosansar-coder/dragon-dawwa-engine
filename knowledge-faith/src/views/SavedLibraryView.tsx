@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../lib/seekerAuth.ts';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
@@ -21,7 +22,7 @@ import {
 } from '../lib/bookPageBookmark.ts';
 import { usePronunciation, withPronunciation } from '../lib/pronunciation.ts';
 import { useQuranEdition } from '../lib/quranEdition.ts';
-import { useApp } from '../lib/store.tsx';
+import { useApp, useSavedResearchHistory } from '../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../lib/typography.ts';
 import { shownVerses, translationRequest } from '../shared/quranenc.ts';
 import {
@@ -72,7 +73,7 @@ function SavedVerseList({ refs }: { refs: string[] }) {
   const url = request ? withPronunciation(request.url, pronunciation) : null;
   const { data, error, loading, reload } = useRemote<Verse[]>(url);
   const verses = loading || quranEdition.loading ? null : shownVerses(data, lang, request?.editionKey ?? null);
-  if (loading || quranEdition.loading || (request && data && !verses && !error)) return <Loading />;
+  if (loading || quranEdition.loading) return <Loading />;
   if (quranEdition.error) return <ErrorNote message={quranEdition.error} onRetry={quranEdition.reload} />;
   if (error) return <ErrorNote message={error} onRetry={reload} />;
   if (request && data && !verses) return <p className="text-sm text-muted">{t.quranEncUnread}</p>;
@@ -87,11 +88,7 @@ function SavedHadithItem({ collection, number }: { collection: string; number: n
   return data ? <HadithCard hadith={data} /> : null;
 }
 
-interface HistoryPayload {
-  items: SevenAgentResearchDossier[];
-  saved: SevenAgentResearchDossier[];
-  savedIds: string[];
-}
+
 
 export function SavedLibraryView() {
   const { t, lang, uiTheme, saved, toggleDossier } = useApp();
@@ -102,7 +99,10 @@ export function SavedLibraryView() {
   const [pageBookmarks, setPageBookmarks] = useState<BookPageLocator[]>(() => readBookPageBookmarks());
   const [posterOpen, setPosterOpen] = useState(false);
   const [posterPayload, setPosterPayload] = useState<SharePosterPayload | null>(null);
-  const activeLangLabel = LANGUAGE_NAMES[lang]?.native ?? 'English';
+  const [showAllBookmarks, setShowAllBookmarks] = useState(false);
+  const [versePage, setVersePage] = useState(0);
+  const versePages = Math.ceil(saved.verses.length / 60);
+  const page = Math.min(versePage, Math.max(0, versePages - 1));
 
   useEffect(() => {
     function refresh() {
@@ -110,26 +110,25 @@ export function SavedLibraryView() {
     }
     refresh();
     function onStorage(event: StorageEvent) {
-      if (event.key === BOOK_PAGE_BOOKMARKS_KEY) refresh();
+      if (event.key === accountStorageKey(BOOK_PAGE_BOOKMARKS_KEY)) refresh();
     }
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const serverHistory = useRemote<HistoryPayload>(`/api/research/seven-agents/history?lang=${lang}`);
+  const serverHistory = useSavedResearchHistory();
 
   const savedDossiers = useMemo(() => {
     const map = new Map<string, SevenAgentResearchDossier>();
     const merge = (d: SevenAgentResearchDossier) => {
-      const k = d.question.trim().toLowerCase();
+      const k = `${d.lang ?? lang}:${d.question.trim().toLowerCase()}`;
       const existing = map.get(k);
       map.set(k, existing ? preferNewerDossier(existing, d) : d);
     };
     for (const d of saved.dossiers ?? []) merge(d);
-    for (const d of serverHistory.data?.saved ?? []) merge(d);
     // Newest generated first across Saved Library / Hub research dossiers.
     return sortDossiersNewestFirst([...map.values()]);
-  }, [saved.dossiers, serverHistory.data]);
+  }, [saved.dossiers, lang]);
 
   // Do not auto-expand: collapsed card is Question + 2-line verdict + Expand Full Dossier.
   useEffect(() => {
@@ -137,13 +136,19 @@ export function SavedLibraryView() {
     setOpenRoundtableForId(null);
   }, [filter]);
 
-  const totalCount =
-    savedDossiers.length + saved.verses.length + saved.hadith.length;
+  const counts = {
+    research: savedDossiers.length,
+    quran: saved.verses.length,
+    hadith: saved.hadith.length,
+  };
+  const totalCount = counts.research + counts.quran + counts.hadith + pageBookmarks.length;
+  const visibleCount = filter === 'all' ? totalCount : counts[filter];
+  const researchVisible = filter === 'all' || filter === 'research';
 
   return (
     <div
       data-testid="saved-library-view"
-      className={`${profileFontClass(lang)} mx-auto max-w-5xl space-y-6`}
+      className={`${profileFontClass(lang)} mx-auto min-w-0 max-w-5xl space-y-6`}
     >
       {/* Header Banner */}
       <header
@@ -186,11 +191,11 @@ export function SavedLibraryView() {
               {lang === 'ta' ? 'சேமித்த நூல்கள்' : lang === 'si' ? 'සුරැකි පොත්' : 'Open saved books'}{' '}
               <span aria-hidden="true">↗</span>
             </a>
-            {pageBookmarks.length > 0 && (
+            {filter === 'all' && pageBookmarks.length > 0 && (
               <div className="mt-3 space-y-2" data-testid="saved-library-page-bookmarks">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">Bookmarked pages</p>
-                <ul className="space-y-1.5">
-                  {pageBookmarks.slice(0, 6).map(locator => (
+                <ul className="min-w-0 flex-1 basis-80 space-y-1.5 [overflow-wrap:anywhere]">
+                  {(showAllBookmarks ? pageBookmarks : pageBookmarks.slice(0, 6)).map(locator => (
                     <li key={`${locator.itemId}-${locator.representation}-${locator.page}-${locator.lang}-${locator.attachmentId ?? ''}`}>
                       <a
                         href={buildBookReaderHash({
@@ -217,6 +222,11 @@ export function SavedLibraryView() {
                     </li>
                   ))}
                 </ul>
+                {pageBookmarks.length > 6 && (
+                  <button type="button" aria-expanded={showAllBookmarks} onClick={() => setShowAllBookmarks(open => !open)} className="min-h-10 rounded-full border border-current/25 px-4 text-xs font-semibold">
+                    {showAllBookmarks ? (lang === 'ta' ? 'சுருக்குக' : lang === 'si' ? 'අඩුවෙන් පෙන්වන්න' : 'Show fewer pages') : (lang === 'ta' ? 'அனைத்துப் பக்கங்களும்' : lang === 'si' ? 'සියලු පිටු' : 'Show all pages') + ' (' + pageBookmarks.length + ')'}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -263,7 +273,7 @@ export function SavedLibraryView() {
                       ? { backgroundColor: '#0D3529', color: '#F5EEDC', borderColor: 'rgba(212,175,55,0.3)' }
                       : { backgroundColor: '#FAF7F0', color: '#292524', borderColor: '#D6C8A9' }
                 }
-                className="rounded-full border px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer"
+                className="min-h-10 rounded-full border px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer"
               >
                 {tab.label}
               </button>
@@ -272,8 +282,10 @@ export function SavedLibraryView() {
         </div>
       </header>
 
-      {totalCount === 0 && (
-        <EmptyState>{t.savedEmpty}</EmptyState>
+      {researchVisible && serverHistory.error && <ErrorNote message={serverHistory.error} onRetry={serverHistory.reload} />}
+      {researchVisible && serverHistory.loading && !savedDossiers.length && <Loading />}
+      {visibleCount === 0 && !(researchVisible && (serverHistory.loading || serverHistory.error)) && (
+        <EmptyState>{filter === 'all' ? t.savedEmpty : t.noResults}</EmptyState>
       )}
 
       {/* 1. Saved 7-Agent Research Dossiers & Roundtables */}
@@ -295,7 +307,7 @@ export function SavedLibraryView() {
                 className="rounded-3xl border p-5 shadow-sm sm:p-6"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1.5">
+                  <div className="min-w-0 flex-1 basis-80 space-y-1.5 [overflow-wrap:anywhere]">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         style={{ backgroundColor: '#FEF3C7', color: '#78350F', borderColor: '#F59E0B' }}
@@ -311,7 +323,7 @@ export function SavedLibraryView() {
                         }
                         className="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
                       >
-                        {activeLangLabel}
+                        {LANGUAGE_NAMES[contentLang].native}
                       </span>
                     </div>
 
@@ -413,7 +425,7 @@ export function SavedLibraryView() {
                   {/* Studio deep-link only after expand — keeps collapsed card to one CTA */}
                   {isExpanded && (
                     <a
-                      href={`#/hub/research?lang=${lang}&q=${encodeURIComponent(dossier.question)}`}
+                      href={`#/hub/research?lang=${contentLang}&q=${encodeURIComponent(dossier.question)}`}
                       data-testid="saved-open-studio-link"
                       style={{ color: isObsidian ? '#E5C158' : '#57534E' }}
                       className="text-xs font-medium underline"
@@ -464,7 +476,14 @@ export function SavedLibraryView() {
               Saved Qur’an Verses ({saved.verses.length})
             </h2>
           </div>
-          <SavedVerseList refs={saved.verses.slice(0, 60)} />
+          <SavedVerseList refs={saved.verses.slice(page * 60, (page + 1) * 60)} />
+          {versePages > 1 && (
+            <nav aria-label={t.cardQuran} className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-current/15 pt-3">
+              <button type="button" disabled={page === 0} onClick={() => setVersePage(page - 1)} className="min-h-10 rounded-full border border-current/25 px-4 text-sm disabled:opacity-40">{t.previous}</button>
+              <span aria-live="polite" className="text-sm tabular-nums">{page + 1} / {versePages}</span>
+              <button type="button" disabled={page + 1 === versePages} onClick={() => setVersePage(page + 1)} className="min-h-10 rounded-full border border-current/25 px-4 text-sm disabled:opacity-40">{t.next}</button>
+            </nav>
+          )}
         </section>
       )}
 
