@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { SearchField } from '../components/shell/widgets.tsx';
 import { Settings } from 'lucide-react';
 import { StudioMark, type StudioMarkName } from '../components/shell/studioMarks.tsx';
 import { SelectionWash } from '../components/ui.tsx';
@@ -7,7 +8,7 @@ import { useRemote } from '../lib/api.ts';
 import { useStored } from '../lib/store.tsx';
 import { minutesInZone, nextPrayer } from '../shared/spiritual.ts';
 import type { PrayerDay } from '../shared/types.ts';
-import { DHIKR, GUIDES, guideById, occasionById, searchSpiritual, text } from './content.ts';
+import { GUIDES, guideById, occasionById, searchSpiritual, text } from './content.ts';
 import { evaluateHijriDay } from './fasting.ts';
 import { gregorianToHijri, hijriWithShift, isoDateInZone, parseIsoDate } from './hijri.ts';
 import { Geometry, Panel, useSp } from './chrome.tsx';
@@ -59,6 +60,7 @@ export function Hub() {
           <p className="mt-4 text-lg text-dd-ivory">{s.tagline}</p>
         </div>
       </header>
+      <SearchField placeholder={s.search} />
       {query.trim().length >= 2 && (
         <ul className="space-y-2">
           {hits.length === 0 && <li>{s.searchEmpty}</li>}
@@ -87,7 +89,7 @@ export function Hub() {
                   className="pointer-events-none absolute inset-0 h-full w-full object-cover object-right-top [mask-image:radial-gradient(circle_at_100%_0%,#000_0%,#000_2.25rem,transparent_5.25rem)]"
                 />
                 <span className="relative z-10 flex min-h-0 flex-1 flex-col gap-3">
-                  <span className="pr-24 font-display text-xl font-bold leading-tight text-dd-emerald">{title}</span>
+                  <span className="pr-8 font-display text-xl font-bold leading-tight text-dd-emerald">{title}</span>
                   <span className="text-sm leading-snug text-dd-ink/80">{summary}</span>
                   <span className="mt-auto flex items-end justify-between gap-3">
                     <span className="min-w-0">
@@ -134,7 +136,7 @@ export function Hub() {
           </a>
         ))}
       </section>
-      <p className="text-xs text-dd-ink/50">{DHIKR.length > 0 ? s.todayNoDhikr : ''}</p>
+
     </div>
   );
 }
@@ -158,7 +160,7 @@ function Continue() {
         <ul className="mt-3 space-y-2">
           {items.map(item => (
             <li key={`${item.guideId}-${item.section}`}>
-              <a className="underline" href={`#/spiritual/${pathFor(item.guideId)}`}>
+              <a className="underline" href={`#/spiritual/${pathFor(item.guideId)}/${item.section}`}>
                 {text(guideById(item.guideId)?.title ?? { en: item.guideId, ta: item.guideId, si: item.guideId }, lang)}
               </a>
             </li>

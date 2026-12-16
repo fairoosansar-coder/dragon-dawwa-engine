@@ -82,10 +82,10 @@ describe('desk context-only header nav', () => {
     assert.match(widgetsSource, /href: '#\/books\?shelf=saved'/);
   });
 
-  it('keeps Worship header tabs Five pillars · Nearest Mosque · Learning · Asma-ul Husna · Saved Guide', () => {
+  it('keeps Worship header tabs Five pillars · Qibla direction · Learning · Asma-ul Husna · Saved Guide', () => {
     assert.match(widgetsSource, /testId = 'worship-tabs'/);
     assert.match(widgetsSource, /label: 'Five pillars'/);
-    assert.match(widgetsSource, /label: 'Nearest Mosque'/);
+    assert.match(widgetsSource, /label: 'Qibla direction'/);
     assert.match(widgetsSource, /label: 'Learning'/);
     assert.match(widgetsSource, /label: 'Asma-ul Husna'/);
     assert.match(widgetsSource, /label: 'Saved Guide'/);

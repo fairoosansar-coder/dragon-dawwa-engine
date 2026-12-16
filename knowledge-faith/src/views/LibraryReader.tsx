@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../lib/seekerAuth.ts';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
@@ -34,7 +35,7 @@ const PLACE_KEY = 'kf-library-place';
 
 function savedPlace(): { id: number; blockId: string } | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(PLACE_KEY) || 'null') as { id?: unknown; blockId?: unknown } | null;
+    const raw = JSON.parse(localStorage.getItem(accountStorageKey(PLACE_KEY)) || 'null') as { id?: unknown; blockId?: unknown } | null;
     if (!raw || typeof raw.id !== 'number' || typeof raw.blockId !== 'string') return null;
     return { id: raw.id, blockId: raw.blockId };
   } catch {
@@ -476,7 +477,7 @@ export function LibraryReader({ itemId, backHref }: { itemId: number; backHref: 
                           onClick={event => {
                             event.stopPropagation();
                             localStorage.setItem(
-                              PLACE_KEY,
+                              accountStorageKey(PLACE_KEY),
                               JSON.stringify({ id: data.id, blockId: block.id }),
                             );
                             setSaved(block.id);

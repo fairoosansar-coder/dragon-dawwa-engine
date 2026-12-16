@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { LANGUAGE_NAMES, type Lang } from '../shared/sources.ts';
+import { isAudioAttachment } from '../shared/islamhouse.ts';
 import { authorLine, hasPdf, type BookCard, type BookDetail } from '../shared/bookShelf.ts';
 import {
   PREPARED_TEXT_QUARANTINE_MESSAGE,
@@ -25,18 +26,18 @@ export function BookDetails({
 }) {
   const remote = useRemote<BookDetail>(`/api/library/books/${id}?lang=${lang}`);
   const book = remote.data?.lang === lang && remote.data.book?.id === id ? remote.data.book : preview?.id === id ? preview : null;
-  const translations = (remote.data?.lang === lang ? remote.data.translations : []).filter(item => item.lang !== lang);
+  const translations = (remote.data?.lang === lang && remote.data.book?.id === id ? remote.data.translations : []).filter(item => item.lang !== lang);
   const { has, toggle } = useSavedBooks();
   const saved = book ? has(book.id) : false;
   const language = book?.language === 'ta' || book?.language === 'si' || book?.language === 'en' ? book.language : lang;
 
+  const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
 
   const credits = book
     ? [
@@ -48,14 +49,17 @@ export function BookDetails({
     : [];
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-pine/40" role="presentation" onClick={onClose}>
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="book-details-title"
-        className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-sand shadow-2xl"
-        onClick={event => event.stopPropagation()}
-      >
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="book-details-title"
+      className="book-details-drawer"
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={event => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right) onClose();
+      }}
+    >
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-pine/10 bg-sand px-5 py-4">
           <h2 id="book-details-title" className="font-display text-lg font-bold text-pine">Book details</h2>
           <button type="button" onClick={onClose} className="inline-flex h-10 w-10 items-center justify-center rounded-full text-pine hover:bg-mint" aria-label="Close book details">
@@ -65,6 +69,11 @@ export function BookDetails({
         <div className="space-y-6 px-5 py-5">
           {remote.loading && !book && <p className="text-sm text-muted">Opening book details</p>}
           {remote.error && !book && <p className="text-sm text-red-900">{remote.error}</p>}
+          {!book && !remote.loading && !remote.error && remote.data && (
+            <p role="status" className="rounded-xl bg-parchment p-4 text-sm text-ink">
+              {remote.data.limitation || 'Book details are unavailable for this edition.'}
+            </p>
+          )}
           {book && (
             <>
               <div className="flex gap-4">
@@ -139,16 +148,17 @@ export function BookDetails({
                       <li key={file.url} className="flex items-center justify-between gap-3 rounded-2xl border border-pine/10 bg-white px-3 py-2">
                         <span className="min-w-0">
                           <span className="text-xs font-semibold uppercase text-pine">{file.extension}</span>
+                          {file.label && <span className="mt-0.5 block break-words text-sm">{file.label}</span>}
                           {file.size && <span className="mt-0.5 block text-xs text-muted">{file.size}</span>}
                         </span>
                         <span className="flex shrink-0 gap-3 text-sm font-medium">
-                          {!preparedTextQuarantined(book.id) && (
+                          {!isAudioAttachment(file.extension) && !preparedTextQuarantined(book.id) && (
                             <a href={`#/books/item/${book.id}`} className="text-pine">
                               Read
                             </a>
                           )}
                           <a href={file.url} target="_blank" rel="noreferrer" className="text-pine">
-                            {file.extension.toUpperCase() === 'PDF' ? 'Open PDF' : 'Download'}
+                            {isAudioAttachment(file.extension) ? 'Listen' : file.extension.toUpperCase() === 'PDF' ? 'Open PDF' : 'Download'}
                           </a>
                         </span>
                       </li>
@@ -173,7 +183,6 @@ export function BookDetails({
                   </div>
                 </section>
               )}
-              {remote.data?.limitation && !remote.data.book && <p className="text-sm text-ink/75">{remote.data.limitation}</p>}
               <p className="rounded-2xl bg-parchment px-4 py-3 text-xs leading-relaxed text-ink/70">
                 Published by IslamHouse. The text is shown as published by its authors and translators.
                 {book.sourceUrl && (
@@ -186,8 +195,7 @@ export function BookDetails({
             </>
           )}
         </div>
-      </aside>
-    </div>
+    </dialog>
   );
 }
 

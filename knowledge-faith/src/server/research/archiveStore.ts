@@ -489,7 +489,7 @@ export function hasArchiveSessionForDossier(dossierId: string): boolean {
   return false;
 }
 
-export function listArchiveSessionsForUser(userId: string): ArchiveSessionSummary[] {
+export function ownedArchiveSessions(userId: string): ArchiveSession[] {
   ensureDirs();
   const files = fs.readdirSync(sessionsDir()).filter(name => name.endsWith('.json'));
   const items: ArchiveSession[] = [];
@@ -497,9 +497,11 @@ export function listArchiveSessionsForUser(userId: string): ArchiveSessionSummar
     const session = readSessionFile(file.replace(/\.json$/, ''));
     if (session && session.userId === userId) items.push(session);
   }
-  return items
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-    .map(toArchiveSummary);
+  return items.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+}
+
+export function listArchiveSessionsForUser(userId: string): ArchiveSessionSummary[] {
+  return ownedArchiveSessions(userId).map(toArchiveSummary);
 }
 
 export interface ListAllArchiveFilters {

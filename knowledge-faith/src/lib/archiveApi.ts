@@ -11,18 +11,17 @@ import type { Lang } from '../shared/sources.ts';
 
 export type { ArchiveSession, ArchiveSessionSummary, ArchiveStudioPayload };
 
-export async function fetchAuthMe(): Promise<{
+export interface AuthMe {
   authenticated: boolean;
   isPlatformAuditor: boolean;
+  isSiteOwner: boolean;
   user: { id: string; email: string; name?: string } | null;
-}> {
+}
+
+export async function fetchAuthMe(): Promise<AuthMe> {
   const res = await authFetch('/api/auth/me');
-  if (!res.ok) return { authenticated: false, isPlatformAuditor: false, user: null };
-  return (await res.json()) as {
-    authenticated: boolean;
-    isPlatformAuditor: boolean;
-    user: { id: string; email: string; name?: string } | null;
-  };
+  if (!res.ok) throw new Error(`Account check failed (${res.status})`);
+  return await res.json() as AuthMe;
 }
 
 export async function listMyArchive(): Promise<ArchiveSessionSummary[]> {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import {
   formatAgentConfidenceLabel,
@@ -11,7 +12,7 @@ import {
   type SpecialistAgentFinding,
 } from '../src/shared/sevenAgentTypes.ts';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 describe('research studio overhaul helpers', () => {
   it('normalizes fraction confidence scores to percent points once', () => {

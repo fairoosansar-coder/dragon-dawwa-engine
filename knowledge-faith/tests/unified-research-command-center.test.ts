@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import { openUnifiedResearchDeskHref } from '../src/lib/researchDesk.ts';
 import { openedResearchDesk, parseHash, resolveHashPath } from '../src/lib/route.ts';
@@ -10,7 +11,7 @@ import {
 } from '../src/shared/sevenAgentTypes.ts';
 import { researchStudioHref } from '../src/views/hadithEncyclopediaCopy.ts';
 
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 
 describe('unified Research Command Center routes', () => {
   it('aliases #/research and #/hadith/dossiers into the single Command Center archive', () => {
@@ -105,7 +106,8 @@ describe('per-agent full report + Bayan narration helpers', () => {
     assert.match(board, /listen-agent-\$\{agent\.agentNumber\}-btn/);
     assert.match(board, /Listen to This Agent/);
     assert.match(board, /data-testid="listen-full-bayan-btn"/);
-    assert.match(board, /Listen to Full Bayan/);
+    assert.match(board, /Full Bayan \(Card A master\)/);
+    assert.match(board, /data-testid="listen-full-bayan-btn"[\s\S]*?requestStudioPlayback\('bayan'\)/);
     assert.match(board, /agentReportBody\(agent\)/);
     assert.match(board, /bayanNarrationText\(dossier\)/);
     assert.match(board, /data-islamic-bayan="true"/);
@@ -117,7 +119,8 @@ describe('per-agent full report + Bayan narration helpers', () => {
     assert.match(service, /bayanOpening/);
     assert.match(service, /bayanNaseehah/);
     assert.match(service, /Islamic Bayan Master Synthesis/);
-    assert.match(service, /islamicBayan: islamicBayanFromGenerated/);
+    assert.match(service, /const islamicBayan = islamicBayanFromGenerated\(generated\)/);
+    assert.match(service, /executiveSummary,\s*islamicBayan,\s*agents,/);
     assert.match(service, /AGENT07_TAMIL_SPOKEN_BAYAN_STYLE/);
     assert.match(service, /Human Hook & Spiritual Awakening/);
     assert.match(service, /Primary Revelation Anchor/);

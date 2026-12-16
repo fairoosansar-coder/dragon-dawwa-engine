@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ComponentType } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { openedResearchDesk, parseHash, type RouteRoot } from './lib/route.ts';
 import { ShellProvider, useShell } from './lib/shell.tsx';
 import { AppProvider, useApp } from './lib/store.tsx';
@@ -81,16 +81,18 @@ function useHashRoute(): Location {
     redirectStudioHash();
     return currentLocation();
   });
+  const page = [location.path, ...location.segments].join('/');
+  const previousPage = useRef(page);
+  useLayoutEffect(() => {
+    if (page === previousPage.current) return;
+    previousPage.current = page;
+    window.scrollTo({ top: 0 });
+    document.getElementById('main')?.scrollTo({ top: 0 });
+  }, [page]);
   useEffect(() => {
     const onChange = () => {
       redirectStudioHash();
-      const next = currentLocation();
-      setLocation(prev => {
-        if (prev.path !== next.path || prev.segments.join('/') !== next.segments.join('/') || prev.params.toString() !== next.params.toString()) {
-          document.getElementById('main')?.scrollTo({ top: 0 });
-        }
-        return next;
-      });
+      setLocation(currentLocation());
     };
     if (redirectStudioHash()) onChange();
     window.addEventListener('hashchange', onChange);
@@ -110,7 +112,6 @@ function Shell() {
   const sectionTitle = opened?.desk === 'fiqh' ? 'Fiqh' : opened?.desk === 'seerah' ? 'Seerah' : location.path === 'quran' ? t.quranTitle : t[route.label];
   const routeKey = `${location.path}/${location.segments.join('/')}?${location.params.toString()}`;
   const rawHash = typeof window === 'undefined' ? '#/hub' : window.location.hash || '';
-  const onPublicHome = isPublicHomeHash(rawHash);
   const studioVisualPreview =
     import.meta.env.DEV
     && rawHash.replace(/^#\/?/, '').split('?')[0].replace(/\/+$/, '') === 'studio-visual-preview';
@@ -122,7 +123,7 @@ function Shell() {
   useEffect(() => {
     if (isAuthenticated && typeof window !== 'undefined') {
       const h = window.location.hash.trim();
-      if (h === '' || h === '#' || h === '#/') {
+      if (location.path === 'hub' && (h === '' || h === '#' || h === '#/')) {
         window.history.replaceState(null, '', '#/quran/wall');
         window.dispatchEvent(new HashChangeEvent('hashchange'));
         return;
@@ -147,13 +148,13 @@ function Shell() {
 
   useEffect(() => {
     if (location.path === 'spiritual' && isAuthenticated) return;
-    document.title = `${isAuthenticated ? sectionTitle : t.navHub} · DRAGON DAWWA`;
+    document.title = `${isAuthenticated || location.path === 'about' ? sectionTitle : t.navHub} · DRAGON DAWWA`;
   }, [sectionTitle, location.path, isAuthenticated, t.navHub]);
 
   return (
     <AppFrame
-      path={isAuthenticated ? location.path : 'hub'}
-      section={isAuthenticated ? sectionTitle : t.navHub}
+      path={isAuthenticated || location.path === 'about' ? location.path : 'hub'}
+      section={isAuthenticated || location.path === 'about' ? sectionTitle : t.navHub}
       segments={isAuthenticated ? location.segments : []}
     >
       <Suspense fallback={<Loading />}>

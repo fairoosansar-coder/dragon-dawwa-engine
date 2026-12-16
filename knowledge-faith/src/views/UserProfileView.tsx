@@ -93,12 +93,12 @@ export function UserProfileView({ sub }: ViewProps) {
   const joinedLabel = useMemo(() => {
     try {
       const d = new Date(portfolio.joinedAt);
-      if (Number.isNaN(d.getTime())) return 'Joined Oct 2026';
-      return `Joined ${d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`;
+      if (Number.isNaN(d.getTime())) return '';
+      return `Joined ${d.toLocaleDateString(lang, { month: 'short', year: 'numeric' })}`;
     } catch {
-      return 'Joined Oct 2026';
+      return '';
     }
-  }, [portfolio.joinedAt]);
+  }, [portfolio.joinedAt, lang]);
 
   const handleSaveBannerAndBio = async (bannerUrl: string) => {
     if (!user) return;
@@ -212,6 +212,15 @@ export function UserProfileView({ sub }: ViewProps) {
     }
   };
 
+  if (!portfolio.found) {
+    return (
+      <section className="rounded-3xl border border-pine/15 bg-white p-6 shadow-sm">
+        <h1 className="font-display text-2xl font-semibold text-pine">Profile unavailable</h1>
+        <a href="#/quran/wall" className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-pine underline"><ArrowLeft size={16} aria-hidden />Community Faith Wall</a>
+      </section>
+    );
+  }
+
   return (
     <section
       data-user-profile-view
@@ -245,7 +254,7 @@ export function UserProfileView({ sub }: ViewProps) {
       {/* Profile Header Card: Hero Banner + Overlapping Avatar + Identity Bar + Counter Chips */}
       <div
         data-profile-header-card
-        className="overflow-hidden rounded-2xl border border-stone-200/80 bg-white shadow-sm"
+        className="overflow-hidden rounded-3xl border border-[#C7AF79]/45 bg-[#FFFCF6] shadow-sm"
       >
         {/* 1. Hero Banner Area (~144px desktop, ~112px mobile) */}
         <div
@@ -332,10 +341,10 @@ export function UserProfileView({ sub }: ViewProps) {
           {/* Display Name, Handle, Role Badge & Joined Date */}
           <div className="mt-3 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 data-profile-display-name className="font-display text-lg font-bold text-stone-900 sm:text-xl">
+              <h1 data-profile-display-name className="break-words font-display text-2xl font-semibold leading-tight text-pine sm:text-3xl">
                 {portfolio.name}
               </h1>
-              <span data-profile-handle className="font-mono text-[11px] text-stone-500">
+              <span data-profile-handle className="break-all font-mono text-xs text-muted">
                 {portfolio.handle}
               </span>
               <span
@@ -352,10 +361,10 @@ export function UserProfileView({ sub }: ViewProps) {
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-0.5 text-[11px] text-stone-500">
-              <span className="inline-flex items-center gap-1">
+              {joinedLabel && <span className="inline-flex items-center gap-1">
                 <Calendar className="h-3 w-3 text-stone-400" aria-hidden />
                 <span>{joinedLabel}</span>
-              </span>
+              </span>}
               {portfolio.isSelf && portfolio.pendingPosts.length > 0 && (
                 <span
                   data-profile-pending-count
@@ -475,7 +484,7 @@ export function UserProfileView({ sub }: ViewProps) {
                   { id: 'podcasts', label: `Podcasts (${portfolio.podcastsCount})` },
                   { id: 'settings', label: 'Settings & Preferences' },
                 ] as const
-              ).map(tab => {
+              ).filter(tab => tab.id !== 'settings' || portfolio.isSelf).map(tab => {
                 const active = portfolioTab === tab.id;
                 return (
                   <button
@@ -498,12 +507,12 @@ export function UserProfileView({ sub }: ViewProps) {
             </div>
 
             <span className="px-2 text-[11px] font-medium text-stone-500">
-              {portfolioTab === 'settings' ? 'Personalize language, theme & font scale' : 'Showing verified approved portfolio items'}
+              {portfolioTab === 'settings' ? 'Personalize language, theme & font scale' : 'Published contributions'}
             </span>
           </div>
 
           {/* Portfolio Feed Stream or Settings View */}
-          {portfolioTab === 'settings' ? (
+          {portfolio.isSelf && portfolioTab === 'settings' ? (
             <ProfileSettingsPanel />
           ) : filteredPosts.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-stone-300 bg-white p-8 text-center">
@@ -564,15 +573,10 @@ export function UserProfileView({ sub }: ViewProps) {
 
         {/* Right Portfolio Rail */}
         <aside className="space-y-4">
-          <ProfileSettingsPanel />
-
           <div className="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-2xs">
             <h3 className="text-xs font-semibold text-stone-900">
-              Scholarly Portfolio Summary
+              Contribution summary
             </h3>
-            <p className="mt-1 text-xs leading-relaxed text-stone-600">
-              Contributions anchored to verified Qur’anic verses, authentic Hadith collections, and 4-scholar roundtable episodes.
-            </p>
             <div className="mt-3 space-y-2 border-t border-stone-100 pt-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-stone-500">Sacred Text Reflections</span>
@@ -582,17 +586,10 @@ export function UserProfileView({ sub }: ViewProps) {
                 <span className="text-stone-500">Research Podcasts</span>
                 <span className="font-semibold text-stone-900">{portfolio.podcastsCount}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-stone-500">Verification Status</span>
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-800">
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden />
-                  Verified
-                </span>
-              </div>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-2xs">
+          {portfolio.approvedPosts.length > 0 && <div className="rounded-2xl border border-stone-200/80 bg-white p-4 shadow-2xs">
             <h3 className="text-xs font-semibold text-stone-900">
               Referenced Sacred Anchors
             </h3>
@@ -607,7 +604,7 @@ export function UserProfileView({ sub }: ViewProps) {
                 </a>
               ))}
             </div>
-          </div>
+          </div>}
         </aside>
       </div>
     </section>

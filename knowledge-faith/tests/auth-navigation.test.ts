@@ -21,6 +21,7 @@ import {
 } from '../src/server/seekerAuth.ts';
 import { elevenlabsConfigured } from '../src/server/elevenlabsTts.ts';
 import { WallPostCard } from '../src/components/wall/WallPostCard.tsx';
+import { AppProvider } from '../src/lib/store.tsx';
 import { PublicHomeOverview } from '../src/views/PublicHomeOverview.tsx';
 
 test('post-login navigation preserves requested destinations and authentication gates', async t => {
@@ -571,7 +572,7 @@ test('server supports registration and sign-in via username, email, or phone num
   try {
     writeSeekerSession(null);
     await act(async () => {
-      root.render(createElement(PublicHomeOverview));
+      root.render(createElement(AppProvider, { children: createElement(PublicHomeOverview) }));
     });
     const html = document.getElementById('root')!.innerHTML;
     assert.ok(document.querySelector('[data-testid="auth-identifier-input"]'), 'must render auth-identifier-input');

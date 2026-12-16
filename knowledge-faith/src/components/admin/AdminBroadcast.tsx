@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { useAdminAction } from './useAdminAction.ts';
+import { useState } from 'react';
 import { Megaphone, Pin, Send, Sparkles } from 'lucide-react';
 import { FEATURED_WALL_VERSES, ThemeSwatches } from '../wall/ReflectionModal.tsx';
 import {
@@ -15,12 +16,12 @@ export function AdminBroadcast({ onPublished }: { onPublished?: () => void }) {
   const [reflection, setReflection] = useState(
     'Friday Institutional Reminder: Let us anchor our hearts in Ayat al-Kursi and verify every narration from its primary sources.',
   );
+  const action = useAdminAction();
   const [toast, setToast] = useState<string | null>(null);
 
   const preset = FEATURED_WALL_VERSES.find(item => item.key === selectedPresetKey) ?? FEATURED_WALL_VERSES[0];
 
-  const handleBroadcastSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleBroadcastSubmit = async () => {
     if (!reflection.trim()) return;
     const hash = readingLinkHash({
       surah: preset.surah,
@@ -57,7 +58,7 @@ export function AdminBroadcast({ onPublished }: { onPublished?: () => void }) {
   return (
     <form
       data-admin-broadcast
-      onSubmit={event => void handleBroadcastSubmit(event)}
+      onSubmit={event => { event.preventDefault(); void action.run(handleBroadcastSubmit); }}
       className="space-y-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-5"
     >
       <div className="flex items-start justify-between gap-3 border-b border-stone-100 pb-3">
@@ -124,7 +125,8 @@ export function AdminBroadcast({ onPublished }: { onPublished?: () => void }) {
         />
       </div>
 
-      {toast && (
+      {action.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{action.error}</p>}
+      {!action.error && toast && (
         <div
           role="status"
           data-admin-broadcast-toast
@@ -141,6 +143,7 @@ export function AdminBroadcast({ onPublished }: { onPublished?: () => void }) {
         </span>
         <button
           type="submit"
+          disabled={action.pending}
           data-admin-broadcast-submit
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#073C30] px-5 py-2.5 text-xs font-semibold text-[#F5EEDC] shadow-sm transition hover:bg-[#0A2E23]"
         >

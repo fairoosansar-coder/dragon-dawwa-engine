@@ -4,6 +4,7 @@ import { parseLibraryItem } from '../src/shared/islamhouse.ts';
 import {
   bookCard,
   bookMatches,
+  sourceShelfBooks,
   paginateBlocks,
   parseBookList,
   parseSearchPage,
@@ -133,4 +134,20 @@ test('category titles and supported translations drop other languages', () => {
       { lang: 'si', id: 4 },
     ],
   );
+});
+
+test('audio and arrivals shelves filter published attachments and dates before paging', () => {
+  const item = parseLibraryItem({
+    id: 1, title: 'Prayer audio', type: 'books',
+    attachments: [{ extension_type: 'mp3', url: 'https://d1.islamhouse.com/data/lecture.mp3' }],
+  }, 'en');
+  assert.ok(item);
+  const audio = { ...bookCard(item), added: '2025-05-01' };
+  const silent = { ...audio, id: 2, title: 'Prayer book', files: [], added: '2026-05-01' };
+  const undated = { ...audio, id: 3, added: null };
+  const filters = { lang: 'en', sort: 'newest', q: 'prayer', format: 'any' } as const;
+  assert.deepEqual(sourceShelfBooks([silent, undated, audio], 'audio', filters).map(b => b.id), [1, 3]);
+  assert.deepEqual(sourceShelfBooks([audio, silent, undated], 'new', filters).map(b => b.id), [2, 1]);
+  assert.deepEqual(sourceShelfBooks([audio, silent], 'audio', { ...filters, format: 'pdf' }), []);
+  assert.deepEqual(sourceShelfBooks([audio, silent], 'audio', { ...filters, q: 'fasting' }), []);
 });

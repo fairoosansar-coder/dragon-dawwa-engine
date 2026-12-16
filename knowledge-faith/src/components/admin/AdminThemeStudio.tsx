@@ -1,15 +1,18 @@
-import { useState, type FormEvent } from 'react';
+import { useRemote } from '../../lib/api.ts';
+import { ErrorNote, Loading } from '../ui.tsx';
+import { useAdminAction } from './useAdminAction.ts';
+import { useState } from 'react';
 import { Check, Image as ImageIcon, Palette } from 'lucide-react';
 import {
-  readAdminSettings,
+  type ClientAdminSettings,
   saveAdminSettings,
   type DeskPaletteId,
 } from '../../lib/verseShare.ts';
 
 const BANNER_OPTIONS = [
-  { id: 'banner-art', label: 'Mamluk Gold Arch (/assets/banner-art.jpg)', url: '/assets/banner-art.jpg' },
-  { id: 'emerald-arabesque', label: 'Emerald Arabesque (/assets/geometric-emerald.jpg)', url: '/assets/geometric-emerald.jpg' },
-  { id: 'royal-amethyst', label: 'Royal Amethyst (/assets/geometric-studio.jpg)', url: '/assets/geometric-studio.jpg' },
+  { id: 'banner-art', label: 'Emerald arabesque', url: '/assets/banner-art.jpg' },
+  { id: 'carved-arch', label: 'Carved arch', url: '/assets/geometric-carved-arch.jpg' },
+  { id: 'royal-amethyst', label: 'Studio mosaic', url: '/assets/geometric-studio.jpg' },
 ] as const;
 
 const PALETTE_OPTIONS: Array<{ id: DeskPaletteId; label: string; desc: string; swatch: string }> = [
@@ -34,21 +37,31 @@ const PALETTE_OPTIONS: Array<{ id: DeskPaletteId; label: string; desc: string; s
 ];
 
 export function AdminThemeStudio() {
-  const initial = readAdminSettings();
-  const [heroBannerUrl, setHeroBannerUrl] = useState(initial.heroBannerUrl);
+  const settings = useRemote<ClientAdminSettings>('/api/admin/settings');
+  if (settings.error) return <ErrorNote message={settings.error} onRetry={settings.reload} />;
+  if (!settings.data) return <Loading />;
+  return <ThemeForm initial={settings.data} />;
+}
+
+function ThemeForm({ initial }: { initial: ClientAdminSettings }) {
+  // Both paths shipped with identical artwork.
+  const [heroBannerUrl, setHeroBannerUrl] = useState(
+    initial.heroBannerUrl === '/assets/geometric-emerald.jpg' ? '/assets/banner-art.jpg' : initial.heroBannerUrl,
+  );
   const [deskPalette, setDeskPalette] = useState<DeskPaletteId>(initial.deskPalette);
+  const action = useAdminAction();
   const [toast, setToast] = useState<string | null>(null);
 
-  const handleSave = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleSave = async () => {
     await saveAdminSettings({ heroBannerUrl, deskPalette });
-    setToast('Saved platform Hero Banner and Desk Color Palette to admin_settings!');
+    setToast('Banner and desk colors saved.');
   };
 
   return (
     <form
       data-admin-theme-studio
-      onSubmit={event => void handleSave(event)}
+      data-preview-palette={deskPalette}
+      onSubmit={event => { event.preventDefault(); void action.run(handleSave); }}
       className="space-y-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-xs sm:p-5"
     >
       <div className="border-b border-stone-100 pb-3">
@@ -68,9 +81,9 @@ export function AdminThemeStudio() {
         </span>
         <div className="relative h-36 w-full overflow-hidden rounded-2xl border border-stone-200 bg-[#073C30]">
           <img src={heroBannerUrl} alt="" className="h-full w-full object-cover object-center opacity-85" />
-          <div className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-black/65 via-black/20 to-transparent p-4 text-white">
+          <div data-preview-overlay className="absolute inset-0 flex flex-col justify-end p-4 text-white">
             <span className="text-[10px] font-semibold uppercase tracking-widest text-[#D4AF37]">
-              ✦ Live Banner Preview · {deskPalette}
+              Banner preview
             </span>
             <p className="font-display text-base font-bold">
               Dragon Dawwa Institutional Research Studio
@@ -148,7 +161,8 @@ export function AdminThemeStudio() {
         </div>
       </div>
 
-      {toast && (
+      {action.error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{action.error}</p>}
+      {!action.error && toast && (
         <div
           role="status"
           data-admin-theme-toast
@@ -161,6 +175,7 @@ export function AdminThemeStudio() {
       <div className="flex justify-end border-t border-stone-100 pt-4">
         <button
           type="submit"
+          disabled={action.pending}
           data-admin-theme-save
           className="inline-flex items-center gap-1.5 rounded-xl bg-[#073C30] px-5 py-2.5 text-xs font-semibold text-[#F5EEDC] shadow-sm transition hover:bg-[#0A2E23]"
         >

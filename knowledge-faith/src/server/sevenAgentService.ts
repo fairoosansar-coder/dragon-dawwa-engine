@@ -1,7 +1,7 @@
 import { Type, type Schema } from '@google/genai';
 import { studioDirection, studioCopy, speakableTurn, spokenFinding, spokenHostOpen, listenerProbe } from '../shared/research/studioDialogue.ts';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   matchModernWorldBenchmark,
@@ -64,6 +64,8 @@ import {
 } from './modernWorldDossiers.ts';
 import { isAjwaPoisonQuestion, modernWorldNativeRoundtable } from './modernWorldNativeRoundtables.ts';
 import { composeNativeRoundtableTurns } from './nativeRoundtable.ts';
+import { UpstreamError } from './http.ts';
+import { ownedArchiveSessions } from './research/archiveStore.ts';
 import { persistRoot } from './persist.ts';
 import {
   buildGuaranteedSevenAgentStudioCues,
@@ -175,7 +177,7 @@ function historyIndexPath(): string {
   return path.join(dir, 'history-index.json');
 }
 
-function savedDossiersPath(): string {
+function savedDossiersPath(ownerId: string): string {
   const dir = path.join(persistRoot(), 'seven-agent-cache');
   if (!existsSync(dir)) {
     try {
@@ -184,7 +186,7 @@ function savedDossiersPath(): string {
       /* ignore */
     }
   }
-  return path.join(dir, 'saved-dossiers.json');
+  return path.join(dir, `saved-dossiers-${createHash('sha256').update(ownerId).digest('hex')}.json`);
 }
 
 function readHistoryList(): SevenAgentResearchDossier[] {
@@ -207,25 +209,20 @@ function writeHistoryList(items: SevenAgentResearchDossier[]): void {
   }
 }
 
-export function readServerSavedDossiers(): SevenAgentResearchDossier[] {
-  try {
-    const file = savedDossiersPath();
-    if (!existsSync(file)) return [];
-    const parsed = JSON.parse(readFileSync(file, 'utf8'));
-    return Array.isArray(parsed) ? (parsed as SevenAgentResearchDossier[]) : [];
-  } catch {
-    return [];
-  }
+function readServerSavedDossiers(ownerId: string): SevenAgentResearchDossier[] {
+  const file = savedDossiersPath(ownerId);
+  if (!existsSync(file)) return [];
+  const parsed = JSON.parse(readFileSync(file, 'utf8'));
+  if (!Array.isArray(parsed)) throw new Error('Could not read saved research.');
+  return parsed;
 }
 
-function writeServerSavedDossiers(items: SevenAgentResearchDossier[]): SevenAgentResearchDossier[] {
-  // Persist by save/MRU order (prepend stays first). Display sorts by createdAt on read.
+function writeServerSavedDossiers(ownerId: string, items: SevenAgentResearchDossier[]): SevenAgentResearchDossier[] {
   const capped = capByInsertOrder(items, 50);
-  try {
-    writeFileSync(savedDossiersPath(), JSON.stringify(capped), 'utf8');
-  } catch {
-    /* ignore */
-  }
+  const file = savedDossiersPath(ownerId);
+  const temp = file + '.' + randomUUID() + '.tmp';
+  writeFileSync(temp, JSON.stringify(capped), 'utf8');
+  renameSync(temp, file);
   return capped;
 }
 
@@ -3348,26 +3345,14 @@ export async function runSevenAgentResearch(
   return localized;
 }
 
-export async function listSevenAgentHistory(lang?: Lang): Promise<{
+export async function listSevenAgentHistory(ownerId: string): Promise<{
   items: SevenAgentResearchDossier[];
   saved: SevenAgentResearchDossier[];
   savedIds: string[];
 }> {
-  let history = readHistoryList();
-  if (history.length === 0) {
-    const seeded = await runSevenAgentResearch(
-      'Can man wear gold ? or small ring or related in gold ?',
-      lang ?? 'en',
-    );
-    history = [seeded];
-  }
-  const saved = sortDossiersNewestFirst(readServerSavedDossiers());
-  const savedIds = saved.map(item => item.id);
-  return {
-    items: sortDossiersNewestFirst(history),
-    saved,
-    savedIds,
-  };
+  const saved = sortDossiersNewestFirst(readServerSavedDossiers(ownerId));
+  const history = ownedArchiveSessions(ownerId).map(session => session.dossier);
+  return { items: sortDossiersNewestFirst(history), saved, savedIds: saved.map(item => item.id) };
 }
 
 async function withJobHydration(
@@ -3419,7 +3404,7 @@ async function withJobHydration(
 export async function getSevenAgentDossierById(
   id: string,
   lang: Lang = 'en',
-  options?: { jobId?: string | null },
+  options?: { jobId?: string | null; ownerId?: string | null },
 ): Promise<SevenAgentResearchDossier | null> {
   const cleanId = id.trim();
   const jobId = options?.jobId ?? null;
@@ -3427,27 +3412,12 @@ export async function getSevenAgentDossierById(
   if (modernById) {
     return runSevenAgentResearch(modernById.question, lang, { jobId });
   }
-  const fromSaved = readServerSavedDossiers().find(item => item.id === cleanId);
-  if (fromSaved) {
-    if (!isGoldOrRingQuestion(fromSaved.question) && looksLikeGoldRingDossierContent(fromSaved)) {
-      return runSevenAgentResearch(fromSaved.question, lang, { jobId });
-    }
-    const resolved =
-      fromSaved.lang === lang
-        ? fromSaved
-        : await runSevenAgentResearch(fromSaved.question, lang, { jobId });
-    return withJobHydration(resolved, lang, jobId);
-  }
-  const fromHistory = readHistoryList().find(item => item.id === cleanId);
-  if (fromHistory) {
-    if (!isGoldOrRingQuestion(fromHistory.question) && looksLikeGoldRingDossierContent(fromHistory)) {
-      return runSevenAgentResearch(fromHistory.question, lang, { jobId });
-    }
-    const resolved =
-      fromHistory.lang === lang
-        ? fromHistory
-        : await runSevenAgentResearch(fromHistory.question, lang, { jobId });
-    return withJobHydration(resolved, lang, jobId);
+  if (options?.ownerId) {
+    const ownerId = options.ownerId;
+    const matches = (item: SevenAgentResearchDossier) => item.id === cleanId && item.lang === lang;
+    const owned = readServerSavedDossiers(ownerId).find(matches)
+      ?? ownedArchiveSessions(ownerId).map(session => session.dossier).find(matches);
+    if (owned) return withJobHydration(owned, lang, jobId);
   }
   if (cleanId.startsWith('7agent-gold')) {
     return runSevenAgentResearch(
@@ -3459,7 +3429,7 @@ export async function getSevenAgentDossierById(
   return null;
 }
 
-export async function toggleServerSavedDossier(input: {
+export async function toggleServerSavedDossier(ownerId: string, input: {
   id?: string;
   question?: string;
   lang?: Lang;
@@ -3470,47 +3440,21 @@ export async function toggleServerSavedDossier(input: {
   savedIds: string[];
   items: SevenAgentResearchDossier[];
 }> {
-  const current = readServerSavedDossiers();
-  let target = input.dossier ?? null;
-  if (!target && input.id) {
-    target = await getSevenAgentDossierById(input.id, input.lang ?? 'en');
+  const current = readServerSavedDossiers(ownerId);
+  const matchesLookup = (item: SevenAgentResearchDossier) =>
+    item.lang === (input.lang ?? 'en') &&
+    (input.id ? item.id === input.id : item.question.trim().toLowerCase() === input.question?.trim().toLowerCase());
+  const target = input.dossier ?? current.find(matchesLookup)
+    ?? ownedArchiveSessions(ownerId).map(session => session.dossier).find(matchesLookup);
+  if (!target || typeof target.id !== 'string' || !target.id.trim() || typeof target.question !== 'string'
+    || !target.question.trim() || !['en', 'si', 'ta'].includes(target.lang) || !Array.isArray(target.agents)) {
+    throw new UpstreamError('A valid research dossier is required.', 400);
   }
-  if (!target && input.question) {
-    target = await runSevenAgentResearch(input.question, input.lang ?? 'en');
-  }
-  if (!target) {
-    return {
-      saved: false,
-      savedIds: current.map(i => i.id),
-      items: current,
-    };
-  }
-
-  recordInHistory(target);
-  const exists = current.some(
-    item =>
-      item.id === target!.id ||
-      item.question.trim().toLowerCase() === target!.question.trim().toLowerCase(),
-  );
-  const shouldSave = input.saved !== undefined ? input.saved : !exists;
-
-  const next = shouldSave
-    ? [
-        target,
-        ...current.filter(
-          item =>
-            item.id !== target!.id &&
-            item.question.trim().toLowerCase() !== target!.question.trim().toLowerCase(),
-        ),
-      ]
-    : current.filter(
-        item =>
-          item.id !== target!.id &&
-          item.question.trim().toLowerCase() !== target!.question.trim().toLowerCase(),
-      );
-
-  // Persist and return the same capped+sorted list so savedIds match disk.
-  const persisted = writeServerSavedDossiers(next);
+  const matches = (item: SevenAgentResearchDossier) => item.lang === target.lang &&
+    (item.id === target.id || item.question.trim().toLowerCase() === target.question.trim().toLowerCase());
+  const shouldSave = input.saved ?? !current.some(matches);
+  const others = current.filter(item => !matches(item));
+  const persisted = writeServerSavedDossiers(ownerId, shouldSave ? [target, ...others] : others);
   return {
     saved: shouldSave,
     savedIds: persisted.map(i => i.id),

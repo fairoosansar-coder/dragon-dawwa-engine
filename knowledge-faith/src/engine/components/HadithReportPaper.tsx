@@ -56,7 +56,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section id={`hr-section-${n}`} className="hr-section" style={{ ['--hr-accent' as string]: accent }} data-testid={testId}>
+    <section tabIndex={-1} id={`hr-section-${n}`} className="hr-section" style={{ ['--hr-accent' as string]: accent }} data-testid={testId}>
       <h2>
         <span className="hr-num">{n}</span>
         <span>
@@ -198,7 +198,18 @@ export const HadithReportPaper: React.FC<{
         <p className="hr-question" lang={currentLanguage}>{enriched.query_hadith}</p>
       </header>
 
-      <nav className="hr-contents" aria-label="Contents">
+      <nav
+        className="hr-contents"
+        aria-label="Contents"
+        onClick={event => {
+          const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a');
+          const section = link && event.currentTarget.closest('article')?.querySelector<HTMLElement>(link.hash);
+          if (!section) return;
+          event.preventDefault();
+          section.focus({ preventScroll: true });
+          section.scrollIntoView({ block: 'start' });
+        }}
+      >
         {AGENTS.map(agent => (
           <a key={agent.n} href={`#hr-section-${agent.n}`}>{agent.n} {agent.role}</a>
         ))}
@@ -448,7 +459,7 @@ export const HadithReportPaper: React.FC<{
       </Section>
 
       {a7 && (
-        <section id="hr-section-completeness" className="hr-section" data-testid="hadith-research-completeness">
+        <section tabIndex={-1} id="hr-section-completeness" className="hr-section" data-testid="hadith-research-completeness">
           <h2>
             <span className="hr-num">·</span>
             <span>

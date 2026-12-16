@@ -37,6 +37,7 @@ export function PodcastPlayer({
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [playError, setPlayError] = useState(false);
   const [rate, setRate] = useState(1);
   const [active, setActive] = useState(0);
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -65,6 +66,7 @@ export function PodcastPlayer({
     setDuration(0);
     setPlaying(false);
     setActive(0);
+    setPlayError(false);
   }, [episodeId, src]);
 
   function seekToLine(index: number) {
@@ -96,7 +98,7 @@ export function PodcastPlayer({
         data-playing={playing ? 'true' : 'false'}
         className="min-w-0 rounded-2xl border border-[#C9A14E]/55 bg-[#FAF6EC] p-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.75)] sm:p-4"
       >
-        <LivingWavePlayer
+        {src && <LivingWavePlayer
           audioId={`podcast-ep-${episodeId}`}
           durationLabel={clock(duration || planned)}
           speakerLabel={lines[active]?.speaker ? `● ${lines[active].speaker}` : undefined}
@@ -106,10 +108,11 @@ export function PodcastPlayer({
             duration: duration || planned,
             rate,
             onRateChange: nextRate => setRate(nextRate),
+            rates: [0.85, 1, 1.15, 1.25, 1.5],
             onToggle: () => {
               const node = audioRef.current;
               if (!node || !src) return;
-              if (node.paused) void node.play();
+              if (node.paused) void node.play().catch(() => setPlayError(true));
               else node.pause();
             },
             onSeek: targetSec => {
@@ -119,38 +122,8 @@ export function PodcastPlayer({
               setCurrent(targetSec);
             },
           }}
-        />
-        <div className="mt-3 flex flex-wrap items-center gap-2 sm:gap-3">
-          <button
-            type="button"
-            data-playing={playing ? 'true' : 'false'}
-            className="podcast-play rounded-full border border-[#E6C665] bg-[#064936] px-4 py-2 text-sm font-semibold text-[#F9E7B9] disabled:opacity-50"
-            disabled={!src}
-            onClick={() => {
-              const node = audioRef.current;
-              if (!node) return;
-              if (node.paused) void node.play();
-              else node.pause();
-            }}
-          >
-            {playing ? 'Pause' : 'Play'}
-          </button>
-          <span className="text-xs tabular-nums text-[#064936]">
-            {clock(current)} / {clock(duration || planned)}
-          </span>
-          <div className="flex flex-wrap gap-1" role="group" aria-label="Playback speed">
-            {[1, 1.25, 1.5].map(speed => (
-              <button
-                key={speed}
-                type="button"
-                className={`rounded-full border px-2.5 py-1 text-xs tabular-nums ${rate === speed ? 'border-[#C9A14E] bg-[#064936] text-[#F9E7B9]' : 'border-[#C9A14E]/45 bg-transparent text-[#064936]'}`}
-                onClick={() => setRate(speed)}
-              >
-                {speed}x
-              </button>
-            ))}
-          </div>
-        </div>
+        />}
+        {playError && <p role="alert" className="mt-2 text-sm text-red-800">Audio playback failed. Please try playing the episode again.</p>}
         <input
           className="mt-3 w-full max-w-full accent-[#064936]"
           type="range"
@@ -171,6 +144,7 @@ export function PodcastPlayer({
           <span>{t.aiPlayerNotice}</span>
           <button
             type="button"
+            aria-expanded={sourcesOpen}
             data-testid="podcast-view-sources"
             className="rounded-full border border-[#C9A14E]/55 bg-[#F4ECD8] px-2.5 py-0.5 font-semibold"
             onClick={() => setSourcesOpen(open => !open)}
@@ -199,7 +173,8 @@ export function PodcastPlayer({
           data-episode={episodeId}
           src={src}
           preload="metadata"
-          onPlay={() => setPlaying(true)}
+          onPlay={() => { setPlaying(true); setPlayError(false); }}
+          onError={() => { if (src) setPlayError(true); }}
           onPause={() => setPlaying(false)}
           onTimeUpdate={onTime}
           onLoadedMetadata={event => setDuration(Number.isFinite(event.currentTarget.duration) ? event.currentTarget.duration : 0)}

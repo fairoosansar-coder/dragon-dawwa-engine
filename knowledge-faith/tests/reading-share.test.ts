@@ -540,7 +540,7 @@ test('social faith wall supports 5 themes, contextual Asma-ul-Husna engine, Dhik
   assert.equal(srvReply.authorName, 'Brother Feroz Ansar');
 });
 
-test('curated user profiles, 2-door controlled posting engine, and institutional admin cockpit work end-to-end', async () => {
+test('curated user profiles, 2-door controlled posting engine, and institutional admin cockpit work end-to-end', async t => {
   resetSeekerStoreForTests();
   writeSeekerSession(null);
 
@@ -560,7 +560,23 @@ test('curated user profiles, 2-door controlled posting engine, and institutional
     name: 'FEROZ ANSAR',
     kunyah: 'Lead Researcher',
   });
-  assert.equal(adminSeeker.user.role, 'admin');
+  assert.equal(adminSeeker.user.role, 'seeker');
+
+  // Browser-side mutations require a confirmed response. Connect this client test to
+  // the in-process store; route-level owner authorization has its own integration test.
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit = {}) => {
+    const body = JSON.parse(String(init.body ?? '{}'));
+    const id = decodeURIComponent(url.split('/').pop() || '');
+    if (url === '/api/admin/settings') return Response.json(updateServerAdminSettings(body));
+    if (url.startsWith('/api/admin/wall/posts/')) return Response.json(moderateServerWallPost(id, body));
+    if (url === '/api/wall/posts') {
+      if (body.isOfficialBroadcast) return Response.json({ id: body.id, status: 'approved', isOfficialBroadcast: true, isPinned: true });
+      return Response.json(createServerWallPost(body, adminSeeker.user));
+    }
+    if (url === '/api/questions') return Response.json(createServerQuestion(body, adminSeeker.user));
+    if (url.startsWith('/api/admin/questions/')) return Response.json(answerServerQuestion(id, body, adminSeeker.user));
+    return Response.json({ error: 'Unknown test route' }, { status: 404 });
+  });
 
   assert.throws(
     () =>
@@ -659,9 +675,10 @@ test('curated user profiles, 2-door controlled posting engine, and institutional
   });
   const answeredClient = listScholarQuestions().find(item => item.id === qClient.id);
   assert.equal(answeredClient?.status, 'answered');
-  assert.equal(answeredClient?.answeredBy, 'Shaykh Ahmad Al-Mansoor');
+  assert.equal(answeredClient?.answeredBy, adminSeeker.user.name);
 
   // Server-side admin settings, moderation, and Q&A
+  const beforeCount = getServerUserProfile(adminSeeker.user.id)?.posts.length ?? 0;
   updateServerAdminSettings({ moderationMode: 'review' });
   assert.equal(getServerAdminSettings().moderationMode, 'review');
   const srvPending = createServerWallPost(
@@ -682,7 +699,7 @@ test('curated user profiles, 2-door controlled posting engine, and institutional
 
   const srvProf = getServerUserProfile(adminSeeker.user.id);
   assert.equal(srvProf?.profile.name, 'FEROZ ANSAR');
-  assert.equal(srvProf?.posts.length, 1);
+  assert.equal(srvProf?.posts.length, beforeCount + 1);
 
   const srvQ = createServerQuestion({ question: 'How is Zakah calculated on gold?' }, adminSeeker.user);
   const srvAnswered = answerServerQuestion(
@@ -707,3 +724,19 @@ test('curated user profiles, 2-door controlled posting engine, and institutional
 
 
 
+
+test('denied admin mutations leave local settings, moderation, publications and answers intact', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ error: 'Owner required' }, { status: 403 }));
+  const previous = readAdminSettings();
+  const post = listFaithWallPosts()[0];
+  const question = listScholarQuestions()[0];
+  const ids = listAllFaithWallPosts(true).map(item => item.id);
+  await assert.rejects(saveAdminSettings({ moderationMode: previous.moderationMode === 'review' ? 'instant' : 'review' }), /Owner required/);
+  await assert.rejects(moderateFaithWallPost(post.id, { status: 'rejected' }), /Owner required/);
+  await assert.rejects(answerScholarQuestion({ id: question.id, answer: 'Denied mutation' }), /Owner required/);
+  await assert.rejects(publishFaithWallPost({ verse, lang: 'en', url: '#/quran/wall', reflection: 'Denied broadcast', isOfficialBroadcast: true }), /Owner required/);
+  assert.deepEqual(readAdminSettings(), previous);
+  assert.deepEqual(listAllFaithWallPosts(true).map(item => item.id), ids);
+  assert.ok(listFaithWallPosts().some(item => item.id === post.id));
+  assert.deepEqual(listScholarQuestions().find(item => item.id === question.id), question);
+});

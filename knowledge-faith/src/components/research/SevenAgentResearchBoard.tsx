@@ -56,6 +56,7 @@ import {
 import {
   stopLeftoverBayanPlayback,
   UnifiedStudioPack,
+  requestStudioPlayback,
 } from './UnifiedStudioPack.tsx';
 import type { ComparativeStudioCue } from '../../shared/research/comparative.ts';
 import {
@@ -564,7 +565,7 @@ function ComparativeSevenRoleBoard({
     },
   };
 
-  const savedAlready = isDossierSaved(archivePayload.id) || isDossierSaved(archivePayload.question);
+  const savedAlready = isDossierSaved(archivePayload.id, archivePayload.lang) || isDossierSaved(archivePayload.question, archivePayload.lang);
 
   return (
     <div
@@ -1025,7 +1026,7 @@ function IslamicSevenAgentResearchBoard({
     const { saveArchiveSession } = await import('../../lib/archiveApi.ts');
     if (opts?.bayanPayload) bayanPayloadRef.current = opts.bayanPayload;
     if (opts?.podcastPayload) podcastPayloadRef.current = opts.podcastPayload;
-    const shouldSave = opts?.force || Boolean(linkedArchiveId) || isDossierSaved(dossier.id);
+    const shouldSave = opts?.force || Boolean(linkedArchiveId) || isDossierSaved(dossier.id, dossier.lang);
     if (!shouldSave && !opts?.force) return;
     const saved = await saveArchiveSession({
       // Owner-scoped id is chosen server-side from userId + dossier.id when id omitted.
@@ -1178,13 +1179,7 @@ function IslamicSevenAgentResearchBoard({
       setDetailExpanded(true);
       window.setTimeout(() => {
         // Expand Card B (if minimized) then play — play-path expands before requestMix.
-        const pathBtn = document.querySelector(
-          '[data-testid="play-path-podcast-btn"]',
-        ) as HTMLButtonElement | null;
-        if (pathBtn) {
-          pathBtn.click();
-          return;
-        }
+        if (requestStudioPlayback('podcast')) return;
         document
           .getElementById('studio-pack-card-roundtable')
           ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1736,7 +1731,7 @@ function IslamicSevenAgentResearchBoard({
   const isBayanPlaying = lineTts.isPlayingSession(bayanSessionId);
   const isBayanLoading = lineTts.isLoadingSession(bayanSessionId);
   const loadingText = loadingAudioLabel(labelLang);
-  const savedInLibrary = isDossierSaved(dossier.id) || isDossierSaved(dossier.question);
+  const savedInLibrary = isDossierSaved(dossier.id, dossier.lang) || isDossierSaved(dossier.question, dossier.lang);
   // Chrome copy follows active UI language (labelLang), never dossier content lang.
   const saveButtonLabel = savedInLibrary
     ? labelLang === 'ta'
@@ -2745,13 +2740,7 @@ function IslamicSevenAgentResearchBoard({
                     onClick={() => {
                       // Expand Card A if minimized, then start Bayan (play-path owns expand).
                       // Distinct from Agent 07 card Listen (own synthesis VO).
-                      const pathBtn = document.querySelector(
-                        '[data-testid="play-path-bayan-btn"]',
-                      ) as HTMLButtonElement | null;
-                      if (pathBtn) {
-                        pathBtn.click();
-                        return;
-                      }
+                      if (requestStudioPlayback('bayan')) return;
                       document
                         .getElementById('studio-pack-card-bayan')
                         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });

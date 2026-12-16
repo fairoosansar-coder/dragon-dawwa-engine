@@ -1,6 +1,6 @@
 import { visibleText } from './readableText.ts';
 import { LANGS, type Lang } from './sources.ts';
-import { islamHousePage, parseLibraryItem, type LibraryItem } from './islamhouse.ts';
+import { isAudioAttachment, islamHousePage, parseLibraryItem, type LibraryItem } from './islamhouse.ts';
 import type { LibraryBlock } from './libraryDocument.ts';
 
 export const BOOK_PAGE_SIZE = 24;
@@ -45,6 +45,7 @@ export interface BookShelfResponse {
   query: string;
   categoryId: number | null;
   essential: boolean;
+  shelf?: 'audio' | 'new';
   format: 'any' | 'pdf';
   sort: 'newest' | 'title';
   items: BookCard[];
@@ -115,6 +116,24 @@ export function bookMatches(card: Pick<BookCard, 'title' | 'description' | 'auth
   if (needle.length < 3) return true;
   const haystack = [card.title, card.description ?? '', card.publisher ?? '', ...card.authors, ...card.translators].join('\n').toLocaleLowerCase();
   return haystack.includes(needle);
+}
+
+/** Filter before paging so counts include only books available on this shelf. */
+export function sourceShelfBooks(
+  cards: BookCard[],
+  shelf: 'audio' | 'new',
+  filters: { q: string; format: 'any' | 'pdf'; sort: 'newest' | 'title'; lang: Lang },
+): BookCard[] {
+  const matching = cards.filter(card =>
+    (shelf === 'audio' ? card.files.some(file => isAudioAttachment(file.extension)) : Boolean(card.added))
+    && (filters.format !== 'pdf' || hasPdf(card))
+    && bookMatches(card, filters.q),
+  );
+  return matching.sort((a, b) =>
+    filters.sort === 'title'
+      ? a.title.localeCompare(b.title, filters.lang, { sensitivity: 'base' }) || a.id - b.id
+      : (b.added ?? '').localeCompare(a.added ?? '') || b.id - a.id,
+  );
 }
 
 export function authorLine(card: Pick<BookCard, 'authors'>): string | null {

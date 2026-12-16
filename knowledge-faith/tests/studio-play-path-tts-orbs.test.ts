@@ -51,7 +51,7 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.match(pack, /startRoundtableLineByLine/);
     assert.match(pack, /startMasterFromPayload/);
     assert.match(pack, /fetchRoundtableMix/); // Live + Download share master
-    assert.match(pack, /softRequestRoundtableMix/);
+    assert.doesNotMatch(pack, /softRequestRoundtableMix/);
     assert.match(pack, /roundtable-studio-play-btn/);
     assert.match(pack, /play-path-podcast-btn/);
     assert.match(pack, /audioOwnerRef/);
@@ -82,19 +82,22 @@ describe('Studio mode tabs + single-voice Bayan + podcast ownership (DD-249)', (
     assert.equal(pack.includes('SevenAgentLiveStudioStage'), false);
     assert.equal(pack.includes('Dual-voice Bayan'), false);
     assert.match(board, /listen-full-bayan-btn/);
-    assert.match(board, /play-path-bayan-btn/);
+    assert.match(board, /requestStudioPlayback\('bayan'\)/);
     assert.match(board, /listen-agent-\$\{agent\.agentNumber\}-btn/);
   });
 
   it('routes Roundtable/Bayan CTAs through expand-then-play with intent=play', () => {
-    assert.match(desk, /play-path-podcast-btn/);
+    assert.match(desk, /requestStudioPlayback\('podcast'\)/);
     assert.equal(desk.includes('roundtable-play-all-btn'), false);
-    assert.match(board, /play-path-podcast-btn/);
-    assert.match(board, /play-path-bayan-btn/);
+    assert.match(board, /requestStudioPlayback\('podcast'\)/);
+    assert.match(board, /requestStudioPlayback\('bayan'\)/);
     assert.match(pack, /setRoundtableExpanded\(true\)/);
     assert.match(pack, /setBayanExpanded\(true\)/);
     assert.match(pack, /intent: 'play'/);
-    assert.match(pack, /focusAndPlayPodcast|play-path-podcast-btn/);
+    assert.match(pack, /studio-play-request/);
+    for (const mode of ['bayan', 'podcast', 'agents']) {
+      assert.ok(pack.includes(`onClick={() => selectMode('${mode}')}`));
+    }
   });
 
   it('keeps line-advance from looking like a user pause (single audio owner)', () => {

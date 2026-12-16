@@ -1,29 +1,31 @@
-import { ArrowUpRight, BookOpen, Bookmark, Library } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Bookmark, Library, ScrollText } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SeekerAuthCard } from '../components/SeekerAuthModal.tsx';
 import { requestAuthenticatedNavigation, SEEKER_MODAL_EVENT, useSeekerAuth } from '../lib/seekerAuth.ts';
+import { useApp } from '../lib/store.tsx';
+import { LANGUAGE_NAMES } from '../shared/sources.ts';
 
 const collections = [
   {
-    n: '01',
     name: 'The Holy Qur’an',
-    meta: 'Read & study',
     body: 'Move between continuous reading and individual ayahs.',
     href: '#/quran',
     icon: BookOpen,
   },
   {
-    n: '02',
+    name: 'Hadith Library',
+    body: 'Browse collections and read narrations with their references.',
+    href: '#/hadith',
+    icon: ScrollText,
+  },
+  {
     name: 'Islamic Books',
-    meta: 'Explore the shelves',
     body: 'Find books in English, Tamil and Sinhala.',
     href: '#/books',
     icon: Library,
   },
   {
-    n: '03',
     name: 'Your Saved Library',
-    meta: 'Return to a passage',
     body: 'Revisit the verses, hadith and research you have kept.',
     href: '#/hub/saved',
     icon: Bookmark,
@@ -32,6 +34,7 @@ const collections = [
 
 export function PublicHomeOverview() {
   const staging = import.meta.env?.VITE_STAGING_READER === '1';
+  const { lang, setLang } = useApp();
   const { loginOrRegister } = useSeekerAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -73,23 +76,17 @@ export function PublicHomeOverview() {
 
   return (
     <div className="ms-entrance" data-public-home data-simple-login-screen>
-      <div className="ms-title">
-        <div>
-          <p className="ms-label">A SPACE FOR REMEMBRANCE</p>
-          <h1>The Reading Library</h1>
-        </div>
-        <p>
-          English <i /> தமிழ் <i /> සිංහල
-        </p>
-      </div>
       <section className="ms-cover" aria-labelledby="ms-cover-title">
         <div>
-          <p className="ms-label">READ · LISTEN · REFLECT</p>
-          <h2 id="ms-cover-title">
-            A quiet moment.
-            <br />
-            An enduring light.
-          </h2>
+          <div className="ms-languages" role="group" aria-label="Reading language">
+            {(['en', 'ta', 'si'] as const).map(code => (
+              <button key={code} type="button" lang={code} aria-pressed={lang === code}
+                onClick={() => setLang(code)}>
+                {LANGUAGE_NAMES[code].native}
+              </button>
+            ))}
+          </div>
+          <h1 id="ms-cover-title">The Reading Library</h1>
           <p>
             A place to read the Qur’an, study its meanings
             <br className="ms-break" /> and return to what matters.
@@ -113,27 +110,25 @@ export function PublicHomeOverview() {
       )}
       <section className="ms-collections">
         <div className="ms-section-head">
-          <p className="ms-label">THE COLLECTION</p>
           <h2>Explore the library</h2>
         </div>
         <div className="ms-cards">
-          {collections.map(({ n, name, meta, body, href, icon: Icon }) => (
+          {collections.map(({ name, body, href, icon: Icon }) => (
             <a
-              key={n}
+              key={href}
               href={href}
               onClick={e => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
                 requestAuthenticatedNavigation(href, name);
               }}
             >
               <div>
                 <Icon size={21} />
-                <small>{n}</small>
+                <ArrowUpRight size={16} aria-hidden="true" />
               </div>
-              <p className="ms-label">{meta}</p>
               <h3>{name}</h3>
               <p>{body}</p>
-              <ArrowUpRight className="ms-arrow" size={16} />
             </a>
           ))}
         </div>

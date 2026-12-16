@@ -207,6 +207,12 @@ export type StudioMasterReadyEvent = {
 };
 
 /** Card A LBL ids are `…:bayan` or `…:bayan:<digest>` — never Roundtable's `…:roundtable-lbl`. */
+export function requestStudioPlayback(mode: 'bayan' | 'podcast'): boolean {
+  const studio = document.querySelector('[data-testid="unified-studio-pack"]');
+  if (!studio) return false;
+  return !studio.dispatchEvent(new CustomEvent('studio-play-request', { detail: mode, cancelable: true }));
+}
+
 export function isBayanLblSessionId(id: string | null | undefined): boolean {
   return Boolean(id && /(?:^|:)bayan(?::[^:]+)?$/.test(id));
 }
@@ -326,11 +332,10 @@ export function UnifiedStudioPack({
     lang: Lang;
     scriptDigest: string;
   };
-  /** Server/client premix payload for Card B — enables zero-delay Play after Stage-2. */
+  /** Stored or explicitly requested podcast master for this script. */
   const roundtablePremixRef = useRef<WarmMasterPayload | null>(null);
   /** Soft-prefetched Card A continuous MP3 — Play prefers this for zero-stall. */
   const bayanMixRef = useRef<WarmMasterPayload | null>(null);
-  const prefetchGenRef = useRef(0);
   const bayanPrefetchGenRef = useRef(0);
   const bayanPrefetchAbortRef = useRef<AbortController | null>(null);
   /** Live LBL source index — async master handoff must not close over a stale render snap. */
@@ -754,7 +759,6 @@ export function UnifiedStudioPack({
 
   const resetPackState = () => {
     requestGenRef.current += 1;
-    prefetchGenRef.current += 1;
     bayanPrefetchGenRef.current += 1;
     masterPlayGenRef.current += 1;
     abortRef.current?.abort();
@@ -1015,85 +1019,6 @@ export function UnifiedStudioPack({
     // Intentionally omit lineTts identity — only loading flags / session ids matter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bayanLblLoading, rtLblLoading, bayanSessionId, roundtableLblSessionId, lang]);
-
-  // After Stage-2 / when turns land: soft-prefetch Card B premix (does not toggle busy UI).
-  useEffect(() => {
-    if (disabled) return;
-    if (!roundtableTurns.some(t => t.text.trim())) return;
-    // Saved Archive / Platform Audit already hydrated a podcast master — do not
-    // wipe it or POST /studio-mix again.
-    const hasArchivedPodcast = Boolean(
-      initialPodcastPayload
-      && (initialPodcastPayload.audioBase64
-        || initialPodcastPayload.audioUrl
-        || initialPodcastPayload.podcastAudioUrl
-        || initialPodcastPayload.mp3Key
-        || initialPodcastPayload.ready),
-    );
-    if (hasArchivedPodcast) return;
-    // Scholarly matrix unlocks early — do not fire paid /studio-mix on provisional
-    // fallback turns. Wait until Card A+B settle (LLM, timeout, or dossier fallback).
-    if (!stage7StudioScriptsSettled(dossier)) return;
-    if (shouldSkipPaidStudioMix(dossier, lang)) return;
-    const gen = ++prefetchGenRef.current;
-    // Invalidate any previous episode immediately so Play never uses a stale premix.
-    roundtablePremixRef.current = null;
-    const abort = new AbortController();
-    void (async () => {
-      try {
-        const res = await fetch('/api/research/seven-agents/studio-mix', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          signal: abort.signal,
-          body: JSON.stringify({
-            lang,
-            dossierId: dossier.id,
-            turns: roundtableTurns,
-          }),
-        });
-        if (!res.ok || gen !== prefetchGenRef.current) return;
-        const json = await res.json();
-        const mix = json.mix;
-        if (!mix?.ok || !mix.audioBase64) return;
-        if (gen !== prefetchGenRef.current) return;
-        const digestAtStart = roundtableScriptDigest;
-        // Script may have edited while the mix was in flight.
-        if (digestAtStart !== roundtableScriptDigestRef.current) return;
-        roundtablePremixRef.current = {
-          audioBase64: mix.audioBase64,
-          mimeType: mix.mimeType || 'audio/mpeg',
-          timings: (mix.speechTimings || []).map((t: MixTiming) => ({
-            ...t,
-            lineId: t.lineId,
-          })),
-          cueMarkers: Array.isArray(mix.cueMarkers) ? mix.cueMarkers : [],
-          detail: mix.detail || null,
-          lang,
-          scriptDigest: digestAtStart,
-        };
-      } catch {
-        /* soft prefetch — Play path still requests on demand */
-        if (gen === prefetchGenRef.current) {
-          roundtablePremixRef.current = null;
-        }
-      }
-    })();
-    return () => {
-      abort.abort();
-      // Cleanup for turn/script changes — do not leave the old buffer playable.
-      if (prefetchGenRef.current === gen) {
-        roundtablePremixRef.current = null;
-      }
-    };
-  }, [
-    disabled,
-    dossier.id,
-    dossier.pipelineTiming?.stage7Complete,
-    lang,
-    roundtableTurns,
-    initialPodcastPayload,
-  ]);
 
   // Visible speed stretches playback only — Card A/B synthesize at 1.0 to avoid compounding.
   useEffect(() => {
@@ -1400,34 +1325,6 @@ export function UnifiedStudioPack({
       setDownloadPayload(prev => (prev?.card === 'roundtable' ? null : prev));
     }
   }, [roundtableScriptDigest]);
-
-  /** Soft-prefetch Card B premix (warm cache for zero-stall Play). */
-  const softRequestRoundtableMix = () => {
-    const cached = roundtablePremixRef.current;
-    if (cached?.lang === lang && cached.scriptDigest === roundtableScriptDigest) {
-      setDownloadPayload({
-        card: 'roundtable',
-        audioBase64: cached.audioBase64,
-        mimeType: cached.mimeType,
-      });
-      return;
-    }
-    if (cached) roundtablePremixRef.current = null;
-    const gen = ++requestGenRef.current;
-    abortRef.current?.abort();
-    const abort = new AbortController();
-    abortRef.current = abort;
-    void (async () => {
-      try {
-        await fetchRoundtableMix(abort.signal);
-        if (gen !== requestGenRef.current) return;
-      } catch {
-        /* soft — Play will await / surface error */
-      }
-    })();
-  };
-
-
 
   /** Map a Bayan segment / Roundtable turn index onto master speechTimings offset. */
   /** Resolve source → master offset; `null` when no timing matches (do not fall back to 0). */
@@ -2104,7 +2001,7 @@ export function UnifiedStudioPack({
   const writtenReady = scholarlyMatrixReady(dossier);
   // Executive summary alone must not unlock Bayan script readiness.
   const bayanReady = islamicBayanSectionsComplete(dossier.islamicBayan);
-  const roundtableReady = roundtableTurns.some(t => t.text.trim());
+  const roundtableReady = stage7StudioScriptsSettled(dossier) && roundtableTurns.some(t => t.text.trim());
   const bayanMp3Ready =
     Boolean(downloadPayload?.card === 'bayan')
     || Boolean(bayanMixRef.current);
@@ -2166,34 +2063,13 @@ export function UnifiedStudioPack({
     }, 80);
   };
 
-  const focusAndPlayPodcast = () => {
-    setStudioMode('podcast');
-    setRoundtableExpanded(true);
-    setPodcastFocused(true);
-    window.setTimeout(() => {
-      document
-        .getElementById('studio-pack-card-roundtable')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      // Never toggle-off an already playing podcast (CTA / path ownership).
-      void requestMix('roundtable', 0, { intent: 'play' });
-    }, 40);
-  };
-
-  const focusAndPlayBayan = () => {
-    setStudioMode('bayan');
-    setBayanExpanded(true);
-    window.setTimeout(() => {
-      document
-        .getElementById('studio-pack-card-bayan')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      void requestMix('bayan', 0, { intent: 'play' });
-    }, 40);
-  };
-
   const selectMode = (mode: StudioMode) => {
     // Leaving the mode that owns a pending mix must abort autoplay.
     if (mode === 'agents') {
-      focusAgents();
+      cancelPendingMixPlayback();
+      pauseDetachedMixIfNeeded();
+      stopOwnedLblIfNeeded();
+      setStudioMode('agents');
       return;
     }
     if (mode === 'podcast') {
@@ -2206,11 +2082,6 @@ export function UnifiedStudioPack({
       setStudioMode(mode);
       setRoundtableExpanded(true);
       setPodcastFocused(true);
-      window.setTimeout(() => {
-        document
-          .getElementById('studio-pack-card-roundtable')
-          ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }, 40);
       return;
     }
     // Bayan mode — cancel a pending Roundtable mix / LBL so it cannot steal ownership.
@@ -2221,12 +2092,24 @@ export function UnifiedStudioPack({
     }
     setStudioMode(mode);
     setBayanExpanded(true);
-    window.setTimeout(() => {
-      document
-        .getElementById('studio-pack-card-bayan')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 40);
   };
+
+  const studioRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const studio = studioRef.current;
+    if (!studio) return;
+    const handlePlayRequest = (event: Event) => {
+      const mode = (event as CustomEvent<unknown>).detail;
+      if (disabled || (mode !== 'podcast' && mode !== 'bayan')) return;
+      if (mode === 'podcast' ? !roundtableReady : !bayanReady) return;
+      event.preventDefault();
+      selectMode(mode);
+      studio.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      void requestMix(mode === 'podcast' ? 'roundtable' : 'bayan', 0, { intent: 'play' });
+    };
+    studio.addEventListener('studio-play-request', handlePlayRequest);
+    return () => studio.removeEventListener('studio-play-request', handlePlayRequest);
+  });
 
   const cardShell =
     'rounded-2xl border px-3.5 py-3 shadow-xs sm:px-4 sm:py-3.5';
@@ -2235,6 +2118,7 @@ export function UnifiedStudioPack({
 
   return (
     <section
+      ref={studioRef}
       data-testid="unified-studio-pack"
       id="unified-studio-pack"
       data-bayan-session-id={bayanSessionId}
@@ -2294,6 +2178,18 @@ export function UnifiedStudioPack({
         data-testid="studio-play-path-strip"
         data-studio-mode={studioMode}
         role="tablist"
+        onKeyDown={event => {
+          const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+          if (!keys.includes(event.key)) return;
+          const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]:enabled')];
+          if (!tabs.length) return;
+          event.preventDefault();
+          const current = tabs.indexOf(event.target as HTMLButtonElement);
+          const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+            (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+          tabs[index].focus();
+          tabs[index].click();
+        }}
         aria-label={
           label === 'ta'
             ? 'ஸ்டுடியோ பயன்முறை'
@@ -2306,15 +2202,15 @@ export function UnifiedStudioPack({
         <button
           type="button"
           role="tab"
+          id="studio-mode-bayan"
+          aria-controls="studio-pack-card-bayan"
+          tabIndex={studioMode === 'bayan' ? 0 : -1}
           aria-selected={studioMode === 'bayan'}
           data-testid="play-path-bayan-btn"
           data-mode-tab="bayan"
-          disabled={disabled || !bayanReady}
-          onClick={() => {
-            selectMode('bayan');
-            focusAndPlayBayan();
-          }}
-          className={`inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[10px] font-extrabold disabled:opacity-50 ${
+          disabled={disabled}
+          onClick={() => selectMode('bayan')}
+          className={`inline-flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[11px] font-bold disabled:opacity-50 ${
             studioMode === 'bayan'
               ? 'border-emerald-800 bg-[#073C30] text-[#F9E7B9] shadow-sm'
               : 'border-stone-300 bg-white text-stone-700'
@@ -2329,15 +2225,15 @@ export function UnifiedStudioPack({
         <button
           type="button"
           role="tab"
+          id="studio-mode-podcast"
+          aria-controls="studio-pack-card-roundtable"
+          tabIndex={studioMode === 'podcast' ? 0 : -1}
           aria-selected={studioMode === 'podcast'}
           data-testid="play-path-podcast-btn"
           data-mode-tab="podcast"
-          disabled={disabled || !roundtableReady}
-          onClick={() => {
-            selectMode('podcast');
-            focusAndPlayPodcast();
-          }}
-          className={`inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[10px] font-extrabold disabled:opacity-50 ${
+          disabled={disabled}
+          onClick={() => selectMode('podcast')}
+          className={`inline-flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[11px] font-bold disabled:opacity-50 ${
             studioMode === 'podcast'
               ? 'border-amber-500/60 bg-[#0B3B2E] text-amber-50 shadow-sm'
               : 'border-stone-300 bg-white text-stone-700'
@@ -2356,12 +2252,15 @@ export function UnifiedStudioPack({
         <button
           type="button"
           role="tab"
+          id="studio-mode-agents"
+          aria-controls="studio-pack-card-agents"
+          tabIndex={studioMode === 'agents' ? 0 : -1}
           aria-selected={studioMode === 'agents'}
           data-testid="play-path-agents-btn"
           data-mode-tab="agents"
           disabled={disabled}
           onClick={() => selectMode('agents')}
-          className={`inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[10px] font-extrabold disabled:opacity-50 ${
+          className={`inline-flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-center text-[11px] font-bold disabled:opacity-50 ${
             studioMode === 'agents'
               ? 'border-emerald-700 bg-emerald-50 text-emerald-950 shadow-sm'
               : 'border-stone-300 bg-white text-stone-700'
@@ -2380,6 +2279,8 @@ export function UnifiedStudioPack({
       /* Podcast mode only — Live Acoustic Stage orbs + Roundtable controls */
       <article
         id="studio-pack-card-roundtable"
+        role="tabpanel"
+        aria-labelledby="studio-mode-podcast"
         data-testid="studio-pack-card-roundtable"
         style={{
           backgroundColor: '#0B3B2E',
@@ -2388,6 +2289,13 @@ export function UnifiedStudioPack({
         }}
         className={`${cardShell} scroll-mt-16`}
       >
+        {!roundtableReady && (
+          <p role="status" className="mb-2 text-sm text-amber-100">
+            {label === 'ta' ? 'இந்தப் பகுதிக்கான உரை இன்னும் தயாராகவில்லை.' :
+              label === 'si' ? 'මෙම කොටසේ පිටපත තවම සූදානම් නැත.' :
+              'The script for this section is not ready yet.'}
+          </p>
+        )}
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-200">
@@ -2628,6 +2536,8 @@ export function UnifiedStudioPack({
       /* Bayan mode only — one main orb + single emotional narrator controls */
       <article
         id="studio-pack-card-bayan"
+        role="tabpanel"
+        aria-labelledby="studio-mode-bayan"
         data-testid="studio-pack-card-bayan"
         data-bayan-script-digest={bayanScriptDigest}
         data-bayan-question={(dossier.question || '').trim()}
@@ -2639,6 +2549,13 @@ export function UnifiedStudioPack({
         }}
         className={`${cardShell} scroll-mt-16`}
       >
+        {!bayanReady && (
+          <p role="status" className="mb-2 text-sm text-stone-700">
+            {label === 'ta' ? 'இந்தப் பகுதிக்கான உரை இன்னும் தயாராகவில்லை.' :
+              label === 'si' ? 'මෙම කොටසේ පිටපත තවම සූදානම් නැත.' :
+              'The script for this section is not ready yet.'}
+          </p>
+        )}
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
@@ -2982,7 +2899,9 @@ export function UnifiedStudioPack({
       {studioMode === 'agents' && (
         <article
           id="studio-pack-card-agents"
-          data-testid="studio-pack-card-agents"
+          role="tabpanel"
+        aria-labelledby="studio-mode-agents"
+        data-testid="studio-pack-card-agents"
           className={`${cardShell} scroll-mt-16 border-stone-300 bg-white`}
         >
           <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">

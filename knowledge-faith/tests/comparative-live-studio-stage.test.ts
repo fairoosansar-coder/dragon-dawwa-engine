@@ -26,7 +26,7 @@ describe('Comparative Live Studio Stage UI', () => {
     assert.match(stage, /studio-atmosphere-pill/);
     assert.match(stage, /comparative-source-drawer/);
     // Orbs use a cadence pulse — never attach Web Audio to the shared element.
-    assert.match(stage, /Speech-like cadence|cadence-matched/);
+    assert.match(stage, /useAggressiveVocalAmplitude\(playing && unlocked\)/);
     assert.equal(/createMediaElementSource\(/.test(stage), false);
     assert.equal(/import \{[^}]*getSharedAudioElement/.test(stage), false);
     assert.match(stage, /ACT I · THE CONCRETE SCENE/);

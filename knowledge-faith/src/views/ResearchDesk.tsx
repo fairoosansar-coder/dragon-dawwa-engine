@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../lib/seekerAuth.ts';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ResearchJobResponse, ResearchScope } from '../shared/contracts/v1.ts';
 import { buildReportModel, renderReportHtml } from '../shared/research/report.ts';
@@ -35,7 +36,7 @@ import {
 } from '../shared/sevenAgentTypes.ts';
 import type { ArchiveSession } from '../shared/research/archiveSession.ts';
 import { getArchiveSession, getPlatformResearch } from '../lib/archiveApi.ts';
-import { stopLeftoverBayanPlayback } from '../components/research/UnifiedStudioPack.tsx';
+import { requestStudioPlayback, stopLeftoverBayanPlayback } from '../components/research/UnifiedStudioPack.tsx';
 import { DomainResearchForm } from './DomainResearchForm.tsx';
 import { questionsToResearch, separateQuestions } from '../shared/research/questions.ts';
 import { useApp } from '../lib/store.tsx';
@@ -492,7 +493,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
 
   useEffect(() => {
     try {
-      const parsed = JSON.parse(sessionStorage.getItem('kf-research-chapters') || '[]') as { id: string; scope: ResearchScope; question: string; forwarded?: boolean }[];
+      const parsed = JSON.parse(sessionStorage.getItem(accountStorageKey('kf-research-chapters')) || '[]') as { id: string; scope: ResearchScope; question: string; forwarded?: boolean }[];
       setChapters(Array.isArray(parsed) ? parsed : []);
     } catch {
       setChapters([]);
@@ -1431,7 +1432,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
       setClarify(false);
       setQuestion(startedChapters[0].question);
       if (startedChapters.length > 1) {
-        sessionStorage.setItem('kf-research-chapters', JSON.stringify(startedChapters));
+        sessionStorage.setItem(accountStorageKey('kf-research-chapters'), JSON.stringify(startedChapters));
         setChapters(startedChapters);
       }
       const first = startedChapters[0];
@@ -1600,13 +1601,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
                           setRoundtableOpen(true);
                           window.setTimeout(() => {
                             // Expand Card B if minimized, then play (play-path owns expand+play).
-                            const pathBtn = document.querySelector(
-                              '[data-testid="play-path-podcast-btn"]',
-                            ) as HTMLButtonElement | null;
-                            if (pathBtn) {
-                              pathBtn.click();
-                              return;
-                            }
+                            if (requestStudioPlayback('podcast')) return;
                             const cardB =
                               document.getElementById('studio-pack-card-roundtable')
                               ?? document.querySelector(
@@ -2131,13 +2126,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           setInstantDossier(selected);
           setRoundtableOpen(true);
           window.setTimeout(() => {
-            const pathBtn = document.querySelector(
-              '[data-testid="play-path-podcast-btn"]',
-            ) as HTMLButtonElement | null;
-            if (pathBtn) {
-              pathBtn.click();
-              return;
-            }
+            if (requestStudioPlayback('podcast')) return;
             document
               .getElementById('studio-pack-card-roundtable')
               ?.scrollIntoView({ behavior: 'smooth', block: 'start' });

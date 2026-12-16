@@ -93,16 +93,16 @@ export const ArchBanner: React.FC<ArchBannerProps> = ({ title, subtitle, arabic,
       alt=""
       className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-15 mix-blend-overlay"
     />
-    <div className="relative flex min-h-[116px] flex-col justify-between gap-3 px-4 py-3.5 sm:max-h-[128px] sm:flex-row sm:items-center sm:px-6 sm:py-4">
+    <div className="relative flex min-h-[116px] flex-col justify-between gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:px-6 sm:py-4">
       <div className="min-w-0 max-w-xl text-left">
         <p style={{ color: '#E6C665' }} className="text-[11px] font-semibold tracking-widest text-[#E6C665]">
           ✦ INSTITUTIONAL RESEARCH STUDIO
         </p>
-        <h2 style={{ color: '#FFFFFF' }} className="mt-1 font-serif text-lg font-bold tracking-tight text-[#FFFFFF] sm:text-xl">
+        <h2 style={{ color: '#FFFFFF' }} className="mt-1 font-serif text-2xl font-semibold leading-tight tracking-tight text-[#FFFFFF] sm:text-3xl">
           {title}
         </h2>
         {subtitle && (
-          <p style={{ color: '#D6D3D1' }} className="mt-0.5 line-clamp-2 text-xs leading-snug text-stone-300">
+          <p style={{ color: '#D6D3D1' }} className="mt-1.5 max-w-prose text-sm leading-relaxed text-stone-300">
             {subtitle}
           </p>
         )}
@@ -117,7 +117,7 @@ export const ArchBanner: React.FC<ArchBannerProps> = ({ title, subtitle, arabic,
           {arabic || 'طَلَبُ الْعِلْمِ فَرِيضَةٌ'}
         </div>
         <span style={{ color: '#D6D3D1' }} className="mt-0.5 text-[11px] text-stone-300">
-          “Seeking knowledge is an obligation”
+          {(!arabic || arabic === 'طَلَبُ الْعِلْمِ فَرِيضَةٌ') && '“Seeking knowledge is an obligation”'}
         </span>
       </div>
     </div>

@@ -87,7 +87,7 @@ function booksTabId(hash: string): string {
 function spiritualTabId(segments: string[]): string {
   const root = segments[0];
   if (!root) return 'pillars';
-  if (root === 'salah' && segments[1] === 'qibla') return 'mosque';
+  if (root === 'salah' && segments[1] === 'qibla') return 'qibla';
   if (root === 'salah' && (segments[1] === 'learn' || segments[1] === 'purification' || segments[1] === 'topics')) {
     return 'learning';
   }
@@ -136,7 +136,7 @@ export function DeskHeaderTabs({
   const isObsidian = uiTheme === 'obsidian';
   const shell = 'flex min-w-0 items-center justify-center gap-1.5 ' + className;
   const scroller =
-    'flex min-w-0 max-w-full items-center justify-start sm:justify-center gap-1 overflow-x-auto overscroll-x-contain no-scrollbar whitespace-nowrap py-0.5 touch-pan-x';
+    'flex min-w-0 max-w-full items-center justify-start gap-1 overflow-x-auto overscroll-x-contain no-scrollbar whitespace-nowrap py-0.5 touch-pan-x';
   const pillNav =
     'inline-flex shrink-0 items-center gap-0.5 rounded-full border p-0.5 shadow-2xs';
   const pillNavStyle = isObsidian
@@ -190,10 +190,8 @@ export function DeskHeaderTabs({
     activeId = booksTabId(hash);
     tabs = [
       { id: 'all', href: '#/books', label: 'All books' },
-      // Closest: newest-sorted shelf hash (library default sort). Dedicated “new arrivals” feed TBD.
       { id: 'new', href: '#/books?shelf=new', label: 'New' },
       { id: 'essential', href: '#/books?shelf=essential', label: 'Essential' },
-      // Closest hash for an audio shelf; BooksLibrary treats unknown shelves as all until audio filter ships.
       { id: 'audio', href: '#/books?shelf=audio', label: 'with Audio' },
       { id: 'saved', href: '#/books?shelf=saved', label: 'Saved' },
     ];
@@ -203,8 +201,7 @@ export function DeskHeaderTabs({
     activeId = spiritualTabId(segments);
     tabs = [
       { id: 'pillars', href: '#/spiritual', label: 'Five pillars' },
-      // Closest existing place/direction tool until a true nearest-mosque finder exists.
-      { id: 'mosque', href: '#/spiritual/salah/qibla', label: 'Nearest Mosque' },
+      { id: 'qibla', href: '#/spiritual/salah/qibla', label: 'Qibla direction' },
       { id: 'learning', href: '#/spiritual/salah/learn', label: 'Learning' },
       { id: 'names', href: '#/spiritual/names', label: 'Asma-ul Husna' },
       { id: 'saved', href: '#/spiritual/saved', label: 'Saved Guide' },

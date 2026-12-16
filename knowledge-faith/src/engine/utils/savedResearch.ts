@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../../lib/seekerAuth.ts';
 import type { DragonDawwaAnalysis } from '../types/hadith.ts';
 import type { Lang } from '../../shared/sources.ts';
 import { toLang } from '../../shared/sources.ts';
@@ -56,7 +57,7 @@ function asRecord(value: unknown): SavedResearchRecord | null {
 export function readSavedResearch(storage: Pick<Storage, 'getItem'> | null = globalThis.localStorage): SavedResearchRecord[] {
   if (!storage) return [];
   try {
-    const parsed = JSON.parse(storage.getItem(SAVED_RESEARCH_KEY) || '[]') as unknown;
+    const parsed = JSON.parse(storage.getItem(accountStorageKey(SAVED_RESEARCH_KEY)) || '[]') as unknown;
     if (!Array.isArray(parsed)) return [];
     return parsed.map(asRecord).filter((item): item is SavedResearchRecord => item !== null);
   } catch {
@@ -68,11 +69,11 @@ export function writeSavedResearch(records: SavedResearchRecord[], storage: Pick
   if (!storage) return;
   const slim = records.slice(0, 12).map(record => ({ ...record, matn: record.question }));
   try {
-    storage.setItem(SAVED_RESEARCH_KEY, JSON.stringify(slim));
+    storage.setItem(accountStorageKey(SAVED_RESEARCH_KEY), JSON.stringify(slim));
   } catch {
     const withoutAnalysis = slim.map((record, index) => (index === 0 ? record : { ...record, analysis: undefined }));
     try {
-      storage.setItem(SAVED_RESEARCH_KEY, JSON.stringify(withoutAnalysis));
+      storage.setItem(accountStorageKey(SAVED_RESEARCH_KEY), JSON.stringify(withoutAnalysis));
     } catch {
       /* keep the in-memory list when the device cannot store the dossier */
     }

@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import {
   BookOpen,
   Headphones,
-  Loader2,
   Pause,
   Play,
   SkipBack,
@@ -81,20 +80,12 @@ export function HadithVoiceBar({
 
   const lineTts = useLineByLineTts(sessionPrefix);
 
-  const activePart: ActiveHadithSpeechPart = !lineTts.active
-    ? null
-    : lineTts.sessionId === arSessionId
-      ? 'arabic'
-      : lineTts.sessionId === trSessionId
-        ? 'translation'
-        : lineTts.sessionId === exSessionId
-          ? 'explanation'
-          : lineTts.sessionId === lsSessionId
-            ? 'lessons'
-            : lineTts.sessionId === bothSessionId
-              ? 'translation'
-              : null;
-
+  const parts = ['arabic', 'translation', 'explanation', 'lessons'] as const;
+  const selectedPart = parts.find(part =>
+    lineTts.sessionId === `${sessionPrefix}${part}` || lineTts.sessionId === `${bothSessionId}-${part}`,
+  ) ?? null;
+  const activePart = lineTts.active ? selectedPart : null;
+  const inFullReading = Boolean(lineTts.sessionId?.startsWith(`${bothSessionId}-`));
   useEffect(() => {
     onActivePartChange?.(activePart);
     onActiveLineChange?.({
@@ -141,6 +132,7 @@ export function HadithVoiceBar({
     setAudioPlaybackRate(speed);
     await lineTts.start({
       sessionId: targetSessionId,
+      requireNarration: true,
       lines: splitTextIntoSpeechLines(textToRead),
       lang: speechLang,
       voiceProfile: profile.id,
@@ -158,38 +150,36 @@ export function HadithVoiceBar({
   const handlePlayLessons = () => void togglePart(lsSessionId, lessonsClean, lang);
 
   const handlePlayBoth = async () => {
-    if (
-      (lineTts.sessionId === bothSessionId || lineTts.sessionId === `${bothSessionId}-ar`) &&
-      lineTts.status === 'playing'
-    ) {
+    if (inFullReading && lineTts.status === 'playing') {
       lineTts.pause();
       return;
     }
-    const fullTargetText = [translationClean, explanationClean, lessonsClean]
-      .filter(Boolean)
-      .join('\n');
-    if (arabicClean && fullTargetText) {
-      setAudioPlaybackRate(speed);
+    const sections = [
+      { part: 'arabic', text: arabicClean, lang: 'ar' as const },
+      { part: 'translation', text: translationClean, lang },
+      { part: 'explanation', text: explanationClean, lang },
+      { part: 'lessons', text: lessonsClean, lang },
+    ].filter(section => section.text);
+    const readSection = async (index: number, startIndex = 0) => {
+      const section = sections[index];
+      if (!section) return;
       await lineTts.start({
-        sessionId: `${bothSessionId}-ar`,
-        lines: splitTextIntoSpeechLines(arabicClean),
-        lang: 'ar',
+        sessionId: `${bothSessionId}-${section.part}`,
+        requireNarration: true,
+        lines: splitTextIntoSpeechLines(section.text),
+        lang: section.lang,
         voiceProfile: profile.id,
         speed,
-        onComplete: () => {
-          void lineTts.start({
-            sessionId: bothSessionId,
-            lines: splitTextIntoSpeechLines(fullTargetText),
-            lang,
-            voiceProfile: profile.id,
-            speed,
-          });
-        },
+        startIndex,
+        onComplete: () => void readSection(index + 1),
       });
-    } else if (fullTargetText) {
-      await togglePart(bothSessionId, fullTargetText, lang);
-    } else if (arabicClean) {
-      await togglePart(arSessionId, arabicClean, 'ar');
+    };
+    setAudioPlaybackRate(speed);
+    if (inFullReading && lineTts.status === 'paused') {
+      const sectionIndex = sections.findIndex(section => section.part === selectedPart);
+      await readSection(Math.max(0, sectionIndex), Math.max(0, lineTts.currentSourceIndex));
+    } else {
+      await readSection(0);
     }
   };
 
@@ -202,10 +192,9 @@ export function HadithVoiceBar({
   const isExLoading = lineTts.isLoadingSession(exSessionId);
   const isLsPlaying = lineTts.isPlayingSession(lsSessionId);
   const isLsLoading = lineTts.isLoadingSession(lsSessionId);
-  const isBothPlaying =
-    lineTts.isPlayingSession(bothSessionId) || lineTts.isPlayingSession(`${bothSessionId}-ar`);
-  const isBothLoading =
-    lineTts.isLoadingSession(bothSessionId) || lineTts.isLoadingSession(`${bothSessionId}-ar`);
+  const isBothPlaying = inFullReading && lineTts.isPlaying;
+  const isBothLoading = inFullReading && lineTts.isLoadingAudio;
+  const sectionLabel = { arabic: 'Arabic', translation: 'Translation', explanation: 'Explanation', lessons: 'Lesson' };
   const loadingText = loadingAudioLabel(lang);
 
   return (
@@ -222,7 +211,6 @@ export function HadithVoiceBar({
           : 'border-[#0E382B]/15 bg-[#F8F5EC] text-stone-900'
       }`}
     >
-      {/* Top Row: ElevenLabs v4 Badge + Voice Selector + Speed Pills */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -233,15 +221,15 @@ export function HadithVoiceBar({
             className="inline-flex items-center gap-1 rounded-full border border-[#D4AF37]/45 px-2.5 py-0.5 text-[11px] font-bold tracking-wide"
           >
             <Sparkles className="h-3 w-3 text-[#D4AF37]" aria-hidden />
-            <span>ElevenLabs v4 Voice · Line-by-Line</span>
+            <span>Hadith narration</span>
           </span>
 
-          {!compact && (
+          {!compact && (translationClean || explanationClean || lessonsClean) && (
             <label className="inline-flex items-center gap-1.5 text-xs font-medium">
-              <span className="sr-only">Select Hadith Voice Profile</span>
+              <span>Translation voice</span>
               <select
                 data-testid="hadith-voice-profile-select"
-                aria-label="Hadith voice profile"
+                aria-label="Preferred translation voice"
                 value={profile.id}
                 onChange={e => setVoiceProfile(e.target.value as HadithVoiceProfileId)}
                 style={{
@@ -260,7 +248,7 @@ export function HadithVoiceBar({
                     value={v.id}
                     style={{ backgroundColor: '#FFFFFF', color: '#1C1917' }}
                   >
-                    {v.label}
+                    {v.shortLabel}
                   </option>
                 ))}
               </select>
@@ -344,7 +332,9 @@ export function HadithVoiceBar({
         </div>
       </div>
 
-      {/* Action Buttons Row */}
+      {arabicClean && !compact && (
+        <p className="mt-2 text-xs leading-relaxed">Arabic uses a dedicated voice. Matching Qur’an verses may use a reciter’s recording.</p>
+      )}
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         {arabicClean && (
           <button
@@ -476,7 +466,7 @@ export function HadithVoiceBar({
           </button>
         )}
 
-        {arabicClean && (translationClean || explanationClean) && (
+        {arabicClean && (translationClean || explanationClean || lessonsClean) && (
           <button
             type="button"
             data-testid="hadith-play-both-btn"
@@ -509,14 +499,18 @@ export function HadithVoiceBar({
               {isBothLoading
                 ? loadingText
                 : isBothPlaying
-                  ? 'Playing Full Hadith…'
-                  : 'Arabic + Translation'}
+                  ? 'Pause reading'
+                  : 'Read all sections'}
             </span>
           </button>
         )}
       </div>
 
-      {/* Active Line-by-Line Progress Strip */}
+      {lineTts.status === 'failed' && (
+        <p role="status" className="mt-2 text-sm">
+          {selectedPart ? sectionLabel[selectedPart] : 'Hadith'} narration is unavailable. Select a reading button to retry.
+        </p>
+      )}
       {lineTts.active && (
         <div
           data-testid="line-tts-progress-strip"

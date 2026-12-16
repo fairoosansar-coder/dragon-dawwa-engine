@@ -17,7 +17,7 @@ import {
   Sparkles,
   User,
 } from 'lucide-react';
-import { pauseAudio, playAudio, useAudioState } from '../../lib/audio.ts';
+import { pauseAudio, playAudio, resumeAudio, useAudioState } from '../../lib/audio.ts';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import { SeekerAvatar } from '../SeekerAuthModal.tsx';
 import { ReflectionModal, type PresetVerseOption } from './ReflectionModal.tsx';
@@ -48,7 +48,8 @@ import {
   type WallPostTheme,
   type WallPostType,
 } from '../../lib/verseShare.ts';
-import type { Lang } from '../../shared/sources.ts';
+import { recitationUrl, type Lang } from '../../shared/sources.ts';
+import { FEATURED_HADEETH_ID } from '../../views/hadithEncyclopediaCopy.ts';
 
 const SPOTLIGHT_ASMA = [
   { id: 'al_ahad', translit: 'Al-Aḥad', arabic: 'الْأَحَدُ', meaning: 'The Unique One', query: 'Al-Baqara' },
@@ -134,7 +135,7 @@ const GOOD_DEED_PRESETS: Record<
 };
 
 export function WallFeed({ compact = false }: { compact?: boolean }) {
-  const { saved, lang } = useApp();
+  const { saved, lang, t } = useApp();
   const { user, openModal: openAuthModal } = useSeekerAuth();
   const audio = useAudioState();
   const [posts, setPosts] = useState<FaithWallPost[]>(() => listFaithWallPosts());
@@ -158,8 +159,8 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-  const oneMinAudioId = 'daily-benefit-60s-audio';
-  const oneMinPlaying = audio.id === oneMinAudioId && (audio.status === 'playing' || audio.status === 'loading');
+  const dailyAyahAudioId = 'wall-ayah-94-5';
+  const dailyAyahPlaying = audio.id === dailyAyahAudioId && (audio.status === 'playing' || audio.status === 'loading');
 
   useEffect(() => {
     const sync = () => {
@@ -450,6 +451,13 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
       data-faith-wall
       className={`${profileFontClass(lang)} w-full`}
     >
+      <header className="relative isolate mb-5 overflow-hidden rounded-3xl border border-gold/50 bg-[#0b382c] shadow-sm">
+        <img src="/assets/geometric-carved-arch.jpg" alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[75%_50%]" />
+        <div aria-hidden className="absolute inset-0 bg-linear-to-r from-[#082b22] via-[#082b22]/85 to-[#082b22]/20" />
+        <div className="relative px-5 py-7 sm:px-8 sm:py-10">
+          <h1 className="font-display text-3xl font-semibold leading-tight text-[#f9e7b9] sm:text-4xl">{t.quranFaithWall}</h1>
+        </div>
+      </header>
       <div className="grid w-full grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,680px)_320px] xl:gap-6">
         {/* TABLE 2 (Center Feed Column): 1-Tap Daily Benefit Stories Row + 3-Pill Share Bar + Post Stream */}
         <div data-faith-wall-center className="min-w-0 space-y-4">
@@ -479,7 +487,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
 
             {/* Card 2: Hadith of the Day */}
             <a
-              href="#/hadith"
+              href={`#/hadith/${FEATURED_HADEETH_ID}?lang=${lang}`}
               data-testid="daily-story-hadith"
               className="group flex flex-col justify-between rounded-2xl border border-[#D4AF37]/45 bg-white p-3 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-[#073C30]"
             >
@@ -491,28 +499,30 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                   Hadith of the Day
                 </p>
                 <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-stone-600">
-                  Consistent deeds are most beloved to Allah
+                  Love for your brother what you love for yourself
                 </p>
               </div>
             </a>
 
-            {/* Card 3: 1-Min Audio */}
+            {/* Card 3: Listen to the ayah */}
             <button
               type="button"
               data-testid="daily-story-audio"
+              aria-pressed={dailyAyahPlaying}
               onClick={() => {
-                if (oneMinPlaying) pauseAudio();
+                if (dailyAyahPlaying) pauseAudio();
+                else if (audio.id === dailyAyahAudioId && audio.status === 'paused') resumeAudio();
                 else {
                   void playAudio(
-                    oneMinAudioId,
-                    'https://cdn.islamic.network/quran/audio/128/ar.alafasy/594.mp3',
+                    dailyAyahAudioId,
+                    recitationUrl('ar.alafasy', 6095),
                   );
                 }
               }}
               className="group flex flex-col justify-between rounded-2xl border border-[#D4AF37]/45 bg-white p-3 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-[#073C30] cursor-pointer"
             >
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#073C30] text-[#D4AF37]">
-                {oneMinPlaying ? (
+                {dailyAyahPlaying ? (
                   <Pause className="h-3.5 w-3.5 fill-current" aria-hidden />
                 ) : (
                   <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
@@ -520,10 +530,10 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
               </span>
               <div className="mt-2">
                 <p className="text-xs font-bold text-stone-900 group-hover:text-[#073C30]">
-                  1-Min Audio
+                  Listen to the ayah
                 </p>
                 <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-stone-600">
-                  {oneMinPlaying ? 'Playing 60s reflection…' : '60s Studio Reflection'}
+                  {dailyAyahPlaying ? t.pause : 'Alafasy'} · 94:5
                 </p>
               </div>
             </button>
@@ -562,6 +572,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
               <div className="flex min-w-0 items-center gap-3">
                 <a
                   href="#/profile"
+                  aria-label={t.navProfile}
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#073C30] text-[#F5EEDC] ring-2 ring-emerald-600/30"
                 >
                   <SeekerAvatar
@@ -575,7 +586,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                   <p className="text-xs font-bold text-stone-900 sm:text-sm">
                     Publish Directly from Study Desks
                   </p>
-                  <p className="truncate text-[11px] text-stone-500">
+                  <p className="text-xs leading-relaxed text-stone-600">
                     Open any of the 6,236 Qur’an Ayahs, Canonical Hadiths, or Research Podcasts to share directly to the Faith Wall.
                   </p>
                 </div>
@@ -726,6 +737,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                   <input
                     type="text"
                     maxLength={240}
+                    aria-label="Good deed or Sunnah pledge"
                     value={goodDeedNote}
                     onChange={event => setGoodDeedNote(event.target.value)}
                     placeholder={GOOD_DEED_PRESETS[goodDeedCategory].defaultNote}
@@ -1111,7 +1123,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                       <p className="text-xs font-semibold text-stone-900">
                         ✦ {item.translit}
                       </p>
-                      <p className="truncate text-[11px] text-stone-500">{item.meaning}</p>
+                      <p className="text-xs leading-relaxed text-stone-600">{item.meaning}</p>
                     </div>
                     <span lang="ar" dir="rtl" className="quran-face text-base text-amber-900">
                       {item.arabic}
@@ -1156,7 +1168,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                       <p className="truncate text-xs font-semibold text-stone-900 group-hover:text-[#073C30] group-hover:underline">
                         {person.name}
                       </p>
-                      <p className="truncate text-[11px] text-stone-500">
+                      <p className="text-xs leading-relaxed text-stone-600">
                         {person.role} · {person.topic}
                       </p>
                     </div>

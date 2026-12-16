@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import type { ResearchJobResponse } from '../../shared/contracts/v1.ts';
 import { persistRoot } from '../persist.ts';
 
@@ -53,31 +54,38 @@ export interface SavedEpisodeAudio {
   hasAudio: boolean;
 }
 
-function episodeDir(): string {
-  return path.join(persistRoot(), 'podcasts');
+function episodeDir(ownerId: string): string {
+  return path.join(persistRoot(), 'podcasts', 'users', createHash('sha256').update(ownerId).digest('hex'));
 }
 
-export function saveEpisodeAudio(episode: SavedEpisodeAudio, audioBase64?: string): SavedEpisodeAudio {
+export function saveEpisodeAudio(ownerId: string, episode: SavedEpisodeAudio, audioBase64?: string): SavedEpisodeAudio {
   if (!enabled()) return episode;
-  fs.mkdirSync(episodeDir(), { recursive: true });
-  const base = path.join(episodeDir(), safe(episode.id));
-  const saved = { ...episode, savedAt: episode.savedAt || new Date().toISOString(), hasAudio: Boolean(audioBase64) };
-  fs.writeFileSync(`${base}.json`, JSON.stringify(saved));
-  if (audioBase64) fs.writeFileSync(`${base}.wav.b64`, audioBase64);
+  fs.mkdirSync(episodeDir(ownerId), { recursive: true });
+  const base = path.join(episodeDir(ownerId), safe(episode.id));
+  const audioPath = base + '.wav.b64';
+  if (audioBase64) {
+    const temp = audioPath + '.' + randomUUID() + '.tmp';
+    fs.writeFileSync(temp, audioBase64);
+    fs.renameSync(temp, audioPath);
+  }
+  const saved = { ...episode, savedAt: episode.savedAt || new Date().toISOString(), hasAudio: fs.existsSync(audioPath) };
+  const temp = base + '.' + randomUUID() + '.tmp';
+  fs.writeFileSync(temp, JSON.stringify(saved));
+  fs.renameSync(temp, base + '.json');
   return saved;
 }
 
-export function listSavedEpisodes(): SavedEpisodeAudio[] {
-  if (!enabled() || !fs.existsSync(episodeDir())) return [];
+export function listSavedEpisodes(ownerId: string): SavedEpisodeAudio[] {
+  if (!enabled() || !fs.existsSync(episodeDir(ownerId))) return [];
   return fs
-    .readdirSync(episodeDir())
+    .readdirSync(episodeDir(ownerId))
     .filter(name => name.endsWith('.json'))
-    .map(name => JSON.parse(fs.readFileSync(path.join(episodeDir(), name), 'utf8')) as SavedEpisodeAudio);
+    .map(name => JSON.parse(fs.readFileSync(path.join(episodeDir(ownerId), name), 'utf8')) as SavedEpisodeAudio);
 }
 
-export function readSavedEpisode(id: string): (SavedEpisodeAudio & { audioBase64?: string }) | undefined {
+export function readSavedEpisode(ownerId: string, id: string): (SavedEpisodeAudio & { audioBase64?: string }) | undefined {
   if (!enabled()) return undefined;
-  const base = path.join(episodeDir(), safe(id));
+  const base = path.join(episodeDir(ownerId), safe(id));
   try {
     const meta = JSON.parse(fs.readFileSync(`${base}.json`, 'utf8')) as SavedEpisodeAudio;
     const audioFile = `${base}.wav.b64`;

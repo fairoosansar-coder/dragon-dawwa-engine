@@ -1,3 +1,4 @@
+import { accountStorageKey } from './seekerAuth.ts';
 /**
  * Typed book-page bookmarks (PDF vs prepared text).
  * Separate from resume cursor `kf-book-page` and from title saves `kf-saved-books`.
@@ -133,7 +134,7 @@ export function readBookPageBookmarks(
   storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage,
 ): BookPageLocator[] {
   try {
-    const raw = storage?.getItem(BOOK_PAGE_BOOKMARKS_KEY);
+    const raw = storage?.getItem(accountStorageKey(BOOK_PAGE_BOOKMARKS_KEY));
     if (raw == null || raw === '') return [];
     return parseBookPageBookmarks(JSON.parse(raw) as unknown);
   } catch {
@@ -150,7 +151,7 @@ export function writeBookPageBookmarks(
     return { ok: false, bookmarks: cleaned, error: 'unavailable' };
   }
   try {
-    storage.setItem(BOOK_PAGE_BOOKMARKS_KEY, JSON.stringify(cleaned));
+    storage.setItem(accountStorageKey(BOOK_PAGE_BOOKMARKS_KEY), JSON.stringify(cleaned));
     return { ok: true, bookmarks: cleaned, error: null };
   } catch (err) {
     const quota =
@@ -212,7 +213,7 @@ export function readLegacyBookResume(
   storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage,
 ): { id: number; page: number } | null {
   try {
-    const raw = storage?.getItem(BOOK_RESUME_KEY);
+    const raw = storage?.getItem(accountStorageKey(BOOK_RESUME_KEY));
     if (raw == null || raw === '') return null;
     return parseLegacyBookResume(JSON.parse(raw) as unknown);
   } catch {
@@ -227,7 +228,7 @@ export function rememberLegacyBookResume(
 ): boolean {
   if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(page) || page <= 0) return false;
   try {
-    storage?.setItem(BOOK_RESUME_KEY, JSON.stringify({ id, page }));
+    storage?.setItem(accountStorageKey(BOOK_RESUME_KEY), JSON.stringify({ id, page }));
     return true;
   } catch {
     return false;

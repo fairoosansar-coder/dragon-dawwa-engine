@@ -127,6 +127,7 @@ describe('HadeethEnc workbook import', () => {
     archiveResearchJob('fingerprint', response);
     assert.equal(readArchivedResearchJob('job-1')?.job.id, 'job-1');
     saveEpisodeAudio(
+      'owner-a',
       {
         id: 'pod-1',
         jobId: 'job-1',
@@ -142,7 +143,9 @@ describe('HadeethEnc workbook import', () => {
       },
       'UklGRg==',
     );
-    assert.equal(readSavedEpisode('pod-1')?.audioBase64, 'UklGRg==');
-    assert.equal(fs.existsSync(path.join(dir, 'podcasts', 'pod-1.wav.b64')), true);
+    assert.equal(readSavedEpisode('owner-a', 'pod-1')?.audioBase64, 'UklGRg==');
+    assert.equal(readSavedEpisode('owner-b', 'pod-1'), undefined);
+    const ownDir = path.join(dir, 'podcasts', 'users', createHash('sha256').update('owner-a').digest('hex'));
+    assert.equal(fs.existsSync(path.join(ownDir, 'pod-1.wav.b64')), true);
   });
 });

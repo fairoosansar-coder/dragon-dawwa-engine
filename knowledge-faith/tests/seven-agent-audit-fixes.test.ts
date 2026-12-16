@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ import {
   getSevenAgentDossierById,
   hydrateRetrievedPassagesFromResearchJobs,
   runSevenAgentResearch,
+  toggleServerSavedDossier,
 } from '../src/server/sevenAgentService.ts';
 import {
   clearSharedResearchJobs,
@@ -305,7 +307,7 @@ describe('seven-agent audit fixes — ResearchDesk precedence & badges', () => {
     assert.match(boardSource, /Executive Verdict Unavailable/);
     assert.match(boardSource, /retrievedPassages\?\.length/);
     assert.match(boardSource, /reportOriginLabel/);
-    assert.match(serverSource, /getSevenAgentDossierById\(id, lang, \{ jobId \}\)/);
+    assert.match(serverSource, /getSevenAgentDossierById\(id, lang, \{ jobId, ownerId: getRequestSeeker\(req\)\?\.id \}\)/);
     assert.match(serviceSource, /withJobHydration/);
     assert.match(serviceSource, /freshPassages/);
     assert.match(serviceSource, /localizeDossierToLanguage\(\{ \.\.\.fallbackBoard/);
@@ -375,7 +377,19 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     clearSharedResearchJobs();
   });
 
-  it('hydrates report-id reopen and synthesis fallback from an aligned job', async () => {
+  it('keeps unfinished reports out of history and hydrates an explicitly saved report on reopen', async context => {
+    const previousDir = process.env.DD_PERSIST_DIR;
+    const previousSynthesis = process.env.SEVEN_AGENT_LIVE_SYNTHESIS;
+    const dir = mkdtempSync(path.join(tmpdir(), 'seven-agent-reopen-'));
+    context.after(() => {
+      if (previousDir === undefined) delete process.env.DD_PERSIST_DIR;
+      else process.env.DD_PERSIST_DIR = previousDir;
+      if (previousSynthesis === undefined) delete process.env.SEVEN_AGENT_LIVE_SYNTHESIS;
+      else process.env.SEVEN_AGENT_LIVE_SYNTHESIS = previousSynthesis;
+      clearSharedResearchJobs();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    process.env.DD_PERSIST_DIR = dir;
     process.env.SEVEN_AGENT_LIVE_SYNTHESIS = '0';
     clearSharedResearchJobs();
     const question = 'What does Qur’an 49:6 teach about verifying news?';
@@ -392,7 +406,7 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     assert.equal(live.retrievedPassages?.[0]?.id, 'Q49-6');
     assert.match(live.verdictHeadline, /Sources Found/);
 
-    // Persist an empty unavailable stub, then reopen by id with the job.
+    // An unavailable response is ephemeral until the user explicitly saves it.
     const emptyStub = await runSevenAgentResearch(
       'A unique offline question with no shared research job yet xyz-7721',
       'en',
@@ -409,14 +423,23 @@ describe('seven-agent audit fixes — job hydration validation', () => {
       ),
       { scope: 'knowledge', teams: [], bookId: null, noticeId: null, forwardedFrom: null },
     );
+    const ownerId = 'first-seeker';
+    assert.equal(await getSevenAgentDossierById(emptyStub.id, 'en', {
+      ownerId, jobId: 'job-stub-hydrate',
+    }), null);
+    const saved = await toggleServerSavedDossier(ownerId, { dossier: emptyStub, saved: true });
+    assert.ok(saved.savedIds.includes(emptyStub.id));
+    assert.equal(await getSevenAgentDossierById(emptyStub.id, 'en', { jobId: 'job-stub-hydrate' }), null);
+    assert.equal(await getSevenAgentDossierById(emptyStub.id, 'en', {
+      ownerId: 'another-seeker', jobId: 'job-stub-hydrate',
+    }), null);
     const reopened = await getSevenAgentDossierById(emptyStub.id, 'en', {
-      jobId: 'job-stub-hydrate',
+      ownerId, jobId: 'job-stub-hydrate',
     });
     assert.ok(reopened);
-    assert.equal(reopened!.status, 'sources_only');
-    assert.equal(reopened!.retrievedPassages?.length, 1);
-    assert.equal(reopened!.retrievedPassages?.[0]?.id, 'Q49-6');
-    clearSharedResearchJobs();
+    assert.equal(reopened.status, 'sources_only');
+    assert.equal(reopened.retrievedPassages?.length, 1);
+    assert.equal(reopened.retrievedPassages?.[0]?.id, 'Q49-6');
   });
 });
 

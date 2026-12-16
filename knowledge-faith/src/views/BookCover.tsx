@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { RubElHizb } from '../engine/ds/ornaments.tsx';
 
 export function BookCover({
@@ -12,6 +13,7 @@ export function BookCover({
   /** Featured card only: original carved plate, not the upstream thumbnail. */
   mark?: 'dawwa';
 }) {
+  const [failedImage, setFailedImage] = useState<string | null>(null);
   const drawn = mark === 'dawwa';
   return (
     <div className={`relative aspect-[3/4] overflow-hidden rounded-xl border border-gold/50 bg-pine shadow-sm ${drawn ? 'featured-cover' : ''}`}>
@@ -23,8 +25,8 @@ export function BookCover({
             Dragon Dawwa
           </span>
         </>
-      ) : image ? (
-        <img src={image} alt="" className="h-full w-full object-cover" />
+      ) : image && image !== failedImage ? (
+        <img src={image} onError={() => setFailedImage(image)} loading="lazy" alt="" className="h-full w-full object-cover" />
       ) : (
         <div className="flex h-full flex-col items-center justify-between bg-gradient-to-b from-pine to-moss px-3 py-4 text-center">
           <RubElHizb size={26} />

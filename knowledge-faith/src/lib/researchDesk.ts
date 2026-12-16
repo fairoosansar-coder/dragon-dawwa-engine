@@ -1,3 +1,4 @@
+import { accountStorageKey } from './seekerAuth.ts';
 import type { ResearchJobResponse, ResearchNoticeId, ResearchScope } from '../shared/contracts/v1.ts';
 import type { ResearchDeskName } from './route.ts';
 import type { Lang } from '../shared/sources.ts';
@@ -69,7 +70,7 @@ export function researchDeskHref(
 
 export function readResearchHistory(): StoredResearch[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]') as StoredResearch[];
+    const parsed = JSON.parse(localStorage.getItem(accountStorageKey(HISTORY_KEY)) || '[]') as StoredResearch[];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -78,7 +79,7 @@ export function readResearchHistory(): StoredResearch[] {
 
 export function rememberResearch(item: StoredResearch) {
   const next = [item, ...readResearchHistory().filter(entry => entry.id !== item.id)].slice(0, 20);
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+  localStorage.setItem(accountStorageKey(HISTORY_KEY), JSON.stringify(next));
 }
 
 export interface StartedResearch {

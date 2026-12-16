@@ -13,6 +13,8 @@ import {
   splitArabicSpans,
 } from '../src/components/roundtable/scriptDisplay.ts';
 
+import { resolveSpeechStartChunkIndex } from '../src/lib/lineByLineTts.ts';
+
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 
@@ -62,7 +64,12 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(pack, /requestMix\('bayan', index, \{ chapterSeek: true \}/);
     assert.match(pack, /requestMix\('bayan', target, \{ chapterSeek: true \}/);
     // chapterSeek path must jumpToSource / startBayanLineByLine(seekIdx) — never hardcode 0-only.
-    assert.match(pack, /jumpToSource\(seekIdx\)/);
+    assert.match(pack, /bayanLblStartForSegment\(\s*bayanLblSegStartRef\.current,\s*seekIdx,/);
+    assert.match(pack, /jumpToSource\(lblStart\)/);
+    // The first paragraph expands into three rows. An empty second paragraph
+    // and the following third paragraph both start playback at row three.
+    assert.equal(resolveSpeechStartChunkIndex([0, -1, 3], 1, 5), 3);
+    assert.equal(resolveSpeechStartChunkIndex([0, -1, 3], 2, 5), 3);
     assert.match(pack, /startBayanLineByLine\(seekIdx\)/);
     assert.match(pack, /startBayanLineByLine\(Math\.max\(0, seekTurnIndex\)/);
     assert.equal(pack.includes('startBayanLineByLine(0);'), false);

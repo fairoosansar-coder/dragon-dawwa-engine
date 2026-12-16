@@ -1,3 +1,4 @@
+import { accountStorageKey } from './seekerAuth.ts';
 import type { Lang } from '../shared/sources.ts';
 import { authorLine, hasPdf, type BookCard } from '../shared/bookShelf.ts';
 import { useStored } from './store.tsx';
@@ -61,7 +62,7 @@ export function cardFromSaved(book: SavedBook): BookCard {
 }
 
 export function useSavedBooks() {
-  const [stored, setStored] = useStored<SavedBook[]>(KEY, []);
+  const [stored, setStored] = useStored<SavedBook[]>(accountStorageKey(KEY), []);
   const books = (Array.isArray(stored) ? stored : []).filter(isSaved);
   function toggle(book: SavedBook) {
     setStored(current => {

@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { accountStorageKey, readSeekerSession } from '../lib/seekerAuth.ts';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ResearchJobResponse } from '../shared/contracts/v1.ts';
 import { buildReportModel, renderReportHtml } from '../shared/research/report.ts';
 import { prependEpisodeRevision } from '../shared/research/episodeRevision.ts';
@@ -12,7 +13,7 @@ import { publishFaithWallPost, SEEDED_COMPLETED_PODCASTS } from '../lib/verseSha
 import { LivingWavePlayer } from '../components/audio/LivingWavePlayer.tsx';
 import { PodcastHostChip } from '../components/PodcastHostChip.tsx';
 import { ContentText } from '../components/ContentText.tsx';
-import { Button, ErrorNote, Notice } from '../components/ui.tsx';
+import { Button, ErrorNote, Loading, Notice } from '../components/ui.tsx';
 import { getPodcastHostLabel, PODCAST_HOST_EVENT } from '../lib/podcastHost.ts';
 import { geminiVoiceNameForSpeaker } from '../shared/geminiVoices.ts';
 import { PodcastPlayer } from './PodcastPlayer.tsx';
@@ -102,7 +103,7 @@ function concatWavBase64(parts: string[]): string {
 
 function readEpisodes(): LocalEpisode[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(KEY) || '[]') as LocalEpisode[];
+    const parsed = JSON.parse(localStorage.getItem(accountStorageKey(KEY)) || '[]') as LocalEpisode[];
     return Array.isArray(parsed)
       ? parsed
           .filter(item => scriptMayBeSpoken(item.lines ?? [], item.question ?? ''))
@@ -122,10 +123,10 @@ function writeEpisodes(items: LocalEpisode[]) {
     state: item.state === 'audio-generating' || item.state === 'playable' ? 'script-ready' as const : item.state,
   }));
   try {
-    localStorage.setItem(KEY, JSON.stringify(slim));
+    localStorage.setItem(accountStorageKey(KEY), JSON.stringify(slim));
   } catch {
     try {
-      localStorage.setItem(KEY, JSON.stringify(slim.map(item => ({ ...item, reportHtml: '' }))));
+      localStorage.setItem(accountStorageKey(KEY), JSON.stringify(slim.map(item => ({ ...item, reportHtml: '' }))));
     } catch {
       /* This visit still keeps the episode in memory, including its audio. */
     }
@@ -141,6 +142,9 @@ function stateLabel(state: EpisodeState) {
 
 export default function ResearchPodcasts({ params }: { params?: URLSearchParams }) {
   const jobId = params?.get('job') ?? '';
+  const publicId = params?.get('episode') ?? '';
+  const accountKey = useRef(accountStorageKey(KEY)).current;
+  const publicSection = useRef<HTMLElement>(null);
   const remote = useRemote<ResearchJobResponse>(jobId ? `/api/research/jobs/${jobId}` : null);
   const community = useRemote<{ episodes: CommunityEpisode[] }>('/api/research/podcasts');
   const [mine, setMine] = useState<LocalEpisode[]>([]);
@@ -158,6 +162,7 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
   useEffect(() => {
     setMine(readEpisodes());
     let active = true;
+    if (!readSeekerSession()) return;
     getJson<{ episodes: { id: string }[] }>('/api/research/episodes')
       .then(async data => {
         const restored = await Promise.all(
@@ -264,6 +269,7 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
   }, [remote.data]);
 
   function save(next: LocalEpisode[]) {
+    if (accountStorageKey(KEY) !== accountKey) return;
     writeEpisodes(next);
     setMine(next);
     for (const episode of next) {
@@ -447,7 +453,6 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
       type: 'podcast',
       podcastId: episode.id,
       podcastTitle: episode.question,
-      podcastDuration: '06:00',
       podcastCitations: episode.sources?.slice(0, 4) ?? ['7-Agent Research Dossier'],
       verse: {
         surah: 1,
@@ -457,7 +462,7 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
         translation: episode.lines[0]?.text || episode.question,
       },
       lang: episode.language,
-      url: '#/podcast',
+      url: `#/podcast?episode=${encodeURIComponent(episode.id)}&lang=${episode.language}`,
       reflection: `Shared Research Podcast episode: “${episode.question}”`,
       theme: 'emerald',
     });
@@ -466,6 +471,12 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
   }
 
   const active = mine.find(item => item.jobId === jobId) ?? null;
+  const selectedShared = community.data?.episodes.find(episode => episode.id === publicId);
+  const publicEpisodes = selectedShared ? [selectedShared] : community.data?.episodes ?? [];
+  useEffect(() => {
+    if (publicId && community.data) publicSection.current?.scrollIntoView({ block: 'start' });
+  }, [publicId, community.data]);
+
   const stage = mine.find(item => item.id === pickedId) ?? active ?? mine[0] ?? null;
 
   return (
@@ -480,16 +491,12 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
           <div className="absolute inset-0 bg-gradient-to-r from-[#041B14]/88 via-[#041B14]/42 to-transparent" />
           <div className="absolute inset-2.5 rounded-[1.3rem] border border-[#E6C665]/25 sm:inset-3.5" />
         </div>
-        <div className="relative max-w-[75%] px-4 py-4 sm:max-w-xl sm:px-6 sm:py-5">
-          <p className="flex items-center gap-2 text-[9px] font-semibold tracking-[0.18em] text-[#E6C665] sm:text-[10px] sm:tracking-[0.26em]">
-            <span className="h-px w-4 shrink-0 bg-[#E6C665] sm:w-6" aria-hidden />
-            LISTENING DESK
-          </p>
+        <div className="relative max-w-2xl px-6 py-6 sm:px-8 sm:py-8">
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <h1 className="font-display text-lg font-bold leading-none text-[#F9E7B9] sm:text-xl">Podcast</h1>
+            <h1 className="font-display text-3xl font-semibold leading-tight tracking-tight text-[#F9E7B9] sm:text-4xl">Podcast</h1>
             <PodcastHostChip tone="plate" />
           </div>
-          <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-stone-200">Your questions stay on this device until you share an episode. The presenters are generated. {hostLabel} did not speak these words or approve them. They are not scholars.</p>
+          <p className="mt-1.5 max-w-xl text-xs leading-relaxed text-stone-200">The presenters and voices are AI-generated. {hostLabel} did not speak these words or approve them. They are not scholars.</p>
         </div>
       </header>
       {error && <ErrorNote message={error} />}
@@ -499,8 +506,7 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
       {remote.error && !mine.some(item => item.jobId === jobId) && <ErrorNote message={remote.error} onRetry={remote.reload} />}
 
       <section data-testid="featured-studio-podcasts" className="min-w-0">
-        <p className="text-[10px] font-semibold tracking-[0.18em] text-[#8A7340]">CURATED ROUNDTABLES</p>
-        <h2 className="mt-0.5 font-display text-base font-bold text-pine sm:text-lg">Featured Studio Episodes</h2>
+        <h2 className="mt-0.5 font-display text-base font-bold text-pine sm:text-lg">Featured audio references</h2>
         <div className="mt-2 h-px w-14 bg-[#C9A14E]" aria-hidden />
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
           {SEEDED_COMPLETED_PODCASTS.map(ep => (
@@ -511,22 +517,19 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
             >
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[#D4AF37]">
-                  <span>✦ 4-Scholar Roundtable Studio</span>
-                  <span>{ep.duration}</span>
+                  <span>{ep.lang === 'ta' ? 'Tamil verse meaning' : 'Qur’an recitation'} · {ep.surah}:{ep.ayah}</span>
                 </div>
                 <h3 lang={ep.lang} className="mt-1.5 font-display text-sm font-bold text-white sm:text-base">
                   {ep.title}
                 </h3>
-                <p lang={ep.lang} className="mt-1 text-xs leading-relaxed text-[#F5EEDC]/80">
-                  {ep.summary}
-                </p>
+                <a href={`#/quran/study/${ep.surah}/${ep.ayah}`} className="mt-2 inline-flex min-h-10 items-center text-sm text-[#F9E7B9] underline underline-offset-4">Read the verse</a>
               </div>
 
               <div className="mt-2">
                 <LivingWavePlayer
                   audioId={`studio-featured-${ep.id}`}
                   audioUrl={ep.audioUrl}
-                  durationLabel={ep.duration}
+                  durationLabel=""
                   lang={ep.lang}
                 />
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -559,6 +562,7 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
                   key={episode.id}
                   type="button"
                   title={episode.question}
+                  aria-pressed={selected}
                   className={`max-w-full break-words rounded-full border px-3.5 py-1.5 text-left text-xs leading-snug sm:max-w-xs ${selected ? 'border-[#C9A14E] bg-[#064936] text-[#F9E7B9] shadow-[0_0_0_1px_rgba(201,161,78,0.4)]' : 'border-[#C9A14E]/70 bg-[#F4ECD8] text-[#064936]'}`}
                   onClick={() => setPickedId(episode.id)}
                 >
@@ -624,14 +628,20 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
         </div>
       </section>
 
-      <section className="min-w-0">
-        <p className="text-[10px] font-semibold tracking-[0.2em] text-[#8A7340]">SHARED</p>
+      <section ref={publicSection} className="min-w-0 scroll-mt-20">
         <h2 className="mt-0.5 font-display text-base font-bold text-pine sm:text-lg">Community Podcasts</h2>
         <div className="mt-2 h-px w-14 bg-[#C9A14E]" aria-hidden />
         {community.error && <ErrorNote message={community.error} onRetry={community.reload} />}
-        {(community.data?.episodes.length ?? 0) === 0 && <p className="mt-2 text-sm text-muted">No episode has been shared for publication.</p>}
+        {community.loading && !community.data && <Loading />}
+        {publicId && community.data && (
+          <div className="my-3 text-sm">
+            {!selectedShared && <p>This episode is no longer in the public catalog.</p>}
+            <a className="font-semibold text-pine underline" href={`#/podcast?lang=${encodeURIComponent(params?.get('lang') ?? 'en')}`}>View all episodes</a>
+          </div>
+        )}
+        {!community.error && community.data?.episodes.length === 0 && <p className="mt-2 text-sm text-muted">No episode has been shared for publication.</p>}
         <div className="mt-4 space-y-4">
-          {community.data?.episodes.map(episode => (
+          {publicEpisodes.map(episode => (
             <EpisodeCard
               key={episode.id}
               episodeId={episode.id}
@@ -725,7 +735,7 @@ function EpisodeCard({
         </div>
       ) : (
         <div className="mt-4">
-          <PodcastPlayer episodeId={episodeId} lines={lines} audioBase64={audioBase64} mimeType={mimeType} />
+          <PodcastPlayer sources={sources.map((title, index) => ({ id: String(index), title }))} episodeId={episodeId} lines={lines} audioBase64={audioBase64} mimeType={mimeType} />
         </div>
       )}
       {downloadPercent !== null && (
@@ -743,7 +753,7 @@ function EpisodeCard({
         <h4 className="font-display text-lg font-bold text-pine">Sources</h4>
         <div className="mt-1 h-px w-10 bg-[#C9A14E]" aria-hidden />
         <p className="mt-2 text-sm text-ink/60">Research language: {language}.</p>
-        {sources.length === 0 && <p className="mt-2 text-sm text-muted">The full report holds the citation list.</p>}
+        {sources.length === 0 && reportHtml && <p className="mt-2 text-sm text-muted">The full report holds the citation list.</p>}
         <ul className="mt-2 space-y-1 text-sm">
           {sources.map(source => (
             <li key={source} className="break-words">{source}</li>
@@ -751,10 +761,10 @@ function EpisodeCard({
         </ul>
       </section>
       {actions && <div className="mt-4">{actions}</div>}
-      <button type="button" className="mt-4 text-sm font-medium text-[#064936] underline decoration-[#C9A14E] decoration-2 underline-offset-4" onClick={() => setShowReport(open => !open)}>
+      {reportHtml && <button type="button" aria-expanded={showReport} className="mt-4 min-h-10 text-sm font-medium text-[#064936] underline decoration-[#C9A14E] decoration-2 underline-offset-4" onClick={() => setShowReport(open => !open)}>
         {showReport ? 'Hide full report' : 'Full report'}
-      </button>
-      {showReport && <iframe title={question} className="mt-3 h-[32rem] w-full max-w-full rounded-2xl border border-[#C9A14E]/35 bg-white" srcDoc={reportHtml} />}
+      </button>}
+      {reportHtml && showReport && <iframe sandbox="allow-popups" title={question} className="mt-3 h-[32rem] w-full max-w-full rounded-2xl border border-[#C9A14E]/35 bg-white" srcDoc={reportHtml} />}
       </div>
     </article>
   );

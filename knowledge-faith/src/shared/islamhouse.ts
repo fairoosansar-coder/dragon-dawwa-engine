@@ -131,9 +131,15 @@ export function coverUrl(value: unknown): string | null {
   }
 }
 
+const AUDIO_FORMATS = new Set(['MP3', 'M4A', 'M4B', 'AAC', 'OGG', 'OGA', 'OPUS', 'WAV', 'FLAC']);
+
+export function isAudioAttachment(extension: string): boolean {
+  return AUDIO_FORMATS.has(extension.trim().toUpperCase());
+}
+
 function playable(extension: string): 'audio' | 'video' | null {
   const kind = extension.toUpperCase();
-  if (kind === 'MP3') return 'audio';
+  if (isAudioAttachment(kind)) return 'audio';
   if (kind === 'MP4') return 'video';
   return null;
 }

@@ -1,3 +1,4 @@
+import { accountStorageKey } from '../../lib/seekerAuth.ts';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Search } from 'lucide-react';
 import { useApp } from '../../lib/store.tsx';
@@ -23,7 +24,7 @@ const SESSION_QUERY_KEY = 'kf-hub-library-search-q';
 
 function readSessionQuery(): string {
   try {
-    return sessionStorage.getItem(SESSION_QUERY_KEY) ?? '';
+    return sessionStorage.getItem(accountStorageKey(SESSION_QUERY_KEY)) ?? '';
   } catch {
     return '';
   }
@@ -31,8 +32,8 @@ function readSessionQuery(): string {
 
 function writeSessionQuery(value: string) {
   try {
-    if (value) sessionStorage.setItem(SESSION_QUERY_KEY, value);
-    else sessionStorage.removeItem(SESSION_QUERY_KEY);
+    if (value) sessionStorage.setItem(accountStorageKey(SESSION_QUERY_KEY), value);
+    else sessionStorage.removeItem(accountStorageKey(SESSION_QUERY_KEY));
   } catch {
     /* ignore */
   }

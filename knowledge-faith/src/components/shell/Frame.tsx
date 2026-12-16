@@ -38,7 +38,8 @@ import {
   SEEKER_AUTH_EVENT,
   useSeekerAuth,
 } from '../../lib/seekerAuth.ts';
-import { fetchAuthMe } from '../../lib/archiveApi.ts';
+import { Loading, ErrorNote } from '../ui.tsx';
+import { fetchAuthMe, type AuthMe } from '../../lib/archiveApi.ts';
 import { PlatformAuditPanel } from '../research/PlatformAuditPanel.tsx';
 import {
   ADMIN_SETTINGS_EVENT,
@@ -104,6 +105,21 @@ function navLinkClass(place: 'side' | 'dock') {
     : 'kf-nav-dock flex min-h-12 h-12 w-full flex-col items-center justify-center gap-0.5 border-t-2 px-0.5 py-1 text-center text-[10px] font-medium leading-none tracking-tight sm:h-12.5 sm:px-1 sm:flex-row sm:gap-2 sm:text-xs';
 }
 
+function SkipToContent() {
+  return (
+    <a
+      href="#main"
+      className="library-skip"
+      onClick={event => {
+        event.preventDefault();
+        document.getElementById('main')?.focus();
+      }}
+    >
+      Skip to content
+    </a>
+  );
+}
+
 export function AppFrame({
   path,
   section,
@@ -119,7 +135,7 @@ export function AppFrame({
   const nav = useMemo(() => buildNav(t), [t]);
   const onResearchDesk = Boolean(openedResearchDesk(path, segments));
   const { focus, setFocus } = useShell();
-  const { user, isAuthenticated, openModal } = useSeekerAuth();
+  const { user, token, isAuthenticated, openModal } = useSeekerAuth();
   const audio = useAudioState();
   const player = Boolean(audio.id) && audio.status !== 'idle';
   const quranSettings = path === 'quran' && segments[0] !== 'wall';
@@ -131,34 +147,36 @@ export function AppFrame({
   );
   const [footerSettingsOpen, setFooterSettingsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [isPlatformAuditor, setIsPlatformAuditor] = useState(false);
+  const [accountCheck, setAccountCheck] = useState<{ session: string; result: AuthMe | null } | null>(null);
+  const [attempt, retryAccountCheck] = useState(0);
+  const session = token && user ? `${user.id}:${token}` : '';
+  const account = accountCheck?.session === session ? accountCheck : null;
+  const isSiteOwner = account?.result?.isSiteOwner === true;
+  const isPlatformAuditor = account?.result?.isPlatformAuditor === true;
   const [platformAuditOpen, setPlatformAuditOpen] = useState(false);
   const footerRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
-    const refreshAuditor = () => {
-      if (!isAuthenticated) {
-        setIsPlatformAuditor(false);
-        setPlatformAuditOpen(false);
-        return;
-      }
-      void fetchAuthMe().then(me => {
-        if (cancelled) return;
-        const auditor = Boolean(me.isPlatformAuditor);
-        setIsPlatformAuditor(auditor);
-        // Drop the cross-user feed when the signed-in account is no longer auditor.
-        if (!auditor) setPlatformAuditOpen(false);
-      });
-    };
-    refreshAuditor();
+    setPlatformAuditOpen(false);
+    if (!session) {
+      setAccountCheck(null);
+      return;
+    }
+    setAccountCheck(null);
+    void fetchAuthMe().then(result => {
+      if (!cancelled) setAccountCheck({ session, result: result.authenticated && result.user?.id === user?.id ? result : null });
+    }).catch(() => {
+      if (!cancelled) setAccountCheck({ session, result: null });
+    });
+    return () => { cancelled = true; };
+  }, [session, user?.id, attempt]);
+
+  useEffect(() => {
     const sync = () => {
       setWallTick(n => n + 1);
-      if (typeof window !== 'undefined') {
-        setHashStr(window.location.hash || '#/quran/wall');
-      }
-      refreshAuditor();
+      setHashStr(window.location.hash || '#/quran/wall');
     };
     window.addEventListener(FAITH_WALL_EVENT, sync);
     window.addEventListener(SEEKER_AUTH_EVENT, sync);
@@ -166,14 +184,13 @@ export function AppFrame({
     window.addEventListener('hashchange', sync);
     window.addEventListener('storage', sync);
     return () => {
-      cancelled = true;
       window.removeEventListener(FAITH_WALL_EVENT, sync);
       window.removeEventListener(SEEKER_AUTH_EVENT, sync);
       window.removeEventListener(ADMIN_SETTINGS_EVENT, sync);
       window.removeEventListener('hashchange', sync);
       window.removeEventListener('storage', sync);
     };
-  }, [isAuthenticated]);
+  }, []);
 
   useEffect(() => {
     if (!footerSettingsOpen && !notifOpen) return;
@@ -234,21 +251,28 @@ export function AppFrame({
     }
   };
 
+  const adminLink = isSiteOwner && (
+    <a href="#/admin" onClick={() => setFooterSettingsOpen(false)} className="mt-2 inline-flex min-h-11 items-center gap-2 font-semibold text-pine underline">
+      <ShieldCheck size={16} aria-hidden /> Site administration
+    </a>
+  );
+
   // When unauthenticated on the login screen, render a clean minimal warm ivory layout without sidebar or bottom dock clutter
-  if (!isAuthenticated && path !== 'about') {
+  if (!isAuthenticated) {
     return (
       <div
         style={{ backgroundColor: '#FAF7F0', color: '#18221D' }}
         className="flex min-h-dvh w-full flex-col bg-[#FAF7F0] text-[#18221D]"
       >
+        <SkipToContent />
         <header className="ms-public-header">
           <ReadingBrand />
-          <ReadingNav path="hub" signed={false} />
-          <a href="#/about" className="ms-about">
+          <ReadingNav path="hub" signed={false} sub={path === 'about' ? 'about' : undefined} />
+          <a href="#/about" className="ms-about" aria-current={path === 'about' ? 'page' : undefined}>
             About the library
           </a>
         </header>
-        <main id="main" className="ms-public-main">
+        <main id="main" tabIndex={-1} className="ms-public-main">
           {children}
         </main>
       </div>
@@ -264,12 +288,7 @@ export function AppFrame({
         quranBook ? 'h-dvh overflow-hidden' : 'min-h-dvh'
       }`}
     >
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-parchment focus:px-3 focus:py-2"
-      >
-        Skip to content
-      </a>
+      <SkipToContent />
 
       {focus && (
         <div className="shrink-0 border-b border-pine/10 bg-sand px-4 py-3">
@@ -777,6 +796,7 @@ export function AppFrame({
         {/* Center + Right Columns (<main className="flex-1 min-w-0 pb-28">) */}
         <main
           id="main"
+          tabIndex={-1}
           className={
             quranBook
               ? 'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-3 pb-16'
@@ -792,7 +812,19 @@ export function AppFrame({
                   : 'w-full pb-12'
             }
           >
-            {children}
+            {path !== 'admin' || isSiteOwner ? children : !account ? (
+              <Loading label="Checking owner access" />
+            ) : !account.result ? (
+              <ErrorNote message="Unable to verify this account." onRetry={() => retryAccountCheck(n => n + 1)} />
+            ) : (
+              <section className="library-notes mx-auto max-w-xl">
+                <header className="library-notes-heading"><h1>Administration</h1></header>
+                <div className="library-notes-body">
+                  <p>Site settings and moderation are available to the verified site owner.</p>
+                  <a href="#/hub" className="mt-4 inline-flex min-h-11 items-center font-semibold text-pine underline">Return to Knowledge Hub</a>
+                </div>
+              </section>
+            )}
           </div>
         </main>
       </div>
@@ -833,6 +865,7 @@ export function AppFrame({
             </div>
 
             <ProfileSettingsPanel compact />
+            {adminLink}
           </div>
         </div>
       )}
@@ -881,6 +914,7 @@ export function AppFrame({
                   </div>
 
                   <ProfileSettingsPanel compact />
+            {adminLink}
 
                   <div className="mt-3 flex items-center justify-between border-t border-stone-100 pt-2.5 text-[11px]">
                     <a
@@ -1010,7 +1044,7 @@ export function AppFrame({
         </nav>
       )}
       <SeekerAuthModal />
-      <PlatformAuditPanel open={platformAuditOpen} onClose={() => setPlatformAuditOpen(false)} />
+      <PlatformAuditPanel open={isPlatformAuditor && platformAuditOpen} onClose={() => setPlatformAuditOpen(false)} />
     </div>
   );
 }

@@ -49,7 +49,7 @@ function Lookup({ collection }: { collection: string }) {
   const { t, lang } = useApp();
   const [input, setInput] = useState('');
   const [number, setNumber] = useState<number | null>(null);
-  const { data, error, loading } = useRemote<Hadith>(number ? `/api/hadith/${collection}/${number}?lang=${lang}` : null);
+  const { data, error, loading, reload } = useRemote<Hadith>(number ? `/api/hadith/${collection}/${number}?lang=${lang}` : null);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -69,16 +69,16 @@ function Lookup({ collection }: { collection: string }) {
           value={input}
           onChange={e => setInput(e.target.value.replace(/\D/g, ''))}
           placeholder={t.findHadith}
-          className="w-48 max-w-full rounded-full border border-[#0E382B]/20 bg-white px-4 py-2 text-sm"
+          className="min-w-0 w-48 max-w-full rounded-full border border-[#0E382B]/20 bg-white px-4 py-2 text-sm"
         />
-        <Button type="submit" variant="soft">
+        <Button type="submit" variant="soft" disabled={!Number.isSafeInteger(Number(input)) || Number(input) < 1}>
           {t.go}
         </Button>
       </form>
       {loading && <Loading />}
       {error && (
         <div className="mt-3">
-          <ErrorNote message={error} />
+          <ErrorNote message={error} onRetry={reload} />
         </div>
       )}
       {data && <HadithCard hadith={data} />}
@@ -115,10 +115,10 @@ function CollectionBrowser({ book }: { book: string | null }) {
   const publishedTamil = lang === 'ta' && info.tamil;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
-      <Card className="bg-[#fffdf8] lg:p-4">
+    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(14rem,17rem)_minmax(0,1fr)]">
+      <Card className="self-start bg-[#fffdf8] lg:p-4">
         <h2 className="font-display text-xl font-bold text-[#0E382B]">Canonical Collections</h2>
-        <p lang="ta" className="mt-1 text-sm text-[#3d4f47]">நூல்கள்</p>
+        {lang === 'ta' && <p lang="ta" className="mt-1 text-sm text-[#3d4f47]">{t.books}</p>}
         {collections.length === 0 && <EmptyState>{t.noResults}</EmptyState>}
         <ul className="mt-3 space-y-1">
           {collections.map(c => {
@@ -142,7 +142,7 @@ function CollectionBrowser({ book }: { book: string | null }) {
                   className={`w-full rounded-xl px-3 py-2 text-left text-sm ${c.id === collection ? 'bg-[#0E382B] text-white' : 'hover:bg-[#E7F2EC]'}`}
                 >
                   <span className="block">{c.name}</span>
-                  {localTamil && <span lang="ta" className="mt-0.5 block text-xs opacity-80">{localTamil}</span>}
+                  {lang === 'ta' && localTamil && <span lang="ta" className="mt-0.5 block text-xs opacity-80">{localTamil}</span>}
                   {c.tamil && !localTamil && <span className="mt-0.5 block text-xs opacity-70">EN · தமிழ்</span>}
                 </button>
               </li>
@@ -158,7 +158,7 @@ function CollectionBrowser({ book }: { book: string | null }) {
           <>
             <SectionTitle sub={index.data ? `1–${index.data.last}` : undefined}>
               {info.name}
-              {tamilName && <span lang="ta" className="mt-1 block text-base font-medium text-[#3d4f47]">{tamilName}</span>}
+              {lang === 'ta' && tamilName && <span lang="ta" className="mt-1 block text-base font-medium text-[#3d4f47]">{tamilName}</span>}
             </SectionTitle>
             <Notice>{t.collectionsNote}</Notice>
             <div className="mt-4">
@@ -170,7 +170,7 @@ function CollectionBrowser({ book }: { book: string | null }) {
               value={filter}
               onChange={e => setFilter(e.target.value)}
               aria-label={t.books}
-              placeholder="…"
+              placeholder={t.books}
               className="mb-3 w-full rounded-full border border-[#0E382B]/20 bg-white px-4 py-2 text-sm"
             />
             {index.loading && <Loading />}
@@ -185,7 +185,7 @@ function CollectionBrowser({ book }: { book: string | null }) {
                     className="flex w-full items-start gap-3 rounded-2xl border border-[#0E382B]/10 bg-[#FBF9F5] p-3 text-left text-sm hover:border-emerald-700"
                   >
                     <span className="w-8 shrink-0 text-xs font-semibold text-[#0E382B]">{s.id}</span>
-                    <span className="flex-1">
+                    <span className="min-w-0 flex-1 break-words">
                       <span className="block font-medium">{s.title}</span>
                       <span className="text-xs text-ink/50">
                         {s.first}–{s.last}
