@@ -206,6 +206,8 @@ const revokedTokens = new Set<string>();
 /** Session ids (`sid`) shared across re-issued tokens; logout revokes the whole family. */
 const revokedSessionIds = new Set<string>();
 const wallPosts: PersistedWallPost[] = [];
+// Store membership apart from every publicly serializable post object.
+const wallReactionVotes = new Map<string, Map<string, Set<string>>>();
 const unansweredQuestions: UnansweredQuestionRecord[] = [];
 let adminSettings: AdminSettings = {
   moderationMode: 'instant',
@@ -393,6 +395,7 @@ function loadStore() {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as {
       accounts?: StoredAccount[];
       posts?: PersistedWallPost[];
+      reactionVotes?: [string, [string, string[]][]][];
       adminSettings?: Partial<AdminSettings>;
       questions?: UnansweredQuestionRecord[];
     };
@@ -413,6 +416,11 @@ function loadStore() {
     }
     if (Array.isArray(raw.posts)) {
       wallPosts.splice(0, wallPosts.length, ...raw.posts.slice(0, 100));
+    }
+    if (Array.isArray(raw.reactionVotes)) {
+      for (const [postId, voters] of raw.reactionVotes) {
+        wallReactionVotes.set(postId, new Map(voters.map(([id, reactions]) => [id, new Set(reactions)])));
+      }
     }
     if (raw.adminSettings && typeof raw.adminSettings === 'object') {
       adminSettings = {
@@ -445,6 +453,9 @@ function saveStore() {
         {
           accounts: [...accountsById.values()],
           posts: wallPosts.slice(0, 100),
+          reactionVotes: [...wallReactionVotes].map(([postId, voters]) => [
+            postId, [...voters].map(([id, reactions]) => [id, [...reactions]]),
+          ]),
           adminSettings,
           questions: unansweredQuestions.slice(0, 100),
         },
@@ -1652,7 +1663,7 @@ export function createServerWallPost(
     throw new UpstreamError('A post with this ID already exists.', 409);
   }
   wallPosts.unshift(post);
-  if (wallPosts.length > 100) wallPosts.pop();
+  if (wallPosts.length > 100) wallReactionVotes.delete(wallPosts.pop()!.id);
   saveStore();
   return sanitizeAnonymousServerWallPost(post);
 }
@@ -1823,21 +1834,50 @@ export function updateServerWallPost(
   return post.isAnonymous ? sanitizeAnonymousServerWallPost(post) : post;
 }
 
+/** Only this reader's selections, limited to posts already visible in the response. */
+export function viewerWallReactions(posts: StoredWallPost[], seeker: SeekerProfile): Record<string, string[]> {
+  return Object.fromEntries(posts.flatMap(post => {
+    const votes = wallReactionVotes.get(post.id)?.get(seeker.id);
+    return votes?.size ? [[post.id, [...votes]]] : [];
+  }));
+}
+
 export function reactToServerWallPost(
   postId: string,
   reactionId: string,
+  selection?: { active: boolean; seeker: SeekerProfile | null },
 ): { ok: true; postId: string; reactionId: string; count: number } {
   loadStore();
   const cleanId = reactionId.trim().slice(0, 64) || 'amin';
+  if (cleanId in Object.prototype) throw new UpstreamError('Invalid reaction.', 400);
   const post = wallPosts.find(item => item.id === postId);
-  if (post) {
-    post.reactions = post.reactions ?? {};
-    post.reactions[cleanId] = (post.reactions[cleanId] ?? 0) + 1;
-    post.likes = (post.likes ?? 0) + 1;
-    saveStore();
-    return { ok: true, postId, reactionId: cleanId, count: post.reactions[cleanId] };
+  // Older clients send an increment event. Modern clients set an authenticated reader's desired state.
+  if (selection && !selection.seeker) throw new UpstreamError('Sign in to save your reaction.', 401);
+  if (!post) {
+    if (selection) throw new UpstreamError('Faith Wall post not found.', 404);
+    return { ok: true, postId, reactionId: cleanId, count: 1 };
   }
-  return { ok: true, postId, reactionId: cleanId, count: 1 };
+  let delta = 1;
+  if (selection?.seeker) {
+    const voters = wallReactionVotes.get(post.id) ?? new Map<string, Set<string>>();
+    const reactions = voters.get(selection.seeker.id) ?? new Set<string>();
+    delta = Number(selection.active) - Number(reactions.has(cleanId));
+    if (selection.active) reactions.add(cleanId);
+    else reactions.delete(cleanId);
+    if (reactions.size) voters.set(selection.seeker.id, reactions);
+    else voters.delete(selection.seeker.id);
+    if (voters.size) wallReactionVotes.set(post.id, voters);
+    else wallReactionVotes.delete(post.id);
+  }
+  post.reactions ??= {};
+  const before = post.reactions[cleanId] ?? (cleanId === 'amin' ? post.likes ?? 0 : 0);
+  const count = Math.max(0, before + delta);
+  if (delta) {
+    post.reactions[cleanId] = count;
+    post.likes = Math.max(0, (post.likes ?? 0) + delta);
+    saveStore();
+  }
+  return { ok: true, postId, reactionId: cleanId, count };
 }
 
 export function addReplyToServerWallPost(
@@ -1877,6 +1917,7 @@ export function deleteServerWallPost(postId: string, seeker: SeekerProfile | nul
     throw new UpstreamError('You can only delete reflections from your own Faith Wall.', 403);
   }
   wallPosts.splice(index, 1);
+  wallReactionVotes.delete(postId);
   saveStore();
   return { deleted: true, id: postId };
 }
@@ -1890,6 +1931,7 @@ export function resetSeekerStoreForTests() {
   revokedTokens.clear();
   revokedSessionIds.clear();
   wallPosts.length = 0;
+  wallReactionVotes.clear();
   unansweredQuestions.length = 0;
   adminSettings = {
     moderationMode: 'instant',

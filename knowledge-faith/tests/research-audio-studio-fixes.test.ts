@@ -291,7 +291,8 @@ describe('Research audio studio fixes', () => {
     assert.match(pack, /audioOwnerRef\.current === 'mix'\) return/);
     assert.match(pack, /live\.status !== 'failed'/);
     assert.match(read('server.ts'), /sameNarratorArabic/);
-    assert.match(board, /not Agent 07 card synthesis/);
+    assert.ok(board.includes('title="Full Bayan (Card A master)"'));
+    assert.match(board, /Play full Bayan · Card A/);
     assert.match(board, /stopLeftoverBayanPlayback/);
     assert.match(stage7, /groundRoundtableTurns/);
     assert.match(stage7, /groundStage7Turns/);

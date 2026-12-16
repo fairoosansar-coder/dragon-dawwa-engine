@@ -136,52 +136,29 @@ interface MixTiming {
   movementId?: string;
 }
 
+// Studio controls have one language. The dossier language still drives research, speech and archive keys.
+const STUDIO_UI_LANG = 'en';
+const BAYAN_CHAPTER_PILLS = (['opening', 'anchor', 'hikmah', 'naseehah'] as const).map(id => ({
+  id, label: bayanMovementHeading(id, STUDIO_UI_LANG),
+}));
+const ROUNDTABLE_CHAPTERS: Record<string, string> = {
+  opening_scene: 'Opening', tradition_seat: 'Welcome', islamic_seat: 'Scriptural',
+  common_seat: 'Climax', closing: 'Close',
+};
+
 function chapterPillsForTurns(
   turns: SevenAgentResearchDossier['roundtableTurns'],
-  lang: Lang,
 ): Array<{ id: string; label: string; turnIndex: number }> {
   const stamped = stampRoundtableChapters(turns ?? []);
   const seen = new Set<string>();
   const pills: Array<{ id: string; label: string; turnIndex: number }> = [];
-  // Labels track the true 5-act remapping in actIdForRoundtableChapter:
-  // opening_scene=Cold Open · tradition_seat=Host Welcome · islamic_seat=Scriptural
-  // common_seat=Climax · closing=Takeaway / Du’a
-  // Teleprompter chapter pills — திறப்பு / நூல் ஆதாரம் / உச்சம் / முடிவு (+ SI/EN).
-  const labels: Record<string, { en: string; ta: string; si: string }> = {
-    opening_scene: {
-      en: 'Opening',
-      ta: 'திறப்பு',
-      si: 'විවෘතය',
-    },
-    tradition_seat: {
-      en: 'Welcome',
-      ta: 'வரவேற்பு',
-      si: 'පිළිගැනීම',
-    },
-    islamic_seat: {
-      en: 'Scriptural',
-      ta: 'நூல் ஆதாரம்',
-      si: 'ශාස්ත්‍රීය',
-    },
-    common_seat: {
-      en: 'Climax',
-      ta: 'உச்சம்',
-      si: 'උච්චතමය',
-    },
-    closing: {
-      en: 'Close',
-      ta: 'முடிவு',
-      si: 'අවසානය',
-    },
-  };
   stamped.forEach((turn, idx) => {
     const act = turn.actId || actIdForRoundtableChapter(turn.chapter);
     if (!act || seen.has(act)) return;
     seen.add(act);
-    const pack = labels[act] || labels.opening_scene;
     pills.push({
       id: act,
-      label: lang === 'ta' ? pack.ta : lang === 'si' ? pack.si : pack.en,
+      label: ROUNDTABLE_CHAPTERS[act] ?? 'Opening',
       turnIndex: idx,
     });
   });
@@ -285,8 +262,8 @@ export function UnifiedStudioPack({
     [lang, dossier.islamicBayan, dossier.verdictHeadline, dossier.executiveSummary],
   );
   const chapterPills = useMemo(
-    () => chapterPillsForTurns(roundtableTurns, lang),
-    [roundtableTurns, lang],
+    () => chapterPillsForTurns(roundtableTurns),
+    [roundtableTurns],
   );
   /** Invalidate IndexedDB masters when Bayan / Roundtable script text changes. */
   const bayanScriptDigest = useMemo(
@@ -644,14 +621,6 @@ export function UnifiedStudioPack({
     }
     return null;
   })();
-  const bayanChapterPills = useMemo(
-    () =>
-      (['opening', 'anchor', 'hikmah', 'naseehah'] as const).map(id => ({
-        id,
-        label: bayanMovementHeading(id, lang),
-      })),
-    [lang],
-  );
   const bayanActiveChapterId = bayanActiveSeg?.movementId || 'opening';
 
   // Credit listened LBL lines (not seek position) toward ≥85% studio_card_completed.
@@ -744,9 +713,9 @@ export function UnifiedStudioPack({
       if (preservedCard === 'bayan') {
         const seg = bayanSegments[preservedTurn];
         if (seg) {
-          setChapterLabel(bayanMovementHeading(seg.movementId, lang));
+          setChapterLabel(bayanMovementHeading(seg.movementId, STUDIO_UI_LANG));
           // Keep presenter/narrator role from the active movement segment (never hardcode narrator).
-          setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+          setSpeakerLabel(bayanSpeakerBadge(seg.role, STUDIO_UI_LANG));
         }
       } else {
         const turn = roundtableTurns[preservedTurn];
@@ -985,8 +954,8 @@ export function UnifiedStudioPack({
         setActiveCard('bayan');
         activeCardRef.current = 'bayan';
         setActiveTurn(segIdx);
-        setChapterLabel(bayanMovementHeading(seg.movementId, lang));
-        setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+        setChapterLabel(bayanMovementHeading(seg.movementId, STUDIO_UI_LANG));
+        setSpeakerLabel(bayanSpeakerBadge(seg.role, STUDIO_UI_LANG));
       }
       return;
     }
@@ -1023,11 +992,7 @@ export function UnifiedStudioPack({
       if (!stillLoading) return;
       snap.stop();
       setDetail(
-        lang === 'ta'
-          ? 'குரல் தோல்வி — இயக்கு மீண்டும் அழுத்தவும்'
-          : lang === 'si'
-            ? 'හඬ අසාර්ථකයි — නැවත Play ඔබන්න'
-            : 'Voice failed — tap Play to retry',
+        'Audio could not start. Press Play to try again.',
       );
       setBusyCard(null);
     }, TTS_FIRST_LINE_TIMEOUT_MS);
@@ -1312,11 +1277,7 @@ export function UnifiedStudioPack({
     setPlaying(false);
     setDetail(
       lineTts.error
-      || (lang === 'ta'
-        ? 'அரபி ஒரே குரல் கிடைக்கவில்லை. மீண்டும் Play அழுத்தவும்.'
-        : lang === 'si'
-          ? 'අරාබි එකම කටහඬ ලබාගත නොහැකි විය. Play නැවත උත්සාහ කරන්න.'
-          : 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.'),
+      || 'The narrator’s Arabic voice is unavailable. Press Play to try again.',
     );
     // Re-assert LBL ownership for master handoff only while master has not claimed.
     if (ownedLblSessionRef.current !== bayanSessionId) {
@@ -1393,8 +1354,8 @@ export function UnifiedStudioPack({
     if (card === 'bayan') {
       const seg = bayanSegments[sourceIndex];
       if (seg) {
-        setChapterLabel(bayanMovementHeading(seg.movementId, lang));
-        setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+        setChapterLabel(bayanMovementHeading(seg.movementId, STUDIO_UI_LANG));
+        setSpeakerLabel(bayanSpeakerBadge(seg.role, STUDIO_UI_LANG));
       }
     } else {
       const turn = roundtableTurns[sourceIndex];
@@ -1511,8 +1472,8 @@ export function UnifiedStudioPack({
       if (card === 'bayan') {
         const seg = bayanSegments[idx];
         if (seg) {
-          setChapterLabel(bayanMovementHeading(seg.movementId, lang));
-          setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+          setChapterLabel(bayanMovementHeading(seg.movementId, STUDIO_UI_LANG));
+          setSpeakerLabel(bayanSpeakerBadge(seg.role, STUDIO_UI_LANG));
         }
       } else {
         const turn = roundtableTurns[idx];
@@ -1825,8 +1786,8 @@ export function UnifiedStudioPack({
           setActiveTurn(seekIdx);
           const seg = bayanSegments[seekIdx];
           if (seg) {
-            setChapterLabel(bayanMovementHeading(seg.movementId, lang));
-            setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+            setChapterLabel(bayanMovementHeading(seg.movementId, STUDIO_UI_LANG));
+            setSpeakerLabel(bayanSpeakerBadge(seg.role, STUDIO_UI_LANG));
           }
           return;
         }
@@ -1862,11 +1823,7 @@ export function UnifiedStudioPack({
       abortRef.current = abort;
       setBusyCard('bayan');
       setDetail(
-        lang === 'ta'
-          ? 'முழு கலவை தயாராகிறது…'
-          : lang === 'si'
-            ? 'ප්‍රධාන මිශ්‍රණය සූදානම් වෙමින්…'
-            : 'Preparing master mix…',
+        'Preparing master mix…',
       );
       void (async () => {
         try {
@@ -1984,11 +1941,7 @@ export function UnifiedStudioPack({
       abortRef.current = abort;
       setBusyCard('roundtable');
       setDetail(
-        lang === 'ta'
-          ? 'பல குரல்கள் + சூழலை கலக்கிறது…'
-          : lang === 'si'
-            ? 'බහු හඬ + වාතාවරණය මිශ්‍ර කරමින්…'
-            : 'Mixing multi-voice + atmosphere…',
+        'Preparing the podcast audio…',
       );
       void (async () => {
         try {
@@ -2129,29 +2082,24 @@ export function UnifiedStudioPack({
 
   const cardShell =
     'rounded-2xl border px-3.5 py-3 shadow-xs sm:px-4 sm:py-3.5';
-  const label =
-    lang === 'ta' ? 'ta' : lang === 'si' ? 'si' : 'en';
 
   return (
     <section
       ref={studioRef}
       data-testid="unified-studio-pack"
       id="unified-studio-pack"
+      lang={STUDIO_UI_LANG}
       data-bayan-session-id={bayanSessionId}
       data-bayan-script-digest={bayanScriptDigest}
       data-bayan-question={(dossier.question || '').trim()}
-      className={`${profileFontClass(lang)} space-y-3`}
+      className={`${profileFontClass(STUDIO_UI_LANG)} space-y-3`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p
           style={{ color: '#B45309' }}
           className="text-[11px] font-extrabold uppercase tracking-widest"
         >
-          {label === 'ta'
-            ? 'ஆராய்ச்சி ஸ்டுடியோ · பயன்முறை'
-            : label === 'si'
-              ? 'පර්යේෂණ ස්ටුඩියෝ · ප්‍රකාර'
-              : 'Research Studio · Mode'}
+          Research studio
         </p>
         {detail && (
           <p className="text-[11px] text-stone-500" data-testid="studio-pack-status">
@@ -2164,13 +2112,7 @@ export function UnifiedStudioPack({
         data-testid="studio-readiness-flags"
         className="flex flex-wrap gap-1.5 text-[10px] font-bold text-stone-600"
         role="status"
-        aria-label={
-          label === 'ta'
-            ? 'ஸ்டுடியோ தயார்நிலை'
-            : label === 'si'
-              ? 'ස්ටුඩියෝ සූදානම'
-              : 'Studio readiness'
-        }
+        aria-label="Studio readiness"
       >
         <span data-testid="studio-ready-written" data-ready={writtenReady ? '1' : '0'}>
           Written {writtenReady ? 'ready' : '—'}
@@ -2182,10 +2124,10 @@ export function UnifiedStudioPack({
           Bayan audio {bayanMp3Ready ? 'ready' : '—'}
         </span>
         <span data-testid="studio-ready-rt-script" data-ready={roundtableReady ? '1' : '0'}>
-          RT script {roundtableReady ? 'ready' : '—'}
+          Podcast script {roundtableReady ? 'ready' : '—'}
         </span>
         <span data-testid="studio-ready-rt-audio" data-ready={roundtableMp3Ready ? '1' : '0'}>
-          RT audio {roundtableMp3Ready ? 'ready' : '—'}
+          Podcast audio {roundtableMp3Ready ? 'ready' : '—'}
         </span>
       </div>
 
@@ -2206,13 +2148,7 @@ export function UnifiedStudioPack({
           tabs[index].focus();
           tabs[index].click();
         }}
-        aria-label={
-          label === 'ta'
-            ? 'ஸ்டுடியோ பயன்முறை'
-            : label === 'si'
-              ? 'ස්ටුඩියෝ ප්‍රකාර'
-              : 'Studio mode'
-        }
+        aria-label="Studio mode"
         className="grid grid-cols-3 gap-1.5"
       >
         <button
@@ -2236,7 +2172,7 @@ export function UnifiedStudioPack({
             className={`h-3.5 w-3.5 ${studioMode === 'bayan' ? 'text-amber-200' : 'text-emerald-800'}`}
             aria-hidden
           />
-          {label === 'ta' ? 'பயான்' : label === 'si' ? 'බයාන්' : 'Bayan'}
+          Bayan
         </button>
         <button
           type="button"
@@ -2259,11 +2195,7 @@ export function UnifiedStudioPack({
             className={`h-3.5 w-3.5 ${studioMode === 'podcast' ? 'text-amber-200' : 'text-emerald-800'}`}
             aria-hidden
           />
-          {label === 'ta'
-            ? 'பாட்காஸ்ட்'
-            : label === 'si'
-              ? 'පොඩ්කාස්ට්'
-              : 'Podcast'}
+          Podcast
         </button>
         <button
           type="button"
@@ -2283,11 +2215,7 @@ export function UnifiedStudioPack({
           }`}
         >
           <Users className="h-3.5 w-3.5 text-emerald-800" aria-hidden />
-          {label === 'ta'
-            ? 'ஆய்வாளர் விளக்கங்கள்'
-            : label === 'si'
-              ? 'විශේෂඥ විග්‍රහ'
-              : 'Agent explanations'}
+          Agent explanations
         </button>
       </div>
 
@@ -2302,15 +2230,13 @@ export function UnifiedStudioPack({
       >
         {!roundtableReady && (
           <p role="status" className="mb-2 text-sm text-amber-100">
-            {label === 'ta' ? 'இந்தப் பகுதிக்கான உரை இன்னும் தயாராகவில்லை.' :
-              label === 'si' ? 'මෙම කොටසේ පිටපත තවම සූදානම් නැත.' :
-              'The script for this section is not ready yet.'}
+            The script for this section is not ready yet.
           </p>
         )}
         <header className="listening-panel-header">
-          <h4 lang={lang} className="listening-panel-title">
+          <h4 lang="en" className="listening-panel-title">
             <Radio size={20} aria-hidden />
-            {label === 'ta' ? 'ஆய்வு வட்டமேசை' : label === 'si' ? 'පර්යේෂණ වටමේසය' : 'Research roundtable'}
+            Research roundtable
           </h4>
           <button
             type="button"
@@ -2325,11 +2251,7 @@ export function UnifiedStudioPack({
             ) : (
               <ChevronDown className="h-3 w-3" aria-hidden />
             )}
-            <span className="podcast-collapse-label">
-              {roundtableExpanded
-                ? label === 'ta' ? 'சுருக்கு' : label === 'si' ? 'හකුළන්න' : 'Minimize'
-                : label === 'ta' ? 'விரி' : label === 'si' ? 'විහිදුවන්න' : 'Expand'}
-            </span>
+            <span className="podcast-collapse-label">{roundtableExpanded ? 'Minimize' : 'Expand'}</span>
           </button>
         </header>
 
@@ -2339,7 +2261,7 @@ export function UnifiedStudioPack({
               variant="pack"
               getAudioSource={getRoundtableMaster}
               hideTransport
-              lang={lang}
+              lang={STUDIO_UI_LANG}
               lines={roundtableStageLines}
               currentIndex={roundtableStageIndex}
               orbState={roundtableOrbState}
@@ -2411,18 +2333,10 @@ export function UnifiedStudioPack({
               <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
             )}
             {roundtableIsPlaying
-              ? label === 'ta'
-                ? 'இடைநிறுத்து'
-                : label === 'si'
-                  ? 'විරාමය'
-                  : 'Pause'
-              : label === 'ta'
-                ? 'இயக்கு'
-                : label === 'si'
-                  ? 'වාදනය'
-                  : 'Play'}
+              ? 'Pause'
+              : 'Play'}
           </button>
-          <div className="research-podcast-speeds" role="group" aria-label={label === 'si' ? 'වාදන වේගය' : label === 'ta' ? 'இயக்க வேகம்' : 'Playback speed'}>
+          <div className="research-podcast-speeds" role="group" aria-label="Playback speed">
             {([1, 1.15] as const).map(rate => (
               <button
                 key={rate}
@@ -2438,7 +2352,7 @@ export function UnifiedStudioPack({
           <button
             type="button"
             data-testid="roundtable-download-mp3"
-            aria-label={label === 'ta' ? 'பாட்காஸ்ட் MP3 பதிவிறக்கு' : label === 'si' ? 'පොඩ්කාස්ට් MP3 බාගන්න' : 'Download podcast MP3'}
+            aria-label="Download podcast MP3"
             disabled={!roundtableMp3Ready}
             onClick={() => {
               const payload =
@@ -2464,7 +2378,7 @@ export function UnifiedStudioPack({
             className="research-podcast-download"
           >
             <Download className="h-3 w-3" aria-hidden />
-            MP3
+            Download MP3
           </button>
         </div>
       </article>
@@ -2489,27 +2403,17 @@ export function UnifiedStudioPack({
       >
         {!bayanReady && (
           <p role="status" className="mb-2 text-sm text-stone-700">
-            {label === 'ta' ? 'இந்தப் பகுதிக்கான உரை இன்னும் தயாராகவில்லை.' :
-              label === 'si' ? 'මෙම කොටසේ පිටපත තවම සූදානම් නැත.' :
-              'The script for this section is not ready yet.'}
+            The script for this section is not ready yet.
           </p>
         )}
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
               <Sparkles className="h-3 w-3" aria-hidden />
-              {label === 'ta'
-                ? 'பயான் · ஒரே குரல்'
-                : label === 'si'
-                  ? 'බයාන් · එකම හඬ'
-                  : 'Bayan · Single voice'}
+              Bayan · Single voice
             </p>
             <h4 style={{ color: '#073C30' }} className="mt-0.5 text-sm font-extrabold">
-              {label === 'ta'
-                ? 'உணர்ச்சிமிக்க பயான் · அரபு வாசிப்புடன்'
-                : label === 'si'
-                  ? 'චිත්තවේගී බයාන් · අරාබි කියවීම් සමඟ'
-                  : 'Expressive Bayan · Arabic reads'}
+              Bayan with Arabic recitation
             </h4>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -2517,7 +2421,7 @@ export function UnifiedStudioPack({
               className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800"
               data-testid="bayan-ambient-pill"
             >
-              {bayanAmbientPillLabel(lang)}
+              {bayanAmbientPillLabel(STUDIO_UI_LANG)}
             </span>
             <button
               type="button"
@@ -2533,16 +2437,8 @@ export function UnifiedStudioPack({
                 <ChevronDown className="h-3 w-3" aria-hidden />
               )}
               {bayanExpanded
-                ? label === 'ta'
-                  ? 'சுருக்கு'
-                  : label === 'si'
-                    ? 'හකුළන්න'
-                    : 'Minimize'
-                : label === 'ta'
-                  ? 'விரி'
-                  : label === 'si'
-                    ? 'විහිදුවන්න'
-                    : 'Expand'}
+                ? 'Minimize'
+                : 'Expand'}
             </button>
           </div>
         </div>
@@ -2566,13 +2462,13 @@ export function UnifiedStudioPack({
                   <LiveSyncedTeleprompter
                     mode="bayan"
                     getAudioSource={getBayanMaster}
-                    lang={lang}
+                    lang={STUDIO_UI_LANG}
                     emblem={
                       <div
                         className="bayan-emblem"
                         data-testid="bayan-reactive-emblem"
                         role="img"
-                        aria-label={label === 'ta' ? 'பயான் குரல் ஆர்ப்' : label === 'si' ? 'බයාන් හඬ ඕර්බ්' : 'Bayan voice orb'}
+                        aria-label="Bayan voice orb"
                         data-orb-state={bayanOrbState}
                         data-gold-resonance={bayanArabicLive && bayanIsPlaying ? 'true' : 'false'}
                       >
@@ -2589,31 +2485,18 @@ export function UnifiedStudioPack({
                     }
                     badgeHeading={
                       bayanIsPlaying
-                        ? label === 'ta'
-                          ? 'இப்போது பேசுகிறார்'
-                          : label === 'si'
-                            ? 'දැන් කතා කරයි'
-                            : 'Now speaking'
+                        ? 'Now speaking'
                         : bayanLblActive
-                          ? label === 'ta'
-                            ? 'இடைநிறுத்தம்'
-                            : label === 'si'
-                              ? 'විරාමය'
-                              : 'Paused'
-                          : label === 'ta'
-                            ? 'காத்திருப்பு · பயான் மேடை'
-                            : label === 'si'
-                              ? 'රැඳී සිටී · බයාන් වේදිකාව'
-                              : 'Waiting · Bayan stage'
+                          ? 'Paused'
+                          : 'Ready to play'
                     }
                     speakerName={
                       speakerLabel
-                      || bayanSpeakerBadge('narrator', lang)
+                      || bayanSpeakerBadge('narrator', STUDIO_UI_LANG)
                     }
                     chapterTitle={
                       chapterLabel
-                      || bayanActiveSeg?.chapterLabel
-                      || bayanMovementHeading('opening', lang)
+                      || bayanMovementHeading('opening', STUDIO_UI_LANG)
                     }
                     lineText={bayanLineText}
                     nextLineText={bayanNextText}
@@ -2671,16 +2554,16 @@ export function UnifiedStudioPack({
                         if (seg) {
                           setActiveTurn(sourceIdx);
                           setChapterLabel(
-                            bayanMovementHeading(seg.movementId, lang),
+                            bayanMovementHeading(seg.movementId, STUDIO_UI_LANG),
                           );
-                          setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+                          setSpeakerLabel(bayanSpeakerBadge(seg.role, STUDIO_UI_LANG));
                         }
                         void lineTts.jumpToMemberLine(memberIdx);
                         return;
                       }
                       void requestMix('bayan', index, { chapterSeek: true });
                     }}
-                    chapterPills={bayanChapterPills}
+                    chapterPills={BAYAN_CHAPTER_PILLS}
                     activeChapterId={bayanActiveChapterId}
                     onChapterClick={id => {
                       const idx = bayanSegments.findIndex(
@@ -2716,18 +2599,10 @@ export function UnifiedStudioPack({
                   <Play className="h-3.5 w-3.5 fill-current" aria-hidden />
                 )}
                 {bayanIsPlaying
-                  ? label === 'ta'
-                    ? 'இடைநிறுத்து'
-                    : label === 'si'
-                      ? 'විරාමය'
-                      : 'Pause'
-                  : label === 'ta'
-                    ? 'இயக்கு'
-                    : label === 'si'
-                      ? 'වාදනය'
-                      : 'Play'}
+                  ? 'Pause'
+                  : 'Play'}
               </button>
-              <div role="group" aria-label={label === 'si' ? 'වාදන වේගය' : label === 'ta' ? 'இயக்க வேகம்' : 'Playback speed'} className="bayan-speeds">
+              <div role="group" aria-label="Playback speed" className="bayan-speeds">
                 {([0.9, 1] as const).map(rate => (
                   <button
                     key={rate}
@@ -2743,6 +2618,7 @@ export function UnifiedStudioPack({
               <button
                 type="button"
                 data-testid="bayan-download-mp3"
+                aria-label="Download Bayan MP3"
                 disabled={!bayanMp3Ready}
                 onClick={() => {
                   const payload =
@@ -2771,7 +2647,7 @@ export function UnifiedStudioPack({
                 className="bayan-download"
               >
                 <Download className="h-3 w-3" aria-hidden />
-                MP3
+                Download MP3
               </button>
             </div>
           </div>
@@ -2788,12 +2664,12 @@ export function UnifiedStudioPack({
           className="research-explanations-panel scroll-mt-16"
         >
           <header className="listening-panel-header">
-            <h4 lang={lang} className="listening-panel-title">
+            <h4 lang="en" className="listening-panel-title">
               <Users size={20} aria-hidden />
-              {label === 'ta' ? 'தனிப்பட்ட விளக்கங்கள்' : label === 'si' ? 'වෙන වෙනම විශේෂඥ විග්‍රහ' : 'Individual explanations'}
+              Individual explanations
             </h4>
             <button type="button" data-testid="agents-mode-focus-btn" onClick={focusAgents} className="listening-panel-action">
-              {label === 'ta' ? 'முழு அறிக்கைகள்' : label === 'si' ? 'සම්පූර්ණ වාර්තා' : 'Full reports'}
+              Full reports
               <ArrowUpRight size={15} aria-hidden />
             </button>
           </header>

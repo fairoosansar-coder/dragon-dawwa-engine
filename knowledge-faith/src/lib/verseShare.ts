@@ -1141,20 +1141,60 @@ function readStoredWallPosts(): FaithWallPost[] {
 let communityPosts: Map<string, FaithWallPost> | null = null;
 let communityRead = 0;
 let communityRevision = 0;
-let reactionsAtRead: Record<string, string[]> = {};
+type SelectedReactions = Record<string, string[]>;
+type ReactionOverrides = Record<string, Record<string, boolean>>;
+const memoryReactionOverrides = new Map<string, ReactionOverrides>();
+const reactionWrites = new Map<string, Promise<void>>();
+let confirmedReactions: { userId: string | undefined; selected: SelectedReactions } = { userId: undefined, selected: {} };
+
+// Signed-out reactions remain local. Signed-in preferences record only outstanding
+// intent, including a removal whose request failed. A public count is never a receipt.
+function readReactionOverrides(userId: string): ReactionOverrides {
+  try {
+    if (typeof window !== 'undefined') {
+      const raw = window.localStorage.getItem(WALL_REACTIONS_KEY + ':' + userId);
+      if (raw) return JSON.parse(raw) as ReactionOverrides;
+    }
+  } catch { /* Storage may be unavailable. */ }
+  return memoryReactionOverrides.get(userId) ?? {};
+}
+
+function saveReactionOverrides(userId: string, overrides: ReactionOverrides) {
+  memoryReactionOverrides.set(userId, overrides);
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(WALL_REACTIONS_KEY + ':' + userId, JSON.stringify(overrides));
+  } catch { /* Retain in-memory selections. */ }
+}
 
 export async function refreshCommunityWallPosts(signal?: AbortSignal): Promise<void> {
   const read = ++communityRead;
   const revision = communityRevision;
-  const response = await fetch('/api/wall/posts', { signal, cache: 'no-store' });
+  const session = readSeekerSession();
+  const userId = session?.user.id;
+  const response = await fetch('/api/wall/posts', {
+    signal, cache: 'no-store', headers: session?.token ? { Authorization: `Bearer ${session.token}` } : undefined,
+  });
   if (!response.ok) throw new Error(`Unable to load community posts (${response.status}).`);
-  const body: { posts: FaithWallPost[] } = await response.json();
+  const body: { posts: FaithWallPost[]; viewerReactions?: SelectedReactions } = await response.json();
   if (!Array.isArray(body.posts)) throw new Error('Unable to read community posts.');
   if (signal?.aborted || read !== communityRead) return;
   // A publication may have been confirmed while this snapshot was in flight.
-  if (revision !== communityRevision) return refreshCommunityWallPosts(signal);
+  if (revision !== communityRevision || readSeekerSession()?.user.id !== userId) return refreshCommunityWallPosts(signal);
   communityPosts = new Map(body.posts.map(post => [post.id, post]));
-  reactionsAtRead = readUserReactionsMap();
+  const selected = body.viewerReactions ?? {};
+  confirmedReactions = { userId, selected };
+  if (userId && body.viewerReactions) {
+    const overrides = readReactionOverrides(userId);
+    const next = { ...overrides };
+    for (const [postId, pending] of Object.entries(overrides)) {
+      if (!communityPosts.has(postId) || reactionWrites.has(JSON.stringify([userId, postId]))) continue;
+      const confirmed = new Set(selected[postId] ?? []);
+      const remaining = Object.entries(pending).filter(([id, active]) => active !== confirmed.has(id));
+      if (remaining.length) next[postId] = Object.fromEntries(remaining);
+      else delete next[postId];
+    }
+    saveReactionOverrides(userId, next);
+  }
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(FAITH_WALL_EVENT));
 }
 
@@ -1162,7 +1202,6 @@ function updateCommunitySnapshot(post: FaithWallPost) {
   communityRevision++;
   if (post.status === 'approved') communityPosts?.set(post.id, post);
   else communityPosts?.delete(post.id);
-  reactionsAtRead[post.id] = readUserReactionsMap()[post.id] ?? [];
 }
 
 function rememberWallPost(post: FaithWallPost) {
@@ -1179,6 +1218,7 @@ export function listAllFaithWallPosts(includeAllStatuses = false): FaithWallPost
   const joinedSet = readJoinedSunnahSet();
   const modMap = readModerationMap();
   const session = readSeekerSession();
+  const overrides = session ? readReactionOverrides(session.user.id) : {};
   const local = readStoredWallPosts();
   const snapshot = communityPosts;
   const userPosts = snapshot
@@ -1188,23 +1228,23 @@ export function listAllFaithWallPosts(includeAllStatuses = false): FaithWallPost
   const allSeeds = [...SEEDED_FAITH_WALL_POSTS, ...SEEDED_PENDING_WALL_POSTS];
   const combined = [...userPosts, ...allSeeds.filter(seed => !seen.has(seed.id))];
   const hydrated = combined.map(post => {
-    const isLiked = liked.has(post.id);
     const isJoined = joinedSet.has(post.id);
-    const userReacted = new Set(reactionsMap[post.id] ?? []);
-    if (isLiked) userReacted.add('amin');
-
-    const baseReactions: Record<string, number> = { ...(post.reactions ?? {}) };
-    if (baseReactions.amin === undefined && typeof post.likes === 'number') {
-      baseReactions.amin = post.likes;
+    const synced = session && confirmedReactions.userId === session.user.id && snapshot?.has(post.id)
+      ? confirmedReactions.selected[post.id] ?? [] : [];
+    const confirmed = new Set(synced);
+    const userReacted = new Set([...synced, ...(reactionsMap[post.id] ?? [])]);
+    if (liked.has(post.id)) userReacted.add('amin');
+    for (const [id, active] of Object.entries(overrides[post.id] ?? {})) {
+      if (active) userReacted.add(id);
+      else userReacted.delete(id);
     }
-    // A freshly fetched count already includes this device's previously recorded reactions.
-    const syncedReactions = communityPosts?.has(post.id) ? reactionsAtRead[post.id] ?? [] : [];
-    for (const id of syncedReactions) baseReactions[id] = Math.max(0, (baseReactions[id] ?? 0) - 1);
-    for (const reactionId of userReacted) {
-      baseReactions[reactionId] = (baseReactions[reactionId] ?? 0) + 1;
+    const baseReactions = { ...(post.reactions ?? {}) };
+    if (baseReactions.amin === undefined && typeof post.likes === 'number') baseReactions.amin = post.likes;
+    for (const id of new Set([...confirmed, ...userReacted])) {
+      const delta = Number(userReacted.has(id)) - Number(confirmed.has(id));
+      baseReactions[id] = Math.max(0, (baseReactions[id] ?? 0) + delta);
     }
-
-    const baseLikes = Math.max(0, (post.likes ?? 1) - syncedReactions.length);
+    const baseLikes = Math.max(0, (post.likes ?? 1) + userReacted.size - confirmed.size);
     const baseJoined = typeof post.joinedCount === 'number' ? post.joinedCount : post.type === 'good_deed' ? 12 : 8;
     const isAnon = Boolean(post.isAnonymous || (post as { anonymous?: boolean }).anonymous);
     const isCurrentUser = !isAnon && Boolean(session?.user && post.userId && post.userId === session.user.id);
@@ -1267,8 +1307,8 @@ export function listAllFaithWallPosts(includeAllStatuses = false): FaithWallPost
         : isCurrentUser
           ? true
           : Boolean(post.verified || post.isOfficialBroadcast || post.id.startsWith('seed-wall-')),
-      liked: isLiked || userReacted.has('amin'),
-      likes: baseLikes + (userReacted.size > 0 && !post.liked ? userReacted.size : isLiked && !post.liked ? 1 : 0),
+      liked: userReacted.has('amin'),
+      likes: baseLikes,
       reactions: baseReactions,
       userReactions: [...userReacted],
       replies: mergedReplies,
@@ -1332,49 +1372,59 @@ function persistUserPosts(next: FaithWallPost[]) {
 }
 
 export function toggleFaithWallLike(postId: string): FaithWallPost[] {
-  const liked = readLikedSet();
-  if (liked.has(postId)) liked.delete(postId);
-  else liked.add(postId);
-  saveLikedSet(liked);
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(FAITH_WALL_EVENT));
-  }
-  return listFaithWallPosts();
+  return toggleFaithWallReaction(postId, 'amin');
 }
 
 export function toggleFaithWallReaction(postId: string, reactionId: string): FaithWallPost[] {
-  const map = readUserReactionsMap();
-  const current = new Set(map[postId] ?? []);
-  const liked = readLikedSet();
-
-  if (reactionId === 'amin' && liked.has(postId)) {
-    liked.delete(postId);
-    saveLikedSet(liked);
-    current.delete('amin');
-  } else if (current.has(reactionId)) {
-    current.delete(reactionId);
-  } else {
-    current.add(reactionId);
-  }
-
-  map[postId] = [...current];
-  saveUserReactionsMap(map);
-
   const session = readSeekerSession();
-  if (typeof fetch === 'function' && session?.token) {
-    void fetch(`/api/wall/posts/${encodeURIComponent(postId)}/react`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.token}`,
-      },
-      body: JSON.stringify({ reactionId }),
-    }).catch(() => undefined);
+  if (!session) {
+    const map = readUserReactionsMap();
+    const current = new Set(map[postId] ?? []);
+    const liked = readLikedSet();
+    if (reactionId === 'amin' && liked.delete(postId)) {
+      saveLikedSet(liked);
+      current.delete('amin');
+    } else if (current.has(reactionId)) current.delete(reactionId);
+    else current.add(reactionId);
+    saveUserReactionsMap({ ...map, [postId]: [...current] });
+  } else {
+    const userId = session.user.id;
+    const overrides = readReactionOverrides(userId);
+    const current = overrides[postId] ?? {};
+    const serverActive = confirmedReactions.userId === userId && confirmedReactions.selected[postId]?.includes(reactionId);
+    // A guest or pre-upgrade toggle belongs to the device until this reader
+    // explicitly changes it. Never assume it was counted by the server.
+    const local = readUserReactionsMap();
+    const deviceReactions = new Set(local[postId] ?? []);
+    const hadDeviceReaction = deviceReactions.delete(reactionId);
+    if (hadDeviceReaction) saveUserReactionsMap({ ...local, [postId]: [...deviceReactions] });
+    const liked = readLikedSet();
+    const hadDeviceLike = reactionId === 'amin' && liked.delete(postId);
+    if (hadDeviceLike) saveLikedSet(liked);
+    const active = !(current[reactionId] ?? (serverActive || hadDeviceReaction || hadDeviceLike));
+    saveReactionOverrides(userId, { ...overrides, [postId]: { ...current, [reactionId]: active } });
+    if (typeof fetch === 'function' && session.token) {
+      // Serialize this reader's operations on one post. Another post remains independent.
+      const key = JSON.stringify([userId, postId]);
+      const pending = (reactionWrites.get(key) ?? Promise.resolve()).then(async () => {
+        const res = await fetch(`/api/wall/posts/${encodeURIComponent(postId)}/react`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.token}` },
+          body: JSON.stringify({ reactionId, active }),
+        });
+        if (res.ok) communityRevision++;
+      }).catch(() => { /* Keep this device's selection when offline. */ });
+      reactionWrites.set(key, pending);
+      void pending.then(() => {
+        if (reactionWrites.get(key) !== pending) return;
+        reactionWrites.delete(key);
+        if (typeof window !== 'undefined' && readSeekerSession()?.user.id === userId) {
+          void refreshCommunityWallPosts().catch(() => { /* Keep the previous snapshot. */ });
+        }
+      });
+    }
   }
-
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event(FAITH_WALL_EVENT));
-  }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(FAITH_WALL_EVENT));
   return listFaithWallPosts();
 }
 
@@ -1758,17 +1808,16 @@ export async function updateFaithWallPost(
 }
 
 export async function deleteFaithWallPost(postId: string): Promise<boolean> {
-  const session = readSeekerSession();
-  const local = readStoredWallPosts();
-  const target = communityPosts?.get(postId) ?? local.find(item => item.id === postId);
   if (typeof window !== 'undefined') {
     await confirmMutation(`/api/wall/posts/${encodeURIComponent(postId)}`, 'DELETE', {});
-  } else if (!target || (target.userId && session?.user && target.userId !== session.user.id)) {
-    return false;
+  } else {
+    const session = readSeekerSession();
+    const target = communityPosts?.get(postId) ?? readStoredWallPosts().find(item => item.id === postId);
+    if (!target || (target.userId && session?.user && target.userId !== session.user.id)) return false;
   }
   communityRevision++;
   communityPosts?.delete(postId);
-  persistUserPosts(local.filter(item => item.id !== postId));
+  persistUserPosts(readStoredWallPosts().filter(item => item.id !== postId));
   return true;
 }
 

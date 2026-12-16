@@ -10,10 +10,12 @@ import './agent-voice-folio.css';
 
 export type AgentVoiceState = 'idle' | 'loading' | 'playing' | 'paused' | 'failed';
 
-const COPY = {
-  en: { choose: 'Choose an explanation', listen: 'Listen to report', pause: 'Pause', resume: 'Resume', loading: 'Loading audio', retry: 'Retry audio', reading: 'Now reading', more: 'Continue reading', points: 'Key findings', sources: 'References', master: 'Full Bayan · Card A', empty: 'No individual reports are available for this research.' },
-  ta: { choose: 'ஒரு விளக்கத்தைத் தேர்ந்தெடுக்கவும்', listen: 'அறிக்கையைக் கேள்', pause: 'இடைநிறுத்து', resume: 'தொடரவும்', loading: 'ஒலி தயாராகிறது', retry: 'மீண்டும் முயலவும்', reading: 'இப்போது வாசிக்கப்படுகிறது', more: 'தொடர்ந்து படிக்க', points: 'முக்கியக் கண்டறிதல்கள்', sources: 'ஆதாரங்கள்', master: 'முழு பயான் · கார்டு A', empty: 'இந்த ஆய்வுக்கான தனிப்பட்ட அறிக்கைகள் எதுவும் இல்லை.' },
-  si: { choose: 'විවරණයක් තෝරන්න', listen: 'වාර්තාවට සවන් දෙන්න', pause: 'විරාමය', resume: 'යළි අරඹන්න', loading: 'හඬ පූරණය වෙමින් පවතී', retry: 'යළි උත්සාහ කරන්න', reading: 'දැන් කියවන්නේ', more: 'දිගටම කියවන්න', points: 'ප්‍රධාන සොයාගැනීම්', sources: 'මූලාශ්‍ර', master: 'සම්පූර්ණ බයාන් · කාඩ් A', empty: 'මෙම පර්යේෂණය සඳහා තනි වාර්තා ලබා ගත නොහැක.' },
+const audioLabels: Record<AgentVoiceState, string> = {
+  idle: 'Listen to report',
+  playing: 'Pause',
+  paused: 'Resume',
+  loading: 'Loading audio',
+  failed: 'Retry audio',
 };
 
 function themeStyle(agent: SpecialistAgentFinding) {
@@ -45,10 +47,9 @@ function reportPages(text: string) {
   return { lead: first.slice(0, end), rest: [first.slice(end + 1), ...paragraphs] };
 }
 
-export function AgentVoiceFolio({ agents, lang, uiLang, voiceState, onListen, onFullBayan, currentLine, voiceError }: {
+export function AgentVoiceFolio({ agents, lang, voiceState, onListen, onFullBayan, currentLine, voiceError }: {
   agents: SpecialistAgentFinding[];
   lang: Lang;
-  uiLang: Lang;
   voiceState: (agent: SpecialistAgentFinding) => AgentVoiceState;
   onListen: (agent: SpecialistAgentFinding) => void;
   onFullBayan: () => void;
@@ -58,9 +59,8 @@ export function AgentVoiceFolio({ agents, lang, uiLang, voiceState, onListen, on
   const [number, selectNumber] = useState<number | null>(null);
   const rail = useRef<HTMLDivElement>(null);
   const panelId = useId();
-  const copy = COPY[uiLang];
   const agent = agents.find(item => item.agentNumber === number) ?? agents[0];
-  if (!agent) return <p className="agent-folio-empty">{copy.empty}</p>;
+  if (!agent) return <p lang="en" className="agent-folio-empty">No individual reports are available for this research.</p>;
 
   function select(item: SpecialistAgentFinding) {
     selectNumber(item.agentNumber);
@@ -77,26 +77,26 @@ export function AgentVoiceFolio({ agents, lang, uiLang, voiceState, onListen, on
   const { Icon, accentHex } = agentVisualSpec(agent.agentId);
   const entry = agentByAgentId(agent.agentId);
   const { lead, rest } = reportPages(agentReportBody(agent));
-  const audioLabel = (value: AgentVoiceState) => value === 'playing' ? copy.pause : value === 'paused' ? copy.resume : value === 'loading' ? copy.loading : value === 'failed' ? copy.retry : copy.listen;
   const arabicOnlyQuote = Boolean(agent.arabicQuote?.trim()) && splitArabicSpans(agent.arabicQuote ?? '').every(part => part.arabic);
   const headline = agent.executiveHeadline?.trim();
   const hasPoints = agent.keyPoints?.some(point => point.trim());
   const citations = [...new Set(agent.citations?.filter(cite => cite.trim()))];
 
   return (
-    <section className="agent-folio" data-testid="agent-voice-folio" aria-label={copy.choose}>
+    <section lang="en" className="agent-folio" data-testid="agent-voice-folio" aria-label="Choose an explanation">
       <div className="agent-folio-layout">
-      <div className="agent-folio-index" role="group" aria-label={copy.choose} ref={rail}>
+      <div className="agent-folio-index" role="group" aria-label="Choose an explanation" ref={rail}>
         {agents.map((item, idx) => {
           const itemState = voiceState(item);
           const { Icon: SeatIcon } = agentVisualSpec(item.agentId);
-          const title = agentByAgentId(item.agentId).titles[uiLang];
+          const discipline = agentByAgentId(item.agentId);
+          const title = discipline.titles.en;
           const selected = agent.agentNumber === item.agentNumber;
           return (
             <div className="agent-folio-seat" key={item.agentId} data-seat={item.agentNumber}
               style={themeStyle(item)} data-selected={selected} data-state={itemState}>
               <button type="button" className="agent-folio-pick" data-testid={`agent-folio-select-${item.agentNumber}`}
-                aria-label={`${title} · ${item.personaName}`} aria-pressed={selected}
+                aria-label={`${title} · ${discipline.name}`} aria-pressed={selected}
                 aria-controls={panelId} onClick={() => select(item)}
                 onKeyDown={event => {
                   const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
@@ -111,7 +111,7 @@ export function AgentVoiceFolio({ agents, lang, uiLang, voiceState, onListen, on
                 <span className="agent-folio-discipline">{title}</span>
               </button>
               <button type="button" className="agent-folio-quick-listen" data-testid={`studio-agent-${item.agentNumber}-voice`}
-                aria-label={`${audioLabel(itemState)} · ${item.personaName}`} title={`${audioLabel(itemState)} · ${item.personaName}`}
+                aria-label={`${audioLabels[itemState]} · ${discipline.name}`} title={`${audioLabels[itemState]} · ${discipline.name}`}
                 aria-pressed={itemState === 'playing'} aria-busy={itemState === 'loading'}
                 onClick={() => { select(item); onListen(item); }}>
                 <AudioGlyph state={itemState} />
@@ -126,20 +126,20 @@ export function AgentVoiceFolio({ agents, lang, uiLang, voiceState, onListen, on
         <div className="agent-folio-cover">
           <div aria-hidden className="agent-folio-seal"><span className="agent-folio-intaglio"><Icon /></span></div>
           <div className="agent-folio-byline">
-            <p className="agent-folio-kicker">{entry.titles[uiLang]}</p>
+            <p className="agent-folio-kicker">{entry.titles.en}</p>
             <h5 id={`${panelId}-title`} lang={lang}>{agent.personaName}</h5>
             {agent.roleBadge && <p className="agent-folio-role" lang={lang}>{agent.roleBadge}</p>}
           </div>
-          <span className="agent-folio-evidence">{formatAgentEvidenceLabel(agent, uiLang)}</span>
+          <span className="agent-folio-evidence">{formatAgentEvidenceLabel(agent, 'en')}</span>
         </div>
         <div className="agent-folio-transport">
           <button type="button" className="agent-folio-play" data-testid="agent-folio-play" aria-busy={state === 'loading'}
             aria-pressed={state === 'playing'} onClick={() => onListen(agent)}>
-            <AudioGlyph state={state} />{audioLabel(state)}
+            <AudioGlyph state={state} />{audioLabels[state]}
           </button>
           {agent.agentId === 'executive_synthesis' && (
             <button type="button" className="agent-folio-master" data-testid="agent-folio-full-bayan" onClick={onFullBayan}>
-              <Headphones aria-hidden />{copy.master}
+              <Headphones aria-hidden />Full Bayan · Card A
             </button>
           )}
           {state === 'playing' && (
@@ -148,15 +148,18 @@ export function AgentVoiceFolio({ agents, lang, uiLang, voiceState, onListen, on
             </div>
           )}
         </div>
-        {state === 'failed' && voiceError && <p className="agent-folio-error" role="alert">{voiceError}</p>}
+        {state === 'failed' && <div className="agent-folio-error" role="alert">
+          <p>Audio could not play. Select Retry audio to try again.</p>
+          {voiceError && <details><summary>Audio error details</summary><p dir="auto">{voiceError}</p></details>}
+        </div>}
         {currentLine && state === 'playing' && (
-          <div className="agent-folio-current-line"><span>{copy.reading}</span><p lang={lang} dir="auto"><AgentScriptText text={currentLine} /></p></div>
+          <div className="agent-folio-current-line"><span>Now reading</span><p lang={lang} dir="auto"><AgentScriptText text={currentLine} /></p></div>
         )}
         <div className="agent-folio-page" lang={lang}>
           {headline && headline !== lead && <h6 dir="auto"><AgentScriptText text={headline} /></h6>}
           {lead && <p dir="auto"><AgentScriptText text={lead} /></p>}
           {rest.length > 0 && <details className="agent-folio-continuation">
-            <summary lang={uiLang}>{copy.more}<ChevronDown aria-hidden /></summary>
+            <summary lang="en">Continue reading<ChevronDown aria-hidden /></summary>
             {rest.map((paragraph, i) => <p dir="auto" key={i}><AgentScriptText text={paragraph} /></p>)}
           </details>}
           {agent.arabicQuote?.trim() && (
@@ -166,11 +169,11 @@ export function AgentVoiceFolio({ agents, lang, uiLang, voiceState, onListen, on
             </blockquote>
           )}
           {hasPoints && <details className="agent-folio-notes">
-            <summary lang={uiLang}>{copy.points} <span>{agent.keyPoints.length}</span><ChevronDown aria-hidden /></summary>
+            <summary lang="en">Key findings <span>{agent.keyPoints.length}</span><ChevronDown aria-hidden /></summary>
             <ul>{agent.keyPoints.filter(point => point.trim()).map((point, i) => <li key={i} dir="auto"><AgentScriptText text={point} /></li>)}</ul>
           </details>}
           {citations.length > 0 && <details className="agent-folio-notes">
-            <summary lang={uiLang}>{copy.sources} <span>{citations.length}</span><ChevronDown aria-hidden /></summary>
+            <summary lang="en">References <span>{citations.length}</span><ChevronDown aria-hidden /></summary>
             <ul>{citations.map(cite => <li key={cite} dir="auto"><AgentScriptText text={cite} /></li>)}</ul>
           </details>}
         </div>

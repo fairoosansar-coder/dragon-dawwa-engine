@@ -40,10 +40,10 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(stage, /data-pack-split=\{pack \? 'side-by-side'/);
     assert.match(pack, /chapterPills=\{chapterPills\}/);
     assert.match(pack, /onSeekIndex/);
-    assert.match(pack, /திறப்பு/);
-    assert.match(pack, /நூல் ஆதாரம்/);
-    assert.match(pack, /உச்சம்/);
-    assert.match(pack, /முடிவு/);
+    assert.match(pack, /const STUDIO_UI_LANG = 'en'/);
+    for (const name of ['Opening', 'Welcome', 'Scriptural', 'Climax', 'Close']) {
+      assert.ok(pack.includes(`'${name}'`));
+    }
   });
 
   it('Card A Bayan uses reactive emblem left + Bayan teleprompter right', () => {
@@ -129,10 +129,10 @@ describe('Split-stage studio + Master Bayan Screenwriter', () => {
     assert.match(pack, /bayanSpeechLines\.length/);
     assert.match(pack, /jumpToLine\(/);
     // Scrub + resume restore use seg.role (same as chapter seek) — not a hard narrator stamp.
-    assert.match(pack, /bayanSpeakerBadge\(seg\.role, lang\)/);
+    assert.match(pack, /bayanSpeakerBadge\(seg\.role, STUDIO_UI_LANG\)/);
     assert.match(pack, /lineSourceIndices/);
     assert.equal(
-      /setSpeakerLabel\(bayanSpeakerBadge\('narrator', lang\)\)/.test(pack),
+      /setSpeakerLabel\(bayanSpeakerBadge\('narrator', STUDIO_UI_LANG\)\)/.test(pack),
       false,
     );
   });
