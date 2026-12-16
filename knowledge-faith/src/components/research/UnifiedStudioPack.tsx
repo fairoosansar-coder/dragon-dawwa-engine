@@ -11,7 +11,7 @@
  * while the mix is building. Browsing modes does not request a mix.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -389,6 +389,8 @@ export function UnifiedStudioPack({
   const [mixCuePulse, setMixCuePulse] = useState<StudioCueMarkerKind | null>(null);
   /** Which transport owns audible output — prevents LBL ↔ premix fights. */
   const audioOwnerRef = useRef<'lbl' | 'mix' | null>(null);
+  const getBayanMaster = useCallback(() =>
+    audioOwnerRef.current === 'mix' && activeCardRef.current === 'bayan' ? audioRef.current : null, []);
   /** Studio analytics: one completed event per card play session at ≥85% *listened* lines. */
   const cardPlayStartedAtRef = useRef<Partial<Record<PackCard, number>>>({});
   const cardCompletedFiredRef = useRef<Partial<Record<PackCard, boolean>>>({});
@@ -549,8 +551,13 @@ export function UnifiedStudioPack({
         ? (bayanSegments[Math.max(0, activeTurn) + 1]?.displayText || '')
         : (bayanSegments[1]?.displayText || ''),
   );
-  // Gold resonance only while the current spoken chunk carries Arabic (ar-XA).
-  const bayanArabicLive = containsArabicScript(bayanChunkText);
+  // A stored master has segment timings but no LBL chunk. Prefer its timed
+  // recitation markers when available, including on a seek into an Arabic verse.
+  const timedArabic = bayanMixRef.current?.cueMarkers.some(cue => cue.id === 'arabic_recitation');
+  const bayanArabicLive = bayanLblActive
+    ? containsArabicScript(bayanChunkText)
+    : activeCard === 'bayan' && playing
+      && (timedArabic ? mixCuePulse === 'arabic_recitation' : containsArabicScript(bayanLineText));
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -567,7 +574,8 @@ export function UnifiedStudioPack({
       return;
     }
     const onTime = () => {
-      setMixCuePulse(activeHalalCueMarker(markers, audio.currentTime || 0));
+      const time = audio.currentTime || 0;
+      setMixCuePulse(activeHalalCueMarker(markers, time, activeCard === 'bayan' ? 'arabic_recitation' : undefined));
     };
     onTime();
     audio.addEventListener('timeupdate', onTime);
@@ -2551,7 +2559,7 @@ export function UnifiedStudioPack({
           borderLeftWidth: '4px',
           borderLeftColor: '#073C30',
         }}
-        className={`${cardShell} scroll-mt-16`}
+        className={`${cardShell} bayan-studio-card scroll-mt-16`}
       >
         {!bayanReady && (
           <p role="status" className="mb-2 text-sm text-stone-700">
@@ -2617,9 +2625,9 @@ export function UnifiedStudioPack({
           <div
             id="studio-pack-bayan-body"
             data-testid="studio-pack-bayan-body"
+            className="bayan-stage"
           >
             <div
-              className="mt-2"
               data-testid="bayan-solo-orb-stage"
               data-orb-design="roundtable-v2"
               data-solo-orb="true"
@@ -2627,205 +2635,152 @@ export function UnifiedStudioPack({
               // ResearchDesk themes omit --brand-green; night supplies orb tokens.
               data-theme="night"
             >
-              <div
-                className="relative overflow-hidden rounded-3xl border border-emerald-900/30 bg-gradient-to-br from-[#0B1C18] via-[#0F2A24] to-[#071411] px-3 py-5 text-[#F7F2E4] shadow-md sm:px-4 sm:py-6"
-              >
-                <p className="mb-3 font-mono text-[10px] font-extrabold uppercase tracking-[0.18em] text-amber-300/90">
-                  Live Acoustic Studio · Bayan
-                </p>
-                <div
-                  className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-stretch"
-                  data-testid="bayan-pack-split"
-                >
-                  <div
-                    className="flex flex-col items-center justify-center lg:col-span-5"
-                    data-testid="bayan-reactive-emblem"
-                  >
-                    <div
-                      className="mx-auto aspect-square w-full max-w-[280px]"
-                      role="img"
-                      aria-label={
-                        label === 'ta'
-                          ? 'பயான் குரல் ஆர்ப்'
+              <div data-testid="bayan-pack-split">
+                <div data-testid="bayan-pack-teleprompter">
+                  <LiveSyncedTeleprompter
+                    mode="bayan"
+                    getAudioSource={getBayanMaster}
+                    lang={lang}
+                    emblem={
+                      <div
+                        className="bayan-emblem"
+                        data-testid="bayan-reactive-emblem"
+                        role="img"
+                        aria-label={label === 'ta' ? 'பயான் குரல் ஆர்ப்' : label === 'si' ? 'බයාන් හඬ ඕර්බ්' : 'Bayan voice orb'}
+                        data-orb-state={bayanOrbState}
+                        data-gold-resonance={bayanArabicLive && bayanIsPlaying ? 'true' : 'false'}
+                      >
+                        <StudioAcousticVisualizer
+                          mode="mandala"
+                          variant="bayan"
+                          getAudioSource={getBayanMaster}
+                          active={bayanIsPlaying || bayanOrbState === 'speaking'}
+                          gold={bayanArabicLive && bayanIsPlaying}
+                          cuePulse={lblCuePulse}
+                          testId="bayan-astrolabe-mandala"
+                        />
+                      </div>
+                    }
+                    badgeHeading={
+                      bayanIsPlaying
+                        ? label === 'ta'
+                          ? 'இப்போது பேசுகிறார்'
                           : label === 'si'
-                            ? 'බයාන් හඬ ඕර්බ්'
-                            : 'Bayan voice orb'
-                      }
-                      data-orb-state={bayanOrbState}
-                      data-gold-resonance={
-                        bayanArabicLive && bayanIsPlaying ? 'true' : 'false'
-                      }
-                    >
-                      <StudioAcousticVisualizer
-                        mode="mandala"
-                        active={bayanIsPlaying || bayanOrbState === 'speaking'}
-                        gold={bayanArabicLive && bayanIsPlaying}
-                        cuePulse={lblCuePulse}
-                        testId="bayan-astrolabe-mandala"
-                      />
-                    </div>
-                    <p className="mt-4 text-center text-[11px] font-semibold text-amber-100/90">
-                      {label === 'ta'
-                        ? 'ஒரே குரல் · உணர்ச்சி · அரபு'
-                        : label === 'si'
-                          ? 'එකම හඬ · හැඟීම් · අරාබි'
-                          : 'Single voice · Emotion · Arabic'}
-                    </p>
-                  </div>
-                  <div className="lg:col-span-7" data-testid="bayan-pack-teleprompter">
-                    <LiveSyncedTeleprompter
-                      mode="bayan"
-                      badgeHeading={
-                        bayanIsPlaying
+                            ? 'දැන් කතා කරයි'
+                            : 'Now speaking'
+                        : bayanLblActive
                           ? label === 'ta'
-                            ? 'இப்போது பேசுகிறார் · குரல் YUSUF'
+                            ? 'இடைநிறுத்தம்'
                             : label === 'si'
-                              ? 'දැන් කතා කරයි · හඬ YUSUF'
-                              : 'Now speaking · Voice YUSUF'
-                          : bayanLblActive
-                            ? label === 'ta'
-                              ? 'இடைநிறுத்தம் · குரல் YUSUF'
-                              : label === 'si'
-                                ? 'විරාමය · හඬ YUSUF'
-                                : 'Paused · Voice YUSUF'
-                            : label === 'ta'
-                              ? 'காத்திருப்பு · பயான் மேடை'
-                              : label === 'si'
-                                ? 'රැඳී සිටී · බයාන් වේදිකාව'
-                                : 'Waiting · Bayan stage'
-                      }
-                      speakerName={
-                        speakerLabel
-                        || bayanSpeakerBadge('narrator', lang)
-                      }
-                      speakerRole={
-                        label === 'ta'
-                          ? 'ஷெய்க் யூசுப் · பயான்'
-                          : label === 'si'
-                            ? 'ෂෙයික් යූසුෆ් · බයාන්'
-                            : 'Shaykh Yusuf · Bayan'
-                      }
-                      chapterTitle={
-                        chapterLabel
-                        || bayanActiveSeg?.chapterLabel
-                        || bayanMovementHeading('opening', lang)
-                      }
-                      lineText={bayanLineText}
-                      nextLineText={bayanNextText}
-                      speechIndex={
-                        bayanLblActive && bayanMemberIndex >= 0
-                          ? bayanMemberIndex
-                          : activeCard === 'bayan' || bayanLblActive
-                            ? Math.max(0, activeTurn)
-                            : -1
-                      }
-                      speechCount={
-                        bayanLblActive && bayanMemberCount > 0
-                          ? bayanMemberCount
-                          : bayanSegments.length
-                      }
-                      isPlaying={bayanIsPlaying}
-                      cuePulse={lblCuePulse}
-                      onSeekIndex={index => {
-                        // Timeline emits global member-line indices (line perception).
-                        // Map member → containing TTS batch before jumpToLine.
-                        if (
-                          bayanLblActive
-                          && lineTts.sessionId === bayanSessionId
-                          && bayanSpeechLines.length > 0
-                        ) {
-                          const memberIdx = Math.max(
-                            0,
-                            Math.min(
-                              index,
-                              Math.max(0, (bayanMemberCount || 1) - 1),
-                            ),
-                          );
-                          claimLblOwnership(bayanSessionId, { resume: true });
-                          // Resolve batch + member source for chapter/speaker badges.
-                          let remaining = memberIdx;
-                          let batchIdx = 0;
-                          let memberInBatch = 0;
-                          const members = lineTts.batchMembers ?? [];
-                          for (let i = 0; i < members.length; i++) {
-                            const count = members[i]?.length || 0;
-                            if (remaining < count) {
-                              batchIdx = i;
-                              memberInBatch = remaining;
-                              break;
-                            }
-                            remaining -= count;
+                              ? 'විරාමය'
+                              : 'Paused'
+                          : label === 'ta'
+                            ? 'காத்திருப்பு · பயான் மேடை'
+                            : label === 'si'
+                              ? 'රැඳී සිටී · බයාන් වේදිකාව'
+                              : 'Waiting · Bayan stage'
+                    }
+                    speakerName={
+                      speakerLabel
+                      || bayanSpeakerBadge('narrator', lang)
+                    }
+                    chapterTitle={
+                      chapterLabel
+                      || bayanActiveSeg?.chapterLabel
+                      || bayanMovementHeading('opening', lang)
+                    }
+                    lineText={bayanLineText}
+                    nextLineText={bayanNextText}
+                    speechIndex={
+                      bayanLblActive && bayanMemberIndex >= 0
+                        ? bayanMemberIndex
+                        : activeCard === 'bayan' || bayanLblActive
+                          ? Math.max(0, activeTurn)
+                          : -1
+                    }
+                    speechCount={
+                      bayanLblActive && bayanMemberCount > 0
+                        ? bayanMemberCount
+                        : bayanSegments.length
+                    }
+                    isPlaying={bayanIsPlaying}
+                    cuePulse={lblCuePulse}
+                    onSeekIndex={index => {
+                      // Timeline emits global member-line indices (line perception).
+                      // Map member → containing TTS batch before jumpToLine.
+                      if (
+                        bayanLblActive
+                        && lineTts.sessionId === bayanSessionId
+                        && bayanSpeechLines.length > 0
+                      ) {
+                        const memberIdx = Math.max(
+                          0,
+                          Math.min(
+                            index,
+                            Math.max(0, (bayanMemberCount || 1) - 1),
+                          ),
+                        );
+                        claimLblOwnership(bayanSessionId, { resume: true });
+                        // Resolve batch + member source for chapter/speaker badges.
+                        let remaining = memberIdx;
+                        let batchIdx = 0;
+                        let memberInBatch = 0;
+                        const members = lineTts.batchMembers ?? [];
+                        for (let i = 0; i < members.length; i++) {
+                          const count = members[i]?.length || 0;
+                          if (remaining < count) {
                             batchIdx = i;
+                            memberInBatch = remaining;
+                            break;
                           }
-                          const sourceIdx =
-                            lineTts.batchMemberSourceIndices?.[batchIdx]?.[memberInBatch]
-                            ?? lineTts.lineSourceIndices?.[batchIdx]
-                            ?? lineTts.currentSourceIndex;
-                          const seg =
-                            sourceIdx >= 0 ? bayanSegments[sourceIdx] : undefined;
-                          if (seg) {
-                            setActiveTurn(sourceIdx);
-                            setChapterLabel(
-                              bayanMovementHeading(seg.movementId, lang),
-                            );
-                            setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
-                          }
-                          void lineTts.jumpToMemberLine(memberIdx);
-                          return;
+                          remaining -= count;
+                          batchIdx = i;
                         }
-                        void requestMix('bayan', index, { chapterSeek: true });
-                      }}
-                      chapterPills={bayanChapterPills}
-                      activeChapterId={bayanActiveChapterId}
-                      onChapterClick={id => {
-                        const idx = bayanSegments.findIndex(
-                          seg => seg.movementId === id && seg.role === 'presenter',
-                        );
-                        const fallback = bayanSegments.findIndex(
-                          seg => seg.movementId === id,
-                        );
-                        const target = idx >= 0 ? idx : fallback;
-                        if (target < 0) return;
-                        void requestMix('bayan', target, { chapterSeek: true });
-                      }}
-                    />
-                  </div>
+                        const sourceIdx =
+                          lineTts.batchMemberSourceIndices?.[batchIdx]?.[memberInBatch]
+                          ?? lineTts.lineSourceIndices?.[batchIdx]
+                          ?? lineTts.currentSourceIndex;
+                        const seg =
+                          sourceIdx >= 0 ? bayanSegments[sourceIdx] : undefined;
+                        if (seg) {
+                          setActiveTurn(sourceIdx);
+                          setChapterLabel(
+                            bayanMovementHeading(seg.movementId, lang),
+                          );
+                          setSpeakerLabel(bayanSpeakerBadge(seg.role, lang));
+                        }
+                        void lineTts.jumpToMemberLine(memberIdx);
+                        return;
+                      }
+                      void requestMix('bayan', index, { chapterSeek: true });
+                    }}
+                    chapterPills={bayanChapterPills}
+                    activeChapterId={bayanActiveChapterId}
+                    onChapterClick={id => {
+                      const idx = bayanSegments.findIndex(
+                        seg => seg.movementId === id && seg.role === 'presenter',
+                      );
+                      const fallback = bayanSegments.findIndex(
+                        seg => seg.movementId === id,
+                      );
+                      const target = idx >= 0 ? idx : fallback;
+                      if (target < 0) return;
+                      void requestMix('bayan', target, { chapterSeek: true });
+                    }}
+                  />
                 </div>
               </div>
             </div>
             <div
               data-testid="bayan-studio-bar"
-              className="mt-2.5 flex flex-wrap items-center gap-1.5"
+              className="bayan-transport"
             >
-              <span
-                data-testid="bayan-chapter-indicator"
-                className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-900"
-              >
-                {activeCard === 'bayan' || bayanLblActive
-                  ? chapterLabel
-                    || (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))
-                  : (bayanSegments[0]?.chapterLabel ?? bayanMovementHeading('opening', lang))}
-              </span>
-              <span
-                data-testid="bayan-speaker-badge"
-                className="rounded-md border border-stone-200 bg-white px-2 py-1 text-[10px] font-bold text-stone-700"
-              >
-                <Mic className="mr-1 inline h-3 w-3" aria-hidden />
-                {activeCard === 'bayan' || bayanLblActive
-                  ? speakerLabel || bayanSpeakerBadge('narrator', lang)
-                  : bayanSpeakerBadge('narrator', lang)}
-              </span>
               <button
                 type="button"
                 data-testid="bayan-studio-play-btn"
-                aria-label={bayanIsPlaying ? 'Pause bayan' : 'Play bayan'}
                 disabled={disabled || !bayanReady}
                 onClick={() => void requestMix('bayan')}
-                style={{
-                  backgroundColor: bayanIsPlaying ? '#FEF3C7' : '#073C30',
-                  color: bayanIsPlaying ? '#78350F' : '#F9E7B9',
-                }}
-                className="inline-flex min-h-9 min-w-9 items-center gap-1.5 rounded-lg border border-[#073C30] px-3 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                className="bayan-play"
               >
                 {bayanIsLoading ? (
                   <AudioLoadingSpinner size={14} className="text-[#B45309]" />
@@ -2846,21 +2801,19 @@ export function UnifiedStudioPack({
                       ? 'වාදනය'
                       : 'Play'}
               </button>
-              {([0.9, 1] as const).map(rate => (
-                <button
-                  key={rate}
-                  type="button"
-                  data-testid={`bayan-speed-${rate}`}
-                  onClick={() => setBayanSpeed(rate)}
-                  className={`rounded-md border px-2 py-1 text-[10px] font-bold ${
-                    bayanSpeed === rate
-                      ? 'border-emerald-700 bg-emerald-700 text-amber-50'
-                      : 'border-stone-300 bg-white text-stone-700'
-                  }`}
-                >
-                  {rate.toFixed(1)}×
-                </button>
-              ))}
+              <div role="group" aria-label={label === 'si' ? 'වාදන වේගය' : label === 'ta' ? 'இயக்க வேகம்' : 'Playback speed'} className="bayan-speeds">
+                {([0.9, 1] as const).map(rate => (
+                  <button
+                    key={rate}
+                    type="button"
+                    data-testid={`bayan-speed-${rate}`}
+                    onClick={() => setBayanSpeed(rate)}
+                    aria-pressed={bayanSpeed === rate}
+                  >
+                    {rate.toFixed(1)}×
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 data-testid="bayan-download-mp3"
@@ -2889,7 +2842,7 @@ export function UnifiedStudioPack({
                     language: lang,
                   });
                 }}
-                className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2 py-1.5 text-[11px] font-bold text-stone-800 disabled:opacity-40"
+                className="bayan-download"
               >
                 <Download className="h-3 w-3" aria-hidden />
                 MP3

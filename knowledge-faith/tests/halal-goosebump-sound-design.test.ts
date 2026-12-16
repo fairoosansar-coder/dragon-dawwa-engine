@@ -209,6 +209,13 @@ describe('halal goosebump sound design', () => {
     assert.ok(isArabicBayanSegmentId('bayan:anchor:narrator:ar0'));
   });
 
+  it('keeps the Bayan orb gold only inside the recitation window when a climax overlaps it', () => {
+    const cues = buildHalalCueMarkers({ totalDurationSec: 100, arabicWindows: [{ startSec: 87, endSec: 92 }] });
+    assert.equal(activeHalalCueMarker(cues, 89), 'climax');
+    assert.equal(activeHalalCueMarker(cues, 87, 'arabic_recitation'), 'arabic_recitation');
+    assert.equal(activeHalalCueMarker(cues, 92, 'arabic_recitation'), 'climax');
+  });
+
   it('merges overlapping reverence windows and lets reverence win over hook duck', () => {
     const merged = mergeReverenceWindows([
       { startSec: 10, endSec: 12 },

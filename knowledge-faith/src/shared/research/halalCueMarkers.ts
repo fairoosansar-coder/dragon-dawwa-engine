@@ -55,14 +55,16 @@ export function buildHalalCueMarkers(input: {
   return markers;
 }
 
-/** Resolve active cue marker at playback time (latest matching wins). */
+/** Prefer the specified cue in an overlap, otherwise use the latest matching marker. */
 export function activeHalalCueMarker(
   markers: readonly StudioCueMarker[],
   currentTimeSec: number,
+  preferred?: StudioCueMarkerKind,
 ): StudioCueMarkerKind | null {
   let active: StudioCueMarkerKind | null = null;
   for (const m of markers) {
     if (currentTimeSec >= m.offsetSec && currentTimeSec < m.offsetSec + m.durationSec) {
+      if (m.id === preferred) return m.id;
       active = m.id;
     }
   }
