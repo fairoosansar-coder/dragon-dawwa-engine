@@ -3196,6 +3196,23 @@ function cacheAcceptableForQuestion(
   return true;
 }
 
+/**
+ * Reopen acceptance mirrors generation persist gates — not the stricter
+ * question-reuse filters in cacheAcceptableForQuestion — so an owner can
+ * reload the board generation already wrote without a 404.
+ */
+function diskReopenAcceptable(
+  dossier: SevenAgentResearchDossier,
+  requestedLang: Lang,
+): boolean {
+  if (dossier.lang !== requestedLang) return false;
+  if (typeof dossier.question !== 'string' || !dossier.question.trim()) return false;
+  if (dossier.status !== 'live_synthesis' && dossier.status !== 'authored') return false;
+  if (dossierNeedsLocalization(dossier, requestedLang)) return false;
+  if (!stage7StudioScriptsSettled(dossier)) return false;
+  return true;
+}
+
 export class SevenAgentResearchCancelledError extends Error {
   constructor(message = 'Islamic Deep Research cancelled by seeker.') {
     super(message);
@@ -3521,13 +3538,7 @@ export async function getSevenAgentDossierById(
     if (owned) return withJobHydration(owned, lang, jobId);
   }
   const fromCache = readAccessibleDiskDossierById(cleanId, options?.ownerId);
-  if (
-    fromCache &&
-    fromCache.lang === lang &&
-    typeof fromCache.question === 'string' &&
-    fromCache.question.trim() &&
-    cacheAcceptableForQuestion(fromCache, fromCache.question, lang)
-  ) {
+  if (fromCache && diskReopenAcceptable(fromCache, lang)) {
     return withJobHydration(fromCache, lang, jobId);
   }
   if (cleanId.startsWith('7agent-gold')) {

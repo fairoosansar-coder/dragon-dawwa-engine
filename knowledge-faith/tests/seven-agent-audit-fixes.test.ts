@@ -613,6 +613,33 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     );
     writeFileSync(path.join(cacheDir, `${unsettledHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
     assert.equal(await getSevenAgentDossierById(unsettledId, 'en', { ownerId: 'reader-a' }), null);
+
+    // A board generation would persist (settled + localized) must reopen for its
+    // owner even when stricter question-reuse filters would reject a cache HIT.
+    const persistedHash = '99998888777766665555444433332222';
+    const persistedId = `7agent-${persistedHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${persistedHash}.json`),
+      JSON.stringify({
+        id: persistedId,
+        question: 'Can a man wear a small gold ring?',
+        lang: 'en',
+        status: 'live_synthesis',
+        reportOrigin: 'live_synthesis',
+        verdictHeadline: 'Gold and rings for men',
+        executiveSummary: 'Classical guidance on gold ornaments for men.',
+        agents: validAgents,
+        roundtableTurns: validTurns,
+        pipelineTiming: { stage7Complete: true },
+        createdAt: '2026-05-02T12:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${persistedHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    const persisted = await getSevenAgentDossierById(persistedId, 'en', { ownerId: 'reader-a' });
+    assert.ok(persisted);
+    assert.equal(persisted.id, persistedId);
+    assert.equal(await getSevenAgentDossierById(persistedId, 'en', { ownerId: 'reader-b' }), null);
   });
 });
 
