@@ -457,6 +457,14 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     const hash = '0123456789abcdef0123456789abcdef';
     const dossierId = `7agent-${hash.slice(0, 16)}`;
     const question = 'What does Qur’an 49:6 teach about verifying news?';
+    const validAgents = Array.from({ length: 7 }, (_, i) => ({
+      seat: i + 1,
+      summary: `Agent ${i + 1} verified Qur’an 49:6 on checking reports before acting.`,
+    }));
+    const validTurns = [
+      { speaker: 'host', text: 'Welcome to the study.' },
+      { speaker: 'agent_1', text: 'Qur’an 49:6 instructs believers to verify news before acting.' },
+    ];
     const cacheDir = path.join(dir, 'seven-agent-cache');
     mkdirSync(cacheDir, { recursive: true });
     const privateLive = {
@@ -467,7 +475,9 @@ describe('seven-agent audit fixes — job hydration validation', () => {
       reportOrigin: 'live_synthesis',
       verdictHeadline: 'Verify reports before acting',
       executiveSummary: 'Qur’an 49:6 instructs believers to verify news.',
-      agents: [],
+      agents: validAgents,
+      roundtableTurns: validTurns,
+      pipelineTiming: { stage7Complete: true },
       createdAt: '2026-05-01T12:00:00.000Z',
     };
     writeFileSync(path.join(cacheDir, `${hash}.json`), JSON.stringify(privateLive), 'utf8');
@@ -485,7 +495,9 @@ describe('seven-agent audit fixes — job hydration validation', () => {
       reportOrigin: 'live_synthesis',
       verdictHeadline: 'Legacy',
       executiveSummary: 'Left in place without owners.',
-      agents: [],
+      agents: validAgents,
+      roundtableTurns: validTurns,
+      pipelineTiming: { stage7Complete: true },
       createdAt: '2026-01-01T00:00:00.000Z',
     });
     writeFileSync(unattributedPath, unattributedBody, 'utf8');
@@ -502,7 +514,9 @@ describe('seven-agent audit fixes — job hydration validation', () => {
         reportOrigin: 'curated_benchmark',
         verdictHeadline: 'Public board',
         executiveSummary: 'Explicitly public benchmark content.',
-        agents: [],
+        agents: validAgents,
+        roundtableTurns: validTurns,
+        pipelineTiming: { stage7Complete: true },
         createdAt: '2026-02-01T00:00:00.000Z',
       }),
       'utf8',
@@ -552,6 +566,53 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     assert.ok(publicBoard);
     assert.equal(publicBoard.id, publicId);
     assert.equal(publicBoard.reportOrigin, 'curated_benchmark');
+
+    // Language mismatch must not trigger unauthenticated synthesis.
+    assert.equal(await getSevenAgentDossierById(dossierId, 'ta', { ownerId: 'reader-a' }), null);
+    assert.equal(await getSevenAgentDossierById(publicId, 'ta'), null);
+
+    // Unlocalized Tamil-stamped or unsettled disk cache entries must be rejected.
+    const badTaHash = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const badTaId = `7agent-${badTaHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${badTaHash}.json`),
+      JSON.stringify({
+        id: badTaId,
+        question,
+        lang: 'ta',
+        status: 'live_synthesis',
+        verdictHeadline: 'Verify reports before acting',
+        executiveSummary: 'English prose stamped as Tamil should never be served from disk cache.',
+        agents: validAgents,
+        roundtableTurns: validTurns,
+        pipelineTiming: { stage7Complete: true },
+        createdAt: '2026-05-01T12:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${badTaHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    assert.equal(await getSevenAgentDossierById(badTaId, 'ta', { ownerId: 'reader-a' }), null);
+
+    const unsettledHash = '11112222333344445555666677778888';
+    const unsettledId = `7agent-${unsettledHash.slice(0, 16)}`;
+    writeFileSync(
+      path.join(cacheDir, `${unsettledHash}.json`),
+      JSON.stringify({
+        id: unsettledId,
+        question,
+        lang: 'en',
+        status: 'live_synthesis',
+        verdictHeadline: 'Verify reports before acting',
+        executiveSummary: 'Qur’an 49:6 instructs believers to verify news.',
+        agents: validAgents,
+        roundtableTurns: validTurns,
+        pipelineTiming: { stage7Complete: false },
+        createdAt: '2026-05-01T12:00:00.000Z',
+      }),
+      'utf8',
+    );
+    writeFileSync(path.join(cacheDir, `${unsettledHash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+    assert.equal(await getSevenAgentDossierById(unsettledId, 'en', { ownerId: 'reader-a' }), null);
   });
 });
 

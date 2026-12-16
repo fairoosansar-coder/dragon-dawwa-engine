@@ -3175,6 +3175,8 @@ function cacheAcceptableForQuestion(
   requestedLang: Lang,
 ): boolean {
   if (!cached.agents || cached.agents.length !== 7) return false;
+  if (typeof cached.question !== 'string' || !cached.question.trim()) return false;
+  if (!Array.isArray(cached.roundtableTurns)) return false;
   if (normalizeResearchQuestion(cached.question) !== normalizeResearchQuestion(cleanQ)) return false;
   if (cached.verdictClassification === 'AWAITING LIVE SYNTHESIS') return false;
   if (cached.status === 'sources_only' || cached.status === 'unavailable') return false;
@@ -3305,8 +3307,12 @@ export async function runSevenAgentResearch(
         lang,
       });
       // Job poll / UI unlock only. Disk cache + history wait until Stage 7 settles
-      // so a crash/cancel cannot freeze fallback scripts as cached_dossier.
-      if (stage7StudioScriptsSettled(stamped)) {
+      // and localization passes so a crash/cancel or English fallback cannot freeze
+      // an invalid board as cached_dossier.
+      if (
+        stage7StudioScriptsSettled(stamped)
+        && !dossierNeedsLocalization(stamped, lang)
+      ) {
         if (stamped.status === 'live_synthesis' || stamped.status === 'authored') {
           writeDiskDossier(hash, stamped, ownerId || null);
         }
@@ -3515,21 +3521,14 @@ export async function getSevenAgentDossierById(
     if (owned) return withJobHydration(owned, lang, jobId);
   }
   const fromCache = readAccessibleDiskDossierById(cleanId, options?.ownerId);
-  if (fromCache) {
-    if (!isGoldOrRingQuestion(fromCache.question) && looksLikeGoldRingDossierContent(fromCache)) {
-      return runSevenAgentResearch(fromCache.question, lang, {
-        jobId,
-        ownerId: options?.ownerId,
-      });
-    }
-    const resolved =
-      fromCache.lang === lang
-        ? fromCache
-        : await runSevenAgentResearch(fromCache.question, lang, {
-            jobId,
-            ownerId: options?.ownerId,
-          });
-    return withJobHydration(resolved, lang, jobId);
+  if (
+    fromCache &&
+    fromCache.lang === lang &&
+    typeof fromCache.question === 'string' &&
+    fromCache.question.trim() &&
+    cacheAcceptableForQuestion(fromCache, fromCache.question, lang)
+  ) {
+    return withJobHydration(fromCache, lang, jobId);
   }
   if (cleanId.startsWith('7agent-gold')) {
     return runSevenAgentResearch(
