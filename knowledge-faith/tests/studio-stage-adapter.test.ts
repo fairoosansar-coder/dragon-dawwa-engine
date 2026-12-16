@@ -61,7 +61,8 @@ describe('studioStageAdapter (Card A/B → RoundtableOrb)', () => {
     assert.match(stage, /packSpeakerMeta\(key, lang\)/);
     assert.match(stage, /seatMetaMode="dossier"/);
     assert.match(stage, /data-theme="night"/);
-    assert.match(pack, /lang=\{lang\}/);
+    assert.match(pack, /const STUDIO_UI_LANG = 'en'/);
+    assert.match(pack, /<RoundtableStage[^>]*lang=\{STUDIO_UI_LANG\}/);
     assert.match(pack, /bayan-solo-orb-stage[\s\S]{0,480}data-theme="night"/);
   });
 
