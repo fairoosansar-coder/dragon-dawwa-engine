@@ -1,5 +1,5 @@
 import type { Lang } from '../shared/sources.ts';
-import { sanitizeWallTheme, WALL_THEMES, wrapWords, type ShareVerse, type WallPostTheme } from './verseShare.ts';
+import { sanitizeWallTheme, WALL_THEMES, wrapWords, type ShareVerse, type WallPostTheme, type WallThemeSpec } from './verseShare.ts';
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 675;
@@ -11,13 +11,6 @@ const OUTER_FRAME = 24;
 const INNER_FRAME = 34;
 const CONTENT_PAD_X = 76;
 const CONTENT_WIDTH = CARD_WIDTH - CONTENT_PAD_X * 2;
-
-const OBSIDIAN_START = '#031812';
-const EMERALD_MID = '#0A2E23';
-const OBSIDIAN_END = '#041812';
-const GOLD = '#D4AF37';
-const PURE_WHITE = '#FFFFFF';
-const WARM_IVORY = '#F3E8C8';
 
 export function formatVerseCardBadge(verse: Pick<ShareVerse, 'surah' | 'ayah' | 'surahName' | 'reference'>): string {
   if (verse.reference) {
@@ -63,10 +56,10 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-function drawRosetteWatermark(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number) {
+function drawRosetteWatermark(ctx: CanvasRenderingContext2D, cx: number, cy: number, radius: number, accent: string) {
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.06)';
+  ctx.strokeStyle = accent + '10';
   ctx.lineWidth = 1.25;
 
   for (let i = 0; i < 8; i += 1) {
@@ -84,7 +77,7 @@ function drawRosetteWatermark(ctx: CanvasRenderingContext2D, cx: number, cy: num
   ctx.restore();
 }
 
-function drawCornerOrnaments(ctx: CanvasRenderingContext2D) {
+function drawCornerOrnaments(ctx: CanvasRenderingContext2D, accent: string) {
   const corners = [
     { x: INNER_FRAME, y: INNER_FRAME, sx: 1, sy: 1 },
     { x: CARD_WIDTH - INNER_FRAME, y: INNER_FRAME, sx: -1, sy: 1 },
@@ -92,8 +85,8 @@ function drawCornerOrnaments(ctx: CanvasRenderingContext2D) {
     { x: CARD_WIDTH - INNER_FRAME, y: CARD_HEIGHT - INNER_FRAME, sx: -1, sy: -1 },
   ];
   ctx.save();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.72)';
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.72)';
+  ctx.strokeStyle = accent + 'B8';
+  ctx.fillStyle = accent + 'B8';
   ctx.lineWidth = 1.75;
 
   for (const c of corners) {
@@ -120,8 +113,7 @@ function drawCornerOrnaments(ctx: CanvasRenderingContext2D) {
   ctx.restore();
 }
 
-function paintIlluminatedBackground(ctx: CanvasRenderingContext2D, theme: WallPostTheme = 'emerald') {
-  const spec = WALL_THEMES[sanitizeWallTheme(theme)];
+function paintIlluminatedBackground(ctx: CanvasRenderingContext2D, spec: WallThemeSpec) {
   const [startHex, midHex, endHex] = spec.canvasStops;
   const grad = ctx.createLinearGradient(0, 0, CARD_WIDTH, CARD_HEIGHT);
   grad.addColorStop(0, startHex);
@@ -138,17 +130,17 @@ function paintIlluminatedBackground(ctx: CanvasRenderingContext2D, theme: WallPo
     CARD_HEIGHT * 0.45,
     460,
   );
-  glow.addColorStop(0, 'rgba(212, 175, 55, 0.09)');
-  glow.addColorStop(1, 'rgba(212, 175, 55, 0)');
+  glow.addColorStop(0, spec.accentHex + '17');
+  glow.addColorStop(1, spec.accentHex + '00');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
 
-  drawRosetteWatermark(ctx, CARD_WIDTH / 2, CARD_HEIGHT / 2, 230);
-  drawRosetteWatermark(ctx, 130, 130, 95);
-  drawRosetteWatermark(ctx, CARD_WIDTH - 130, CARD_HEIGHT - 130, 95);
+  drawRosetteWatermark(ctx, CARD_WIDTH / 2, CARD_HEIGHT / 2, 230, spec.accentHex);
+  drawRosetteWatermark(ctx, 130, 130, 95, spec.accentHex);
+  drawRosetteWatermark(ctx, CARD_WIDTH - 130, CARD_HEIGHT - 130, 95, spec.accentHex);
 
   ctx.save();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.52)';
+  ctx.strokeStyle = spec.accentHex + '85';
   ctx.lineWidth = 2;
   drawRoundedRect(
     ctx,
@@ -160,7 +152,7 @@ function paintIlluminatedBackground(ctx: CanvasRenderingContext2D, theme: WallPo
   );
   ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.24)';
+  ctx.strokeStyle = spec.accentHex + '3D';
   ctx.lineWidth = 1;
   drawRoundedRect(
     ctx,
@@ -173,17 +165,18 @@ function paintIlluminatedBackground(ctx: CanvasRenderingContext2D, theme: WallPo
   ctx.stroke();
   ctx.restore();
 
-  drawCornerOrnaments(ctx);
+  drawCornerOrnaments(ctx, spec.accentHex);
 }
 
 function paintHeaderAndFooter(
   ctx: CanvasRenderingContext2D,
   badgeText: string,
+  spec: WallThemeSpec,
   pageNote?: string,
 ) {
   const topY = 66;
 
-  // Top-left gold pill badge
+  // Reference badge
   ctx.save();
   ctx.font = '600 15px "Inter", sans-serif';
   ctx.direction = 'ltr';
@@ -194,22 +187,22 @@ function paintHeaderAndFooter(
   const pillX = CONTENT_PAD_X;
   const pillY = topY;
 
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.14)';
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.55)';
+  ctx.fillStyle = spec.accentHex + '20';
+  ctx.strokeStyle = spec.accentHex + '8C';
   ctx.lineWidth = 1.25;
   drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 999);
   ctx.fill();
   ctx.stroke();
 
-  ctx.fillStyle = GOLD;
+  ctx.fillStyle = spec.accentHex;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillText(label, pillX + 18, pillY + pillH / 2 + 0.5);
   ctx.restore();
 
-  // Top-right decorative gold Bismillah & star rosette
+  // Bismillah and star rosette
   ctx.save();
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.88)';
+  ctx.fillStyle = spec.accentHex;
   ctx.font = '24px "Amiri Quran", serif';
   ctx.direction = 'rtl';
   ctx.textAlign = 'right';
@@ -220,14 +213,14 @@ function paintHeaderAndFooter(
   // Footer rule + discreet brand attribution
   const footerY = CARD_HEIGHT - 60;
   ctx.save();
-  ctx.strokeStyle = 'rgba(212, 175, 55, 0.2)';
+  ctx.strokeStyle = spec.accentHex + '33';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(CONTENT_PAD_X, footerY - 18);
   ctx.lineTo(CARD_WIDTH - CONTENT_PAD_X, footerY - 18);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(212, 175, 55, 0.72)';
+  ctx.fillStyle = spec.mutedHex;
   ctx.font = '500 13px "Inter", sans-serif';
   ctx.direction = 'ltr';
   ctx.textBaseline = 'middle';
@@ -300,8 +293,9 @@ function paintCard(
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  paintIlluminatedBackground(ctx, theme);
-  paintHeaderAndFooter(ctx, badgeText, pageNote);
+  const spec = WALL_THEMES[sanitizeWallTheme(theme)];
+  paintIlluminatedBackground(ctx, spec);
+  paintHeaderAndFooter(ctx, badgeText, spec, pageNote);
 
   const topBound = 122;
   const bottomBound = CARD_HEIGHT - 92;
@@ -320,9 +314,7 @@ function paintCard(
     ctx.direction = 'rtl';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = PURE_WHITE;
-    ctx.shadowColor = 'rgba(212, 175, 55, 0.25)';
-    ctx.shadowBlur = 20;
+    ctx.fillStyle = spec.inkHex;
 
     for (const line of arabicLines) {
       y += arabicSize;
@@ -335,8 +327,8 @@ function paintCard(
   if (arabicLines.length > 0 && meaningLines.length > 0) {
     const midY = y + dividerSpace / 2 - 4;
     ctx.save();
-    ctx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
-    ctx.fillStyle = 'rgba(212, 175, 55, 0.75)';
+    ctx.strokeStyle = spec.accentHex + '59';
+    ctx.fillStyle = spec.accentHex + 'BF';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(CARD_WIDTH / 2 - 70, midY);
@@ -362,7 +354,7 @@ function paintCard(
     ctx.direction = 'ltr';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = WARM_IVORY;
+    ctx.fillStyle = spec.inkHex;
 
     for (const line of meaningLines) {
       y += meaningSize;
@@ -375,7 +367,7 @@ function paintCard(
   return canvas;
 }
 
-function stackCards(cards: HTMLCanvasElement[]): HTMLCanvasElement | null {
+function stackCards(cards: HTMLCanvasElement[], paper: string): HTMLCanvasElement | null {
   if (cards.length === 1) return cards[0];
   const gap = 24;
   const height = cards.reduce((sum, card) => sum + card.height, 0) + gap * Math.max(0, cards.length - 1);
@@ -384,7 +376,7 @@ function stackCards(cards: HTMLCanvasElement[]): HTMLCanvasElement | null {
   sheet.height = height;
   const ctx = sheet.getContext('2d');
   if (!ctx) return null;
-  ctx.fillStyle = OBSIDIAN_START;
+  ctx.fillStyle = paper;
   ctx.fillRect(0, 0, sheet.width, sheet.height);
   let y = 0;
   for (const card of cards) {
@@ -396,8 +388,7 @@ function stackCards(cards: HTMLCanvasElement[]): HTMLCanvasElement | null {
 
 /**
  * Draw the verse as a 1200x675 (16:9 HD) illuminated Islamic manuscript social card.
- * Uses pure white Arabic script with soft gold glow, warm ivory quoted translation,
- * and the Dragon Dawwa Institutional Research Studio brand footer.
+ * Uses the same paper, ink and accent as the post preview.
  */
 export async function renderVerseImage(
   verse: ShareVerse,
@@ -501,7 +492,7 @@ export async function renderVerseImage(
     if (!card) return { error: 'The verse image could not be drawn because a required font did not load.' };
     cards.push(card);
   }
-  const sheet = stackCards(cards);
+  const sheet = stackCards(cards, WALL_THEMES[sanitizeWallTheme(theme)].canvasStops[0]);
   if (!sheet) return { error: 'The verse image could not be drawn because a required font did not load.' };
   return { cards: cards.map(card => card.toDataURL('image/png')), sheet: sheet.toDataURL('image/png') };
 }

@@ -1,3 +1,4 @@
+import { usePendingAction } from '../lib/usePendingAction.ts';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Check, Copy, Download, Link2, LogIn, Send, Share2, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { SharePosterModal, type SharePosterPayload } from '../client/components/SharePosterModal.tsx';
@@ -19,13 +20,14 @@ import {
   publishFaithWallPost,
   readingLinkHash,
   verseShareText,
-  WALL_THEMES,
+  defaultWallTheme,
+  wallThemeStyle,
   type FaithWallPost,
   type ShareVerse,
   type WallPostTheme,
 } from '../lib/verseShare.ts';
 import type { Lang } from '../shared/sources.ts';
-import { ThemeSwatches } from './wall/ReflectionModal.tsx';
+import { ThemeSwatches } from './wall/WallThemePicker.tsx';
 
 async function writeClipboard(value: string): Promise<boolean> {
   try {
@@ -82,17 +84,21 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
   const [note, setNote] = useState<string | null>(null);
   const [copiedKind, setCopiedKind] = useState<'copy' | 'link' | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
-  const [preview, setPreview] = useState<{ cards: string[]; sheet: string } | null>(null);
+  const publish = usePendingAction();
+  const [preview, setPreview] = useState<{
+    verse: ShareVerse; lang: Lang; theme: WallPostTheme; cards: string[]; sheet: string;
+  } | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [socialDrawerOpen, setSocialDrawerOpen] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
   const [reflection, setReflection] = useState('');
-  const [cardTheme, setCardTheme] = useState<WallPostTheme>('emerald');
+  const [cardTheme, setCardTheme] = useState<WallPostTheme>(() => defaultWallTheme('verse'));
   const [postAnonymously, setPostAnonymously] = useState(false);
   const [wallToast, setWallToast] = useState<string | null>(null);
   const [wallPosts, setWallPosts] = useState<FaithWallPost[]>(() => listFaithWallPosts());
   const [posterOpen, setPosterOpen] = useState(false);
 
+  const currentPreview = preview?.verse === verse && preview.lang === lang && preview.theme === cardTheme ? preview : null;
   const ready = Boolean(verse.arabic && verse.translation);
   const posterPayload: SharePosterPayload = {
     citation: `${verse.surahName || 'Qur’an'} · ${verse.surah}:${verse.ayah}`,
@@ -128,8 +134,12 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
       if ('error' in drawn) {
         setPreview(null);
       } else {
-        setPreview(drawn);
+        setPreview({ ...drawn, verse, lang, theme: cardTheme });
       }
+    }).catch(() => {
+      if (cancelled) return;
+      setPreview(null);
+      setDrawing(false);
     });
     return () => {
       cancelled = true;
@@ -177,7 +187,7 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
     setNote(null);
   };
 
-  const openStudio = async () => {
+  const openStudio = () => {
     if (!ready) {
       flashNote(t.shareWaiting);
       return;
@@ -185,25 +195,11 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
     setStudioOpen(true);
     setNote(null);
     setWallToast(null);
-    setDrawing(true);
-    const drawn = await renderVerseImage(verse, lang, cardTheme);
-    setDrawing(false);
-    if ('error' in drawn) {
-      setPreview(null);
-      return;
-    }
-    setPreview(drawn);
   };
 
   const downloadCard = async () => {
-    setDrawing(true);
-    const drawn = await renderVerseImage(verse, lang, cardTheme);
-    setDrawing(false);
-    let target = !('error' in drawn) ? drawn : preview;
-    if (!('error' in drawn)) {
-      setPreview(drawn);
-    }
-    if (!target) {
+    const target = currentPreview ?? await renderVerseImage(verse, lang, cardTheme).catch(() => ({ error: t.shareImageFailed }));
+    if ('error' in target) {
       setWallToast(t.shareImageFailed);
       return;
     }
@@ -224,7 +220,7 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
       setSocialDrawerOpen(false);
       return;
     }
-    await submitToCommunityWall();
+    await publish.run(submitToCommunityWall);
   };
 
   const submitToCommunityWall = async () => {
@@ -235,7 +231,7 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
       reflection,
       theme: cardTheme,
       isAnonymous: postAnonymously,
-      cardDataUrl: preview?.cards[0],
+      cardDataUrl: currentPreview?.cards[0],
     });
     setWallPosts(listFaithWallPosts().length ? listFaithWallPosts() : [posted]);
     setReflection('');
@@ -352,19 +348,20 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
             <div
               data-verse-studio-card
               data-studio-theme={cardTheme}
-              className={`relative flex w-full flex-col justify-between rounded-2xl border-2 p-5 shadow-inner sm:p-8 ${WALL_THEMES[cardTheme].classes}`}
+              style={wallThemeStyle(cardTheme)}
+              className="wall-art relative flex w-full flex-col justify-between rounded-2xl border-2 p-5 shadow-inner sm:p-8"
             >
               {/* Inner Second Gold Frame Line */}
               <div
                 aria-hidden
-                className="pointer-events-none absolute inset-2 rounded-xl border border-[#D4AF37]/30 sm:inset-3"
+                className="pointer-events-none absolute inset-2 rounded-xl border wall-art-rule sm:inset-3"
               />
 
               {/* Subtle Geometric Rosette SVG Watermark */}
               <svg
                 aria-hidden
                 viewBox="0 0 200 200"
-                className="pointer-events-none absolute left-1/2 top-1/2 h-48 w-48 -translate-x-1/2 -translate-y-1/2 text-[#D4AF37]/[0.06] sm:h-64 sm:w-64"
+                className="pointer-events-none absolute left-1/2 top-1/2 h-48 w-48 -translate-x-1/2 -translate-y-1/2 wall-art-accent opacity-[0.06] sm:h-64 sm:w-64"
               >
                 <g fill="none" stroke="currentColor" strokeWidth="1.2">
                   <rect x="42" y="42" width="116" height="116" />
@@ -379,7 +376,7 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
               <div className="relative z-10 flex items-center justify-between gap-2 pb-2">
                 <span
                   data-card-badge
-                  className="inline-flex shrink-0 items-center rounded-full border border-[#D4AF37]/55 bg-[#D4AF37]/15 px-3 py-1 text-[11px] font-semibold tracking-[0.12em] text-[#D4AF37]"
+                  className="inline-flex shrink-0 items-center rounded-full border wall-art-chip px-3 py-1 text-[11px] font-semibold tracking-[0.12em]"
                 >
                   {badgeText}
                 </span>
@@ -387,7 +384,7 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
                   lang="ar"
                   dir="rtl"
                   data-card-bismillah
-                  className="quran-face truncate text-sm text-[#D4AF37]/90 sm:text-lg"
+                  className="quran-face truncate text-sm wall-art-accent sm:text-lg"
                 >
                   ۞ {CARD_BISMILLAH}
                 </span>
@@ -399,8 +396,8 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
                   lang="ar"
                   dir="rtl"
                   data-card-arabic
-                  style={{ textShadow: '0 0 20px rgba(212,175,55,0.2)', lineHeight: 2.2 }}
-                  className={`quran-face w-full text-center text-[#FFFFFF] ${
+                  style={{ lineHeight: 2.2 }}
+                  className={`quran-face w-full text-center wall-art-ink ${
                     isVeryLongPassage
                       ? 'text-lg sm:text-xl'
                       : isLongPassage
@@ -411,17 +408,17 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
                   {verse.arabic}
                 </p>
 
-                <div aria-hidden className="my-3 flex items-center gap-2 text-[#D4AF37]/65">
-                  <span className="h-px w-10 bg-[#D4AF37]/40 sm:w-16" />
+                <div aria-hidden className="my-3 flex items-center gap-2 wall-art-accent">
+                  <span className="h-px w-10 bg-current opacity-40 sm:w-16" />
                   <span className="text-[10px]">◆</span>
-                  <span className="h-px w-10 bg-[#D4AF37]/40 sm:w-16" />
+                  <span className="h-px w-10 bg-current opacity-40 sm:w-16" />
                 </div>
 
                 <p
                   lang={lang}
                   data-card-translation
                   style={{ lineHeight: 1.85 }}
-                  className={`${wallFontClass(lang, quotedTranslation)} max-w-2xl pb-2 text-center text-[#F3E8C8] ${
+                  className={`${wallFontClass(lang, quotedTranslation)} max-w-2xl pb-2 text-center wall-art-ink ${
                     isVeryLongPassage
                       ? 'text-xs sm:text-sm'
                       : isLongPassage
@@ -435,7 +432,7 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
                 {reflection.trim() && (
                   <p
                     data-card-reflection
-                    className="mt-2 max-w-xl text-center text-xs italic text-[#D4AF37]/90"
+                    className="mt-2 max-w-xl text-center text-xs italic wall-art-accent"
                   >
                     — {reflection.trim()}
                   </p>
@@ -445,7 +442,7 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
               {/* Discreet Brand Footer with Generous Top Margin & Bottom Cushion */}
               <div
                 data-card-footer
-                className="relative z-10 mt-3 flex items-center justify-between gap-2 border-t border-[#D4AF37]/25 pt-3 pb-1 text-[11px] font-medium tracking-wide text-[#D4AF37]/80"
+                className="relative z-10 mt-3 flex items-center justify-between gap-2 border-t wall-art-rule pt-3 pb-1 text-[11px] font-medium tracking-wide wall-art-footnote"
               >
                 <span className="truncate">{BRAND_FOOTER_LEFT}</span>
                 <span className="shrink-0">{BRAND_FOOTER_RIGHT}</span>
@@ -487,6 +484,7 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
               <button
                 type="button"
                 data-studio-action="wall"
+                disabled={publish.pending}
                 onClick={() => void handleCommunityWallClick()}
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/45 bg-[#0A2E23] px-4 py-2.5 text-sm font-semibold text-[#F3E8C8] transition hover:border-[#D4AF37] hover:bg-[#0f3d2f]"
               >
@@ -601,7 +599,8 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
                     <button
                       type="button"
                       data-wall-submit
-                      onClick={() => void submitToCommunityWall()}
+                      disabled={publish.pending}
+                      onClick={() => void publish.run(submitToCommunityWall)}
                       className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#031812] transition hover:bg-[#e3c14d]"
                     >
                       <Send className="h-3.5 w-3.5" aria-hidden />
@@ -612,6 +611,7 @@ export function VerseShare({ verse, lang, mode }: { verse: ShareVerse; lang: Lan
               </div>
             )}
 
+            {publish.error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900">{publish.error}</p>}
             {/* Toast Notification */}
             {wallToast && (
               <div

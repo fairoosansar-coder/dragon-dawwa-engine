@@ -1,3 +1,4 @@
+import { usePendingAction } from '../lib/usePendingAction.ts';
 import { useState } from 'react';
 import { Bookmark, BookmarkCheck, Check, Pause, Play, Send, Share2, Sparkles } from 'lucide-react';
 import { SharePosterModal, type SharePosterPayload } from '../client/components/SharePosterModal.tsx';
@@ -7,11 +8,11 @@ import type { Evidence, Hadith, Verse } from '../shared/types.ts';
 import { pauseAudio, playAudio, resumeAudio, useAudioState } from '../lib/audio.ts';
 import { useApp, useStored } from '../lib/store.tsx';
 import { profileFontClass } from '../lib/typography.ts';
-import { publishFaithWallPost, WALL_THEMES, type WallPostTheme } from '../lib/verseShare.ts';
+import { publishFaithWallPost, defaultWallTheme, type WallPostTheme } from '../lib/verseShare.ts';
 import { confirmedMeaningSrc, meaningPlaybackId } from '../shared/quranenc.ts';
 import { sunnahComHadithUrl } from '../shared/sunnahReference.ts';
 import { HadithVoiceBar } from './HadithVoiceBar.tsx';
-import { ThemeSwatches } from './wall/ReflectionModal.tsx';
+import { ThemeSwatches, WallThemePreview } from './wall/WallThemePicker.tsx';
 import { IconButton } from './ui.tsx';
 
 export function useReciter() {
@@ -187,7 +188,8 @@ export function HadithCard({ hadith }: { hadith: Hadith }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [posterOpen, setPosterOpen] = useState(false);
   const [reflection, setReflection] = useState('');
-  const [theme, setTheme] = useState<WallPostTheme>('emerald');
+  const publish = usePendingAction();
+  const [theme, setTheme] = useState<WallPostTheme>(() => defaultWallTheme('hadith'));
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [postedToast, setPostedToast] = useState<string | null>(null);
 
@@ -397,8 +399,13 @@ export function HadithCard({ hadith }: { hadith: Hadith }) {
             <span className="text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
               ✦ Share {hadith.collectionName} #{hadith.number} to Community Faith Wall
             </span>
-            <ThemeSwatches selected={theme} onSelect={setTheme} />
           </div>
+          <ThemeSwatches selected={theme} onSelect={setTheme} />
+          <WallThemePreview theme={theme} title={`${hadith.collectionName} #${hadith.number}`} lang={hadith.lang}>
+            {(seg.arabic.matn || hadith.arabic) && <p dir="rtl" lang="ar" className="quran-face mt-3 text-xl leading-loose">{seg.arabic.matn || hadith.arabic}</p>}
+            <p className="mt-2 line-clamp-3 text-sm leading-relaxed">{seg.translation.matn || hadith.text}</p>
+          </WallThemePreview>
+          {publish.error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900">{publish.error}</p>}
 
           <input
             type="text"
@@ -430,7 +437,8 @@ export function HadithCard({ hadith }: { hadith: Hadith }) {
               <button
                 type="button"
                 data-testid="confirm-share-hadith-wall-btn"
-                onClick={() => void handlePublishToWall()}
+                disabled={publish.pending}
+                onClick={() => void publish.run(handlePublishToWall)}
                 style={{ backgroundColor: '#D4AF37', color: '#031812' }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-4 py-1.5 text-xs font-bold text-[#031812] cursor-pointer"
               >

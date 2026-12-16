@@ -25,6 +25,7 @@ import {
   publishFaithWallPost,
   readAdminSettings,
   readingLinkHash,
+  refreshCommunityWallPosts,
   resolveUserProfilePortfolio,
   saveAdminSettings,
   SEEDED_COMPLETED_PODCASTS,
@@ -36,7 +37,7 @@ import {
   updateFaithWallPost,
   verseShareText,
   WALL_THEME_LIST,
-  WALL_THEMES,
+  resolveWallPostTheme,
   wrapWords,
 } from '../src/lib/verseShare.ts';
 import {
@@ -449,19 +450,45 @@ test('compulsory login gate intercepts internal routes when logged out and requi
   assert.equal(nextCalled, true);
 });
 
-test('social faith wall supports 5 themes, contextual Asma-ul-Husna engine, Dhikr reactions, bookmarks, and replies', async () => {
+test('wall themes preserve author choices and keep text readable on every gradient', () => {
+  function luminance(hex: string): number {
+    const [red, green, blue] = [1, 3, 5].map(start => {
+      const channel = Number.parseInt(hex.slice(start, start + 2), 16) / 255;
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  }
+
+  function assertReadable(foreground: string, background: string) {
+    const a = luminance(foreground);
+    const b = luminance(background);
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    assert.ok(ratio >= 4.5, `${foreground} on ${background} has only ${ratio.toFixed(2)}:1 contrast`);
+  }
+
+  assert.deepEqual(new Set(WALL_THEME_LIST.map(theme => theme.id)),
+    new Set(['emerald', 'sage', 'sapphire', 'amber', 'amethyst', 'obsidian']));
+  for (const theme of WALL_THEME_LIST) {
+    for (const stop of theme.canvasStops) {
+      assertReadable(theme.inkHex, stop);
+      assertReadable(theme.mutedHex, stop);
+      assertReadable(theme.accentHex, stop);
+    }
+    assertReadable(theme.onAccentHex, theme.accentHex);
+    assert.equal(resolveWallPostTheme({ type: 'podcast', theme: theme.id }), theme.id);
+  }
+  assert.equal(resolveWallPostTheme({ type: 'good_deed', theme: 'unknown' }), 'sage');
+  assert.equal(resolveWallPostTheme({ type: 'podcast' }), 'sapphire');
+  assert.equal(resolveWallPostTheme({ hadithCollection: 'bukhari' }), 'amber');
+  const publishedThemes = new Map(SEEDED_FAITH_WALL_POSTS.map(post => [post.id, resolveWallPostTheme(post)]));
+  assert.equal(publishedThemes.get('seed-wall-sunnah-kahf'), 'sage');
+  assert.equal(publishedThemes.get('seed-wall-podcast-tamil-14-7'), 'sapphire');
+  assert.equal(publishedThemes.get('seed-wall-hadith-bukhari-1'), 'amber');
+});
+
+test('social faith wall supports contextual Asma-ul-Husna, Dhikr reactions, bookmarks, and replies', async () => {
   resetSeekerStoreForTests();
   writeSeekerSession(null);
-
-  // 1. Verify all 5 themes exist with expected gradient classes
-  assert.equal(WALL_THEME_LIST.length, 5);
-  assert.deepEqual(
-    WALL_THEME_LIST.map(t => t.id),
-    ['emerald', 'amethyst', 'obsidian', 'sapphire', 'amber'],
-  );
-  assert.match(WALL_THEMES.amethyst.classes, /from-\[#1A0B2E\]/);
-  assert.match(WALL_THEMES.sapphire.classes, /from-\[#051329\]/);
-  assert.match(WALL_THEMES.amber.classes, /from-\[#241407\]/);
 
   // 2. Verify contextual Asma-ul-Husna detection for Tawhid/Kursi, Mercy, Relief, Knowledge, and Guidance
   const kursiNames = getContextualNamesOfAllah(2, 255, verse.arabic + ' ' + verse.translation);
@@ -562,6 +589,24 @@ test('curated user profiles, 2-door controlled posting engine, and institutional
   });
   assert.equal(adminSeeker.user.role, 'seeker');
 
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: Object.assign(new EventTarget(), {
+      location: new URL('https://example.test/#/quran/wall'),
+      localStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      },
+    }),
+  });
+  t.after(() => {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  });
+
   // Browser-side mutations require a confirmed response. Connect this client test to
   // the in-process store; route-level owner authorization has its own integration test.
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit = {}) => {
@@ -611,6 +656,7 @@ test('curated user profiles, 2-door controlled posting engine, and institutional
   assert.equal(podcastPost.type, 'podcast');
   assert.equal(podcastPost.podcastId, episode.id);
   assert.equal(podcastPost.status, 'approved');
+  assert.ok(getServerUserProfile(adminSeeker.user.id)?.posts.some(post => post.id === podcastPost.id && post.theme === 'emerald'));
 
   // 4. User Profile Portfolio resolution (#/profile/brotherferozansar)
   const ferozPortfolio = resolveUserProfilePortfolio('brotherferozansar');
@@ -739,4 +785,24 @@ test('denied admin mutations leave local settings, moderation, publications and 
   assert.deepEqual(listAllFaithWallPosts(true).map(item => item.id), ids);
   assert.ok(listFaithWallPosts().some(item => item.id === post.id));
   assert.deepEqual(listScholarQuestions().find(item => item.id === question.id), question);
+});
+
+test('an older community response cannot undo a newer post theme or restore a removed post', async t => {
+  const post = { ...SEEDED_FAITH_WALL_POSTS[0], id: 'published-post' };
+  const removed = { ...post, id: 'removed-post' };
+  let finishOldRead!: (result: Response) => void;
+  const oldResponse = new Promise<Response>(resolve => { finishOldRead = resolve; });
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (++requests === 1) return oldResponse;
+    return Response.json({ posts: [{ ...post, theme: 'amethyst' }] });
+  });
+
+  const older = refreshCommunityWallPosts();
+  await refreshCommunityWallPosts();
+  finishOldRead(Response.json({ posts: [{ ...post, theme: 'emerald' }, removed] }));
+  await older;
+  const current = listFaithWallPosts();
+  assert.equal(current.find(item => item.id === post.id)?.theme, 'amethyst');
+  assert.equal(current.some(item => item.id === removed.id), false);
 });

@@ -3,86 +3,9 @@ import { authFetch } from './api.ts';
 import type { Lang } from '../shared/sources.ts';
 import { readSeekerSession, sanitizeSeekerEmblem, type SeekerAuthMethod, type SeekerEmblem } from './seekerAuth.ts';
 
-export type WallPostTheme = 'emerald' | 'amethyst' | 'obsidian' | 'sapphire' | 'amber';
-
-export interface WallThemeSpec {
-  id: WallPostTheme;
-  label: string;
-  classes: string;
-  cssGradient: string;
-  canvasStops: [string, string, string];
-  accentHex: string;
-  pillBorderClass: string;
-}
-
-export const WALL_THEMES: Record<WallPostTheme, WallThemeSpec> = {
-  emerald: {
-    id: 'emerald',
-    label: 'Emerald',
-    classes: 'bg-gradient-to-br from-[#041B14] via-[#0A2E23] to-[#041B14] border-[#D4AF37]/35',
-    cssGradient: 'linear-gradient(135deg, #041B14 0%, #0A2E23 50%, #041B14 100%)',
-    canvasStops: ['#041B14', '#0A2E23', '#041B14'],
-    accentHex: '#D4AF37',
-    pillBorderClass: 'border-[#D4AF37]/45',
-  },
-  amethyst: {
-    id: 'amethyst',
-    label: 'Amethyst',
-    classes: 'bg-gradient-to-br from-[#1A0B2E] via-[#2A0845] to-[#120524] border-[#E0B0FF]/35',
-    cssGradient: 'linear-gradient(135deg, #1A0B2E 0%, #2A0845 50%, #120524 100%)',
-    canvasStops: ['#1A0B2E', '#2A0845', '#120524'],
-    accentHex: '#E0B0FF',
-    pillBorderClass: 'border-[#E0B0FF]/45',
-  },
-  obsidian: {
-    id: 'obsidian',
-    label: 'Obsidian',
-    classes: 'bg-gradient-to-br from-[#0B0F10] via-[#1A2326] to-[#0B0F10] border-stone-600/40',
-    cssGradient: 'linear-gradient(135deg, #0B0F10 0%, #1A2326 50%, #0B0F10 100%)',
-    canvasStops: ['#0B0F10', '#1A2326', '#0B0F10'],
-    accentHex: '#D4AF37',
-    pillBorderClass: 'border-stone-500/45',
-  },
-  sapphire: {
-    id: 'sapphire',
-    label: 'Sapphire',
-    classes: 'bg-gradient-to-br from-[#051329] via-[#0B2545] to-[#030D1B] border-sky-400/35',
-    cssGradient: 'linear-gradient(135deg, #051329 0%, #0B2545 50%, #030D1B 100%)',
-    canvasStops: ['#051329', '#0B2545', '#030D1B'],
-    accentHex: '#7DD3FC',
-    pillBorderClass: 'border-sky-400/45',
-  },
-  amber: {
-    id: 'amber',
-    label: 'Amber',
-    classes: 'bg-gradient-to-br from-[#241407] via-[#3D230D] to-[#1C0F05] border-amber-500/35',
-    cssGradient: 'linear-gradient(135deg, #241407 0%, #3D230D 50%, #1C0F05 100%)',
-    canvasStops: ['#241407', '#3D230D', '#1C0F05'],
-    accentHex: '#F59E0B',
-    pillBorderClass: 'border-amber-500/45',
-  },
-};
-
-export const WALL_THEME_LIST: WallThemeSpec[] = [
-  WALL_THEMES.emerald,
-  WALL_THEMES.amethyst,
-  WALL_THEMES.obsidian,
-  WALL_THEMES.sapphire,
-  WALL_THEMES.amber,
-];
-
-export function sanitizeWallTheme(value: unknown): WallPostTheme {
-  if (
-    value === 'emerald' ||
-    value === 'amethyst' ||
-    value === 'obsidian' ||
-    value === 'sapphire' ||
-    value === 'amber'
-  ) {
-    return value;
-  }
-  return 'emerald';
-}
+import { resolveWallPostTheme, type WallPostTheme } from '../shared/wallTheme.ts';
+export { defaultWallTheme, resolveWallPostTheme, sanitizeWallTheme, type WallPostTheme } from '../shared/wallTheme.ts';
+export { WALL_THEMES, WALL_THEME_LIST, wallThemeStyle, type WallThemeSpec } from './wallPalette.ts';
 
 export interface DhikrReactionSpec {
   id: string;
@@ -493,7 +416,7 @@ export const SEEDED_FAITH_WALL_POSTS: FaithWallPost[] = [
     translation: 'Our Lord, grant us from Yourself mercy and prepare for us from our affair right guidance.',
     reflection: 'Completed my morning Adhkar and the opening verses of Surah Al-Kahf. Sharing anonymously to encourage our circle—join this Sunnah today!',
     lang: 'en',
-    theme: 'emerald',
+    theme: 'sage',
     url: '#/quran/book?surah=18&ayah=10&lang=en&edition=english_rwwad',
     authorName: 'Anonymous Seeker',
     authorHandle: '@anonymous',
@@ -523,7 +446,7 @@ export const SEEDED_FAITH_WALL_POSTS: FaithWallPost[] = [
     translation: 'Actions are judged only by intentions, and every person shall have only what they intended.',
     reflection: 'Imam al-Shafi‘i noted that this foundational Hadith of Umar ibn al-Khattab encompasses a third of sacred knowledge—reminding us to renew our ikhlas before every word and deed.',
     lang: 'en',
-    theme: 'emerald',
+    theme: 'amber',
     url: '#/hadith',
     authorName: 'Sheikh Farhan Siddiqui',
     authorHandle: '@sheikhfarhansiddiqui',
@@ -642,7 +565,7 @@ export const SEEDED_FAITH_WALL_POSTS: FaithWallPost[] = [
     translation: 'நீங்கள் நன்றி செலுத்தினால், உங்களுக்கு நான் மென்மேலும் அதிகப்படுத்துவேன்.',
     reflection: 'குர்ஆன் 14:7 மற்றும் அல்-முக்தஸர் தஃப்ஸீர் ஆதாரங்களின் அடிப்படையில் நன்றியுணர்வின் ஆன்மீகப் பரிமாணங்களை ஆராயும் சிறப்பு ஒலி உரையாடல்.',
     lang: 'ta',
-    theme: 'emerald',
+    theme: 'sapphire',
     podcastId: 'pod-tamil-gratitude-14-7',
     podcastTitle: 'நன்றியுணர்வும் இறை அருளும்: சூரா இப்ராஹீம் 14:7 ஆய்வு உரையாடல்',
     podcastAudioUrl: 'https://d.quranenc.com/data/audio/tamil_omar_brief/014007.mp3',
@@ -675,7 +598,7 @@ export const SEEDED_FAITH_WALL_POSTS: FaithWallPost[] = [
     translation: 'And when you travel throughout the land, there is no blame upon you for shortening the prayer.',
     reflection: 'In this roundtable episode, our 4-scholar panel examines how Qur’an 4:101 and Sahih Muslim 686 frame the mercy of Qaṣr prayer for travelers.',
     lang: 'en',
-    theme: 'emerald',
+    theme: 'amethyst',
     podcastId: 'pod-qasr-travelers-4-101',
     podcastTitle: 'Shortening Prayer (Qaṣr) on Journeys: Qur’an 4:101 & Prophetic Practice',
     podcastAudioUrl: 'https://cdn.islamic.network/quran/audio/128/ar.alafasy/594.mp3',
@@ -1214,6 +1137,40 @@ function readStoredWallPosts(): FaithWallPost[] {
   return [...memoryWallPosts];
 }
 
+// Only the public feed belongs here. Personal drafts and device preferences stay local.
+let communityPosts: Map<string, FaithWallPost> | null = null;
+let communityRead = 0;
+let communityRevision = 0;
+let reactionsAtRead: Record<string, string[]> = {};
+
+export async function refreshCommunityWallPosts(signal?: AbortSignal): Promise<void> {
+  const read = ++communityRead;
+  const revision = communityRevision;
+  const response = await fetch('/api/wall/posts', { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error(`Unable to load community posts (${response.status}).`);
+  const body: { posts: FaithWallPost[] } = await response.json();
+  if (!Array.isArray(body.posts)) throw new Error('Unable to read community posts.');
+  if (signal?.aborted || read !== communityRead) return;
+  // A publication may have been confirmed while this snapshot was in flight.
+  if (revision !== communityRevision) return refreshCommunityWallPosts(signal);
+  communityPosts = new Map(body.posts.map(post => [post.id, post]));
+  reactionsAtRead = readUserReactionsMap();
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(FAITH_WALL_EVENT));
+}
+
+function updateCommunitySnapshot(post: FaithWallPost) {
+  communityRevision++;
+  if (post.status === 'approved') communityPosts?.set(post.id, post);
+  else communityPosts?.delete(post.id);
+  reactionsAtRead[post.id] = readUserReactionsMap()[post.id] ?? [];
+}
+
+function rememberWallPost(post: FaithWallPost) {
+  updateCommunitySnapshot(post);
+  const local = readStoredWallPosts();
+  persistUserPosts([post, ...local.filter(item => item.id !== post.id)].slice(0, 50));
+}
+
 export function listAllFaithWallPosts(includeAllStatuses = false): FaithWallPost[] {
   const liked = readLikedSet();
   const reactionsMap = readUserReactionsMap();
@@ -1222,7 +1179,11 @@ export function listAllFaithWallPosts(includeAllStatuses = false): FaithWallPost
   const joinedSet = readJoinedSunnahSet();
   const modMap = readModerationMap();
   const session = readSeekerSession();
-  const userPosts = readStoredWallPosts();
+  const local = readStoredWallPosts();
+  const snapshot = communityPosts;
+  const userPosts = snapshot
+    ? [...snapshot.values(), ...(includeAllStatuses ? local.filter(p => p.status === 'pending' && !snapshot.has(p.id)) : [])]
+    : local;
   const seen = new Set(userPosts.map(item => item.id));
   const allSeeds = [...SEEDED_FAITH_WALL_POSTS, ...SEEDED_PENDING_WALL_POSTS];
   const combined = [...userPosts, ...allSeeds.filter(seed => !seen.has(seed.id))];
@@ -1236,18 +1197,21 @@ export function listAllFaithWallPosts(includeAllStatuses = false): FaithWallPost
     if (baseReactions.amin === undefined && typeof post.likes === 'number') {
       baseReactions.amin = post.likes;
     }
+    // A freshly fetched count already includes this device's previously recorded reactions.
+    const syncedReactions = communityPosts?.has(post.id) ? reactionsAtRead[post.id] ?? [] : [];
+    for (const id of syncedReactions) baseReactions[id] = Math.max(0, (baseReactions[id] ?? 0) - 1);
     for (const reactionId of userReacted) {
       baseReactions[reactionId] = (baseReactions[reactionId] ?? 0) + 1;
     }
 
-    const baseLikes = typeof post.likes === 'number' ? post.likes : 1;
+    const baseLikes = Math.max(0, (post.likes ?? 1) - syncedReactions.length);
     const baseJoined = typeof post.joinedCount === 'number' ? post.joinedCount : post.type === 'good_deed' ? 12 : 8;
     const isAnon = Boolean(post.isAnonymous || (post as { anonymous?: boolean }).anonymous);
     const isCurrentUser = !isAnon && Boolean(session?.user && post.userId && post.userId === session.user.id);
     const extraReplies = repliesMap[post.id] ?? [];
     const existingReplyIds = new Set((post.replies ?? []).map(r => r.id));
     const mergedReplies = [...(post.replies ?? []), ...extraReplies.filter(r => !existingReplyIds.has(r.id))];
-    const modOverride = modMap[post.id];
+    const modOverride = communityPosts?.has(post.id) ? undefined : modMap[post.id];
     const effectiveStatus: WallPostStatus = modOverride?.status ?? post.status ?? 'approved';
     const effectivePinned = modOverride?.isPinned !== undefined ? modOverride.isPinned : Boolean(post.isPinned);
     const authorName = isAnon
@@ -1269,7 +1233,7 @@ export function listAllFaithWallPosts(includeAllStatuses = false): FaithWallPost
       isAnonymous: isAnon,
       joinedCount: baseJoined + (isJoined ? 1 : 0),
       userJoined: isJoined,
-      theme: sanitizeWallTheme(post.theme),
+      theme: resolveWallPostTheme(post),
       authorName,
       authorHandle: isAnon
         ? '@anonymous'
@@ -1331,7 +1295,8 @@ export async function moderateFaithWallPost(
   postId: string,
   patch: { status?: WallPostStatus; isPinned?: boolean },
 ): Promise<FaithWallPost[]> {
-  await confirmMutation(`/api/admin/wall/posts/${encodeURIComponent(postId)}`, 'PATCH', patch);
+  const confirmed = await confirmMutation<FaithWallPost>(`/api/admin/wall/posts/${encodeURIComponent(postId)}`, 'PATCH', patch);
+  updateCommunitySnapshot(confirmed);
   const modMap = readModerationMap();
   modMap[postId] = { ...(modMap[postId] ?? {}), ...patch };
   saveModerationMap(modMap);
@@ -1429,7 +1394,7 @@ export async function addFaithWallReply(postId: string, text: string): Promise<F
   if (!cleaned) return null;
   const session = readSeekerSession();
   const seeker = session?.user ?? null;
-  const reply: FaithWallReply = {
+  let reply: FaithWallReply = {
     id: `reply-${postId}-${Date.now()}`,
     postId,
     userId: seeker?.id,
@@ -1441,26 +1406,20 @@ export async function addFaithWallReply(postId: string, text: string): Promise<F
     createdAt: new Date().toISOString(),
   };
 
-  const map = readRepliesMap();
-  const existing = map[postId] ?? [];
-  map[postId] = [...existing, reply];
-  saveRepliesMap(map);
-
-  if (typeof fetch === 'function' && session?.token) {
+  if (typeof window !== 'undefined' && session?.token) {
     try {
-      await fetch(`/api/wall/posts/${encodeURIComponent(postId)}/replies`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.token}`,
-        },
-        body: JSON.stringify(reply),
-      });
+      // Keep the server ID so reloading the community feed merges this reply once.
+      reply = await confirmMutation<FaithWallReply>(
+        `/api/wall/posts/${encodeURIComponent(postId)}/replies`, 'POST', { text: cleaned },
+      );
     } catch {
-      /* local reply already saved */
+      // The original device-local reply remains available offline.
     }
   }
 
+  const map = readRepliesMap();
+  map[postId] = [...(map[postId] ?? []), reply];
+  saveRepliesMap(map);
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event(FAITH_WALL_EVENT));
   }
@@ -1495,7 +1454,7 @@ export async function publishFaithWallPost(input: {
 }): Promise<FaithWallPost> {
   const session = readSeekerSession();
   const seeker = session?.user ?? null;
-  const chosenTheme = sanitizeWallTheme(input.theme);
+  const chosenTheme = resolveWallPostTheme(input);
   const postType: WallPostType =
     input.type === 'podcast' ? 'podcast' : input.type === 'good_deed' ? 'good_deed' : 'reflection';
   if (postType === 'podcast' && !input.podcastId && !input.podcastTitle) {
@@ -1580,73 +1539,16 @@ export async function publishFaithWallPost(input: {
     replies: [],
     createdAt: new Date().toISOString(),
   };
-  const post = isAnon ? sanitizeAnonymousFaithWallPost(rawPost) : rawPost;
-
-  if (isOfficial) {
-    const { cardDataUrl: _card, ...payload } = post;
-    const published = await confirmMutation<Pick<FaithWallPost, 'id' | 'isOfficialBroadcast' | 'status' | 'isPinned'>>('/api/wall/posts', 'POST', payload);
-    if (!published.isOfficialBroadcast || published.status !== 'approved') {
+  let post = isAnon ? sanitizeAnonymousFaithWallPost(rawPost) : rawPost;
+  if (isOfficial || typeof window !== 'undefined') {
+    const { cardDataUrl: _image, ...payload } = post;
+    const published = await confirmMutation<FaithWallPost>('/api/wall/posts', 'POST', payload);
+    if (isOfficial && (!published.isOfficialBroadcast || published.status !== 'approved')) {
       throw new Error('The server did not confirm official publication.');
     }
-    post.id = published.id;
-    post.isPinned = published.isPinned;
+    post = { ...post, ...published };
   }
-
-  const existingUserPosts = readStoredWallPosts();
-  const next = [post, ...existingUserPosts.filter(item => item.id !== post.id)].slice(0, 50);
-  persistUserPosts(next);
-
-  if (!isOfficial && typeof fetch === 'function') {
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (session?.token) headers.Authorization = `Bearer ${session.token}`;
-      await fetch('/api/wall/posts', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          id: post.id,
-          userId: post.userId,
-          type: post.type,
-          status: post.status,
-          isPinned: post.isPinned,
-          isOfficialBroadcast: post.isOfficialBroadcast,
-          isAnonymous: post.isAnonymous,
-          deedCategory: post.deedCategory,
-          deedTitle: post.deedTitle,
-          surah: post.surah,
-          ayah: post.ayah,
-          surahName: post.surahName,
-          arabic: post.arabic,
-          translation: post.translation,
-          reflection: post.reflection,
-          theme: post.theme,
-          podcastId: post.podcastId,
-          podcastTitle: post.podcastTitle,
-          podcastAudioUrl: post.podcastAudioUrl,
-          podcastDuration: post.podcastDuration,
-          podcastCitations: post.podcastCitations,
-          hadithCollection: post.hadithCollection,
-          hadithNumber: post.hadithNumber,
-          hadithGrade: post.hadithGrade,
-          authorName: post.authorName,
-          authorHandle: post.authorHandle,
-          authorRole: post.authorRole,
-          authorEmblem: post.authorEmblem,
-          authorAvatarUrl: post.authorAvatarUrl,
-          authorAuthProvider: post.authorAuthProvider,
-          verified: post.verified,
-          likes: post.likes,
-          reactions: post.reactions,
-          lang: post.lang,
-          url: post.url,
-          createdAt: post.createdAt,
-        }),
-      });
-    } catch {
-      /* offline or local mode: kept in local/in-memory state */
-    }
-  }
-
+  rememberWallPost(post);
   return post;
 }
 
@@ -1831,77 +1733,42 @@ export async function updateFaithWallPost(
   theme?: WallPostTheme,
 ): Promise<FaithWallPost | null> {
   const session = readSeekerSession();
-  const existingUserPosts = readStoredWallPosts();
-  const idx = existingUserPosts.findIndex(item => item.id === postId);
-  if (idx === -1) return null;
-  const target = existingUserPosts[idx];
-  if (target.userId && session?.user && target.userId !== session.user.id) {
-    return null;
+  const target = communityPosts?.get(postId) ?? readStoredWallPosts().find(item => item.id === postId);
+  const text = reflection.trim().slice(0, 500);
+  let updated: FaithWallPost;
+  if (typeof window !== 'undefined') {
+    updated = await confirmMutation<FaithWallPost>(`/api/wall/posts/${encodeURIComponent(postId)}`, 'PATCH', { reflection: text, theme });
+  } else {
+    if (!target || (target.userId && session?.user && target.userId !== session.user.id)) return null;
+    const next = {
+      ...target, reflection: text, theme: resolveWallPostTheme({ ...target, theme: theme ?? target.theme }),
+      updatedAt: new Date().toISOString(),
+    };
+    updated = target.isAnonymous ? sanitizeAnonymousFaithWallPost(next) : {
+      ...next, authorName: session?.user.name ?? target.authorName,
+      authorRole: session?.user.kunyah ?? target.authorRole,
+      authorEmblem: session?.user.emblem ?? target.authorEmblem,
+      authorAvatarUrl: session?.user.avatarUrl ?? target.authorAvatarUrl ?? null,
+      authorAuthProvider: session?.user.authProvider ?? target.authorAuthProvider,
+      verified: Boolean(session?.user || target.verified),
+    };
   }
-  const isAnon = Boolean(target.isAnonymous);
-  const updated: FaithWallPost = isAnon
-    ? sanitizeAnonymousFaithWallPost({
-        ...target,
-        reflection: reflection.trim().slice(0, 600),
-        theme: theme ? sanitizeWallTheme(theme) : sanitizeWallTheme(target.theme),
-        updatedAt: new Date().toISOString(),
-      })
-    : {
-        ...target,
-        reflection: reflection.trim().slice(0, 600),
-        theme: theme ? sanitizeWallTheme(theme) : sanitizeWallTheme(target.theme),
-        authorName: session?.user.name || target.authorName,
-        authorRole: session?.user.kunyah || target.authorRole,
-        authorEmblem: session?.user.emblem || target.authorEmblem,
-        authorAvatarUrl: session?.user.avatarUrl ?? target.authorAvatarUrl ?? null,
-        authorAuthProvider: session?.user.authProvider ?? target.authorAuthProvider,
-        verified: Boolean(session?.user || target.verified),
-        updatedAt: new Date().toISOString(),
-      };
-  const next = [...existingUserPosts];
-  next[idx] = updated;
-  persistUserPosts(next);
-
-  if (typeof fetch === 'function' && session?.token) {
-    try {
-      await fetch(`/api/wall/posts/${encodeURIComponent(postId)}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.token}`,
-        },
-        body: JSON.stringify({ reflection: updated.reflection, theme: updated.theme }),
-      });
-    } catch {
-      /* local update already persisted */
-    }
-  }
+  rememberWallPost(updated);
   return updated;
 }
 
 export async function deleteFaithWallPost(postId: string): Promise<boolean> {
   const session = readSeekerSession();
-  const existingUserPosts = readStoredWallPosts();
-  const target = existingUserPosts.find(item => item.id === postId);
-  if (!target) return false;
-  if (target.userId && session?.user && target.userId !== session.user.id) {
+  const local = readStoredWallPosts();
+  const target = communityPosts?.get(postId) ?? local.find(item => item.id === postId);
+  if (typeof window !== 'undefined') {
+    await confirmMutation(`/api/wall/posts/${encodeURIComponent(postId)}`, 'DELETE', {});
+  } else if (!target || (target.userId && session?.user && target.userId !== session.user.id)) {
     return false;
   }
-  const next = existingUserPosts.filter(item => item.id !== postId);
-  persistUserPosts(next);
-
-  if (typeof fetch === 'function' && session?.token) {
-    try {
-      await fetch(`/api/wall/posts/${encodeURIComponent(postId)}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${session.token}`,
-        },
-      });
-    } catch {
-      /* local deletion already persisted */
-    }
-  }
+  communityRevision++;
+  communityPosts?.delete(postId);
+  persistUserPosts(local.filter(item => item.id !== postId));
   return true;
 }
 

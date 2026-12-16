@@ -1,3 +1,5 @@
+import { usePendingAction } from '../../lib/usePendingAction.ts';
+import { ThemeSwatches, WallThemePreview } from './WallThemePicker.tsx';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
@@ -20,7 +22,7 @@ import {
 import { pauseAudio, playAudio, resumeAudio, useAudioState } from '../../lib/audio.ts';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
 import { SeekerAvatar } from '../SeekerAuthModal.tsx';
-import { ReflectionModal, type PresetVerseOption } from './ReflectionModal.tsx';
+import { ReflectionModal, presetReadingLink, type PresetVerseOption } from './ReflectionModal.tsx';
 import { WallPostCard } from './WallPostCard.tsx';
 import { SEEKER_AUTH_EVENT, useSeekerAuth } from '../../lib/seekerAuth.ts';
 import { useApp } from '../../lib/store.tsx';
@@ -31,8 +33,10 @@ import {
 import {
   addFaithWallReply,
   deleteFaithWallPost,
+  defaultWallTheme,
   FAITH_WALL_EVENT,
   listFaithWallPosts,
+  refreshCommunityWallPosts,
   publishFaithWallPost,
   readCommunityCircle,
   readingLinkHash,
@@ -154,6 +158,8 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
   const [goodDeedOpen, setGoodDeedOpen] = useState(false);
   const [goodDeedAnonymous, setGoodDeedAnonymous] = useState(true);
   const [goodDeedCategory, setGoodDeedCategory] = useState<GoodDeedCategory>('dhikr');
+  const [goodDeedTheme, setGoodDeedTheme] = useState<WallPostTheme>(() => defaultWallTheme('good_deed'));
+  const publish = usePendingAction();
   const [goodDeedNote, setGoodDeedNote] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -183,6 +189,21 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
       window.removeEventListener(SEEKER_AUTH_EVENT, sync);
       window.removeEventListener('hashchange', syncHashView);
       window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = () => {
+      void refreshCommunityWallPosts(controller.signal).catch(() => {
+        // The current feed remains readable when the connection is interrupted.
+      });
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', refresh);
     };
   }, []);
 
@@ -297,16 +318,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
     isAnonymous?: boolean;
   }) => {
     const { type, preset, podcast, reflection, authorName, theme, isAnonymous } = input;
-    const hash =
-      type === 'podcast'
-        ? '#/podcast'
-        : readingLinkHash({
-            surah: preset.surah,
-            ayah: preset.ayah,
-            lang: preset.lang,
-            edition: preset.lang === 'ta' ? 'tamil_omar_brief' : preset.lang === 'si' ? 'sinhalese_mahir' : 'english_rwwad',
-            mode: 'book',
-          });
+    const hash = type === 'podcast' ? '#/podcast' : presetReadingLink(preset);
     const created = await publishFaithWallPost({
       type: type ?? 'reflection',
       isAnonymous: Boolean(isAnonymous),
@@ -368,11 +380,12 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
       lang: 'en',
       url: hash,
       reflection: goodDeedNote.trim() || spec.defaultNote,
-      theme: 'emerald',
+      theme: goodDeedTheme,
     });
     setPosts(listFaithWallPosts());
     setGoodDeedOpen(false);
     setGoodDeedNote('');
+    setGoodDeedTheme(defaultWallTheme('good_deed'));
     setToast(
       goodDeedAnonymous
         ? 'Shared your Sunnah pledge anonymously! May Allah accept.'
@@ -436,7 +449,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
               onExportCard={item => void handleExportCard(item)}
               onCopyPost={item => void handleCopy(item)}
               onSaveEdit={handleSaveEdit}
-              onDeletePost={id => void handleDeletePost(id)}
+              onDeletePost={handleDeletePost}
               copied={copiedId === post.id}
               exporting={downloadingId === post.id}
             />
@@ -733,6 +746,17 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                   })}
                 </div>
 
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-stone-700">Post theme</p>
+                  <ThemeSwatches selected={goodDeedTheme} onSelect={setGoodDeedTheme} />
+                  <WallThemePreview theme={goodDeedTheme} title={GOOD_DEED_PRESETS[goodDeedCategory].title}>
+                    <div className="wall-art-inset mt-3 rounded-lg border p-3 text-center">
+                      <p dir="rtl" lang="ar" className="quran-face text-xl leading-loose">{GOOD_DEED_PRESETS[goodDeedCategory].arabic}</p>
+                      <p className="mt-1 text-xs leading-relaxed">{GOOD_DEED_PRESETS[goodDeedCategory].translation}</p>
+                    </div>
+                  </WallThemePreview>
+                </div>
+                {publish.error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-900">{publish.error}</p>}
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <input
                     type="text"
@@ -746,7 +770,8 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                   <button
                     type="button"
                     data-testid="publish-good-deed-btn"
-                    onClick={() => void handlePublishGoodDeed()}
+                    disabled={publish.pending}
+                    onClick={() => void publish.run(handlePublishGoodDeed)}
                     style={{ backgroundColor: '#073C30', color: '#FFFFFF' }}
                     className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#073C30] px-4 py-2 text-xs font-bold text-[#FFFFFF] shadow-sm transition hover:bg-[#0A2E23] cursor-pointer"
                   >
@@ -993,7 +1018,7 @@ export function WallFeed({ compact = false }: { compact?: boolean }) {
                 onExportCard={item => void handleExportCard(item)}
                 onCopyPost={item => void handleCopy(item)}
                 onSaveEdit={handleSaveEdit}
-                onDeletePost={id => void handleDeletePost(id)}
+                onDeletePost={handleDeletePost}
                 copied={copiedId === post.id}
                 exporting={downloadingId === post.id}
               />

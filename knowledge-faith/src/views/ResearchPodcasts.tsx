@@ -1,3 +1,4 @@
+import { PodcastWallShareDialog } from '../components/wall/PodcastWallShareDialog.tsx';
 import { accountStorageKey, readSeekerSession } from '../lib/seekerAuth.ts';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ResearchJobResponse } from '../shared/contracts/v1.ts';
@@ -9,7 +10,7 @@ import type { Lang } from '../shared/sources.ts';
 import { getJson, postJson, useRemote } from '../lib/api.ts';
 import { decodeBase64, downloadBytes, readResponseBytes } from '../lib/episodeWav.ts';
 import { readResearchHistory } from '../lib/researchDesk.ts';
-import { publishFaithWallPost, SEEDED_COMPLETED_PODCASTS } from '../lib/verseShare.ts';
+import { publishFaithWallPost, SEEDED_COMPLETED_PODCASTS, type WallPostTheme } from '../lib/verseShare.ts';
 import { LivingWavePlayer } from '../components/audio/LivingWavePlayer.tsx';
 import { PodcastHostChip } from '../components/PodcastHostChip.tsx';
 import { ContentText } from '../components/ContentText.tsx';
@@ -150,6 +151,7 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
   const [mine, setMine] = useState<LocalEpisode[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [download, setDownload] = useState<{ id: string; percent: number } | null>(null);
+  const [wallShareEpisode, setWallShareEpisode] = useState<LocalEpisode | null>(null);
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [hostLabel, setHostLabel] = useState(getPodcastHostLabel);
 
@@ -439,7 +441,7 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
     }
   }
 
-  async function share(episode: LocalEpisode) {
+  async function share(episode: LocalEpisode, theme: WallPostTheme) {
     await postJson('/api/research/podcasts', {
       id: episode.id,
       question: episode.question,
@@ -464,7 +466,7 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
       lang: episode.language,
       url: `#/podcast?episode=${encodeURIComponent(episode.id)}&lang=${episode.language}`,
       reflection: `Shared Research Podcast episode: “${episode.question}”`,
-      theme: 'emerald',
+      theme,
     });
     save(readEpisodes().map(item => (item.id === episode.id ? { ...item, shared: true } : item)));
     community.reload();
@@ -481,6 +483,10 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
 
   return (
     <div data-podcast-desk className="min-w-0 space-y-8">
+      {wallShareEpisode && (
+        <PodcastWallShareDialog title={wallShareEpisode.question} lang={wallShareEpisode.language}
+          onPublish={theme => share(wallShareEpisode, theme)} onClose={() => setWallShareEpisode(null)} />
+      )}
       <header data-podcast-hero className="relative min-w-0">
         <div className="podcast-plate pointer-events-none absolute inset-0 overflow-hidden rounded-[1.75rem] border border-[#D4AF37]/45 bg-[#064936] shadow-[0_18px_40px_-28px_rgba(4,27,20,0.9)]">
           <img
@@ -608,7 +614,7 @@ export default function ResearchPodcasts({ params }: { params?: URLSearchParams 
                       type="button"
                       variant="soft"
                       data-testid="share-podcast-to-wall-btn"
-                      onClick={() => void share(stage)}
+                      onClick={() => setWallShareEpisode(stage)}
                     >
                       Share Podcast to Faith Wall
                     </Button>

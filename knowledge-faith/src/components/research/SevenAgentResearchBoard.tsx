@@ -1,3 +1,4 @@
+import { PodcastWallShareDialog } from '../wall/PodcastWallShareDialog.tsx';
 import { useEffect, useRef, useState } from 'react';
 import {
   Award,
@@ -38,7 +39,7 @@ import {
 } from '../../lib/lineByLineTts.ts';
 import { useApp, useStored } from '../../lib/store.tsx';
 import { profileFontClass, wallFontClass } from '../../lib/typography.ts';
-import { publishFaithWallPost } from '../../lib/verseShare.ts';
+import { publishFaithWallPost, type WallPostTheme } from '../../lib/verseShare.ts';
 import { AudioLoadingSpinner, loadingAudioLabel } from '../AudioLoadingSpinner.tsx';
 import {
   comparativeHadithVoiceProfileForSpeaker,
@@ -1061,6 +1062,7 @@ function IslamicSevenAgentResearchBoard({
     'tariq',
   );
   const [speed, setSpeed] = useStored<HadithPlaybackSpeed>('kf-hadith-voice-speed', 1);
+  const [wallShareOpen, setWallShareOpen] = useState(false);
   const [wallToast, setWallToast] = useState<string | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
   const [posterOverride, setPosterOverride] = useState<SharePosterPayload | null>(null);
@@ -1647,7 +1649,7 @@ function IslamicSevenAgentResearchBoard({
     playRoundtableLineByLine(startTurnIdx);
   };
 
-  const handleShareToFaithWall = async () => {
+  const handleShareToFaithWall = async (theme: WallPostTheme) => {
     const hadithAgent = dossier.agents.find(a => a.agentId === 'hadith_sunnah');
     await publishFaithWallPost({
       type: 'podcast',
@@ -1670,7 +1672,7 @@ function IslamicSevenAgentResearchBoard({
       lang,
       url: `#/hub`,
       reflection: `${dossier.verdictHeadline} — ${dossier.scienceForesight.headline}`,
-      theme: 'emerald',
+      theme,
     });
     setWallToast('Published 7-Agent Research & Roundtable to the Community Faith Wall!');
     window.setTimeout(() => setWallToast(null), 4000);
@@ -2271,7 +2273,7 @@ function IslamicSevenAgentResearchBoard({
                   type="button"
                   data-testid="board-share-wall-btn"
                   onClick={() => {
-                    void handleShareToFaithWall();
+                    setWallShareOpen(true);
                     closeMorePanel(true);
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#073C30] hover:bg-stone-50 cursor-pointer"
@@ -3391,6 +3393,10 @@ function IslamicSevenAgentResearchBoard({
       </div>
       )}
 
+      {wallShareOpen && (
+        <PodcastWallShareDialog title={dossier.verdictHeadline.slice(0, 140)} lang={lang}
+          onPublish={handleShareToFaithWall} onClose={() => setWallShareOpen(false)} />
+      )}
       <SharePosterModal
         open={posterOpen}
         onClose={() => {

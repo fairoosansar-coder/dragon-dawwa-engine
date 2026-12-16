@@ -6,6 +6,8 @@ import { UpstreamError } from './http.ts';
 import { persistRoot } from './persist.ts';
 import { toLang, type Lang } from '../shared/sources.ts';
 
+import { resolveWallPostTheme, type WallPostTheme } from '../shared/wallTheme.ts';
+
 export type SeekerEmblem = 'rub-el-hizb' | 'crescent-star' | 'octagon-rosette' | 'emerald-lamp';
 export type SeekerAuthProvider = 'email' | 'google' | 'phone' | 'username';
 export type SeekerAuthMethod = 'google' | 'password';
@@ -71,7 +73,7 @@ interface StoredAccount extends SeekerProfile {
   salt: string;
 }
 
-export type WallPostTheme = 'emerald' | 'amethyst' | 'obsidian' | 'sapphire' | 'amber';
+export type { WallPostTheme } from '../shared/wallTheme.ts';
 export type WallPostType = 'reflection' | 'podcast' | 'good_deed';
 export type WallPostStatus = 'pending' | 'approved' | 'rejected';
 
@@ -1533,19 +1535,6 @@ export function listServerWallPosts(moderator?: SeekerProfile | null): StoredWal
     });
 }
 
-function sanitizeTheme(value: unknown): WallPostTheme {
-  if (
-    value === 'emerald' ||
-    value === 'amethyst' ||
-    value === 'obsidian' ||
-    value === 'sapphire' ||
-    value === 'amber'
-  ) {
-    return value;
-  }
-  return 'emerald';
-}
-
 export const SACRED_ANCHOR_REQUIRED_MESSAGE =
   'Posts on the Faith Wall require a sacred anchor (a Qur’an/Hadith citation or a completed Research Podcast episode).';
 
@@ -1621,7 +1610,7 @@ export function createServerWallPost(
     arabic: String(body.arabic ?? body.verse_text ?? '').slice(0, 4000),
     translation: String(body.translation ?? body.translation_text ?? '').slice(0, 4000),
     reflection: String(body.reflection ?? body.reflection_text ?? '').trim().slice(0, 500),
-    theme: sanitizeTheme(body.theme),
+    theme: resolveWallPostTheme({ theme: body.theme, type: postType, hadithCollection }),
     podcastId: podcastId || undefined,
     podcastTitle: podcastTitle || undefined,
     podcastAudioUrl: typeof body.podcastAudioUrl === 'string' ? body.podcastAudioUrl.slice(0, 500) : undefined,
@@ -1819,7 +1808,7 @@ export function updateServerWallPost(
   if (!isSiteOwner(seeker) && adminSettings.moderationMode === 'review') post.status = 'pending';
   post.reflection = reflection.trim().slice(0, 500);
   if (theme !== undefined) {
-    post.theme = sanitizeTheme(theme);
+    post.theme = resolveWallPostTheme({ ...post, theme });
   }
   if (!post.isAnonymous && post.userId === seeker.id && !post.isOfficialBroadcast) {
     post.authorName = seeker.name;
