@@ -599,7 +599,10 @@ const sevenAgentHandler = route(async (req, res) => {
     res.status(202).json(publicSevenAgentAsyncPayload(job));
     return;
   }
-  const dossier = await runSevenAgentResearch(question, lang, { jobId });
+  const dossier = await runSevenAgentResearch(question, lang, {
+    jobId,
+    ownerId: seeker?.id,
+  });
   recordCompletedResearchForAudit({
     dossier,
     userId: seeker?.id,

@@ -442,7 +442,7 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     assert.equal(reopened.retrievedPassages?.[0]?.id, 'Q49-6');
   });
 
-  it('reopens a completed unsaved live dossier from disk cache with job hydration', async context => {
+  it('isolates disk-cached live reports by owner and preserves unattributed files', async context => {
     const previousDir = process.env.DD_PERSIST_DIR;
     const dir = mkdtempSync(path.join(tmpdir(), 'seven-agent-cache-reopen-'));
     context.after(() => {
@@ -459,17 +459,51 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     const question = 'What does Qur’an 49:6 teach about verifying news?';
     const cacheDir = path.join(dir, 'seven-agent-cache');
     mkdirSync(cacheDir, { recursive: true });
+    const privateLive = {
+      id: dossierId,
+      question,
+      lang: 'en',
+      status: 'live_synthesis',
+      reportOrigin: 'live_synthesis',
+      verdictHeadline: 'Verify reports before acting',
+      executiveSummary: 'Qur’an 49:6 instructs believers to verify news.',
+      agents: [],
+      createdAt: '2026-05-01T12:00:00.000Z',
+    };
+    writeFileSync(path.join(cacheDir, `${hash}.json`), JSON.stringify(privateLive), 'utf8');
+    // Ownership sidecar only — do not rewrite the generated-report JSON body.
+    writeFileSync(path.join(cacheDir, `${hash}.owners.json`), JSON.stringify(['reader-a']), 'utf8');
+
+    const unattributedHash = 'fedcba9876543210fedcba9876543210';
+    const unattributedId = `7agent-${unattributedHash.slice(0, 16)}`;
+    const unattributedPath = path.join(cacheDir, `${unattributedHash}.json`);
+    const unattributedBody = JSON.stringify({
+      id: unattributedId,
+      question: 'An older unattributed live report',
+      lang: 'en',
+      status: 'live_synthesis',
+      reportOrigin: 'live_synthesis',
+      verdictHeadline: 'Legacy',
+      executiveSummary: 'Left in place without owners.',
+      agents: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    writeFileSync(unattributedPath, unattributedBody, 'utf8');
+
+    const publicHash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const publicId = `7agent-${publicHash.slice(0, 16)}`;
     writeFileSync(
-      path.join(cacheDir, `${hash}.json`),
+      path.join(cacheDir, `${publicHash}.json`),
       JSON.stringify({
-        id: dossierId,
-        question,
+        id: publicId,
+        question: 'Public curated benchmark board',
         lang: 'en',
-        status: 'live_synthesis',
-        verdictHeadline: 'Verify reports before acting',
-        executiveSummary: 'Qur’an 49:6 instructs believers to verify news.',
+        status: 'authored',
+        reportOrigin: 'curated_benchmark',
+        verdictHeadline: 'Public board',
+        executiveSummary: 'Explicitly public benchmark content.',
         agents: [],
-        createdAt: '2026-05-01T12:00:00.000Z',
+        createdAt: '2026-02-01T00:00:00.000Z',
       }),
       'utf8',
     );
@@ -484,14 +518,40 @@ describe('seven-agent audit fixes — job hydration validation', () => {
       { scope: 'knowledge', teams: [], bookId: null, noticeId: null, forwardedFrom: null },
     );
 
-    const reopened = await getSevenAgentDossierById(dossierId, 'en', {
+    // Owner A can reopen the disk-cached live report (not only a saved-list row).
+    const forA = await getSevenAgentDossierById(dossierId, 'en', {
+      ownerId: 'reader-a',
       jobId: 'job-live-cache-hydrate',
     });
-    assert.ok(reopened);
-    assert.equal(reopened.id, dossierId);
-    assert.equal(reopened.status, 'live_synthesis');
-    assert.equal(reopened.retrievedPassages?.length, 1);
-    assert.equal(reopened.retrievedPassages?.[0]?.id, 'Q49-6');
+    assert.ok(forA);
+    assert.equal(forA.id, dossierId);
+    assert.equal(forA.status, 'live_synthesis');
+    assert.equal(forA.retrievedPassages?.length, 1);
+    assert.equal(forA.retrievedPassages?.[0]?.id, 'Q49-6');
+
+    // Reader B and signed-out callers cannot retrieve A's private live report.
+    assert.equal(
+      await getSevenAgentDossierById(dossierId, 'en', {
+        ownerId: 'reader-b',
+        jobId: 'job-live-cache-hydrate',
+      }),
+      null,
+    );
+    assert.equal(
+      await getSevenAgentDossierById(dossierId, 'en', { jobId: 'job-live-cache-hydrate' }),
+      null,
+    );
+
+    // Unattributed generated-report files stay on disk and stay inaccessible by id.
+    assert.equal(await getSevenAgentDossierById(unattributedId, 'en', { ownerId: 'reader-a' }), null);
+    assert.equal(await getSevenAgentDossierById(unattributedId, 'en'), null);
+    assert.equal(readFileSync(unattributedPath, 'utf8'), unattributedBody);
+
+    // Public curated benchmarks remain reopenable without a private owner claim.
+    const publicBoard = await getSevenAgentDossierById(publicId, 'en');
+    assert.ok(publicBoard);
+    assert.equal(publicBoard.id, publicId);
+    assert.equal(publicBoard.reportOrigin, 'curated_benchmark');
   });
 });
 
