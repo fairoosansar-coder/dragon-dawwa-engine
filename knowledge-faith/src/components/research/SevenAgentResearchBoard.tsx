@@ -1212,7 +1212,7 @@ function IslamicSevenAgentResearchBoard({
   // Only show Bayan when the executive agent survives the findings filter (no sources_only placeholders).
   const bayanAgent =
     visibleAgents.find(agent => agent.agentId === 'executive_synthesis') ?? null;
-  const roundtableTurns = stampRoundtableChapters(dossier.roundtableTurns);
+  const roundtableTurns = stampRoundtableChapters(dossier.roundtableTurns ?? []);
   // Keep original TTS indices, but never render blank duplicate speaker headers
   // for empty text chunks (seen above populated Tamil Zainab turns).
   const visibleRoundtableTurns = roundtableTurns

@@ -690,6 +690,8 @@ describe('seven-agent audit fixes — job hydration validation', () => {
     const reopenedLegacy = await getSevenAgentDossierById(legacyId, 'ta', { ownerId: 'reader-a' });
     assert.ok(reopenedLegacy);
     assert.equal(reopenedLegacy.id, legacyId);
+    assert.ok(Array.isArray(reopenedLegacy.roundtableTurns));
+    assert.equal(reopenedLegacy.roundtableTurns.length, 0);
   });
 });
 

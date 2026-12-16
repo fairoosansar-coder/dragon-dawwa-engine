@@ -3470,50 +3470,59 @@ export async function listSevenAgentHistory(ownerId: string): Promise<{
   return { items: sortDossiersNewestFirst(history), saved, savedIds: saved.map(item => item.id) };
 }
 
+function normalizeReopenedDossier(dossier: SevenAgentResearchDossier): SevenAgentResearchDossier {
+  return {
+    ...dossier,
+    agents: Array.isArray(dossier.agents) ? dossier.agents : [],
+    roundtableTurns: Array.isArray(dossier.roundtableTurns) ? dossier.roundtableTurns : [],
+  };
+}
+
 async function withJobHydration(
   dossier: SevenAgentResearchDossier,
   lang: Lang,
   jobId?: string | null,
 ): Promise<SevenAgentResearchDossier> {
+  const safe = normalizeReopenedDossier(dossier);
   const retrievedPassages = hydrateRetrievedPassagesFromResearchJobs({
-    question: dossier.question,
+    question: safe.question,
     language: lang,
     jobId,
   });
-  if (!retrievedPassages.length) return dossier;
-  if (dossier.retrievedPassages?.length) return dossier;
+  if (!retrievedPassages.length) return safe;
+  if (safe.retrievedPassages?.length) return safe;
   // Unavailable / empty sources_only stubs upgrade to an honest sources_only board.
   // buildGenericTopicFallbackDossier already emits native ta/si copy when lang is ta/si.
-  if (dossier.status === 'unavailable' || dossier.status === 'sources_only') {
+  if (safe.status === 'unavailable' || safe.status === 'sources_only') {
     const fallbackBoard: SevenAgentResearchDossier = {
       ...buildGenericTopicFallbackDossier(
-        dossier.question,
+        safe.question,
         retrievedPassages,
         lang,
-        dossier.synthesisFailCode ?? 'UNKNOWN',
-        dossier.synthesisFailDetail ?? '',
+        safe.synthesisFailCode ?? 'UNKNOWN',
+        safe.synthesisFailDetail ?? '',
       ),
-      id: dossier.id,
-      createdAt: dossier.createdAt,
+      id: safe.id,
+      createdAt: safe.createdAt,
     };
     if (!dossierNeedsLocalization(fallbackBoard, lang)) {
-      return { ...fallbackBoard, lang };
+      return normalizeReopenedDossier({ ...fallbackBoard, lang });
     }
     // Residual English prose (e.g. older EN stub) — run native localize once.
     const localized = await localizeDossierToLanguage({ ...fallbackBoard, lang: 'en' }, lang);
-    return {
+    return normalizeReopenedDossier({
       ...localized,
-      id: dossier.id,
+      id: safe.id,
       lang,
-      createdAt: dossier.createdAt,
+      createdAt: safe.createdAt,
       retrievedPassages: localized.retrievedPassages?.length
         ? localized.retrievedPassages
         : retrievedPassages,
       synthesisFailCode: fallbackBoard.synthesisFailCode ?? localized.synthesisFailCode ?? null,
       synthesisFailDetail: fallbackBoard.synthesisFailDetail ?? localized.synthesisFailDetail ?? null,
-    };
+    });
   }
-  return { ...dossier, retrievedPassages };
+  return normalizeReopenedDossier({ ...safe, retrievedPassages });
 }
 
 export async function getSevenAgentDossierById(
