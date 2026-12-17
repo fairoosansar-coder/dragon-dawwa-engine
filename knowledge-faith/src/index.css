@@ -2,6 +2,7 @@
 @import './engine/engine.css';
 @import './spiritual/spiritual.css';
 @import './components/wall/wall-art.css';
+@import './components/wall/wall-reading-preview.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 

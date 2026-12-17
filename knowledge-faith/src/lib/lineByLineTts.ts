@@ -23,6 +23,7 @@ import {
   TTS_BATCH_SOFT_MAX_CHARS,
   type SpeechBatch,
 } from '../shared/research/ttsBatching.ts';
+import { splitWallHadithPassages, WALL_HADITH_ARABIC_MODEL, WALL_HADITH_NARRATION_REVISION } from '../shared/wallHadithNarration.ts';
 
 export {
   groupSegmentsIntoBatches,
@@ -154,6 +155,7 @@ export interface ExpandedSpeakerSpeech {
  */
 export function expandSpeakerTurnsToSpeechLines(
   turns: readonly SpeakerTurnForSpeech[],
+  splitTurn = splitTextIntoSpeechLines,
 ): ExpandedSpeakerSpeech {
   const lines: string[] = [];
   const lineSpeakers: Array<string | null> = [];
@@ -164,7 +166,7 @@ export function expandSpeakerTurnsToSpeechLines(
     const turn = turns[turnIdx];
     const speaker =
       typeof turn.speaker === 'string' && turn.speaker.trim() ? turn.speaker.trim() : null;
-    const chunks = splitTextIntoSpeechLines(turn.text ?? '');
+    const chunks = splitTurn(turn.text ?? '');
     turnStartLineIndices.push(chunks.length ? lines.length : -1);
     for (const chunk of chunks) {
       lines.push(chunk);
@@ -252,6 +254,12 @@ export interface LineByLineSessionState {
   requestedIndices: number[];
 }
 
+interface LineFetchOptions {
+  sameNarratorArabic?: boolean;
+  requireNarration?: boolean;
+  wallHadithArabic?: boolean;
+}
+
 export interface LineByLineDeps {
   fetchLineAudio: (
     lineText: string,
@@ -259,7 +267,7 @@ export interface LineByLineDeps {
     voiceProfile: HadithVoiceProfileId,
     speed: HadithPlaybackSpeed,
     speaker?: string | null,
-    opts?: { sameNarratorArabic?: boolean; requireNarration?: boolean },
+    opts?: LineFetchOptions,
   ) => Promise<string | null>;
   playAudioLine: (
     audioId: string,
@@ -283,7 +291,7 @@ async function defaultFetchLineAudio(
   voiceProfile: HadithVoiceProfileId,
   speed: HadithPlaybackSpeed,
   speaker?: string | null,
-  opts?: { sameNarratorArabic?: boolean; requireNarration?: boolean },
+  opts?: LineFetchOptions,
 ): Promise<string | null> {
   // Batches are ≤ TTS_BATCH_SOFT_MAX_CHARS; never silently truncate under the server 3000 cap.
   const clean = lineText.trim().slice(0, TTS_FETCH_CHAR_LIMIT);
@@ -291,9 +299,10 @@ async function defaultFetchLineAudio(
   const speakerKey = speaker?.trim() || '';
   const sameNarratorArabic = opts?.sameNarratorArabic === true;
   const narrationKey = opts?.requireNarration ? 'narration' : 'default';
-  const key = speakerKey
-    ? `speaker:${speakerKey}|${lang}|${speed}|ts|${narrationKey}|sn=${sameNarratorArabic ? 1 : 0}|${clean}`
-    : `${voiceProfile}|${lang}|${speed}|ts|${narrationKey}|sn=${sameNarratorArabic ? 1 : 0}|${clean}`;
+  const voiceKey = speakerKey ? `speaker:${speakerKey}` : voiceProfile;
+  const key = opts?.wallHadithArabic
+    ? `${WALL_HADITH_NARRATION_REVISION}|${clean}`
+    : `${voiceKey}|${lang}|${speed}|ts|${narrationKey}|sn=${sameNarratorArabic ? 1 : 0}|${clean}`;
   const cached = audioUrlMemoryCache.get(key);
   if (cached) return cached;
 
@@ -315,8 +324,9 @@ async function defaultFetchLineAudio(
         voiceProfile,
         speed,
         // Prefer ElevenLabs with-timestamps so teleprompter can highlight member lines.
-        withTimestamps: true,
+        withTimestamps: !opts?.wallHadithArabic,
         ...(opts?.requireNarration ? { requireNarration: true } : {}),
+        ...(opts?.wallHadithArabic ? { wallHadithArabic: true } : {}),
         // Card A/B / 7-agent Listen: registry eleven_v4 (same cast as studio-mix).
         // Comparative desks still resolve via server comparative cast → multilingual_v2 fallback chain.
         modelId: ELEVENLABS_STUDIO_MODEL_ID,
@@ -353,6 +363,10 @@ async function defaultFetchLineAudio(
       return null;
     }
     const payload = (await res.json()) as HadithTtsResponse;
+    if (opts?.wallHadithArabic &&
+        (payload?.voiceProfile !== 'wall-hadith-arabic' || payload.modelUsed !== WALL_HADITH_ARABIC_MODEL)) {
+      return null;
+    }
     if (opts?.requireNarration && payload?.modelUsed === 'eleven_v4-offline-synth') return null;
     if (!payload?.audioBase64) {
       if (hardSameNarratorArabic) {
@@ -446,6 +460,7 @@ export class LineByLineTtsController {
   }
 
   private requireNarration = false;
+  private wallHadithArabic = false;
   private onSessionComplete?: () => void;
   private runToken = 0;
   private prefetchPromises = new Map<number, Promise<string | null>>();
@@ -532,6 +547,7 @@ export class LineByLineTtsController {
       .fetchLineAudio(lineText, lang, voiceProfile, speed, speaker, {
         sameNarratorArabic,
         requireNarration: this.requireNarration,
+        ...(this.wallHadithArabic ? { wallHadithArabic: true } : {}),
       })
       .then(url => {
         if (token !== this.runToken) {
@@ -573,6 +589,7 @@ export class LineByLineTtsController {
     sessionId: string;
     /** Card A Bayan LBL — enables Arabic same-narrator EL. Omit for Roundtable. */
     sameNarratorArabic?: boolean;
+    wallHadithArabic?: boolean;
     requireNarration?: boolean;
     text?: string;
     lines?: string[];
@@ -588,7 +605,9 @@ export class LineByLineTtsController {
     // before expandSpeakerTurnsToSpeechLines), re-chunk them and keep speakers aligned.
     // Keep empty/whitespace items so caller startIndex + speakers stay index-aligned;
     // expandSpeakerTurnsToSpeechLines marks those with turnStartLineIndices = -1.
-    const rawItems = (input.lines ?? splitTextIntoSpeechLines(input.text ?? '')).map(
+    const wallHadithArabic = input.wallHadithArabic === true && input.lang === 'ar';
+    const splitTurn = wallHadithArabic ? splitWallHadithPassages : splitTextIntoSpeechLines;
+    const rawItems = (input.lines ?? splitTurn(input.text ?? '')).map(
       (text, i) => ({
         text: text ?? '',
         speaker: input.lineSpeakers?.[i],
@@ -596,7 +615,7 @@ export class LineByLineTtsController {
     );
     if (rawItems.length === 0) return;
 
-    const expanded = expandSpeakerTurnsToSpeechLines(rawItems);
+    const expanded = expandSpeakerTurnsToSpeechLines(rawItems, splitTurn);
     if (expanded.lines.length === 0) return;
 
     // Rolling 3–4 sentence batches (same speaker/lang); split on speaker or ar-XA enter/exit.
@@ -609,7 +628,8 @@ export class LineByLineTtsController {
       })),
     );
     if (!batches.length) return;
-    this.requireNarration = input.requireNarration === true;
+    this.wallHadithArabic = wallHadithArabic;
+    this.requireNarration = wallHadithArabic || input.requireNarration === true;
     this.onSessionComplete = input.onComplete;
 
     const lines = batches.map(b => b.text);

@@ -3,15 +3,26 @@ import { ArrowUpRight, BookOpen, ChevronDown, Headphones } from 'lucide-react';
 import type { FaithWallPost } from '../../lib/verseShare.ts';
 import { profileFontClass } from '../../lib/typography.ts';
 
-export function WallReadingPreview({ post, sourceHref, episodeHref, audio, referenceClip }: {
+function readingExcerpt(text: string, preferQuotation = false): string {
+  const firstParagraph = text.trim().split(/\r?\n\s*\n/u, 1)[0];
+  const quotation = preferQuotation && firstParagraph.match(/(?:^|[:：])\s*(«[^»\n]+»|“[^”\n]+”|"[^"\n]+")/u)?.[1];
+  const excerpt = quotation ? quotation.slice(1, -1) : firstParagraph;
+  const words = excerpt.split(/\s+/u);
+  return words.length > 18 ? `${words.slice(0, 18).join(' ')}…` : excerpt;
+}
+
+export function WallReadingPreview({ post, sourceHref, episodeHref, audio, referenceClip, wallHadith = false }: {
   post: FaithWallPost;
   sourceHref: string;
   episodeHref: string | null;
   audio: ReactNode;
   referenceClip: boolean;
+  wallHadith?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [listenOpen, setListenOpen] = useState(false);
   const readingId = useId();
+  const audioId = `${readingId}-audio`;
   const podcast = post.type === 'podcast';
   const collection = post.hadithCollection?.trim();
   const hasHadithNumber = post.hadithNumber != null
@@ -24,8 +35,9 @@ export function WallReadingPreview({ post, sourceHref, episodeHref, audio, refer
   const disclosure = podcast ? 'Episode details' : post.hadithCollection ? 'Read full Hadith' : 'Read full post';
   const citations = post.podcastCitations ?? [];
   const hasReflection = post.reflection && post.reflection !== post.translation;
+  const showExcerpt = wallHadith && !expanded;
   return (
-    <section className="scholar-reading" data-expanded={expanded}>
+    <section className={wallHadith ? 'scholar-reading wall-art wall-hadith-reading' : 'scholar-reading'} data-expanded={expanded}>
       <div className="scholar-reading-title">
         <Icon aria-hidden />
         <h3 lang={post.podcastTitle || post.deedTitle ? post.lang : undefined} dir="auto">{title}</h3>
@@ -33,29 +45,41 @@ export function WallReadingPreview({ post, sourceHref, episodeHref, audio, refer
       </div>
       <div id={readingId} data-wall-reading-body className="scholar-reading-body">
         {podcast && <p className="scholar-audio-kind">{referenceClip ? 'Verse audio reference' : 'Podcast'}{post.podcastDuration && !referenceClip && ` · ${post.podcastDuration}`}</p>}
-        {post.arabic && (!podcast || expanded) && <p lang="ar" dir="rtl" className="scholar-arabic quran-face">{post.arabic}</p>}
+        {post.arabic && (!podcast || expanded) && (
+          <p lang="ar" dir="rtl" className="scholar-arabic quran-face">{showExcerpt ? readingExcerpt(post.arabic, true) : post.arabic}</p>
+        )}
         {post.translation && (!podcast || expanded || !hasReflection) && (
-          <p lang={post.lang} dir="auto" className={`scholar-translation ${profileFontClass(post.lang, post.translation)}`}>{post.translation}</p>
+          <p lang={post.lang} dir="auto" className={`scholar-translation ${profileFontClass(post.lang, post.translation)}`}>{showExcerpt ? readingExcerpt(post.translation, true) : post.translation}</p>
         )}
         {hasReflection && (podcast || expanded || !post.translation) && (
-          <p lang={post.lang} dir="auto" className="scholar-reflection">{post.reflection}</p>
+          <div className="scholar-reflection">
+            {wallHadith && expanded && <span className="wall-reflection-label">Author’s reflection</span>}
+            <p lang={post.lang} dir="auto">{showExcerpt ? readingExcerpt(post.reflection) : post.reflection}</p>
+          </div>
         )}
         {expanded && podcast && citations.length > 0 && (
           <ul className="scholar-citations" aria-label="Episode references">
             {citations.map((citation, i) => <li key={`${i}:${citation}`}>{citation}</li>)}
           </ul>
         )}
-        {expanded && audio && <div className="wall-art scholar-reading-audio">{audio}</div>}
+        {!wallHadith && expanded && audio && <div className="wall-art scholar-reading-audio">{audio}</div>}
         {expanded && podcast && !post.podcastAudioUrl && <p className="scholar-audio-kind">This post has no audio attachment.</p>}
       </div>
       <div className="scholar-reading-actions">
         <button type="button" aria-expanded={expanded} aria-controls={readingId} onClick={() => setExpanded(v => !v)}>
           {expanded ? 'Show less' : disclosure}<ChevronDown aria-hidden />
         </button>
+        {wallHadith && audio && (
+          <button type="button" aria-expanded={listenOpen} aria-controls={audioId}
+            onClick={() => setListenOpen(open => !open)}>
+            <Headphones aria-hidden />{listenOpen ? 'Hide audio' : 'Listen'}
+          </button>
+        )}
         {(!podcast || episodeHref) && (
           <a href={episodeHref || sourceHref}>{podcast ? 'Open shared episode' : post.hadithCollection ? 'Hadith source' : 'Open verse'}<ArrowUpRight aria-hidden /></a>
         )}
       </div>
+      {wallHadith && audio && <div id={audioId} className="wall-hadith-audio" data-controls-open={listenOpen}>{audio}</div>}
     </section>
   );
 }

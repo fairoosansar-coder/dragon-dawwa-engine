@@ -33,6 +33,14 @@ import {
   directProsodyBatch,
   inferRoundtableBeat,
 } from './audio/prosodyDirector.ts';
+import {
+  prepareWallHadithDialogue,
+  WALL_HADITH_ARABIC_MODEL,
+  WALL_HADITH_ARABIC_VOICE,
+  WALL_HADITH_NARRATION_REVISION,
+  WALL_HADITH_PASSAGE_LIMIT,
+} from '../shared/wallHadithNarration.ts';
+import { UpstreamError } from './http.ts';
 import { resolveHumanAyahClip } from './audio/humanAyahAudio.ts';
 import { synthesizeArabicVerseClip } from './audio/arabicVerseTts.ts';
 
@@ -585,6 +593,77 @@ function resolveSpeakerGeminiVoice(
   return { speaker: label, voice };
 }
 
+const wallHadithInflight = new Map<string, Promise<HadithTtsResponse>>();
+
+async function synthesizeWallHadithArabic(raw: string, signal?: AbortSignal): Promise<HadithTtsResponse> {
+  if (raw.length > WALL_HADITH_PASSAGE_LIMIT) {
+    throw new UpstreamError('Split the Arabic reading into shorter passages.', 400);
+  }
+  const text = prepareWallHadithDialogue(raw);
+  if (!text || detectTtsLangKind(text) !== 'arabic') {
+    throw new UpstreamError('An Arabic Hadith passage is required.', 400);
+  }
+
+  const identity = [WALL_HADITH_NARRATION_REVISION, WALL_HADITH_ARABIC_MODEL, WALL_HADITH_ARABIC_VOICE].join(':');
+  const hash = computeCacheHash(identity, 'ar', 1, text);
+  const cached = memoryTtsCache.get(hash) ?? readDiskCache(hash);
+  if (cached) return { ...cached, cached: true };
+
+  const generate = async (): Promise<HadithTtsResponse> => {
+    let clip = await readR2Cache(hash);
+    const fromStorage = Boolean(clip);
+    if (!clip) {
+      const key = resolveElevenLabsApiKey();
+      if (!elevenlabsConfigured(key)) throw new UpstreamError('The Arabic narrator is unavailable.', 503);
+      const timeout = AbortSignal.timeout(100_000);
+      const response = await fetch('https://api.elevenlabs.io/v1/text-to-dialogue?output_format=mp3_44100_128', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'xi-api-key': key, Accept: 'audio/mpeg' },
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        body: JSON.stringify({
+          model_id: WALL_HADITH_ARABIC_MODEL,
+          language_code: 'ar',
+          inputs: [{ voice_id: WALL_HADITH_ARABIC_VOICE, text }],
+        }),
+      });
+      if (!response.ok) throw new UpstreamError(`The Arabic narrator is unavailable (HTTP ${response.status}).`);
+      const contentType = response.headers.get('content-type') || '';
+      if (/^(text\/|application\/json)/i.test(contentType)) {
+        throw new UpstreamError('The Arabic narrator returned an invalid clip.');
+      }
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length < 64) throw new UpstreamError('The Arabic narrator returned an empty clip.');
+      clip = { audioBase64: bytes.toString('base64'), mimeType: 'audio/mpeg' };
+    }
+    const entry: HadithTtsResponse = {
+      ...clip,
+      lang: 'ar',
+      voiceProfile: 'wall-hadith-arabic',
+      voiceLabel: 'Faith Wall Arabic narrator',
+      engine: 'elevenlabs-v4',
+      modelUsed: WALL_HADITH_ARABIC_MODEL,
+      cached: fromStorage,
+    };
+    if (memoryTtsCache.size >= 150) {
+      const oldest = memoryTtsCache.keys().next().value;
+      if (oldest) memoryTtsCache.delete(oldest);
+    }
+    memoryTtsCache.set(hash, entry);
+    writeDiskCache(hash, entry);
+    if (!fromStorage) void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
+    return entry;
+  };
+
+  // Readers can start the same popular post together. Share the provider request
+  // across them, keeping individually cancellable jobs independent.
+  if (signal) return generate();
+  const pending = wallHadithInflight.get(hash);
+  if (pending) return pending;
+  const request = generate().finally(() => wallHadithInflight.delete(hash));
+  wallHadithInflight.set(hash, request);
+  return request;
+}
+
 export async function synthesizeHadithVoice(input: {
   text: string;
   lang?: unknown;
@@ -602,6 +681,7 @@ export async function synthesizeHadithVoice(input: {
    * even when a registry voiceId is present.
    */
   sameNarratorArabic?: boolean;
+  wallHadithArabic?: boolean;
   requireNarration?: boolean;
   /** Cancel in-flight ElevenLabs / fallback attempts (Download mix abort). */
   signal?: AbortSignal;
@@ -616,6 +696,9 @@ export async function synthesizeHadithVoice(input: {
 }): Promise<HadithTtsResponse> {
   if (input.signal?.aborted) {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  }
+  if (input.wallHadithArabic === true && normalizeHadithSpeechLang(input.lang) === 'ar') {
+    return synthesizeWallHadithArabic(input.text.trim(), input.signal);
   }
   const modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
   const preserveDeliveryTags = modelPreservesAudioDeliveryTags(modelId);

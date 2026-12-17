@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { act, createElement } from 'react';
+import { act, createElement, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { WallPostCard } from '../src/components/wall/WallPostCard.tsx';
@@ -54,7 +54,7 @@ test('a reference already ending in the Hadith ID keeps a single identifier and 
   assert.ok(markup.includes(`href="${post.url}"`));
 });
 
-test('WallPostCard syncs reply thread visibility when readingPreview changes without remounting', async () => {
+async function withTestRoot(check: (render: (element: ReactElement) => Promise<void>) => Promise<void>) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'https://dragon.example/#/hub' });
   const originals = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({
@@ -64,6 +64,20 @@ test('WallPostCard syncs reply thread visibility when readingPreview changes wit
     originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
+  const root = createRoot(document.getElementById('root')!);
+  try {
+    await check(async element => { await act(async () => root.render(element)); });
+  } finally {
+    await act(async () => root.unmount());
+    dom.window.close();
+    for (const [key, descriptor] of originals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+}
+
+test('WallPostCard syncs reply thread visibility when readingPreview changes without remounting', async () => {
   const postWithReplies: FaithWallPost = {
     ...hadith,
     id: 'post-with-replies',
@@ -82,17 +96,16 @@ test('WallPostCard syncs reply thread visibility when readingPreview changes wit
     copied: false,
     exporting: false,
   };
-  const root = createRoot(document.getElementById('root')!);
-  try {
+  await withTestRoot(async render => {
     // Hub -> Scholar collapses reply threads that opened by default on the hub.
-    await act(async () => { root.render(createElement(WallPostCard, { ...baseProps, readingPreview: false })); });
+    await render(createElement(WallPostCard, { ...baseProps, readingPreview: false }));
     assert.ok(document.querySelector('[data-wall-replies-section="post-with-replies"]'));
 
-    await act(async () => { root.render(createElement(WallPostCard, { ...baseProps, readingPreview: true })); });
+    await render(createElement(WallPostCard, { ...baseProps, readingPreview: true }));
     assert.equal(document.querySelector('[data-wall-replies-section="post-with-replies"]'), null);
 
     // Scholar -> Hub expands existing reply threads on the normal hub feed.
-    await act(async () => { root.render(createElement(WallPostCard, { ...baseProps, readingPreview: false })); });
+    await render(createElement(WallPostCard, { ...baseProps, readingPreview: false }));
     assert.ok(document.querySelector('[data-wall-replies-section="post-with-replies"]'));
 
     // Manual toggle still works while readingPreview is unchanged.
@@ -100,12 +113,41 @@ test('WallPostCard syncs reply thread visibility when readingPreview changes wit
     assert.ok(trigger);
     await act(async () => { trigger.click(); });
     assert.equal(document.querySelector('[data-wall-replies-section="post-with-replies"]'), null);
-  } finally {
-    await act(async () => root.unmount());
-    dom.window.close();
-    for (const [key, descriptor] of originals) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-  }
+  });
+});
+
+test('the Faith Wall opens the original Hadith and its audio controls independently', async () => {
+  const post: FaithWallPost = {
+    ...hadith, hadithCollection: 'HadeethEnc 65426', hadithNumber: 65426, url: '#/hadith/65426?lang=en',
+    arabic: 'قَالَ: «مَنْ صَلَّى صَلاَتَنَا وَاسْتَقْبَلَ قِبْلَتَنَا».\n\nشرح الحديث.',
+    translation: 'Anas reported: "Whoever performs our prayer."\n\nExplanation of the narration.',
+  };
+  await withTestRoot(async render => {
+    await render(createElement(WallReadingPreview, {
+      post, sourceHref: post.url, episodeHref: null, referenceClip: false,
+      wallHadith: true, audio: createElement('audio', { controls: true }),
+    }));
+    const button = (name: string) => Array.from(document.querySelectorAll('button')).find(el => el.textContent === name)!;
+    const body = document.querySelector('[data-wall-reading-body]')!;
+    const player = document.querySelector('audio')!;
+    const listenButton = button('Listen');
+    const panel = document.getElementById(listenButton.getAttribute('aria-controls')!)!;
+    assert.equal(body.querySelector('[lang="ar"]')?.textContent, 'مَنْ صَلَّى صَلاَتَنَا وَاسْتَقْبَلَ قِبْلَتَنَا');
+    assert.match(body.textContent, /Whoever performs our prayer/);
+    assert.doesNotMatch(body.textContent, /Anas reported|Explanation of the narration/);
+    assert.equal(document.querySelector('h3')?.textContent, 'HadeethEnc 65426');
+    assert.equal(document.querySelector('a')?.getAttribute('href'), post.url);
+    await act(async () => listenButton.click());
+    assert.equal(panel.dataset.controlsOpen, 'true');
+    assert.equal(button('Read full Hadith').getAttribute('aria-expanded'), 'false');
+    await act(async () => button('Read full Hadith').click());
+    assert.equal(body.querySelector('[lang="ar"]')?.textContent, post.arabic);
+    assert.equal(body.querySelector('[lang="en"]')?.textContent, post.translation);
+    assert.ok(body.textContent?.includes(post.reflection));
+    await act(async () => button('Show less').click());
+    assert.equal(panel.dataset.controlsOpen, 'true');
+    await act(async () => button('Hide audio').click());
+    assert.equal(panel.dataset.controlsOpen, 'false');
+    assert.equal(document.querySelector('audio'), player);
+  });
 });
