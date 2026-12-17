@@ -169,6 +169,40 @@ test('an archived separate introduction leads into the translated report on the 
   });
 });
 
+test('collapsed Wall Hadith excerpts keep quoted sayings in narrative reports, questions, and long chains', async () => {
+  const longChain = `${'عَنْ فُلَانٍ رَضِيَ اللَّهُ عَنْهُ '.repeat(20)}قَالَ: `;
+  assert.ok(longChain.length > 400);
+  const cases: Array<{ arabic: string; translation: string; expectedArabic: string; expectedTranslation: string }> = [
+    {
+      arabic: 'عَنْ أَبِي هُرَيْرَةَ قَالَ: قَالَ النَّبِيُّ: «لَا تَغْضَبْ»، فَرَدَّدَ مِرَارًا قَالَ: «لَا تَغْضَبْ».',
+      translation: 'Abu Hurayrah reported: The Prophet said: "Do not be angry." The man repeated his request, and he said: "Do not be angry."',
+      expectedArabic: 'لَا تَغْضَبْ',
+      expectedTranslation: 'Do not be angry.',
+    },
+    {
+      arabic: `${longChain}«إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ».`,
+      translation: 'Anas reported: "Do you know what is best"?',
+      expectedArabic: 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ',
+      expectedTranslation: 'Do you know what is best',
+    },
+  ];
+  await withTestRoot(async render => {
+    for (const item of cases) {
+      const post: FaithWallPost = {
+        ...hadith,
+        hadithCollection: 'HadeethEnc 65426',
+        arabic: item.arabic,
+        translation: item.translation,
+      };
+      await render(createElement(WallReadingPreview, {
+        post, sourceHref: post.url, episodeHref: null, audio: null, referenceClip: false, wallHadith: true,
+      }));
+      assert.equal(document.querySelector('[lang="ar"]')?.textContent, item.expectedArabic);
+      assert.equal(document.querySelector('.scholar-translation')?.textContent, item.expectedTranslation);
+    }
+  });
+});
+
 test('collapsed line clamp targets scholar reflection paragraphs and skips Faith Wall Hadith excerpts', async () => {
   const css = readFileSync(new URL('../src/components/wall/wall-reading-preview.css', import.meta.url), 'utf8');
   const clampMatch = css.match(/([^\n{}]+)\s*\{[^}]*-webkit-line-clamp:\s*2;/u);

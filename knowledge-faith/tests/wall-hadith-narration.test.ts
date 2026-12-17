@@ -42,6 +42,10 @@ test('Matn Only keeps the quoted report and excludes distinct attached source co
   assert.equal(wallEncyclopediaMatn('', 'Anas reported:\n\nA complete report.\n\nExplanation.', 'en').translation,
     'A complete report.');
   assert.equal(wallEncyclopediaMatn('حديث قصير مستقل.', 'A short standalone report.', 'en').arabic, 'حديث قصير مستقل.');
+  const longChain = `${'عَنْ فُلَانٍ رَضِيَ اللَّهُ عَنْهُ '.repeat(20)}قَالَ: «إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ».`;
+  assert.ok(longChain.length > 400);
+  assert.equal(wallEncyclopediaMatn(longChain, 'Anas reported: "Do you know what is best"?', 'en').arabic, 'إِنَّمَا الأَعْمَالُ بِالنِّيَّاتِ');
+  assert.equal(wallEncyclopediaMatn(longChain, 'Anas reported: "Do you know what is best"?', 'en').translation, 'Do you know what is best');
 });
 
 test('wall Arabic uses the single-voice dialogue contract, shares concurrent generation and keeps the voice on retry', async t => {

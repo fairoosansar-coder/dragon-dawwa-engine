@@ -38,7 +38,7 @@ export function wallReportParagraph(text: string, skipIntroduction: boolean): st
 
 /** Multiple quotations or trailing text stay with their original context. */
 export function wallReportQuotation(report: string): string | undefined {
-  const match = /^(?:[^«“"]{1,400}[:：]\s*)?(?:«([^»«]+)»|“([^”“]+)”|"([^"]+)")[.!؟۔]?\s*$/su.exec(report);
+  const match = /^(?:[^«“"]+[:：]\s*)?(?:«([^»«]+)»|“([^”“]+)”|"([^"]+)")[.!?؟۔]?\s*$/su.exec(report);
   return match?.[1] ?? match?.[2] ?? match?.[3];
 }
 
