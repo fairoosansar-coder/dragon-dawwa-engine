@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  Archive,
   Bell,
   Bookmark,
   BookOpen,
@@ -13,7 +14,6 @@ import {
   LogIn,
   ScrollText,
   Search,
-  Radar,
   Settings,
   Shield,
   ShieldCheck,
@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { LANGUAGE_NAMES } from '../../shared/sources.ts';
+import { STRINGS } from '../../lib/i18n.ts';
 import { openedResearchDesk, type RouteRoot } from '../../lib/route.ts';
 import { useShell } from '../../lib/shell.tsx';
 import { ReadingBrand, ReadingNav } from './ReadingMasthead.tsx';
@@ -49,6 +50,10 @@ import {
   markAllWallNotificationsRead,
   resolveUserProfilePortfolio,
 } from '../../lib/verseShare.ts';
+
+const researchHeaderAction =
+  'h-11 min-h-[44px] w-11 min-w-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border text-xs font-semibold leading-tight shadow-2xs transition min-[56rem]:w-auto min-[56rem]:px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700';
+const neutralResearchAction = 'border-stone-300 bg-white text-stone-800 hover:border-pine/50';
 
 interface NavItem {
   id: 'knowledge' | 'wall' | 'podcast' | 'saved' | 'profile';
@@ -308,8 +313,9 @@ export function AppFrame({
           data-top-header-bar
           className="sticky top-0 z-40 w-full shrink-0 border-b border-stone-200/80 bg-sand/95 backdrop-blur-xs"
         >
-          {/* Row 1: 3-zone grid on md+ (Far-Left Brand+Section | Center Desk Switcher | Far-Right Actions) */}
-          <div className="flex min-h-14 h-14 w-full min-w-0 items-center justify-between gap-1.5 sm:gap-2 md:grid md:grid-cols-[minmax(200px,1fr)_auto_minmax(200px,1fr)]">
+          <div className={`flex min-h-14 w-full min-w-0 items-center justify-between gap-1.5 sm:gap-2 ${
+            onResearchDesk ? '' : 'h-14 md:grid md:grid-cols-[minmax(200px,1fr)_auto_minmax(200px,1fr)]'
+          }`}>
             {/* Far-Left Zone: Brand Emblem + DRAGON DAWWA + Current Section Label */}
             <div
               data-header-left-zone
@@ -318,6 +324,7 @@ export function AppFrame({
               <a
                 href="#/quran/wall"
                 data-header-brand
+                aria-label="Dragon Dawwa"
                 className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl"
               >
                 <span
@@ -332,7 +339,7 @@ export function AppFrame({
                     DD
                   </span>
                 </span>
-                <span className="hidden font-['Cormorant_Garamond',Georgia,serif] text-[13px] font-bold tracking-[0.08em] text-pine sm:inline">
+                <span className={`hidden font-['Cormorant_Garamond',Georgia,serif] text-[13px] font-bold tracking-[0.08em] text-pine ${onResearchDesk ? 'lg:inline' : 'sm:inline'}`}>
                   DRAGON DAWWA
                 </span>
               </a>
@@ -350,12 +357,14 @@ export function AppFrame({
             </div>
 
             {/* Center Zone: context-only tabs for the active study desk (no Hub/Qur’an/Hadith/Books/Worship switcher) */}
-            <div
-              data-header-center-zone
-              className="hidden min-w-0 items-center justify-center gap-2 justify-self-center md:flex"
-            >
-              <DeskHeaderTabs path={path} segments={segments} hash={hashStr} />
-            </div>
+            {!onResearchDesk && (
+              <div
+                data-header-center-zone
+                className="hidden min-w-0 items-center justify-center gap-2 justify-self-center md:flex"
+              >
+                <DeskHeaderTabs path={path} segments={segments} hash={hashStr} />
+              </div>
+            )}
 
             {/* Far-Right Zone: Library Settings + Mobile Customize + Notification Bell + Seeker Account Pill */}
             <div
@@ -370,23 +379,27 @@ export function AppFrame({
                 <a
                   href="#/hub/saved"
                   data-testid="research-desk-saved-archive"
-                  className="hidden min-h-11 items-center rounded-full border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-stone-800 shadow-2xs hover:border-[#073C30]/40 sm:inline-flex"
+                  lang="en"
+                  title={STRINGS.en.savedArchive}
+                  aria-label={STRINGS.en.savedArchive}
+                  className={`hidden sm:inline-flex ${researchHeaderAction} ${neutralResearchAction}`}
                 >
-                  {t.savedArchive}
+                  <Archive className="size-4 shrink-0" aria-hidden />
+                  <span className="hidden min-[56rem]:inline">{STRINGS.en.savedArchive}</span>
                 </a>
               )}
               {onResearchDesk && isPlatformAuditor && (
                 <button
                   type="button"
                   data-testid="platform-audit-btn"
+                  lang="en"
                   title="Platform Audit"
                   aria-label="Platform Audit"
                   onClick={() => setPlatformAuditOpen(true)}
-                  className="hidden min-h-11 items-center gap-1 rounded-full border-2 border-emerald-800/50 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-950 shadow-2xs hover:border-emerald-800/80 sm:inline-flex"
+                  className={`hidden border-emerald-800/50 bg-emerald-50 text-emerald-950 hover:border-emerald-800 sm:inline-flex ${researchHeaderAction}`}
                 >
-                  <Shield className="h-3.5 w-3.5 shrink-0 text-emerald-900" aria-hidden />
-                  <Radar className="h-3 w-3 shrink-0 text-emerald-800" aria-hidden />
-                  <span>Platform Audit</span>
+                  <Shield className="size-4 shrink-0" aria-hidden />
+                  <span className="hidden min-[56rem]:inline">Platform Audit</span>
                 </button>
               )}
               <button
@@ -394,15 +407,17 @@ export function AppFrame({
                 data-mobile-customize-btn
                 data-testid="display-settings-btn"
                 onClick={() => setFooterSettingsOpen(open => !open)}
-                title={t.displaySettings}
-                aria-label={t.displaySettings}
-                className={`kf-touch-target inline-flex min-h-11 items-center gap-1 rounded-full border border-stone-300 bg-white px-2.5 text-[11px] font-semibold text-stone-800 shadow-2xs transition hover:border-[#073C30]/40 ${
-                  onResearchDesk ? '' : 'lg:hidden'
-                }`}
+                lang={onResearchDesk ? 'en' : undefined}
+                title={onResearchDesk ? STRINGS.en.displaySettings : t.displaySettings}
+                aria-label={onResearchDesk ? STRINGS.en.displaySettings : t.displaySettings}
+                aria-expanded={footerSettingsOpen}
+                className={onResearchDesk
+                  ? `kf-touch-target inline-flex ${researchHeaderAction} ${neutralResearchAction}`
+                  : 'kf-touch-target inline-flex min-h-11 items-center gap-1 rounded-full border border-stone-300 bg-white px-2.5 text-[11px] font-semibold text-stone-800 shadow-2xs transition hover:border-[#073C30]/40 lg:hidden'}
               >
-                <Settings className="h-3.5 w-3.5 text-[#073C30]" aria-hidden />
-                <span className={onResearchDesk ? 'hidden sm:inline' : 'max-w-[4.5rem] truncate sm:max-w-none'}>
-                  {onResearchDesk ? t.displaySettings : LANGUAGE_NAMES[lang].native}
+                <Settings className={onResearchDesk ? 'size-4 shrink-0' : 'h-3.5 w-3.5 text-[#073C30]'} aria-hidden />
+                <span className={onResearchDesk ? 'hidden min-[56rem]:inline' : 'max-w-[4.5rem] truncate sm:max-w-none'}>
+                  {onResearchDesk ? STRINGS.en.displaySettings : LANGUAGE_NAMES[lang].native}
                 </span>
                 {!onResearchDesk && (
                   <span
@@ -501,7 +516,7 @@ export function AppFrame({
               path={path}
               segments={segments}
               hash={hashStr}
-              className="border-t border-stone-200/60 py-1.5 md:hidden"
+              className={`border-t border-stone-200/60 py-1.5 ${onResearchDesk ? '' : 'md:hidden'}`}
             />
           )}
         </header>
