@@ -265,12 +265,12 @@ describe('Download MP3 uses same ElevenLabs voice identity as live Play', () => 
     assert.match(elSrc, /signal\?: AbortSignal/);
     assert.match(elSrc, /Only rethrow on caller cancel/);
     assert.match(premix, /elevenlabs-parallel-premix/);
-    assert.match(premix, /rt-premix-v22-human-ayah-no-seat/);
+    assert.match(premix, /STUDIO_ARABIC_REVISION/);
     assert.match(premix, /ELEVENLABS_STUDIO_MODEL_ID|elModel=/);
     assert.match(premix, /allStudioElevenLabs/);
     assert.match(premix, /mixedStudioFallback/);
     assert.match(pack, /speaker = bayanNarratorSpeaker\('narrator'\)/);
-    assert.match(pack, /sameNarratorArabic: true/);
+    assert.match(pack, /studioArabicMode: 'bayan'/);
     assert.match(read('supabase/migrations/20261208_turath_lookup_cache.sql'), /turath_lookup_cache/);
     assert.match(read('src/server/research/engine.ts'), /PUBMED_RIGHTS/);
     const originalKey = process.env.ELEVENLABS_API_KEY;

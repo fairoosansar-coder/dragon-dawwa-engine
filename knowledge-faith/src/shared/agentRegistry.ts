@@ -441,9 +441,9 @@ export function canonicalSpeakerName(agentId: SpecialistAgentId | 'host'): strin
  * Resolve a spoken / dossier speaker label to a cast seat.
  * Accepts legacy aliases (al-Qasimi, Shaykh Imran, Chris/Daniel seat labels, etc.).
  */
-export function studioCastIdForSpeaker(speaker: string): StudioCastId {
+export function recognizedStudioCastIdForSpeaker(speaker: string): StudioCastId | null {
   const s = (speaker || '').toLowerCase().trim();
-  if (!s) return 'host';
+  if (!s) return null;
 
   // Numbered seats: "Agent 01", "Agent 1", "முகவர் 01", "නියෝජිත 07".
   const numbered = s.match(/(?:agent|முகவர்|නියෝජිත)\s*0?([1-7])\b/);
@@ -463,7 +463,11 @@ export function studioCastIdForSpeaker(speaker: string): StudioCastId {
     }
     if (entry.name && s.includes(entry.name.toLowerCase())) return id;
   }
-  return 'host';
+  return null;
+}
+
+export function studioCastIdForSpeaker(speaker: string): StudioCastId {
+  return recognizedStudioCastIdForSpeaker(speaker) ?? 'host';
 }
 
 export function agentRegistryEntryForSpeaker(speaker: string): AgentRegistryEntry {

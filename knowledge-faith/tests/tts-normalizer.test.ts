@@ -55,7 +55,7 @@ describe('TTS normalizer — Surah:Ayah & Hadith numbers', () => {
   });
 });
 
-describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
+describe('Arabic speech split + Bayan zero-stall wiring', () => {
   it('splits Arabic blocks ahead of vernacular translation', () => {
     const parts = splitArabicAndVernacular(
       'Anchor: إِنَّ مَعَ الْعُسْرِ يُسْرًا — with hardship comes ease (94:5).',
@@ -64,6 +64,19 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     assert.ok(parts.some(p => p.kind === 'vernacular'));
     assert.equal(parts.find(p => p.kind === 'arabic')!.text.includes('عُسْر'), true);
     assert.equal(countArabicScriptBlocks([parts.map(p => p.text).join(' ')]), 1);
+  });
+
+  it('preserves single letters, marks, quotations and adjacent vernacular', () => {
+    for (const quote of ['ق', 'صٓ', '«مُدْهَامَّتَانِ»', 'ﷲ', 'إِنَّ مَعَ الْعُسْرِ يُسْرًا.']) {
+      assert.deepEqual(splitArabicAndVernacular(`Before ${quote} after.`), [
+        { kind: 'vernacular', text: 'Before' },
+        { kind: 'arabic', text: quote },
+        { kind: 'vernacular', text: 'after.' },
+      ]);
+    }
+    assert.deepEqual(splitArabicAndVernacular('Reference ١٢ is next.'), [
+      { kind: 'vernacular', text: 'Reference ١٢ is next.' },
+    ]);
   });
 
   it('keeps ar-XA Wavenet-B / Standard-B reverent settings', () => {
@@ -109,12 +122,12 @@ describe('Arabic ar-XA split + Bayan zero-stall wiring', () => {
     const native = read('src/server/nativeRoundtable.ts');
     const director = read('src/server/audio/prosodyDirector.ts');
     assert.match(premix, /normalizeTextForTts/);
-    assert.match(premix, /synthesizeArabicVerseClip/);
+    assert.match(premix, /synthesizeStudioArabicMasterClip/);
     assert.match(premix, /bedDb:\s*-19/);
     assert.match(premix, /variableTurnGaps:\s*true/);
     assert.match(premix, /groupSegmentsIntoBatches/);
     assert.match(bayanPkg, /mapWithConcurrency/);
-    assert.match(bayanPkg, /synthesizeArabicVerseClip/);
+    assert.match(bayanPkg, /synthesizeStudioArabicMasterClip/);
     assert.match(bayanPkg, /normalizeTextForTts/);
     assert.match(bayanMix, /concat.*-safe|'-f',\s*'concat'/);
     assert.match(bayanVoices, /BAYAN_GOOGLE_VOICES|synthesizeBayanGoogleCloud/);

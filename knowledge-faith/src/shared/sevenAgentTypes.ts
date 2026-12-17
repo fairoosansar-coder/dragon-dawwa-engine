@@ -653,6 +653,15 @@ export function agentReportBody(
   return agent.summary?.trim() ?? '';
 }
 
+/** The same report and quoted passage that appear in the selected agent card. */
+export function agentSpokenReport(agent: SpecialistAgentFinding): string {
+  const heading = agent.executiveHeadline || agent.verdictBadge || agent.title;
+  const body = agentReportBody(agent);
+  const quote = agent.arabicQuote?.trim();
+  const hasQuote = quote && [heading, body, ...agent.keyPoints].some(text => text?.includes(quote));
+  return [heading, body, hasQuote ? '' : quote, ...agent.keyPoints].filter(Boolean).join('\n\n');
+}
+
 /** True when the board must not replace completed research-job passages. */
 export function isSourcesOnlyOrUnavailable(
   dossier: Pick<SevenAgentResearchDossier, 'status'> | null | undefined,

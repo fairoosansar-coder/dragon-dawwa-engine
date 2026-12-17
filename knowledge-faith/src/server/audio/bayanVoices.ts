@@ -30,6 +30,7 @@ import { geminiConfigured, narrate } from '../gemini.ts';
 import { ELEVENLABS_STUDIO_MODEL_ID } from '../../shared/hadithVoices.ts';
 import {
   elevenlabsConfigured,
+  synthesizeStudioArabic,
   synthesizeRegistryElevenLabsVoice,
 } from '../elevenlabsTts.ts';
 import { persistRoot } from '../persist.ts';
@@ -218,7 +219,7 @@ function signalWithTimeout(signal: AbortSignal | undefined, ms: number): AbortSi
     : timeout;
 }
 
-function offlineSynthWav(durationSec = 1.1, hz = 196): BayanVoiceClip {
+export function offlineSynthWav(durationSec = 1.1, hz = 196): BayanVoiceClip {
   const sampleRate = 44100;
   const samples = Math.floor(sampleRate * durationSec);
   const buf = Buffer.alloc(44 + samples * 2);
@@ -262,6 +263,20 @@ export function bayanOfflineTtsAllowed(explicit?: boolean): boolean {
   void explicit;
   const flag = String(process.env.DD_BAYAN_OFFLINE_TTS || '').trim().toLowerCase();
   return flag === '1' || flag === 'true' || flag === 'yes';
+}
+
+export async function synthesizeStudioArabicMasterClip(input: Parameters<typeof synthesizeStudioArabic>[0]) {
+  input.signal?.throwIfAborted();
+  if (bayanOfflineTtsAllowed() && !elevenlabsConfigured()) return offlineSynthWav();
+  const clip = await synthesizeStudioArabic(input);
+  if (!clip.voiceId) throw new Error('Arabic voice identity is missing from the synthesized clip.');
+  return {
+    provider: 'elevenlabs' as const,
+    modelId: clip.modelUsed,
+    voiceId: clip.voiceId,
+    audioBase64: clip.audioBase64,
+    mimeType: clip.mimeType,
+  };
 }
 
 function voiceAttemptList(profile: BayanGoogleRoleVoice): string[] {

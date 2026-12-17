@@ -45,6 +45,8 @@ export function deriveStudioPlaybackState(input: {
 export interface ArchiveStudioPayload {
   script?: string;
   scriptDigest?: string;
+  /** Studio cache identity includes segment ids and Podcast speakers as well as text. */
+  renderDigest?: string;
   /** Absolute or same-origin URL for instant Play / Download. */
   audioUrl?: string | null;
   /** Alias fields used by client Save / hydrate contracts. */

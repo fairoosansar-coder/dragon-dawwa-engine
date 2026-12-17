@@ -23,7 +23,9 @@ import {
   TTS_BATCH_SOFT_MAX_CHARS,
   type SpeechBatch,
 } from '../shared/research/ttsBatching.ts';
-import { splitWallHadithPassages, WALL_HADITH_ARABIC_MODEL, WALL_HADITH_NARRATION_REVISION } from '../shared/wallHadithNarration.ts';
+import { splitArabicAndVernacular } from '../shared/research/arabicSpeechKind.ts';
+import { STUDIO_ARABIC_REVISION, type StudioArabicMode } from '../shared/studioArabicNarration.ts';
+import { splitWallHadithPassages, WALL_HADITH_ARABIC_MODEL, WALL_HADITH_ARABIC_VOICE, WALL_HADITH_NARRATION_REVISION } from '../shared/wallHadithNarration.ts';
 
 export {
   groupSegmentsIntoBatches,
@@ -130,6 +132,14 @@ export function splitTextIntoSpeechLines(rawText: string): string[] {
   }
 
   return lines.flatMap(line => hardWrapSpeechChunk(line)).filter(line => line.length > 0);
+}
+
+/** Isolate quoted Arabic before batching while retaining the caller's turn index. */
+function splitStudioSpeechLines(text: string): string[] {
+  return splitArabicAndVernacular(text).flatMap(part => {
+    const spoken = part.text.replace(/\[[^\]]*\]/gu, '');
+    return /[\p{L}\p{N}]/u.test(spoken) ? splitTextIntoSpeechLines(part.text) : [];
+  });
 }
 
 export interface SpeakerTurnForSpeech {
@@ -243,19 +253,15 @@ export interface LineByLineSessionState {
   lang: HadithSpeechLang;
   voiceProfile: HadithVoiceProfileId;
   speed: HadithPlaybackSpeed;
-  /**
-   * Card A Bayan only — Arabic lines may use same-narrator ElevenLabs.
-   * Roundtable must leave this false so Arabic stays human/ar-XA.
-   */
-  sameNarratorArabic: boolean;
-  /** Set when same-narrator Arabic EL fails (no browser-voice substitute). */
+  studioArabicMode?: StudioArabicMode;
   error: string | null;
   prefetchedIndices: number[];
   requestedIndices: number[];
 }
 
 interface LineFetchOptions {
-  sameNarratorArabic?: boolean;
+  requirePodcastSeatVoice?: boolean;
+  studioArabicMode?: StudioArabicMode;
   requireNarration?: boolean;
   wallHadithArabic?: boolean;
 }
@@ -282,8 +288,7 @@ export interface LineByLineDeps {
 const audioUrlMemoryCache = new Map<string, string>();
 
 /**
- * When a speaker is set (roundtable / agent Listen), use Gemini persona TTS via /api/tts
- * so each agent gets a distinct prebuilt voice. Otherwise keep the Hadith voice bar path.
+ * Request the voice selected for this passage and cache only a matching response.
  */
 async function defaultFetchLineAudio(
   lineText: string,
@@ -297,12 +302,16 @@ async function defaultFetchLineAudio(
   const clean = lineText.trim().slice(0, TTS_FETCH_CHAR_LIMIT);
   if (!clean) return null;
   const speakerKey = speaker?.trim() || '';
-  const sameNarratorArabic = opts?.sameNarratorArabic === true;
-  const narrationKey = opts?.requireNarration ? 'narration' : 'default';
+  const studioArabicMode = opts?.studioArabicMode;
+  const requireSeat = opts?.requirePodcastSeatVoice === true;
+  const narrationKey = requireSeat ? STUDIO_ARABIC_REVISION + ':podcast-seat'
+    : opts?.requireNarration ? 'narration' : 'default';
   const voiceKey = speakerKey ? `speaker:${speakerKey}` : voiceProfile;
   const key = opts?.wallHadithArabic
     ? `${WALL_HADITH_NARRATION_REVISION}|${clean}`
-    : `${voiceKey}|${lang}|${speed}|ts|${narrationKey}|sn=${sameNarratorArabic ? 1 : 0}|${clean}`;
+    : studioArabicMode
+      ? `${STUDIO_ARABIC_REVISION}|${studioArabicMode}|${voiceKey}|${speed}|${clean}`
+      : `${voiceKey}|${lang}|${speed}|ts|${narrationKey}|${clean}`;
   const cached = audioUrlMemoryCache.get(key);
   if (cached) return cached;
 
@@ -324,56 +333,48 @@ async function defaultFetchLineAudio(
         voiceProfile,
         speed,
         // Prefer ElevenLabs with-timestamps so teleprompter can highlight member lines.
-        withTimestamps: !opts?.wallHadithArabic,
+        withTimestamps: !opts?.wallHadithArabic && !studioArabicMode,
         ...(opts?.requireNarration ? { requireNarration: true } : {}),
         ...(opts?.wallHadithArabic ? { wallHadithArabic: true } : {}),
         // Card A/B / 7-agent Listen: registry eleven_v4 (same cast as studio-mix).
         // Comparative desks still resolve via server comparative cast → multilingual_v2 fallback chain.
         modelId: ELEVENLABS_STUDIO_MODEL_ID,
-        // Bayan Card A only — never set for Roundtable (keeps Arabic human/ar-XA).
-        ...(sameNarratorArabic ? { sameNarratorArabic: true } : {}),
+        ...(studioArabicMode ? { studioArabicMode } : {}),
+        ...(requireSeat ? { requirePodcastSeatVoice: true } : {}),
         ...(speakerKey
           ? {
               speaker: speakerKey,
               voiceName: geminiVoiceNameForSpeaker(speakerKey),
-              ...(registryVoice && !isComparativeDesk
+              ...(registryVoice && !isComparativeDesk && !studioArabicMode && !requireSeat
                 ? { voiceId: registryVoice.elevenLabsVoiceId }
                 : {}),
             }
           : {}),
       }),
     });
-    const isArabicLine = detectTtsLangKind(clean) === 'arabic';
-    // Hard-fail only for Arabic text on Bayan same-narrator path — vernacular
-    // lines in the same session may still soft-miss without Arabic error copy.
-    const hardSameNarratorArabic = sameNarratorArabic && isArabicLine;
     if (!res.ok) {
-      if (hardSameNarratorArabic) {
-        let detail = `Arabic same-narrator TTS failed (HTTP ${res.status}).`;
-        try {
-          const errBody = (await res.json()) as { error?: string; message?: string };
-          detail = String(errBody?.error || errBody?.message || detail).slice(0, 240);
-        } catch {
-          /* keep default */
-        }
-        throw new Error(
-          `${detail} Retry Play — browser SpeechSynthesis was not used as a substitute.`,
-        );
-      }
-      return null;
+      if (!studioArabicMode && !requireSeat) return null;
+      throw new Error('The requested studio voice is unavailable. Press Play to retry.');
     }
     const payload = (await res.json()) as HadithTtsResponse;
+    if (studioArabicMode || requireSeat) {
+      const seatVoice = studioArabicMode === 'podcast' || requireSeat;
+      const expectedVoiceId = seatVoice ? registryVoice?.elevenLabsVoiceId : WALL_HADITH_ARABIC_VOICE;
+      const elevenLabs = payload?.engine === 'elevenlabs-v4' || payload?.engine === 'elevenlabs';
+      const matchingArabic = !studioArabicMode || (
+        payload.studioArabicMode === studioArabicMode && payload.modelUsed === WALL_HADITH_ARABIC_MODEL
+      );
+      if (!expectedVoiceId || payload?.voiceId !== expectedVoiceId || !elevenLabs || !matchingArabic) {
+        throw new Error('The requested studio voice could not be verified. Press Play to retry.');
+      }
+    }
     if (opts?.wallHadithArabic &&
         (payload?.voiceProfile !== 'wall-hadith-arabic' || payload.modelUsed !== WALL_HADITH_ARABIC_MODEL)) {
       return null;
     }
     if (opts?.requireNarration && payload?.modelUsed === 'eleven_v4-offline-synth') return null;
     if (!payload?.audioBase64) {
-      if (hardSameNarratorArabic) {
-        throw new Error(
-          'Arabic same-narrator TTS returned no audio. Retry Play — browser SpeechSynthesis was not used as a substitute.',
-        );
-      }
+      if (studioArabicMode) throw new Error('No audio was returned for the Arabic passage. Press Play to retry.');
       return null;
     }
     const url = base64ToObjectUrl(payload.audioBase64, payload.mimeType || 'audio/mpeg');
@@ -395,7 +396,7 @@ async function defaultFetchLineAudio(
     return url;
   } catch (err) {
     // Re-throw only Arabic hard failures (vernacular soft-misses stay null).
-    if (sameNarratorArabic && detectTtsLangKind(clean) === 'arabic') throw err;
+    if (studioArabicMode || requireSeat) throw err;
     return null;
   }
 }
@@ -424,7 +425,7 @@ async function defaultPlayAudioLine(
 /**
  * Pure state machine controller for Line-by-Line Sequential Prefetch TTS:
  * - Sentences are grouped into 3–4 sentence batches (same speaker / lang) via
- *   `groupSegmentsIntoBatches`; Arabic ar-XA enter/exit forces a batch boundary.
+ *   `groupSegmentsIntoBatches`; entering or leaving Arabic forces a batch boundary.
  * - When Batch `N` plays: prefetch synthesize `N+1` and `N+2` (rolling lookahead).
  * - Teleprompter keeps line perception via member timestamps / proportional offsets.
  */
@@ -443,7 +444,7 @@ export class LineByLineTtsController {
     lang: 'en',
     voiceProfile: 'tariq',
     speed: 1,
-    sameNarratorArabic: false,
+    studioArabicMode: undefined,
     error: null,
     prefetchedIndices: [],
     requestedIndices: [],
@@ -459,6 +460,8 @@ export class LineByLineTtsController {
     }
   }
 
+  // A mixed Podcast turn keeps one ElevenLabs speaker for its quotation and commentary.
+  private podcastSeatBatches = new Set<number>();
   private requireNarration = false;
   private wallHadithArabic = false;
   private onSessionComplete?: () => void;
@@ -493,16 +496,14 @@ export class LineByLineTtsController {
   }
 
   /**
-   * Hard-stop Bayan same-narrator Arabic failure: halt current clip + lookahead,
+   * Stop an unavailable studio Arabic voice: halt the current clip and lookahead,
    * bump runToken so in-flight play cannot continue after the UI shows retry.
    */
-  private failSameNarratorArabic(err: unknown, currentIndex?: number): void {
+  private failStudioVoice(err: unknown, currentIndex?: number): void {
     this.deps.stopCurrent();
     this.clearSpeechFallback(true);
     const message =
-      err instanceof Error
-        ? err.message
-        : 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.';
+      err instanceof Error ? err.message : 'The requested studio voice is unavailable. Press Play to retry.';
     this.emit({
       status: 'failed',
       error: message.slice(0, 280),
@@ -534,7 +535,9 @@ export class LineByLineTtsController {
     if (existing) return existing;
 
     const lineText = this.state.lines[index];
-    const { lang, voiceProfile, speed, lineSpeakers, sameNarratorArabic } = this.state;
+    const { lang, voiceProfile, speed, lineSpeakers } = this.state;
+    const arabicMode = detectTtsLangKind(lineText) === 'arabic' ? this.state.studioArabicMode : undefined;
+    const requireSeat = this.podcastSeatBatches.has(index);
     const speaker = lineSpeakers[index] ?? null;
 
     if (!this.state.requestedIndices.includes(index)) {
@@ -544,9 +547,10 @@ export class LineByLineTtsController {
     }
 
     const promise = this.deps
-      .fetchLineAudio(lineText, lang, voiceProfile, speed, speaker, {
-        sameNarratorArabic,
-        requireNarration: this.requireNarration,
+      .fetchLineAudio(lineText, arabicMode ? 'ar' : lang, voiceProfile, speed, speaker, {
+        ...(arabicMode ? { studioArabicMode: arabicMode } : {}),
+        ...(requireSeat ? { requirePodcastSeatVoice: true } : {}),
+        requireNarration: Boolean(arabicMode) || requireSeat || this.requireNarration,
         ...(this.wallHadithArabic ? { wallHadithArabic: true } : {}),
       })
       .then(url => {
@@ -570,10 +574,10 @@ export class LineByLineTtsController {
       })
       .catch((err: unknown) => {
         if (token !== this.runToken) return null;
-        // Only Arabic lines hard-fail the session (lookahead vernacular misses stay soft).
+        // Strict studio passages surface errors even when first seen by lookahead.
         // Do not pass lookahead index as currentIndex — keep the playing line highlight.
-        if (sameNarratorArabic && detectTtsLangKind(lineText) === 'arabic') {
-          this.failSameNarratorArabic(err);
+        if (arabicMode || requireSeat) {
+          this.failStudioVoice(err);
         }
         if (this.prefetchPromises.get(index) === promise) {
           this.prefetchPromises.delete(index);
@@ -587,8 +591,8 @@ export class LineByLineTtsController {
 
   async startSession(input: {
     sessionId: string;
-    /** Card A Bayan LBL — enables Arabic same-narrator EL. Omit for Roundtable. */
-    sameNarratorArabic?: boolean;
+    /** Voice policy for Arabic quotations in this studio session. */
+    studioArabicMode?: StudioArabicMode;
     wallHadithArabic?: boolean;
     requireNarration?: boolean;
     text?: string;
@@ -606,7 +610,8 @@ export class LineByLineTtsController {
     // Keep empty/whitespace items so caller startIndex + speakers stay index-aligned;
     // expandSpeakerTurnsToSpeechLines marks those with turnStartLineIndices = -1.
     const wallHadithArabic = input.wallHadithArabic === true && input.lang === 'ar';
-    const splitTurn = wallHadithArabic ? splitWallHadithPassages : splitTextIntoSpeechLines;
+    const splitTurn = wallHadithArabic ? splitWallHadithPassages
+      : input.studioArabicMode ? splitStudioSpeechLines : splitTextIntoSpeechLines;
     const rawItems = (input.lines ?? splitTurn(input.text ?? '')).map(
       (text, i) => ({
         text: text ?? '',
@@ -618,7 +623,7 @@ export class LineByLineTtsController {
     const expanded = expandSpeakerTurnsToSpeechLines(rawItems, splitTurn);
     if (expanded.lines.length === 0) return;
 
-    // Rolling 3–4 sentence batches (same speaker/lang); split on speaker or ar-XA enter/exit.
+    // Group only adjacent segments with the same speaker and language.
     const batches: SpeechBatch[] = groupSegmentsIntoBatches(
       expanded.lines.map((text, i) => ({
         text,
@@ -628,6 +633,15 @@ export class LineByLineTtsController {
       })),
     );
     if (!batches.length) return;
+    this.podcastSeatBatches.clear();
+    if (input.studioArabicMode === 'podcast') {
+      const quotedTurns = new Set(batches.filter(b => b.langKind === 'arabic').flatMap(b => b.memberSourceIndices));
+      batches.forEach((batch, index) => {
+        if (batch.langKind === 'vernacular' && batch.memberSourceIndices.some(source => quotedTurns.has(source))) {
+          this.podcastSeatBatches.add(index);
+        }
+      });
+    }
     this.wallHadithArabic = wallHadithArabic;
     this.requireNarration = wallHadithArabic || input.requireNarration === true;
     this.onSessionComplete = input.onComplete;
@@ -675,7 +689,7 @@ export class LineByLineTtsController {
       lang: input.lang,
       voiceProfile: input.voiceProfile ?? 'tariq',
       speed: input.speed ?? 1,
-      sameNarratorArabic: input.sameNarratorArabic === true,
+      studioArabicMode: input.studioArabicMode,
       error: null,
       prefetchedIndices: [],
       requestedIndices: [],
@@ -704,7 +718,7 @@ export class LineByLineTtsController {
         batchMembers: [],
         batchMemberSourceIndices: [],
         batchEndFractions: [],
-        sameNarratorArabic: false,
+        studioArabicMode: undefined,
         error: null,
         prefetchedIndices: [],
         requestedIndices: [],
@@ -725,15 +739,13 @@ export class LineByLineTtsController {
     if (!src) {
       // Already hard-failed (e.g. lookahead Arabic reject bumped runToken / status).
       if (this.state.status === 'failed') return;
-      // Bayan same-narrator Arabic: never silently switch to browser SpeechSynthesis
-      // (different voice). Vernacular lines in the same session may still soft-fallback.
+      // A missing Arabic clip must never switch to the browser voice.
       if (
-        this.state.sameNarratorArabic
-        && detectTtsLangKind(this.state.lines[index] || '') === 'arabic'
+        this.podcastSeatBatches.has(index) ||
+        (this.state.studioArabicMode && detectTtsLangKind(this.state.lines[index] || '') === 'arabic')
       ) {
-        this.failSameNarratorArabic(
-          this.state.error
-            || 'Arabic same-narrator voice unavailable. Retry Play — browser voice was not used.',
+        this.failStudioVoice(
+          new Error(this.state.error || 'The requested studio voice is unavailable. Press Play to retry.'),
           index,
         );
         return;
@@ -797,7 +809,7 @@ export class LineByLineTtsController {
         batchMembers: [],
         batchMemberSourceIndices: [],
         batchEndFractions: [],
-        sameNarratorArabic: false,
+        studioArabicMode: undefined,
         error: null,
         prefetchedIndices: [],
         requestedIndices: [],
@@ -954,7 +966,7 @@ export class LineByLineTtsController {
       batchEndFractions: [],
       currentIndex: -1,
       status: 'idle',
-      sameNarratorArabic: false,
+      studioArabicMode: undefined,
       error: null,
       prefetchedIndices: [],
       requestedIndices: [],

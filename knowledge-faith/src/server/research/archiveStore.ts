@@ -88,6 +88,7 @@ function asStudioPayload(raw: unknown, kind: 'bayan' | 'podcast'): ArchiveStudio
   return {
     script,
     scriptDigest,
+    renderDigest: typeof body.renderDigest === 'string' ? body.renderDigest : undefined,
     audioUrl: audioUrl || bayanAudioUrl || podcastAudioUrl || null,
     bayanAudioUrl: kind === 'bayan' ? bayanAudioUrl || audioUrl || null : undefined,
     podcastAudioUrl: kind === 'podcast' ? podcastAudioUrl || audioUrl || null : undefined,

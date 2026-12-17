@@ -61,6 +61,7 @@ import type { ComparativeStudioCue } from '../../shared/research/comparative.ts'
 import {
   actIdForRoundtableChapter,
   agentReportBody,
+  agentSpokenReport,
   bayanNarrationText,
   formatAgentEvidenceLabel,
   formatDossierEvidenceLabel,
@@ -1161,7 +1162,8 @@ function IslamicSevenAgentResearchBoard({
   const playLines = (
     sessionId: string,
     lines: string[],
-    lineSpeakers?: Array<string | null | undefined>,
+    lineSpeakers: Array<string | null | undefined>,
+    studioArabicMode: 'agent' | 'bayan',
   ) => {
     if (!lines.length) return;
     // lineTts uses stopAudio (not claimPlayback) — explicitly stop the mastered mix.
@@ -1180,6 +1182,7 @@ function IslamicSevenAgentResearchBoard({
       sessionId,
       lines,
       lineSpeakers,
+      studioArabicMode,
       lang,
       voiceProfile: profile.id,
       speed,
@@ -1195,16 +1198,7 @@ function IslamicSevenAgentResearchBoard({
     ) {
       return;
     }
-    const body = agentReportBody(agent);
-    const lines = splitTextIntoSpeechLines(
-      [
-        agent.executiveHeadline || agent.verdictBadge || agent.title,
-        body,
-        ...agent.keyPoints,
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-    );
+    const lines = [agentSpokenReport(agent)];
     // Track fresh starts only — pause / resume of the same agent session is silent.
     const resumingOrPausing =
       lineTts.sessionId === sid
@@ -1225,7 +1219,8 @@ function IslamicSevenAgentResearchBoard({
       playLines(
         sid,
         lines,
-        lines.map(() => agent.personaName),
+        lines.map(() => agentByAgentId(agent.agentId).name),
+        'agent',
       );
     };
     // Fresh solo-card starts prepend the 1.2s halal signature stinger (Agents 01–07).
@@ -1320,6 +1315,7 @@ function IslamicSevenAgentResearchBoard({
       verdictSessionId,
       lines,
       lines.map(() => 'Shaykh Yusuf al-Azhari'),
+      'bayan',
     );
   };
 
@@ -1330,6 +1326,7 @@ function IslamicSevenAgentResearchBoard({
       bayanSessionId,
       lines,
       lines.map(() => 'Shaykh Yusuf al-Azhari'),
+      'bayan',
     );
   };
 
@@ -1351,6 +1348,7 @@ function IslamicSevenAgentResearchBoard({
       scienceSessionId,
       lines,
       lines.map(() => 'Dr. Zainab al-Mubarak'),
+      'agent',
     );
   };
 
@@ -1381,6 +1379,7 @@ function IslamicSevenAgentResearchBoard({
     setAudioPlaybackRate(speed);
     void lineTts.start({
       sessionId: roundtableSessionId,
+      studioArabicMode: 'podcast',
       lines,
       lineSpeakers,
       startIndex: startTurnIdx,
