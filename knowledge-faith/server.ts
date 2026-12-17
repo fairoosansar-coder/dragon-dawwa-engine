@@ -2155,6 +2155,7 @@ const hadithTtsHandler = route(async (req, res) => {
     voiceName,
     voiceId,
     sameNarratorArabic,
+    wallHadithArabic: req.body?.wallHadithArabic === true,
     requireNarration: req.body?.requireNarration === true,
     withTimestamps,
   });

@@ -22,6 +22,7 @@ import {
   type HadithSpeechLang,
   type HadithVoiceProfileId,
 } from '../shared/hadithVoices.ts';
+import { wallEncyclopediaMatn } from '../shared/wallHadithNarration.ts';
 import { segmentHadithRecord } from '../shared/hadithSegmentation.ts';
 import { LANGUAGE_NAMES, type Lang } from '../shared/sources.ts';
 
@@ -36,6 +37,8 @@ export function HadithVoiceBar({
   lessonsList,
   lang,
   variant = 'light',
+  wallArabicNarration = false,
+  encyclopediaWallShare = false,
   compact = false,
   onActivePartChange,
   onActiveLineChange,
@@ -47,6 +50,8 @@ export function HadithVoiceBar({
   lessonsList?: string[] | null;
   lang: Lang;
   variant?: 'light' | 'dark' | 'wall';
+  wallArabicNarration?: boolean;
+  encyclopediaWallShare?: boolean;
   compact?: boolean;
   onActivePartChange?: (part: ActiveHadithSpeechPart) => void;
   onActiveLineChange?: (info: {
@@ -60,18 +65,27 @@ export function HadithVoiceBar({
     'tariq',
   );
   const [speed, setSpeed] = useStored<HadithPlaybackSpeed>('kf-hadith-voice-speed', 1);
-  const [ttsMode, setTtsMode] = useStored<HadithTtsScopeMode>('kf-hadith-tts-mode', 'matn');
+  const [ttsMode, setTtsMode] = useStored<HadithTtsScopeMode>(
+    wallArabicNarration ? 'kf-wall-hadith-tts-mode' : 'kf-hadith-tts-mode',
+    wallArabicNarration ? 'full' : 'matn',
+  );
 
   const segmented = segmentHadithRecord({
     arabic: arabicText,
     text: translationText,
     lang,
   });
+  const fullArabic = (arabicText ?? '').trim();
+  const fullTranslation = (translationText ?? '').trim();
+  const core = wallArabicNarration && encyclopediaWallShare
+    ? wallEncyclopediaMatn(fullArabic, fullTranslation, lang)
+    : { arabic: segmented.audio_targets.elevenlabs_short, translation: segmented.audio_targets.translation_short };
   const hasSeparatedChain = Boolean(
-    segmented.arabic.isnad || segmented.translation.companion_attribution,
+    segmented.arabic.isnad || segmented.translation.companion_attribution ||
+    (encyclopediaWallShare && (core.arabic !== fullArabic || core.translation !== fullTranslation)),
   );
 
-  const sessionPrefix = `hadith-v4:${hadithKey}:`;
+  const sessionPrefix = `hadith-v4:${wallArabicNarration ? 'faith-wall:' : ''}${hadithKey}:`;
   const arSessionId = `${sessionPrefix}arabic`;
   const trSessionId = `${sessionPrefix}translation`;
   const exSessionId = `${sessionPrefix}explanation`;
@@ -95,24 +109,30 @@ export function HadithVoiceBar({
     });
   }, [activePart, lineTts.currentIndex, lineTts.currentLineText, onActivePartChange, onActiveLineChange]);
 
-  const arabicClean =
-    ttsMode === 'matn' && segmented.audio_targets.elevenlabs_short
-      ? segmented.audio_targets.elevenlabs_short.trim()
-      : (arabicText ?? '').trim();
-  const translationClean =
-    ttsMode === 'matn' && segmented.audio_targets.translation_short
-      ? segmented.audio_targets.translation_short.trim()
-      : (translationText ?? '').trim();
+  const arabicClean = ttsMode === 'matn' && core.arabic ? core.arabic.trim() : fullArabic;
+  const translationClean = ttsMode === 'matn' && core.translation ? core.translation.trim() : fullTranslation;
   const explanationClean = (explanationText ?? '').trim();
   const lessonsClean = (lessonsList ?? []).map(s => s.trim()).filter(Boolean).join('\n');
 
   const profile = resolveHadithVoiceProfile(voiceProfile);
   const langName = LANGUAGE_NAMES[lang]?.native ?? 'English';
 
+  const changeScope = (nextMode: HadithTtsScopeMode) => {
+    if (nextMode === ttsMode) return;
+    if (wallArabicNarration && lineTts.active && !inFullReading) lineTts.stop();
+    setTtsMode(nextMode);
+  };
+
   const handleSpeedChange = (nextSpeed: HadithPlaybackSpeed) => {
     setSpeed(nextSpeed);
     setAudioPlaybackRate(nextSpeed);
   };
+
+  function readingInput(text: string, speechLang: HadithSpeechLang) {
+    return wallArabicNarration && speechLang === 'ar'
+      ? { text, wallHadithArabic: true }
+      : { lines: splitTextIntoSpeechLines(text) };
+  }
 
   const togglePart = async (
     targetSessionId: string,
@@ -133,7 +153,7 @@ export function HadithVoiceBar({
     await lineTts.start({
       sessionId: targetSessionId,
       requireNarration: true,
-      lines: splitTextIntoSpeechLines(textToRead),
+      ...readingInput(textToRead, speechLang),
       lang: speechLang,
       voiceProfile: profile.id,
       speed,
@@ -155,8 +175,8 @@ export function HadithVoiceBar({
       return;
     }
     const sections = [
-      { part: 'arabic', text: arabicClean, lang: 'ar' as const },
-      { part: 'translation', text: translationClean, lang },
+      { part: 'arabic', text: wallArabicNarration ? fullArabic : arabicClean, lang: 'ar' as const },
+      { part: 'translation', text: wallArabicNarration ? fullTranslation : translationClean, lang },
       { part: 'explanation', text: explanationClean, lang },
       { part: 'lessons', text: lessonsClean, lang },
     ].filter(section => section.text);
@@ -166,7 +186,7 @@ export function HadithVoiceBar({
       await lineTts.start({
         sessionId: `${bothSessionId}-${section.part}`,
         requireNarration: true,
-        lines: splitTextIntoSpeechLines(section.text),
+        ...readingInput(section.text, section.lang),
         lang: section.lang,
         voiceProfile: profile.id,
         speed,
@@ -270,7 +290,7 @@ export function HadithVoiceBar({
                 type="button"
                 data-testid="hadith-tts-mode-matn"
                 aria-pressed={ttsMode === 'matn'}
-                onClick={() => setTtsMode('matn')}
+                onClick={() => changeScope('matn')}
                 style={variant === 'wall' ? undefined : {
                   backgroundColor: ttsMode === 'matn' ? '#073C30' : 'transparent',
                   color: ttsMode === 'matn' ? '#F9E7B9' : isDark ? '#FBF9F5' : '#1C1917',
@@ -288,7 +308,7 @@ export function HadithVoiceBar({
                 type="button"
                 data-testid="hadith-tts-mode-full"
                 aria-pressed={ttsMode === 'full'}
-                onClick={() => setTtsMode('full')}
+                onClick={() => changeScope('full')}
                 style={variant === 'wall' ? undefined : {
                   backgroundColor: ttsMode === 'full' ? '#073C30' : 'transparent',
                   color: ttsMode === 'full' ? '#F9E7B9' : isDark ? '#FBF9F5' : '#1C1917',

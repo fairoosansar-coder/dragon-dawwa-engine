@@ -95,7 +95,7 @@ export interface HadithTtsAlignment {
 export interface HadithTtsResponse {
   audioBase64: string;
   mimeType: string;
-  voiceProfile: HadithVoiceProfileId;
+  voiceProfile: HadithVoiceProfileId | 'wall-hadith-arabic';
   voiceLabel: string;
   modelUsed: string;
   engine:

@@ -72,7 +72,7 @@ article[data-reading-preview] {
   margin-top: .4rem;
   overflow-wrap: anywhere;
 }
-.scholar-arabic {
+.scholar-reading .scholar-arabic {
   color: #244b3e;
   text-align: start;
   white-space: pre-line;
@@ -85,7 +85,7 @@ article[data-reading-preview] {
   font-size: .94rem;
   white-space: pre-line;
 }
-.scholar-reading[data-expanded="false"] :is(.scholar-arabic,.scholar-translation,.scholar-reflection) {
+.scholar-reading:not(.wall-hadith-reading)[data-expanded="false"] :is(.scholar-arabic,.scholar-translation,.scholar-reflection > p) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -108,7 +108,59 @@ article[data-reading-preview] {
 }
 .scholar-reading-actions a { text-decoration: underline; text-underline-offset: .2em; }
 .scholar-reading-actions svg { width: .9rem; height: .9rem; flex: none; }
-.scholar-reading-actions button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.scholar-reading-actions button[aria-expanded="true"] .lucide-chevron-down { transform: rotate(180deg); }
+
+.wall-hadith-reading {
+  padding: clamp(.85rem, 4cqi, 1.25rem);
+  border: 1px solid var(--wall-border);
+  border-radius: .85rem;
+  color: var(--wall-ink);
+}
+.wall-hadith-reading .scholar-reading-title { align-items: center; }
+.wall-hadith-reading .scholar-reading-title > svg {
+  align-self: center;
+  margin: 0;
+  color: var(--wall-accent);
+}
+.wall-hadith-reading .scholar-reading-grade {
+  border-color: var(--wall-border);
+  color: var(--wall-accent);
+  background: var(--wall-tint);
+}
+.wall-hadith-reading .scholar-reading-body {
+  gap: .4rem;
+  margin-block: .55rem .65rem;
+}
+.wall-hadith-reading .scholar-arabic {
+  color: var(--wall-ink);
+  font-size: 1.3rem;
+  line-height: 1.85;
+}
+.wall-hadith-reading :is(.scholar-translation,.scholar-reflection) { color: var(--wall-muted); }
+.wall-hadith-reading .scholar-reading-actions {
+  align-items: center;
+  gap: .2rem .8rem;
+  padding-top: .3rem;
+  border-top: 1px solid var(--wall-border);
+}
+.wall-hadith-reading .scholar-reading-actions :is(a,button) { color: var(--wall-accent); }
+.wall-hadith-reading .scholar-reading-actions a { margin-inline-start: auto; }
+.wall-hadith-reading [data-voice-surface] { margin-top: .4rem; }
+.wall-hadith-reading .wall-reflection-label {
+  display: block;
+  margin-top: .35rem;
+  color: var(--wall-accent);
+  font-size: .75rem;
+  font-weight: 650;
+}
+.wall-hadith-audio[data-controls-open="false"] { display: none; }
+.wall-hadith-audio[data-controls-open="false"]:has(.voice-progress) { display: block; }
+.wall-hadith-audio[data-controls-open="false"] [data-voice-surface] {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.wall-hadith-audio[data-controls-open="false"] [data-voice-surface] > :not(.voice-progress) { display: none; }
 
 [data-reading-preview] [data-wall-reactions-bar],
 [data-reading-preview] [data-wall-reactions-bar] > div {

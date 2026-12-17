@@ -99,6 +99,9 @@ export function WallPostCard({
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState('');
   const removal = usePendingAction();
+  const wallHadith = !readingPreview && Boolean(post.hadithCollection)
+    && post.type !== 'podcast' && post.type !== 'good_deed';
+  const hasReadingPreview = readingPreview || wallHadith;
   const themeKey = resolveWallPostTheme(post);
   const [editingTheme, setEditingTheme] = useState<WallPostTheme>(themeKey);
   const displayedTheme = isEditing ? editingTheme : themeKey;
@@ -140,6 +143,7 @@ export function WallPostCard({
   const referenceClip = Boolean(post.podcastAudioUrl && /(?:cdn\.islamic\.network\/quran\/audio|d\.quranenc\.com\/data\/audio)/.test(post.podcastAudioUrl));
   const openHref = post.url.startsWith('#')
     ? post.url
+    : post.hadithCollection ? '#/hadith'
     : readingLinkHash({
         surah: post.surah,
         ayah: post.ayah,
@@ -149,7 +153,7 @@ export function WallPostCard({
       });
 
   const menuSourceHref = readingPreview && publicEpisodeHref ? publicEpisodeHref : openHref;
-  const menuSourceLabel = readingPreview && post.hadithCollection ? 'Hadith source'
+  const menuSourceLabel = hasReadingPreview && post.hadithCollection ? 'Hadith source'
     : readingPreview && publicEpisodeHref ? 'Open shared episode'
     : readingPreview && /^#\/podcast(?:[/?]|$)/.test(openHref) ? 'Open podcast library'
     : 'Open Ayah in Reader';
@@ -237,7 +241,10 @@ export function WallPostCard({
   ) : null;
   const hadithAudio = post.hadithCollection ? (
     <HadithVoiceBar
+      key={readingPreview ? 'scholar' : 'faith-wall'}
       hadithKey={`wall-${post.id}`}
+      wallArabicNarration={!readingPreview}
+      encyclopediaWallShare={!readingPreview && /^hadeethenc(?:\s|$)/i.test(post.hadithCollection)}
       arabicText={post.arabic}
       translationText={post.translation}
       explanationText={post.reflection}
@@ -250,7 +257,7 @@ export function WallPostCard({
   return (
     <article
       data-faith-wall-card={post.id}
-      data-reading-preview={readingPreview || undefined}
+      data-reading-preview={hasReadingPreview || undefined}
       data-post-theme={displayedTheme}
       style={wallThemeStyle(displayedTheme)}
       data-post-type={post.type ?? 'reflection'}
@@ -455,7 +462,7 @@ export function WallPostCard({
                   ) : (
                     <Copy className="h-3.5 w-3.5 text-stone-500" aria-hidden />
                   )}
-                  <span>{copied ? 'Copied Text' : 'Copy Ayah & Reflection'}</span>
+                  <span>{copied ? 'Copied Text' : post.hadithCollection ? 'Copy Hadith & Reflection' : 'Copy Ayah & Reflection'}</span>
                 </button>
               </div>
             )}
@@ -502,7 +509,7 @@ export function WallPostCard({
           </fieldset>
           {editError && <p role="alert" className="mt-2 text-sm text-red-800">{editError}</p>}
         </form>
-      ) : !readingPreview && post.reflection ? (
+      ) : !hasReadingPreview && post.reflection ? (
         <p
           lang={post.lang}
           data-wall-card-reflection
@@ -511,13 +518,13 @@ export function WallPostCard({
           {post.reflection}
         </p>
       ) : (
-        !readingPreview && <div className="my-1.5" />
+        !hasReadingPreview && <div className="my-1.5" />
       )}
 
       {/* Shared content keeps the palette chosen by the author. */}
-      {readingPreview ? (
+      {hasReadingPreview ? (
         <WallReadingPreview post={post} sourceHref={openHref} episodeHref={publicEpisodeHref}
-          audio={post.type === 'podcast' ? podcastAudio : hadithAudio} referenceClip={referenceClip} />
+          audio={post.type === 'podcast' ? podcastAudio : hadithAudio} referenceClip={referenceClip} wallHadith={wallHadith} />
       ) : post.type === 'good_deed' ? (
         <div
           data-wall-good-deed-card={post.id}
@@ -698,7 +705,6 @@ export function WallPostCard({
           <span className="shrink-0">{BRAND_FOOTER_RIGHT}</span>
         </div>
 
-        {hadithAudio && <div className="relative z-10 mt-2.5">{hadithAudio}</div>}
       </div>
       )}
 
