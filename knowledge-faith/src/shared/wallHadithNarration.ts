@@ -30,25 +30,24 @@ export function splitWallHadithPassages(text: string): string[] {
   return passages;
 }
 
-/**
- * HadeethEnc shares store the report first, then a blank line before commentary.
- * A separate translated introduction may occupy the first group and end in a colon.
- */
-export function wallEncyclopediaMatn(arabic: string, translation: string, lang: Lang) {
-  const groups = (text: string) => text.trim().split(/\r?\n[ \t]*\r?\n/u);
-  const arReport = groups(arabic)[0] ?? '';
-  const [first = '', following] = groups(translation);
-  const trReport = following && /[:：]$/u.test(first.trimEnd()) ? following : first;
+/** A shared record may have a standalone introduction before the report and commentary. */
+export function wallReportParagraph(text: string, skipIntroduction: boolean): string {
+  const [first = '', following] = text.trim().split(/\r?\n(?:[ \t]*\r?\n)+/u, 2);
+  return skipIntroduction && following && /[:：]$/u.test(first.trimEnd()) ? following.trim() : first.trim();
+}
 
-  // Only extract a single complete quotation that follows an attribution.
-  // Reports with multiple quotations or trailing text stay with the usual segmenter.
-  const quotation = (report: string) => {
-    const match = /^[^«“"]{1,400}[:：]\s*(?:«([^»«]+)»|“([^”“]+)”|"([^"]+)")[.!؟۔]?\s*$/su.exec(report);
-    return match?.[1] ?? match?.[2] ?? match?.[3];
-  };
+/** Multiple quotations or trailing text stay with their original context. */
+export function wallReportQuotation(report: string): string | undefined {
+  const match = /^(?:[^«“"]{1,400}[:：]\s*)?(?:«([^»«]+)»|“([^”“]+)”|"([^"]+)")[.!؟۔]?\s*$/su.exec(report);
+  return match?.[1] ?? match?.[2] ?? match?.[3];
+}
+
+export function wallEncyclopediaMatn(arabic: string, translation: string, lang: Lang) {
+  const arReport = wallReportParagraph(arabic, false);
+  const trReport = wallReportParagraph(translation, true);
   return {
-    arabic: quotation(arReport) ?? splitArabicHadith(arReport).matn,
-    translation: quotation(trReport) ?? splitTranslationHadith(trReport, lang).matn,
+    arabic: wallReportQuotation(arReport) ?? splitArabicHadith(arReport).matn,
+    translation: wallReportQuotation(trReport) ?? splitTranslationHadith(trReport, lang).matn,
   };
 }
 

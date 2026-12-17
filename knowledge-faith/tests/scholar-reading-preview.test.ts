@@ -153,6 +153,22 @@ test('the Faith Wall opens the original Hadith and its audio controls independen
   });
 });
 
+test('an archived separate introduction leads into the translated report on the collapsed Wall card', async () => {
+  const translation = 'Anas reported:\r\n \r\nA complete report.\r\n\r\nExplanation of the passage.';
+  const post: FaithWallPost = { ...hadith, hadithCollection: 'HadeethEnc 65426', translation };
+  await withTestRoot(async render => {
+    await render(createElement(WallReadingPreview, {
+      post, sourceHref: post.url, episodeHref: null, audio: null, referenceClip: false, wallHadith: true,
+    }));
+    const excerpt = document.querySelector('.scholar-translation');
+    assert.equal(excerpt?.textContent, 'A complete report.');
+    const toggle = document.querySelector<HTMLButtonElement>('button[aria-controls]');
+    assert.ok(toggle);
+    await act(async () => toggle.click());
+    assert.equal(excerpt?.textContent, translation);
+  });
+});
+
 test('collapsed line clamp targets scholar reflection paragraphs and skips Faith Wall Hadith excerpts', async () => {
   const css = readFileSync(new URL('../src/components/wall/wall-reading-preview.css', import.meta.url), 'utf8');
   const clampMatch = css.match(/([^\n{}]+)\s*\{[^}]*-webkit-line-clamp:\s*2;/u);

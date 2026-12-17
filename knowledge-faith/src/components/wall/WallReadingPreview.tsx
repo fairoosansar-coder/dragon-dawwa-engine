@@ -2,13 +2,14 @@ import { useId, useState, type ReactNode } from 'react';
 import { ArrowUpRight, BookOpen, ChevronDown, Headphones } from 'lucide-react';
 import type { FaithWallPost } from '../../lib/verseShare.ts';
 import { profileFontClass } from '../../lib/typography.ts';
+import { wallReportParagraph, wallReportQuotation } from '../../shared/wallHadithNarration.ts';
 
-function readingExcerpt(text: string, preferQuotation = false): string {
-  const firstParagraph = text.trim().split(/\r?\n\s*\n/u, 1)[0];
-  const quotation = preferQuotation && firstParagraph.match(/(?:^|[:：])\s*(«[^»\n]+»|“[^”\n]+”|"[^"\n]+")/u)?.[1];
-  const excerpt = quotation ? quotation.slice(1, -1) : firstParagraph;
+function readingExcerpt(text: string, kind: 'arabic' | 'translation' | 'reflection'): string {
+  const paragraph = wallReportParagraph(text, kind === 'translation');
+  const excerpt = kind === 'reflection' ? paragraph : wallReportQuotation(paragraph) ?? paragraph;
   const words = excerpt.split(/\s+/u);
-  return words.length > 18 ? `${words.slice(0, 18).join(' ')}…` : excerpt;
+  const limit = kind === 'arabic' ? 9 : 14;
+  return words.length > limit ? words.slice(0, limit).join(' ') + '…' : excerpt;
 }
 
 export function WallReadingPreview({ post, sourceHref, episodeHref, audio, referenceClip, wallHadith = false }: {
@@ -46,15 +47,15 @@ export function WallReadingPreview({ post, sourceHref, episodeHref, audio, refer
       <div id={readingId} data-wall-reading-body className="scholar-reading-body">
         {podcast && <p className="scholar-audio-kind">{referenceClip ? 'Verse audio reference' : 'Podcast'}{post.podcastDuration && !referenceClip && ` · ${post.podcastDuration}`}</p>}
         {post.arabic && (!podcast || expanded) && (
-          <p lang="ar" dir="rtl" className="scholar-arabic quran-face">{showExcerpt ? readingExcerpt(post.arabic, true) : post.arabic}</p>
+          <p lang="ar" dir="rtl" className="scholar-arabic quran-face">{showExcerpt ? readingExcerpt(post.arabic, 'arabic') : post.arabic}</p>
         )}
         {post.translation && (!podcast || expanded || !hasReflection) && (
-          <p lang={post.lang} dir="auto" className={`scholar-translation ${profileFontClass(post.lang, post.translation)}`}>{showExcerpt ? readingExcerpt(post.translation, true) : post.translation}</p>
+          <p lang={post.lang} dir="auto" className={`scholar-translation ${profileFontClass(post.lang, post.translation)}`}>{showExcerpt ? readingExcerpt(post.translation, 'translation') : post.translation}</p>
         )}
         {hasReflection && (podcast || expanded || !post.translation) && (
           <div className="scholar-reflection">
             {wallHadith && expanded && <span className="wall-reflection-label">Author’s reflection</span>}
-            <p lang={post.lang} dir="auto">{showExcerpt ? readingExcerpt(post.reflection) : post.reflection}</p>
+            <p lang={post.lang} dir="auto">{showExcerpt ? readingExcerpt(post.reflection, 'reflection') : post.reflection}</p>
           </div>
         )}
         {expanded && podcast && citations.length > 0 && (
