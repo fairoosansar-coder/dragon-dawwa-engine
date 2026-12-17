@@ -238,3 +238,36 @@ test('the Wall preview keeps a quoted question after a long attribution and befo
     assert.equal(document.querySelector('.scholar-translation')?.textContent, 'Who is speaking?');
   });
 });
+
+test('collapsed Wall Hadith excerpts preserve nested quotations and do not truncate to quoted terms', async () => {
+  const cases: Array<{ arabic: string; translation: string; expectedArabic: string; expectedTranslation: string }> = [
+    {
+      arabic: 'عَنْ أَبِي هُرَيْرَةَ قَالَ: «يَقُولُ اللَّهُ: «أَنَا مَعَهُ» إِذَا ذَكَرَنِي».',
+      translation: 'Abu Hurayrah reported: The Prophet said: "Allah says: "I am as My servant thinks" and I am with him."',
+      expectedArabic: 'يَقُولُ اللَّهُ: «أَنَا مَعَهُ» إِذَا ذَكَرَنِي',
+      expectedTranslation: 'Allah says: "I am as My servant thinks" and I am with him.',
+    },
+    {
+      arabic: 'قَالَ: «الإِحْسَانُ» أَنْ تَعْبُدَ اللَّهَ كَأَنَّكَ تَرَاهُ.',
+      translation: 'The Prophet said: "Al-Ihsan" means to worship Allah as if you see Him.',
+      expectedArabic: 'قَالَ: «الإِحْسَانُ» أَنْ تَعْبُدَ اللَّهَ كَأَنَّكَ تَرَاهُ.',
+      expectedTranslation: 'The Prophet said: "Al-Ihsan" means to worship Allah as if you see Him.',
+    },
+    {
+      arabic: 'قَالَ: «يَقُولُ اللَّهُ: «أَنَا مَعَهُ».',
+      translation: 'The Prophet said: “Allah says: “I am with him” and I guard him.”',
+      expectedArabic: 'قَالَ: «يَقُولُ اللَّهُ: «أَنَا مَعَهُ».',
+      expectedTranslation: 'Allah says: “I am with him” and I guard him.',
+    },
+  ];
+  await withTestRoot(async render => {
+    for (const item of cases) {
+      await render(createElement(WallReadingPreview, {
+        post: { ...hadith, arabic: item.arabic, translation: item.translation },
+        sourceHref: hadith.url, episodeHref: null, audio: null, referenceClip: false, wallHadith: true,
+      }));
+      assert.equal(document.querySelector('[lang="ar"]')?.textContent, item.expectedArabic);
+      assert.equal(document.querySelector('.scholar-translation')?.textContent, item.expectedTranslation);
+    }
+  });
+});

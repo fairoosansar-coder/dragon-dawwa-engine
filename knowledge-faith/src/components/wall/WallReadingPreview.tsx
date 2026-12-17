@@ -4,12 +4,48 @@ import type { FaithWallPost } from '../../lib/verseShare.ts';
 import { profileFontClass } from '../../lib/typography.ts';
 import { wallReportParagraph } from '../../shared/wallHadithNarration.ts';
 
+function previewQuotation(paragraph: string): string | undefined {
+  const start = /(?:^|[:：])\s*([«“"])/u.exec(paragraph);
+  if (!start) return undefined;
+  const open = start[1];
+  const close = open === '«' ? '»' : open === '“' ? '”' : '"';
+  const contentStart = start.index + start[0].length;
+  let depth = 1;
+  let contentEnd = -1;
+  for (let i = contentStart; i < paragraph.length; i++) {
+    const ch = paragraph[i];
+    if (open === '"') {
+      if (ch === '"') {
+        const prev = paragraph[i - 1] ?? '';
+        const next = paragraph[i + 1] ?? '';
+        if (/[\s([{—–\-:："]/u.test(prev) && /[^\s.,!?;:،؛؟۔)\]}"]/u.test(next)) depth++;
+        else depth--;
+      }
+    } else if (ch === open) {
+      depth++;
+    } else if (ch === close) {
+      depth--;
+    }
+    if (depth === 0) {
+      contentEnd = i;
+      break;
+    }
+  }
+  if (contentEnd <= contentStart) return undefined;
+  const content = paragraph.slice(contentStart, contentEnd);
+  if (!content.trim()) return undefined;
+  const after = paragraph.slice(contentEnd + 1);
+  const completesParagraph = /^[.!?؟۔]?\s*$/u.test(after);
+  const endsSentence = /[.!?؟۔…][»”"']*$/u.test(content.trimEnd()) && /^(?:\s|$)/u.test(after);
+  const followedByBoundary = /^[.!?؟۔،؛](?:\s|$)/u.test(after);
+  return completesParagraph || endsSentence || followedByBoundary ? content : undefined;
+}
+
 function readingExcerpt(text: string, kind: 'arabic' | 'translation' | 'reflection'): string {
   const paragraph = wallReportParagraph(text, kind === 'translation');
   // A feed preview can show the first reported quotation, including a question or
   // a saying followed by the narrator's commentary. Full reading keeps that context.
-  const quote = kind === 'reflection' ? null : /(?:^|[:：])\s*(?:«([^»]+)»|“([^”]+)”|"([^"]+)")/u.exec(paragraph);
-  const excerpt = quote?.[1] ?? quote?.[2] ?? quote?.[3] ?? paragraph;
+  const excerpt = kind === 'reflection' ? paragraph : previewQuotation(paragraph) ?? paragraph;
   const words = excerpt.split(/\s+/u);
   const limit = kind === 'arabic' ? 9 : 14;
   return words.length > limit ? words.slice(0, limit).join(' ') + '…' : excerpt;
