@@ -112,6 +112,7 @@ import { randomUUID } from 'node:crypto';
 import { getResearchJob, seedResearchJob, startResearchJob } from './src/engine/server/researchJobs.ts';
 import { synthesizeRoundtableVoice } from './src/engine/server/geminiTtsService.ts';
 import { loadLocalizedAyahStudy } from './src/server/ayahStudyService.ts';
+import { isStudioArabicMode } from './src/shared/studioArabicNarration.ts';
 import { getHadithTtsStatus, synthesizeHadithVoice } from './src/server/elevenlabsTts.ts';
 import { buildMeditativeBayanPackage } from './src/server/audio/bayanPackage.ts';
 import {
@@ -996,6 +997,7 @@ app.post(
         verdictHeadline,
         executiveSummary,
         retrievedPassages,
+        compareHumanReciter: req.body?.arabicNarration === 'human-reciter-comparison',
         signal: cancel.signal,
       });
       res.json({
@@ -2145,6 +2147,10 @@ const hadithTtsHandler = route(async (req, res) => {
     typeof req.body?.voiceId === 'string' ? req.body.voiceId.trim().slice(0, 64) : undefined;
   const withTimestamps = req.body?.withTimestamps === true;
   const sameNarratorArabic = req.body?.sameNarratorArabic === true;
+  const studioArabicMode: unknown = req.body?.studioArabicMode;
+  if (studioArabicMode !== undefined && !isStudioArabicMode(studioArabicMode)) {
+    throw new UpstreamError('Invalid Arabic narration mode.', 400);
+  }
   const result = await synthesizeHadithVoice({
     text: body,
     lang,
@@ -2155,6 +2161,8 @@ const hadithTtsHandler = route(async (req, res) => {
     voiceName,
     voiceId,
     sameNarratorArabic,
+    studioArabicMode,
+    requirePodcastSeatVoice: req.body?.requirePodcastSeatVoice === true,
     wallHadithArabic: req.body?.wallHadithArabic === true,
     requireNarration: req.body?.requireNarration === true,
     withTimestamps,

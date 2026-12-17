@@ -57,40 +57,28 @@ export interface SpeechClipPart {
   text: string;
 }
 
-const ARABIC_SCRIPT_RE = /[\u0600-\u06FF]/;
+const ARABIC_LETTER_RE = /(?=\p{L})\p{Script_Extensions=Arabic}/u;
 
-/**
- * Split mixed prose so Arabic script blocks become dedicated clips
- * (spoken with human mushaf / ar-XA before the vernacular translation).
- */
+/** Preserve source Arabic, including harakat, short ayahs and punctuation within a quotation. */
 export function splitArabicAndVernacular(raw: string): SpeechClipPart[] {
   const text = String(raw || '').trim();
   if (!text) return [];
-  if (!ARABIC_SCRIPT_RE.test(text)) {
-    return [{ kind: 'vernacular', text }];
-  }
+  if (!ARABIC_LETTER_RE.test(text)) return [{ kind: 'vernacular', text }];
 
   const parts: SpeechClipPart[] = [];
-  const re = /[\u0600-\u06FF][\u0600-\u06FF\u064B-\u065F\u0670\u06D6-\u06ED\s،؛؟ـ]*[\u0600-\u06FF]/g;
+  const runs = /[«“]?\p{Script_Extensions=Arabic}(?:[\p{Script_Extensions=Arabic}\s\u200c\u200d\u200f«»“”.,:;!?…()'’-]*\p{Script_Extensions=Arabic})?[»”]?[.!?…]*/gu;
   let last = 0;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(text)) !== null) {
+  for (const match of text.matchAll(runs)) {
+    if (!ARABIC_LETTER_RE.test(match[0])) continue;
     const start = match.index;
-    const arabic = match[0].trim();
-    if (start > last) {
-      const vernacular = text.slice(last, start).trim();
-      if (vernacular) parts.push({ kind: 'vernacular', text: vernacular });
-    }
-    if (arabic && /[\u0600-\u06FF]{2,}/.test(arabic)) {
-      parts.push({ kind: 'arabic', text: arabic.replace(/\s+/g, ' ').trim() });
-    }
+    const preceding = text.slice(last, start).trim();
+    if (preceding) parts.push({ kind: 'vernacular', text: preceding });
+    parts.push({ kind: 'arabic', text: match[0] });
     last = start + match[0].length;
   }
-  if (last < text.length) {
-    const vernacular = text.slice(last).trim();
-    if (vernacular) parts.push({ kind: 'vernacular', text: vernacular });
-  }
-  return parts.length ? parts : [{ kind: 'vernacular', text }];
+  const trailing = text.slice(last).trim();
+  if (trailing) parts.push({ kind: 'vernacular', text: trailing });
+  return parts;
 }
 
 /** Parse Surah:Ayah pairs that carry an explicit Qur’an / Surah label (never bare clock times). */

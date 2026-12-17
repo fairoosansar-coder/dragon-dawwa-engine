@@ -1,3 +1,5 @@
+import type { StudioArabicMode } from './studioArabicNarration.ts';
+
 import type { Lang } from './sources.ts';
 
 export type HadithVoiceProfileId = 'tariq' | 'yusuf' | 'noor';
@@ -95,7 +97,9 @@ export interface HadithTtsAlignment {
 export interface HadithTtsResponse {
   audioBase64: string;
   mimeType: string;
-  voiceProfile: HadithVoiceProfileId | 'wall-hadith-arabic';
+  voiceProfile: HadithVoiceProfileId | 'wall-hadith-arabic' | 'studio-arabic';
+  studioArabicMode?: StudioArabicMode;
+  voiceId?: string;
   voiceLabel: string;
   modelUsed: string;
   engine:

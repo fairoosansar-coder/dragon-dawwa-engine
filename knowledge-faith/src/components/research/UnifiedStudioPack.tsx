@@ -41,12 +41,14 @@ import {
   sharedLineTts,
   useLineByLineTts,
 } from '../../lib/lineByLineTts.ts';
+import { sha256Hex } from '../../shared/research/revision.ts';
 import { createBayanNarrationSampler, type BayanNarrationTiming } from '../../shared/research/bayanNarrationTiming.ts';
 import { BayanVoiceContext, useBayanPlaybackMotion } from '../roundtable/bayanVoiceMotion.ts';
 import { prepareStudioVoiceAnalyser } from '../roundtable/studioLblAnalyser.ts';
 import { profileFontClass } from '../../lib/typography.ts';
 import { scrollBehavior } from '../../lib/scroll.ts';
 import {
+  canReuseStudioMaster,
   episodeMasterKey,
   episodeMasterScriptDigest,
   loadEpisodeMaster,
@@ -853,7 +855,10 @@ export function UnifiedStudioPack({
       card,
       payload: {
         script,
-        scriptDigest: warm.scriptDigest,
+        scriptDigest: sha256Hex(script).slice(0, 16),
+        renderDigest: warm.scriptDigest,
+        language: lang,
+        episodeId: dossier.id,
         audioBase64: warm.audioBase64,
         mimeType: warm.mimeType,
         timings: warm.timings,
@@ -870,96 +875,40 @@ export function UnifiedStudioPack({
   // Hydrate warm masters from Saved Archive / Platform Audit without remastering.
   useEffect(() => {
     let cancelled = false;
-    const hydrate = async () => {
-      if (initialBayanPayload) {
-        const incomingDigest = initialBayanPayload.scriptDigest;
-        const liveScript = bayanSegments
-          .map(s => s.text || s.displayText || '')
-          .join('\n')
-          .trim();
-        const payloadScript = (initialBayanPayload.script || '').trim();
-        const digestMatches =
-          Boolean(incomingDigest) && incomingDigest === bayanScriptDigestRef.current;
-        const scriptMatches = Boolean(payloadScript) && payloadScript === liveScript;
-        const hasPlayableAudio = Boolean(
-          initialBayanPayload.audioBase64
-          || initialBayanPayload.audioUrl
-          || initialBayanPayload.bayanAudioUrl
-          || initialBayanPayload.mp3Key,
-        );
-        // Matching board already gated leftover sessions. Audio-only archive rows
-        // (URL/key, no digest/script) are valid Saved Archive / Platform Audit masters
-        // only when stamped with the current Bayan master revision — otherwise stale
-        // human-mushaf / ar-XA masters would keep playing after the same-narrator flip.
-        const audioOnlyLegacy = !incomingDigest && !payloadScript && hasPlayableAudio;
-        const incomingRevision = String(initialBayanPayload.masterRevision || '').trim();
-        const revisionMatches = incomingRevision === BAYAN_MASTER_REVISION;
-        // Legacy archive rows without masterRevision are stale for this route flip.
-        const allowBayanHydrate =
-          revisionMatches && (digestMatches || scriptMatches || audioOnlyLegacy);
-        if (allowBayanHydrate) {
-          const resolved = await resolveArchiveAudio(initialBayanPayload);
-          if (!cancelled && resolved?.audioBase64) {
-            // Board already refused leftover sessions. Stamp the live digest so
-            // Play / chapter seek / fetchBayanMix reuse this warm master instead
-            // of dropping an empty digest and remastering.
-            const digest = bayanScriptDigestRef.current;
-            const payload: WarmMasterPayload = {
-              audioBase64: resolved.audioBase64,
-              mimeType: resolved.mimeType || 'audio/mpeg',
-              timings: (Array.isArray(initialBayanPayload.timings)
-                ? initialBayanPayload.timings
-                : []) as MixTiming[],
-              cueMarkers: (Array.isArray(initialBayanPayload.cueMarkers)
-                ? initialBayanPayload.cueMarkers
-                : []) as StudioCueMarker[],
-              detail: null,
-              lang,
-              scriptDigest: digest,
-            };
-            bayanMixRef.current = payload;
-            setDownloadPayload({
-              card: 'bayan',
-              audioBase64: payload.audioBase64,
-              mimeType: payload.mimeType,
-            });
-            persistMasterPayload('bayan', payload);
-          }
-        }
-      }
-      if (initialPodcastPayload) {
-        const resolved = await resolveArchiveAudio(initialPodcastPayload);
-        if (!cancelled && resolved?.audioBase64) {
-          const digest = resolved.scriptDigest || roundtableScriptDigestRef.current;
-          const payload: WarmMasterPayload = {
-            audioBase64: resolved.audioBase64,
-            mimeType: resolved.mimeType || 'audio/mpeg',
-            timings: (Array.isArray(initialPodcastPayload.timings)
-              ? initialPodcastPayload.timings
-              : []) as MixTiming[],
-            cueMarkers: (Array.isArray(initialPodcastPayload.cueMarkers)
-              ? initialPodcastPayload.cueMarkers
-              : []) as StudioCueMarker[],
-            detail: null,
-            lang,
-            scriptDigest: digest,
-          };
-          roundtablePremixRef.current = payload;
-          setDownloadPayload({
-            card: 'roundtable',
-            audioBase64: payload.audioBase64,
-            mimeType: payload.mimeType,
-          });
-          persistMasterPayload('roundtable', payload);
-        }
-      }
+    const hydrate = async (card: PackCard, archived: ArchiveStudioPayload | null) => {
+      if (!archived) return;
+      const isBayan = card === 'bayan';
+      const digest = isBayan ? bayanScriptDigest : roundtableScriptDigest;
+      const script = isBayan
+        ? bayanSegments.map(s => s.text || s.displayText || '').join('\n')
+        : roundtableTurns.map(t => t.text).join('\n');
+      if (!canReuseStudioMaster(archived, {
+        track: card, language: lang, episodeId: dossier.id,
+        revision: isBayan ? BAYAN_MASTER_REVISION : ROUNDTABLE_MASTER_REVISION,
+        digest, script,
+      })) return;
+
+      const resolved = await resolveArchiveAudio(archived);
+      if (cancelled || !resolved?.audioBase64) return;
+      const payload: WarmMasterPayload = {
+        audioBase64: resolved.audioBase64,
+        mimeType: resolved.mimeType || 'audio/mpeg',
+        timings: (archived.timings ?? []) as MixTiming[],
+        cueMarkers: (archived.cueMarkers ?? []) as StudioCueMarker[],
+        detail: null, lang, scriptDigest: digest,
+      };
+      const cache = isBayan ? bayanMixRef : roundtablePremixRef;
+      cache.current = payload;
+      setDownloadPayload({ card, audioBase64: payload.audioBase64, mimeType: payload.mimeType });
+      persistMasterPayload(card, payload);
     };
-    void hydrate();
+    void hydrate('bayan', initialBayanPayload);
+    void hydrate('roundtable', initialPodcastPayload);
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- rehydrate when archive payloads / Bayan identity change
-  }, [dossier.id, lang, dossier.question, bayanScriptDigest, initialBayanPayload, initialPodcastPayload]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- digests track the contents of both scripts
+  }, [dossier.id, lang, dossier.question, bayanScriptDigest, roundtableScriptDigest, initialBayanPayload, initialPodcastPayload]);
 
   // Mirror line-by-line progress into Card A / Card B chapter + speaker badges.
   useEffect(() => {
@@ -1282,27 +1231,28 @@ export function UnifiedStudioPack({
     }
   }, [bayanLblOwnsTransport, rtLblOwnsTransport]);
 
-  // Same-narrator Arabic EL failure — show retry message; never a silent browser voice.
+  // Surface live voice failures while a pending master can still take over.
   // Keep audioOwnerRef / ownedLblSessionRef so warm master takeover can still run.
   // No-op if master already owns transport or LBL was stopped for handoff after this
   // failed render committed (stale effect must not clobber playing/detail/ownership).
   useEffect(() => {
-    if (lineTts.sessionId !== bayanSessionId || lineTts.status !== 'failed') return;
+    const failedSession = lineTts.sessionId;
+    if ((failedSession !== bayanSessionId && failedSession !== roundtableLblSessionId) || lineTts.status !== 'failed') return;
     if (audioOwnerRef.current === 'mix') return;
     const live = sharedLineTts.getSnapshot();
-    if (live.sessionId !== bayanSessionId || live.status !== 'failed') return;
+    if (live.sessionId !== failedSession || live.status !== 'failed') return;
     setBusyCard(null);
     setPlaying(false);
     setDetail(
       lineTts.error
-      || 'The narrator’s Arabic voice is unavailable. Press Play to try again.',
+      || 'The studio voice is unavailable. Press Play to try again.',
     );
     // Re-assert LBL ownership for master handoff only while master has not claimed.
-    if (ownedLblSessionRef.current !== bayanSessionId) {
-      ownedLblSessionRef.current = bayanSessionId;
+    if (ownedLblSessionRef.current !== failedSession) {
+      ownedLblSessionRef.current = failedSession;
     }
     audioOwnerRef.current = 'lbl';
-  }, [lineTts.sessionId, lineTts.status, lineTts.error, bayanSessionId, lang]);
+  }, [lineTts.sessionId, lineTts.status, lineTts.error, bayanSessionId, roundtableLblSessionId]);
 
   // Drop in-memory masters when the script digest changes (IndexedDB is already keyed).
   useEffect(() => {
@@ -1609,8 +1559,7 @@ export function UnifiedStudioPack({
       const expanded = parts.length ? parts : [{ kind: 'vernacular' as const, text: raw }];
       for (const part of expanded) {
         let text = '';
-        // Arabic always uses Agent 07 narrator (not presenter Layla) so LBL matches
-        // Download `BAYAN_ELEVENLABS_NARRATOR_VOICE_ID` for verse handoff.
+        // Keep the segment speaker for the transcript; the Bayan Arabic policy selects the reader.
         let speaker: string | null = bayanNarratorSpeaker(seg.role);
         if (part.kind === 'arabic') {
           text = part.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1662,8 +1611,7 @@ export function UnifiedStudioPack({
       lang,
       voiceProfile: 'tariq',
       speed: 1,
-      // Explicit Bayan context — Arabic same-narrator EL (Roundtable must omit).
-      sameNarratorArabic: true,
+      studioArabicMode: 'bayan',
       onComplete: () => completeStudioCardFully('bayan'),
     });
   };
@@ -1712,6 +1660,7 @@ export function UnifiedStudioPack({
     markStudioCardPlayed('roundtable', rtSpeed);
     void lineTts.start({
       sessionId: roundtableLblSessionId,
+      studioArabicMode: 'podcast',
       lines,
       lineSpeakers,
       startIndex: Math.max(0, startTurnIdx),
@@ -2430,10 +2379,10 @@ export function UnifiedStudioPack({
           <div>
             <p className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">
               <Sparkles className="h-3 w-3" aria-hidden />
-              Bayan · Single voice
+              Bayan · Narrated discourse
             </p>
             <h4 style={{ color: '#073C30' }} className="mt-0.5 text-sm font-extrabold">
-              Bayan with Arabic recitation
+              Bayan with Arabic readings
             </h4>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -2510,8 +2459,7 @@ export function UnifiedStudioPack({
                             : 'Ready to play'
                       }
                       speakerName={
-                        speakerLabel
-                        || bayanSpeakerBadge('narrator', STUDIO_UI_LANG)
+                        bayanArabicLive ? 'Arabic reading' : speakerLabel || bayanSpeakerBadge('narrator', STUDIO_UI_LANG)
                       }
                       chapterTitle={
                         chapterLabel

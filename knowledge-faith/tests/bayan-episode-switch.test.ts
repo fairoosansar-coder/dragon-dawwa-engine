@@ -4,6 +4,9 @@ import path from 'path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { computeScriptDigest, validateStudioAudioReadiness } from '../src/shared/research/archiveSession.ts';
+import { canReuseStudioMaster } from '../src/engine/utils/episodeAudio.ts';
+
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(path.join(root, rel), 'utf8');
 
@@ -56,15 +59,27 @@ describe('Bayan episode switch from Unified Research list (DD-292)', () => {
     );
   });
 
-  it('refuses leftover Bayan MP3 hydrate unless digest or script matches', () => {
-    assert.match(pack, /Boolean\(incomingDigest\) && incomingDigest === bayanScriptDigestRef\.current/);
-    assert.match(pack, /payloadScript === liveScript/);
-    assert.match(pack, /audioOnlyLegacy/);
-    assert.match(pack, /digestMatches \|\| scriptMatches \|\| audioOnlyLegacy/);
-    assert.match(pack, /Stamp the live digest so/);
-    assert.match(pack, /const digest = bayanScriptDigestRef\.current;/);
-    // Podcast hydrate stays permissive — Roundtable already switches.
-    assert.equal(pack.includes('incomingDigest === roundtableScriptDigestRef.current'), false);
+  it('reuses only recordings compatible with the current voice route and episode', () => {
+    const current = {track: 'roundtable' as const, language: 'en', episodeId: 'e1',
+      revision: 'new', digest: 'digest', script: 'This turn quotes هُوَ.'};
+    const archived = {audioUrl: '/master.mp3', scriptDigest: current.digest};
+    assert.equal(canReuseStudioMaster(archived, current), false);
+    assert.equal(canReuseStudioMaster({...archived, masterRevision: 'new'}, current), true);
+    assert.equal(canReuseStudioMaster({...archived, masterRevision: 'new', episodeId: 'e2'}, current), false);
+    assert.equal(canReuseStudioMaster({...archived, masterRevision: 'new', trackKind: 'bayan'}, current), false);
+    assert.equal(canReuseStudioMaster({...archived, masterRevision: 'new', language: 'ta'}, current), false);
+    assert.equal(canReuseStudioMaster({...archived, masterRevision: 'new', script: 'a different turn'}, current), false);
+    assert.equal(canReuseStudioMaster({...archived, masterRevision: 'new', scriptDigest: 'old'}, current), false);
+    const saved = {...archived, masterRevision: current.revision, script: current.script,
+      scriptDigest: computeScriptDigest(current.script), renderDigest: current.digest};
+    assert.equal(validateStudioAudioReadiness(saved, {scriptDigest: saved.scriptDigest}), 'ready');
+    assert.equal(canReuseStudioMaster(saved, current), true);
+    assert.equal(canReuseStudioMaster(saved, {...current, digest: 'speaker-changed'}), false);
+    const plain = {...current, script: 'Welcome to the roundtable.'};
+    assert.equal(canReuseStudioMaster(archived, plain), true);
+    assert.equal(canReuseStudioMaster({mp3Key: 'audio-only'}, plain), false);
+    assert.equal(canReuseStudioMaster({mp3Key: 'audio-only', masterRevision: 'new'}, current), true);
+    assert.equal(canReuseStudioMaster(archived, {...plain, track: 'bayan'}), false);
   });
 
   it('remounts Card A on question identity and never hydrates a stale payload ref', () => {
@@ -99,7 +114,7 @@ describe('Bayan episode switch from Unified Research list (DD-292)', () => {
       /key=\{`islamic:\$\{sevenAgentDossier\.id\}:\$\{researchLang\}:\$\{\(sevenAgentDossier\.question \|\| ''\)\.trim\(\)\}:\$\{archiveIdParam \|\| reportIdParam \|\| ''\}`\}/,
     );
     assert.match(desk, /archiveMatchesActiveBoard \? hydratedArchive\?\.bayanPayload/);
-    assert.match(desk, /initialPodcastPayload=\{hydratedArchive\?\.podcastPayload \?\? null\}/);
+    assert.match(desk, /archiveMatchesActiveBoard \? hydratedArchive\?\.podcastPayload/);
     assert.equal(/Admin Cockpit/.test(desk), false);
   });
 

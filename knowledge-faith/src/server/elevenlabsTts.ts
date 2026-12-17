@@ -26,7 +26,7 @@ import { pcmToWav } from './wav.ts';
 import {
   comparativeStudioVoiceForSpeaker,
 } from './audio/comparativeStudioVoices.ts';
-import { agentRegistryEntryForSpeaker } from '../shared/agentRegistry.ts';
+import { AGENT_REGISTRY, agentRegistryEntryForSpeaker, recognizedStudioCastIdForSpeaker } from '../shared/agentRegistry.ts';
 import { ELEVEN_AUDIO_DELIVERY_TAG_RE } from '../shared/research/bayanAudio.ts';
 import { detectTtsLangKind } from '../shared/research/ttsBatching.ts';
 import {
@@ -35,11 +35,14 @@ import {
 } from './audio/prosodyDirector.ts';
 import {
   prepareWallHadithDialogue,
+  splitWallHadithPassages,
   WALL_HADITH_ARABIC_MODEL,
   WALL_HADITH_ARABIC_VOICE,
   WALL_HADITH_NARRATION_REVISION,
   WALL_HADITH_PASSAGE_LIMIT,
 } from '../shared/wallHadithNarration.ts';
+import { STUDIO_ARABIC_REVISION, type StudioArabicMode } from '../shared/studioArabicNarration.ts';
+import { stitchMp3Parts } from './audio/ffmpegTools.ts';
 import { UpstreamError } from './http.ts';
 import { resolveHumanAyahClip } from './audio/humanAyahAudio.ts';
 import { synthesizeArabicVerseClip } from './audio/arabicVerseTts.ts';
@@ -593,7 +596,12 @@ function resolveSpeakerGeminiVoice(
   return { speaker: label, voice };
 }
 
-const wallHadithInflight = new Map<string, Promise<HadithTtsResponse>>();
+interface PendingArabicDialogue {
+  controller: AbortController;
+  work: Promise<HadithTtsResponse>;
+  listeners: number;
+}
+const arabicDialogueInflight = new Map<string, PendingArabicDialogue>();
 
 async function synthesizeWallHadithArabic(raw: string, signal?: AbortSignal): Promise<HadithTtsResponse> {
   if (raw.length > WALL_HADITH_PASSAGE_LIMIT) {
@@ -604,13 +612,35 @@ async function synthesizeWallHadithArabic(raw: string, signal?: AbortSignal): Pr
     throw new UpstreamError('An Arabic Hadith passage is required.', 400);
   }
 
-  const identity = [WALL_HADITH_NARRATION_REVISION, WALL_HADITH_ARABIC_MODEL, WALL_HADITH_ARABIC_VOICE].join(':');
+  return synthesizeArabicDialogue(text, {
+    revision: WALL_HADITH_NARRATION_REVISION,
+    voiceId: WALL_HADITH_ARABIC_VOICE,
+    voiceProfile: 'wall-hadith-arabic',
+    voiceLabel: 'Faith Wall Arabic narrator',
+  }, signal);
+}
+
+interface ArabicDialogueVoice {
+  revision: string;
+  voiceId: string;
+  voiceLabel: string;
+  voiceProfile: 'wall-hadith-arabic' | 'studio-arabic';
+}
+
+async function synthesizeArabicDialogue(
+  text: string,
+  voice: ArabicDialogueVoice,
+  signal?: AbortSignal,
+): Promise<HadithTtsResponse> {
+  signal?.throwIfAborted();
+  const identity = [voice.revision, WALL_HADITH_ARABIC_MODEL, voice.voiceId].join(':');
   const hash = computeCacheHash(identity, 'ar', 1, text);
   const cached = memoryTtsCache.get(hash) ?? readDiskCache(hash);
   if (cached) return { ...cached, cached: true };
 
-  const generate = async (): Promise<HadithTtsResponse> => {
+  const generate = async (sharedSignal: AbortSignal): Promise<HadithTtsResponse> => {
     let clip = await readR2Cache(hash);
+    sharedSignal.throwIfAborted();
     const fromStorage = Boolean(clip);
     if (!clip) {
       const key = resolveElevenLabsApiKey();
@@ -619,11 +649,11 @@ async function synthesizeWallHadithArabic(raw: string, signal?: AbortSignal): Pr
       const response = await fetch('https://api.elevenlabs.io/v1/text-to-dialogue?output_format=mp3_44100_128', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'xi-api-key': key, Accept: 'audio/mpeg' },
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        signal: AbortSignal.any([sharedSignal, timeout]),
         body: JSON.stringify({
           model_id: WALL_HADITH_ARABIC_MODEL,
           language_code: 'ar',
-          inputs: [{ voice_id: WALL_HADITH_ARABIC_VOICE, text }],
+          inputs: [{ voice_id: voice.voiceId, text }],
         }),
       });
       if (!response.ok) throw new UpstreamError(`The Arabic narrator is unavailable (HTTP ${response.status}).`);
@@ -638,8 +668,9 @@ async function synthesizeWallHadithArabic(raw: string, signal?: AbortSignal): Pr
     const entry: HadithTtsResponse = {
       ...clip,
       lang: 'ar',
-      voiceProfile: 'wall-hadith-arabic',
-      voiceLabel: 'Faith Wall Arabic narrator',
+      voiceProfile: voice.voiceProfile,
+      voiceLabel: voice.voiceLabel,
+      voiceId: voice.voiceId,
       engine: 'elevenlabs-v4',
       modelUsed: WALL_HADITH_ARABIC_MODEL,
       cached: fromStorage,
@@ -654,14 +685,79 @@ async function synthesizeWallHadithArabic(raw: string, signal?: AbortSignal): Pr
     return entry;
   };
 
-  // Readers can start the same popular post together. Share the provider request
-  // across them, keeping individually cancellable jobs independent.
-  if (signal) return generate();
-  const pending = wallHadithInflight.get(hash);
-  if (pending) return pending;
-  const request = generate().finally(() => wallHadithInflight.delete(hash));
-  wallHadithInflight.set(hash, request);
-  return request;
+  let pending = arabicDialogueInflight.get(hash);
+  if (!pending) {
+    const controller = new AbortController();
+    const work = generate(controller.signal).finally(() => {
+      if (arabicDialogueInflight.get(hash)?.controller === controller) arabicDialogueInflight.delete(hash);
+    });
+    pending = { controller, work, listeners: 0 };
+    arabicDialogueInflight.set(hash, pending);
+  }
+  pending.listeners++;
+  let onAbort: (() => void) | undefined;
+  try {
+    if (!signal) return await pending.work;
+    const sharedWork = pending.work;
+    return await new Promise<HadithTtsResponse>((resolve, reject) => {
+      onAbort = () => reject(signal.reason);
+      signal.addEventListener('abort', onAbort, { once: true });
+      sharedWork.then(resolve, reject);
+    });
+  } finally {
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+    // A stop on one player leaves other listeners' shared generation running.
+    if (--pending.listeners === 0 && arabicDialogueInflight.get(hash) === pending) {
+      arabicDialogueInflight.delete(hash);
+      pending.controller.abort();
+    }
+  }
+}
+
+export function studioPodcastArabicVoice(speaker: string) {
+  const comparative = comparativeStudioVoiceForSpeaker(speaker);
+  if (comparative) return { voiceId: comparative.elevenLabsVoiceId, voiceLabel: comparative.label };
+  const id = recognizedStudioCastIdForSpeaker(speaker);
+  if (!id) throw new UpstreamError('A recognized Podcast speaker is required for Arabic narration.', 400);
+  const seat = AGENT_REGISTRY[id];
+  return { voiceId: seat.elevenLabsVoiceId, voiceLabel: seat.name };
+}
+
+export async function synthesizeStudioArabic(input: {
+  text: string;
+  mode: StudioArabicMode;
+  speaker?: string;
+  signal?: AbortSignal;
+}): Promise<HadithTtsResponse & { voiceId: string; studioArabicMode: StudioArabicMode }> {
+  const { mode, signal } = input;
+  signal?.throwIfAborted();
+  if (detectTtsLangKind(input.text) !== 'arabic') throw new UpstreamError('An Arabic passage is required.', 400);
+  const cast = mode === 'podcast'
+    ? studioPodcastArabicVoice(input.speaker?.trim() ?? '')
+    : { voiceId: WALL_HADITH_ARABIC_VOICE, voiceLabel: 'Studio Arabic narrator' };
+  const voice: ArabicDialogueVoice = {
+    ...cast,
+    revision: STUDIO_ARABIC_REVISION,
+    voiceProfile: 'studio-arabic',
+  };
+  // Remove production notes before splitting so a cut cannot leave half a cue
+  // in the spoken text. Leave Arabic source brackets and diacritics intact.
+  const source = input.text.replace(/\[[A-Za-z][^\]\n]*\]/g, cue =>
+    /^\[(?:thoughtful|short pause|calm|informative)\]$/i.test(cue) ? cue : '',
+  );
+  const passages = splitWallHadithPassages(source);
+  const clips: HadithTtsResponse[] = [];
+  for (const passage of passages) {
+    const text = prepareWallHadithDialogue(passage);
+    clips.push(await synthesizeArabicDialogue(text, voice, signal));
+  }
+  const first = { ...clips[0]!, ...cast, studioArabicMode: mode };
+  if (clips.length === 1) return first;
+  const parts = clips.map(clip => Buffer.from(clip.audioBase64, 'base64'));
+  const mp3 = await stitchMp3Parts(parts, signal, '[studio-arabic]');
+  signal?.throwIfAborted();
+  if (!mp3?.length) throw new UpstreamError('Could not assemble the complete Arabic passage.');
+  return { ...first, audioBase64: mp3.toString('base64'), cached: clips.every(clip => clip.cached) };
 }
 
 export async function synthesizeHadithVoice(input: {
@@ -676,12 +772,14 @@ export async function synthesizeHadithVoice(input: {
   /** Canonical ElevenLabs voice_id (7-agent registry / Card B studio cast). */
   voiceId?: string;
   /**
-   * Card A Bayan LBL only: allow Arabic→same-narrator ElevenLabs with voiceId.
-   * Roundtable / Hadith bar must omit this so Arabic stays human mushaf / ar-XA
-   * even when a registry voiceId is present.
+   * Legacy Bayan clients pin Arabic to their explicitly supplied narrator.
+   * Current studio clients send studioArabicMode for Arabic spans.
    */
   sameNarratorArabic?: boolean;
   wallHadithArabic?: boolean;
+  studioArabicMode?: StudioArabicMode;
+  /** Keep vernacular beside an Arabic Podcast quote in the very same cast voice. */
+  requirePodcastSeatVoice?: boolean;
   requireNarration?: boolean;
   /** Cancel in-flight ElevenLabs / fallback attempts (Download mix abort). */
   signal?: AbortSignal;
@@ -697,6 +795,9 @@ export async function synthesizeHadithVoice(input: {
   if (input.signal?.aborted) {
     throw Object.assign(new Error('aborted'), { name: 'AbortError' });
   }
+  if (input.studioArabicMode) {
+    return synthesizeStudioArabic({ text: input.text, mode: input.studioArabicMode, speaker: input.speaker, signal: input.signal });
+  }
   if (input.wallHadithArabic === true && normalizeHadithSpeechLang(input.lang) === 'ar') {
     return synthesizeWallHadithArabic(input.text.trim(), input.signal);
   }
@@ -710,6 +811,13 @@ export async function synthesizeHadithVoice(input: {
   const lang = normalizeHadithSpeechLang(input.lang);
   const speed = normalizeSpeed(input.speed);
   const wantTimestamps = input.withTimestamps === true;
+
+  const strictPodcastSeat = input.requirePodcastSeatVoice
+    ? studioPodcastArabicVoice(input.speaker ?? '')
+    : null;
+  if (strictPodcastSeat && detectTtsLangKind(cleaned) === 'arabic') {
+    return synthesizeStudioArabic({ text: input.text, mode: 'podcast', speaker: input.speaker, signal: input.signal });
+  }
 
   // Arabic-majority LBL / batches:
   // - Card A Bayan only (`sameNarratorArabic` + voiceId) → same-identity ElevenLabs
@@ -863,7 +971,7 @@ export async function synthesizeHadithVoice(input: {
       )
     : null;
   // Card B / Listen-to-This-Agent: explicit voiceId, or Islamic 7-agent persona → registry.
-  const sevenAgentRegistryVoice = (() => {
+  const sevenAgentRegistryVoice = strictPodcastSeat?.voiceId ?? (() => {
     const explicit = typeof input.voiceId === 'string' ? input.voiceId.trim() : '';
     if (explicit) return explicit;
     if (!input.speaker || comparativeCast) return '';
@@ -879,7 +987,10 @@ export async function synthesizeHadithVoice(input: {
   })();
   // Include speaker + Gemini fallback voice so tradition desks that share an
   // ElevenLabs ID (Buddhism/Christianity/Hinduism) never replay each other's cache.
-  const cacheIdentity = sevenAgentRegistryVoice
+  const cacheIdentity = strictPodcastSeat
+    ? [STUDIO_ARABIC_REVISION, 'podcast-seat', strictPodcastSeat.voiceId, modelId || ELEVENLABS_STUDIO_MODEL_ID,
+       JSON.stringify(resolvedVoiceSettings ?? {})].join(':')
+    : sevenAgentRegistryVoice
     ? `7agent:${sevenAgentRegistryVoice}:${input.speaker ?? ''}:${input.modelId || ELEVENLABS_STUDIO_MODEL_ID}`
     : comparativeCast
       ? `cmp:${comparativeCast.role}:${comparativeCast.elevenLabsVoiceId}:${input.speaker ?? ''}:${comparativeCast.geminiVoice}`
@@ -904,7 +1015,8 @@ export async function synthesizeHadithVoice(input: {
 
   // R2 stores mp3 only (no alignment). Fine for plain TTS; for withTimestamps
   // prefer memory/disk (may carry alignment) and avoid poisoning ts=1 with mp3-only.
-  if (!wantTimestamps) {
+  // The legacy object cache holds only bytes, so it cannot attest the model used.
+  if (!wantTimestamps && !strictPodcastSeat) {
     const r2Hit = await readR2Cache(hash);
     if (r2Hit) {
       const entry: HadithTtsResponse = {
@@ -941,6 +1053,7 @@ export async function synthesizeHadithVoice(input: {
       const entry: HadithTtsResponse = {
         audioBase64: elevenAgent.audioBase64,
         mimeType: elevenAgent.mimeType,
+        voiceId: sevenAgentRegistryVoice,
         voiceProfile: profile.id,
         voiceLabel: input.speaker
           ? `${input.speaker} · ${sevenAgentRegistryVoice}`
@@ -957,9 +1070,13 @@ export async function synthesizeHadithVoice(input: {
       }
       memoryTtsCache.set(hash, entry);
       writeDiskCache(hash, entry);
-      if (!wantTimestamps) void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
+      if (!wantTimestamps && !strictPodcastSeat) void writeR2Cache(hash, entry.audioBase64, entry.mimeType);
       return entry;
     }
+  }
+
+  if (strictPodcastSeat) {
+    throw new UpstreamError('The selected Podcast voice is unavailable for this passage.');
   }
 
   // Comparative Studio cast only — never remap seven-agent speakers to host.

@@ -7,6 +7,7 @@
  */
 
 import type { Lang } from '../sources.ts';
+import { STUDIO_ARABIC_REVISION } from '../studioArabicNarration.ts';
 import {
   islamicBayanSectionsComplete,
   type IslamicBayanDiscourse,
@@ -39,15 +40,9 @@ export interface BayanMovementCopy {
   narration: string;
 }
 
-/**
- * IndexedDB / warm-master revision for Card A.
- * Bump when Arabic (or other) TTS routing changes so stale masters remaster
- * instead of replaying human mushaf / ar-XA under a matching script digest.
- */
-export const BAYAN_MASTER_REVISION = 'v22-same-narrator-ar';
-
-/** Roundtable IndexedDB master revision (unchanged by Bayan Arabic handoff). */
-export const ROUNDTABLE_MASTER_REVISION = 'v21';
+/** Generation revisions for new cached studio masters. */
+export const BAYAN_MASTER_REVISION = `v23-${STUDIO_ARABIC_REVISION}`;
+export const ROUNDTABLE_MASTER_REVISION = `v22-${STUDIO_ARABIC_REVISION}`;
 
 export const BAYAN_BED_PROMPT =
   'Soft meditative Islamic vocal humming drone and gentle slow heart-like frame drum duff pulse, sparse contemplative atmosphere under speech, no melody, no string instruments, no wind instruments, no melodic instruments';

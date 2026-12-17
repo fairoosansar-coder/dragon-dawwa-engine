@@ -1792,7 +1792,7 @@ export function ResearchDesk({ entry, desk = entry, params }: { entry: ResearchS
           researchScope={hydratedArchive?.researchScope || researchMode || 'islamic'}
           archiveSessionId={hydratedArchive?.id || archiveIdParam}
           initialBayanPayload={archiveMatchesActiveBoard ? hydratedArchive?.bayanPayload ?? null : null}
-          initialPodcastPayload={hydratedArchive?.podcastPayload ?? null}
+          initialPodcastPayload={archiveMatchesActiveBoard ? hydratedArchive?.podcastPayload ?? null : null}
           onArchiveSessionSaved={id => {
             setHydratedArchive(prev => (prev ? { ...prev, id } : prev));
           }}

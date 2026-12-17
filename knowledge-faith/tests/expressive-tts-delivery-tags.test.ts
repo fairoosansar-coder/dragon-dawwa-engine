@@ -113,7 +113,7 @@ describe('Expressive ElevenLabs delivery tags', () => {
     assert.match(bayan, /prepBayanElevenV3Speech/);
     assert.match(bayan, /forEleven/);
     assert.match(bayan, /forGoogle/);
-    assert.match(premix, /rt-premix-v22-human-ayah-no-seat/);
+    assert.match(premix, /STUDIO_ARABIC_REVISION/);
     assert.match(premix, /coalesceSpeechPartsForSynthesis/);
   });
 

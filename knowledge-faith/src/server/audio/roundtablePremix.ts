@@ -1,8 +1,8 @@
 /**
- * Card B Roundtable parallel Google TTS + ffmpeg premix cache.
+ * Card B Roundtable parallel TTS + ffmpeg premix cache.
  * Synthesizes clips with concurrency ~5, masters one continuous MP3
  * (−16 LUFS speech, −19 dB continuous a cappella hum/duff bed, −15 dB chapter chimes).
- * Arabic script blocks → dedicated ar-XA clips before vernacular translation.
+ * Each speaker reads their Arabic passages in their assigned studio voice.
  */
 
 import { createHash } from 'node:crypto';
@@ -19,16 +19,14 @@ import {
   groupSegmentsIntoBatches,
   splitIntoSentenceAtoms,
   TURN_GAP_AFTER_QURAN_MS,
-  TURN_GAP_QURAN_TARTEEL_POST_MS,
 } from '../../shared/research/ttsBatching.ts';
 import {
   stampRoundtableChapters,
   type RoundtableTurn,
 } from '../../shared/sevenAgentTypes.ts';
 import { persistRoot } from '../persist.ts';
-import { synthesizeArabicVerseClip } from './arabicVerseTts.ts';
 import {
-  bayanOfflineTtsAllowed,
+  synthesizeStudioArabicMasterClip,
   type BayanTtsProvider,
 } from './bayanVoices.ts';
 import {
@@ -36,13 +34,10 @@ import {
   type ComparativeMixReport,
   type MixSpeechClip,
 } from './comparativeEpisodeMix.ts';
+import type { AyahHint } from './humanAyahAudio.ts';
+import { STUDIO_ARABIC_REVISION } from '../../shared/studioArabicNarration.ts';
 import {
-  ayahHintsFromPassages,
-  resolveHumanAyahClip,
-  STUDIO_QURAN_RECITER_NAME,
-  type AyahHint,
-} from './humanAyahAudio.ts';
-import {
+  PROSODY_BEAT_PRESETS,
   directProsodyBatch,
   inferRoundtableBeat,
 } from './prosodyDirector.ts';
@@ -81,7 +76,7 @@ type CachedPremixPayload = Omit<RoundtablePremixResult, 'timingMs' | 'cached'> &
 const inflightPremix = new Map<string, Promise<RoundtablePremixResult>>();
 
 /** Bump when voice map / model / mastering / digest shape changes so stale disk caches miss. */
-const PREMIX_CACHE_VERSION = 'rt-premix-v22-human-ayah-no-seat';
+const PREMIX_CACHE_VERSION = 'rt-premix-v23-speaker-arabic';
 
 export {
   GOOGLE_TTS_MAX_INPUT_BYTES,
@@ -157,7 +152,7 @@ export function roundtableScriptDigest(
         'gaps=180-320-500',
         'batch4+prosody',
         'closing-hum-tail-handoff',
-        'human-ayah+ar-xa-no-seat',
+        STUDIO_ARABIC_REVISION,
         voices,
         body,
       ].join('\n'),
@@ -228,8 +223,6 @@ interface ClipJob {
   speaker: string;
   text: string;
   kind: 'arabic' | 'vernacular';
-  /** Full turn prose for Qur’an vs hadith classification / ayah hints. */
-  surroundingText?: string;
   /** Explicit mixer gap after this clip (quran_tarteel post-silence = 650ms). */
   gapAfterMs?: number;
   /** Prosody beat voice_settings for ElevenLabs. */
@@ -253,11 +246,9 @@ async function buildClassicRoundtablePremixUncached(input: {
   signal?: AbortSignal;
   digest: string;
   bypassCache?: boolean;
-  ayahHints?: readonly AyahHint[] | null;
 }): Promise<RoundtablePremixResult> {
   const started = Date.now();
   const { lang, dossierId, digest } = input;
-  const ayahHints = input.ayahHints || [];
   const stamped = stampRoundtableChapters(input.turns);
   const cues = buildGuaranteedSevenAgentStudioCues(stamped);
 
@@ -277,35 +268,15 @@ async function buildClassicRoundtablePremixUncached(input: {
     let clipIdx = 0;
     for (const part of parts) {
       if (part.kind === 'arabic') {
-        const rawAr = String(part.text || '').trim();
-        if (!rawAr) continue;
-        // Google ar-XA cannot speak ElevenLabs bracket cues — sanitize via googlePath.
-        const directed = directProsodyBatch({
-          text: rawAr,
-          beat: 'quran_tarteel',
-          lang: 'ar',
-          langKind: 'arabic',
-          role: 'narrator',
-          googlePath: true,
-          episodeElapsedSec,
-        });
-        const text = String(directed.text || rawAr)
-          .replace(/\[[^\]]*\]/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-        if (!text) continue;
+        const { preSilenceMs, postSilenceMs } = PROSODY_BEAT_PRESETS.quran_tarteel;
         jobs.push({
           lineId: clipIdx === 0 ? lineId : `${lineId}#${clipIdx + 1}`,
           speaker: turn.speaker,
-          text,
+          text: part.text,
           kind: 'arabic',
-          surroundingText: turn.text,
-          // quran_tarteel post-silence (650ms) overrides the 500ms after-Qur’an schedule.
-          gapAfterMs: directed.preset.postSilenceMs || TURN_GAP_QURAN_TARTEEL_POST_MS,
+          gapAfterMs: postSilenceMs,
         });
-        // Approximate wall-clock for clears-throat hard-cap (speech ≈ 14 chars/sec).
-        episodeElapsedSec += Math.max(1.2, text.length / 14)
-          + (directed.preset.preSilenceMs + directed.preset.postSilenceMs) / 1000;
+        episodeElapsedSec += Math.max(1.2, part.text.length / 14) + (preSilenceMs + postSilenceMs) / 1000;
         clipIdx += 1;
         continue;
       }
@@ -404,6 +375,8 @@ async function buildClassicRoundtablePremixUncached(input: {
   };
 
   assertNotCancelled();
+  // A speaker who reads Arabic must sound like the same person in the adjoining prose.
+  const arabicSpeakers = new Set(jobs.filter(job => job.kind === 'arabic').map(job => job.speaker));
   const synthStarted = Date.now();
   // Abort remaining TTS when one worker fails so we stop paying for a doomed mix.
   const poolAbort = new AbortController();
@@ -424,71 +397,28 @@ async function buildClassicRoundtablePremixUncached(input: {
         assertNotCancelled();
         if (poolAbort.signal.aborted) throw new RoundtableMixCancelledError();
         if (job.kind === 'arabic') {
-          const arabicText = job.text.replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
-          const human = await resolveHumanAyahClip({
-            arabicText,
-            surroundingText: job.surroundingText || job.text,
-            hints: ayahHints,
+          const clip = await synthesizeStudioArabicMasterClip({
+            mode: 'podcast',
+            speaker: job.speaker,
+            text: job.text,
             signal: poolSignal,
           });
-          if (human) {
-            console.info(
-              `[roundtable-arabic] human_reciter ${human.match.surah}:${human.match.ayah} ${human.match.reciterId}`,
-            );
-            return {
-              lineId: job.lineId,
-              speaker: STUDIO_QURAN_RECITER_NAME,
-              audioBase64: human.audioBase64,
-              mimeType: human.mimeType,
-              provider: human.provider,
-              kind: 'arabic' as const,
-              gapAfterMs: job.gapAfterMs,
-            };
-          }
-          const arabic = await synthesizeArabicVerseClip({
-            text: arabicText,
-            signal: poolSignal,
-          });
-          if (arabic) {
-            return {
-              lineId: job.lineId,
-              speaker: job.speaker,
-              audioBase64: arabic.audioBase64,
-              mimeType: arabic.mimeType,
-              provider: arabic.provider,
-              kind: 'arabic' as const,
-              gapAfterMs: job.gapAfterMs,
-            };
-          }
-          // Eliminate Arabic→seat fallback. Offline CI only may use labeled fixtures.
-          if (bayanOfflineTtsAllowed()) {
-            const voice = await synthesizeRoundtableStudioVoice({
-              text: arabicText,
-              lang,
-              speaker: job.speaker,
-              signal: poolSignal,
-              alreadyDirected: job.alreadyDirected === true,
-              voiceSettings: job.voiceSettings,
-            });
-            return {
-              lineId: job.lineId,
-              speaker: job.speaker,
-              audioBase64: voice.audioBase64,
-              mimeType: voice.mimeType,
-              provider: 'offline-synth',
-              kind: 'arabic' as const,
-              gapAfterMs: job.gapAfterMs,
-            };
-          }
-          throw new Error(
-            'Arabic Roundtable clip unavailable: no rights-cleared ayah match and ar-XA failed. Seat TTS is forbidden for Arabic.',
-          );
+          return {
+            lineId: job.lineId,
+            speaker: job.speaker,
+            audioBase64: clip.audioBase64,
+            mimeType: clip.mimeType,
+            provider: clip.provider,
+            kind: 'arabic',
+            gapAfterMs: job.gapAfterMs,
+          };
         }
         const voice = await synthesizeRoundtableStudioVoice({
           text: job.text,
           lang,
           speaker: job.speaker,
           signal: poolSignal,
+          requirePodcastSeatVoice: arabicSpeakers.has(job.speaker),
           alreadyDirected: job.alreadyDirected === true,
           voiceSettings: job.voiceSettings,
           // Never force fixtures here — offline synth only when DD_BAYAN_OFFLINE_TTS is set
@@ -535,12 +465,7 @@ async function buildClassicRoundtablePremixUncached(input: {
     `[roundtable-premix] mastered ok=${mix.ok} totalMs=${timingMs} synthMs=${synthMs} detail=${mix.detail.slice(0, 120)}`,
   );
 
-  // Only label/cache as ElevenLabs when every studio seat used EL.
-  // Arabic ar-XA clips may still be Google without demoting a full EL cast;
-  // partial seat fallback must never be stored as a full ElevenLabs mix.
-  const studioProviders = clips
-    .filter((_, i) => jobs[i]?.kind !== 'arabic')
-    .map(c => c.provider);
+  const studioProviders = clips.map(clip => clip.provider);
   const allStudioElevenLabs =
     studioProviders.length > 0
     && studioProviders.every(p => p === 'elevenlabs');
@@ -601,10 +526,6 @@ export async function buildClassicRoundtablePremix(input: {
 
   const lang = input.lang;
   const dossierId = input.dossierId?.trim() || null;
-  const ayahHints = [
-    ...(input.ayahHints || []),
-    ...ayahHintsFromPassages(input.retrievedPassages),
-  ];
   const stamped = stampRoundtableChapters(input.turns);
   // Prefer configured provider for lookup; reject Google mixes stored under an EL attempt path.
   const preferredProvider: 'elevenlabs' | 'google' = elevenlabsConfigured()
@@ -655,7 +576,6 @@ export async function buildClassicRoundtablePremix(input: {
     signal: honorSignal ? input.signal : undefined,
     digest,
     bypassCache: input.bypassCache,
-    ayahHints,
   }).finally(() => {
     if (inflightPremix.get(key) === work) inflightPremix.delete(key);
   });

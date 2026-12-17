@@ -3,6 +3,7 @@ import {
   type AgentRegistryEntry,
 } from '../../shared/agentRegistry.ts';
 import { sha256Hex } from '../../shared/research/revision.ts';
+import type { ArchiveStudioPayload } from '../../shared/research/archiveSession.ts';
 
 const DB_NAME = 'dragon-dawwa';
 const STORE = 'episode-audio';
@@ -111,6 +112,39 @@ export async function saveEpisodeClip(key: string, index: number, audio: string)
 /** Short digest of the speech script that produced a master MP3. */
 export function episodeMasterScriptDigest(scriptText: string): string {
   return sha256Hex(String(scriptText || '').replace(/\s+/g, ' ').trim()).slice(0, 16);
+}
+
+/** Called only after the archive has been matched to the open research board. */
+export function canReuseStudioMaster(
+  payload: ArchiveStudioPayload,
+  current: {
+    track: 'bayan' | 'roundtable';
+    language: string;
+    episodeId: string;
+    revision: string;
+    digest: string;
+    script: string;
+  },
+): boolean {
+  if (payload.trackKind && payload.trackKind !== current.track) return false;
+  if (payload.language && payload.language !== current.language) return false;
+  if (payload.episodeId && payload.episodeId !== current.episodeId) return false;
+  const trackUrl = current.track === 'bayan' ? payload.bayanAudioUrl : payload.podcastAudioUrl;
+  if (!(payload.audioBase64 || payload.audioUrl || trackUrl || payload.mp3Key)) return false;
+
+  const script = current.script.trim();
+  const archivedScript = payload.script?.trim();
+  if (archivedScript && archivedScript !== script) return false;
+  if (payload.renderDigest && payload.renderDigest !== current.digest) return false;
+  // Archive readers store a digest of raw text. Older studio clients stored the
+  // speaker-aware render digest in that same field.
+  if (payload.scriptDigest && payload.scriptDigest !== current.digest
+    && payload.scriptDigest !== sha256Hex(current.script).slice(0, 16)) return false;
+  if (payload.masterRevision === current.revision) return true;
+
+  // Older Podcast mixes with a known matching, non-Arabic script keep their original audio.
+  return current.track === 'roundtable' && Boolean(script && (archivedScript || payload.scriptDigest))
+    && !/\p{Script_Extensions=Arabic}/u.test(script);
 }
 
 export function episodeMasterKey(

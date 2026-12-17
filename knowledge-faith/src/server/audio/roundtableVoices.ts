@@ -21,6 +21,8 @@ import {
 } from '../../shared/research/bayanAudio.ts';
 import {
   googleTtsConfigured,
+  bayanOfflineTtsAllowed,
+  offlineSynthWav,
   synthesizeBayanVoice,
   type BayanTtsProvider,
   type BayanVoiceClip,
@@ -38,6 +40,7 @@ import { ELEVENLABS_STUDIO_MODEL_ID } from '../../shared/hadithVoices.ts';
 import {
   elevenlabsConfigured,
   synthesizeRegistryElevenLabsVoice,
+  synthesizeHadithVoice,
 } from '../elevenlabsTts.ts';
 import { stitchMonoWavBase64 } from '../wav.ts';
 import { stitchMp3Parts } from './ffmpegTools.ts';
@@ -470,6 +473,8 @@ export async function synthesizeRoundtableStudioVoice(input: {
   signal?: AbortSignal;
   /** Verification fixtures only — production mixes must not emit beep tones. */
   allowOffline?: boolean;
+  /** Arabic and vernacular in one turn must share this exact voice. */
+  requirePodcastSeatVoice?: boolean;
   /**
    * When true, skip prepElevenLabsDeliverySpeech — caller already ran Prosodic
    * Performance Director (≤1–2 cues). Re-prep would re-inject pause/throat tags.
@@ -497,6 +502,32 @@ export async function synthesizeRoundtableStudioVoice(input: {
   const forGoogle = prepSpokenBroadcastProsody(normalized).slice(0, STUDIO_TTS_MAX_CHARS);
   if (!forEleven && !forGoogle) {
     throw new Error('Roundtable text is required for voice synthesis.');
+  }
+
+  if (input.requirePodcastSeatVoice) {
+    if (bayanOfflineTtsAllowed() && !elevenlabsConfigured()) return offlineSynthWav();
+    const clip = await synthesizeHadithVoice({
+      text: forEleven,
+      lang,
+      speaker: input.speaker,
+      requirePodcastSeatVoice: true,
+      modelId: ELEVENLABS_STUDIO_MODEL_ID,
+      signal: input.signal,
+      speed: input.voiceSettings?.speed ?? cast.google[lang]?.rate ?? 1,
+      voiceSettings: input.voiceSettings,
+    });
+    if (!clip.voiceId) throw new Error('Podcast voice identity is missing from the synthesized clip.');
+    return {
+      audioBase64: clip.audioBase64,
+      mimeType: clip.mimeType,
+      provider: 'elevenlabs',
+      modelId: clip.modelUsed,
+      voiceId: clip.voiceId,
+      role: cast.seat === 'host' ? 'presenter' : 'narrator',
+      lang,
+      speakRate: cast.google[lang]?.rate ?? 1,
+      cached: clip.cached,
+    };
   }
 
   if (elevenlabsConfigured() && forEleven) {

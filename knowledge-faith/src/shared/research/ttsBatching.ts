@@ -12,8 +12,6 @@ export const TTS_BATCH_MAX_SENTENCES = 4;
 /** Soft char budget for a joined batch (under `/api/tts/hadith` 3000). */
 export const TTS_BATCH_SOFT_MAX_CHARS = 900;
 
-const ARABIC_SCRIPT_RE = /[\u0600-\u06FF]/;
-
 export type TtsLangKind = 'arabic' | 'vernacular';
 
 export interface BatchableSegment {
@@ -47,7 +45,7 @@ export function detectTtsLangKind(text: string): TtsLangKind {
   const cleaned = String(text || '').replace(/\[[^\]]*\]/g, ' ');
   const letters = cleaned.replace(/[^\p{L}\p{M}]/gu, '');
   if (!letters) return 'vernacular';
-  const arabic = (letters.match(/[\u0600-\u06FF]/g) || []).length;
+  const arabic = (letters.match(/\p{Script_Extensions=Arabic}/gu) || []).length;
   return arabic / letters.length >= 0.45 ? 'arabic' : 'vernacular';
 }
 
