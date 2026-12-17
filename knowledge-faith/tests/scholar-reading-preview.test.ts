@@ -193,3 +193,14 @@ test('collapsed line clamp targets scholar reflection paragraphs and skips Faith
     assert.equal(document.querySelectorAll(clampSelector).length, 0);
   });
 });
+
+test('the Wall preview keeps a quoted question after a long attribution and before commentary', async () => {
+  const translation = 'Anas reported that '.repeat(35) + 'he asked: “Who is speaking?” The narrator then explained.';
+  await withTestRoot(async render => {
+    await render(createElement(WallReadingPreview, {
+      post: { ...hadith, translation }, sourceHref: hadith.url, episodeHref: null,
+      audio: null, referenceClip: false, wallHadith: true,
+    }));
+    assert.equal(document.querySelector('.scholar-translation')?.textContent, 'Who is speaking?');
+  });
+});

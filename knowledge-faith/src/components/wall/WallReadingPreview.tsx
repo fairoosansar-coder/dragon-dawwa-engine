@@ -2,11 +2,14 @@ import { useId, useState, type ReactNode } from 'react';
 import { ArrowUpRight, BookOpen, ChevronDown, Headphones } from 'lucide-react';
 import type { FaithWallPost } from '../../lib/verseShare.ts';
 import { profileFontClass } from '../../lib/typography.ts';
-import { wallReportParagraph, wallReportQuotation } from '../../shared/wallHadithNarration.ts';
+import { wallReportParagraph } from '../../shared/wallHadithNarration.ts';
 
 function readingExcerpt(text: string, kind: 'arabic' | 'translation' | 'reflection'): string {
   const paragraph = wallReportParagraph(text, kind === 'translation');
-  const excerpt = kind === 'reflection' ? paragraph : wallReportQuotation(paragraph) ?? paragraph;
+  // A feed preview can show the first reported quotation, including a question or
+  // a saying followed by the narrator's commentary. Full reading keeps that context.
+  const quote = kind === 'reflection' ? null : /(?:^|[:：])\s*(?:«([^»]+)»|“([^”]+)”|"([^"]+)")/u.exec(paragraph);
+  const excerpt = quote?.[1] ?? quote?.[2] ?? quote?.[3] ?? paragraph;
   const words = excerpt.split(/\s+/u);
   const limit = kind === 'arabic' ? 9 : 14;
   return words.length > limit ? words.slice(0, limit).join(' ') + '…' : excerpt;
