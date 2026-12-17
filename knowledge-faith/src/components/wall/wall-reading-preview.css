@@ -85,7 +85,7 @@ article[data-reading-preview] {
   font-size: .94rem;
   white-space: pre-line;
 }
-.scholar-reading[data-expanded="false"] :is(.scholar-arabic,.scholar-translation,.scholar-reflection) {
+.scholar-reading:not(.wall-hadith-reading)[data-expanded="false"] :is(.scholar-arabic,.scholar-translation,.scholar-reflection > p) {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

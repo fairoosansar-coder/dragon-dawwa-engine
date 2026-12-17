@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { act, createElement, type ReactElement } from 'react';
@@ -149,5 +150,30 @@ test('the Faith Wall opens the original Hadith and its audio controls independen
     await act(async () => button('Hide audio').click());
     assert.equal(panel.dataset.controlsOpen, 'false');
     assert.equal(document.querySelector('audio'), player);
+  });
+});
+
+test('collapsed line clamp targets scholar reflection paragraphs and skips Faith Wall Hadith excerpts', async () => {
+  const css = readFileSync(new URL('../src/components/wall/wall-reading-preview.css', import.meta.url), 'utf8');
+  const clampMatch = css.match(/([^\n{}]+)\s*\{[^}]*-webkit-line-clamp:\s*2;/u);
+  assert.ok(clampMatch, 'expected a collapsed two-line clamp rule in wall-reading-preview.css');
+  const clampSelector = clampMatch[1].trim();
+  const podcast: FaithWallPost = {
+    ...hadith, type: 'podcast', hadithCollection: undefined,
+    hadithNumber: undefined, hadithGrade: undefined, podcastTitle: 'Prayer on a journey',
+  };
+  await withTestRoot(async render => {
+    await render(createElement(WallReadingPreview, {
+      post: podcast, sourceHref: podcast.url, episodeHref: null, audio: null, referenceClip: false,
+    }));
+    const clampedPodcast = Array.from(document.querySelectorAll(clampSelector));
+    assert.equal(clampedPodcast.length, 1);
+    assert.equal(clampedPodcast[0].tagName, 'P');
+    assert.equal(clampedPodcast[0].textContent, podcast.reflection);
+
+    await render(createElement(WallReadingPreview, {
+      post: hadith, sourceHref: hadith.url, episodeHref: null, audio: null, referenceClip: false, wallHadith: true,
+    }));
+    assert.equal(document.querySelectorAll(clampSelector).length, 0);
   });
 });
