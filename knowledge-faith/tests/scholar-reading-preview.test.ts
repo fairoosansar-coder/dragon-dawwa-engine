@@ -239,6 +239,22 @@ test('the Wall preview keeps a quoted question after a long attribution and befo
   });
 });
 
+test('collapsed Wall Hadith excerpts keep a saying followed by an ASCII comma or semicolon', async () => {
+  const translation = 'Anas reported that '.repeat(20) + 'he said: "Do not be angry", the man repeated his request.';
+  await withTestRoot(async render => {
+    await render(createElement(WallReadingPreview, {
+      post: { ...hadith, translation }, sourceHref: hadith.url, episodeHref: null,
+      audio: null, referenceClip: false, wallHadith: true,
+    }));
+    assert.equal(document.querySelector('.scholar-translation')?.textContent, 'Do not be angry');
+    await render(createElement(WallReadingPreview, {
+      post: { ...hadith, translation: 'Anas reported: "Do not be angry"; the man repeated his request.' },
+      sourceHref: hadith.url, episodeHref: null, audio: null, referenceClip: false, wallHadith: true,
+    }));
+    assert.equal(document.querySelector('.scholar-translation')?.textContent, 'Do not be angry');
+  });
+});
+
 test('collapsed Wall Hadith excerpts preserve nested quotations and do not truncate to quoted terms', async () => {
   const cases: Array<{ arabic: string; translation: string; expectedArabic: string; expectedTranslation: string }> = [
     {

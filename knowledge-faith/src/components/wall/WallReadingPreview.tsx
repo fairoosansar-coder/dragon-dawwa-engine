@@ -37,7 +37,7 @@ function previewQuotation(paragraph: string): string | undefined {
   const after = paragraph.slice(contentEnd + 1);
   const completesParagraph = /^[.!?؟۔]?\s*$/u.test(after);
   const endsSentence = /[.!?؟۔…][»”"']*$/u.test(content.trimEnd()) && /^(?:\s|$)/u.test(after);
-  const followedByBoundary = /^[.!?؟۔،؛](?:\s|$)/u.test(after);
+  const followedByBoundary = /^[.!?؟۔،؛,;](?:\s|$)/u.test(after);
   return completesParagraph || endsSentence || followedByBoundary ? content : undefined;
 }
 
